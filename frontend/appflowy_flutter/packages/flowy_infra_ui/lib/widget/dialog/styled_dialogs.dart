@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:flowy_infra/platform_extension.dart';
 import 'package:flowy_infra/size.dart';
 import 'package:flowy_infra_ui/style_widget/scrolling/styled_list.dart';
 import 'package:flowy_infra_ui/widget/dialog/dialog_size.dart';
@@ -130,11 +131,18 @@ class StyledDialogRoute<T> extends PopupRoute<T> {
   StyledDialogRoute({
     required RoutePageBuilder pageBuilder,
     required this.barrier,
-    Duration transitionDuration = const Duration(milliseconds: 300),
+    // 鸿蒙 fork 在每次 route push/pop 时都会额外走一次
+    // SystemChannels.navigation 打点；300ms 淡入叠加该开销后，弹窗会明显慢于
+    // Android/iOS。这里在 ohos 上对齐 Material 标准弹窗的 150ms，其它平台保持
+    // 原有 300ms，避免影响既有视觉节奏。
+    Duration? transitionDuration,
     RouteTransitionsBuilder? transitionBuilder,
     super.settings,
   })  : _pageBuilder = pageBuilder,
-        _transitionDuration = transitionDuration,
+        _transitionDuration = transitionDuration ??
+            (PlatformInfo.isOhos
+                ? const Duration(milliseconds: 150)
+                : const Duration(milliseconds: 300)),
         _transitionBuilder = transitionBuilder,
         super(filter: barrier.filter);
 

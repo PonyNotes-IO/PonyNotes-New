@@ -54,7 +54,11 @@ class ViewAction extends StatelessWidget {
           final dialogContext = AppGlobals.rootNavKey.currentContext ?? context;
           FocusManager.instance.primaryFocus?.unfocus();
           mutex?.close();
-          await Future<void>.delayed(const Duration(milliseconds: 16));
+          if (!PlatformInfo.isOhos) {
+            // iOS 会同步关闭弹层，需要留一帧让菜单卸载；鸿蒙上 rootNav 的
+            // context 是提前捕获的，多等这 16ms 只会让删除确认弹窗慢一拍。
+            await Future<void>.delayed(const Duration(milliseconds: 16));
+          }
           // iOS 会同步关闭弹层，菜单项上下文可能在当前帧前被销毁；
           // 根导航上下文仍然有效，应由它承载删除确认弹窗。
           if (!dialogContext.mounted) {

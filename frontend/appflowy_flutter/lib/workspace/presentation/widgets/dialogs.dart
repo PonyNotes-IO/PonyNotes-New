@@ -134,16 +134,22 @@ class _NavigatorTextFieldDialogState extends State<NavigatorTextFieldDialog> {
     // 延迟初始化以确保键盘状态正确
     // 这可以修复键盘事件冲突导致无法输入的问题
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // 强制重新聚焦文本输入框以确保键盘状态正确
-      if (mounted) {
-        // 短暂失去焦点再重新聚焦，这样可以重置键盘状态
-        FocusScope.of(context).unfocus();
-        Future.delayed(const Duration(milliseconds: 10), () {
-          if (mounted) {
-            FocusScope.of(context).requestFocus();
-          }
-        });
+      if (!mounted) return;
+      if (PlatformInfo.isOhos) {
+        // 鸿蒙上 unfocus + 10ms 再 refocus 会触发一次额外的键盘收起/拉起，
+        // 叠加 ohos route 打点后用户会看到弹窗“先卡一下再弹”。这里直接聚焦，
+        // 和其它移动端保持一致，同时避免键盘动画抢走首帧。
+        FocusScope.of(context).requestFocus();
+        return;
       }
+      // 强制重新聚焦文本输入框以确保键盘状态正确
+      // 短暂失去焦点再重新聚焦，这样可以重置键盘状态
+      FocusScope.of(context).unfocus();
+      Future.delayed(const Duration(milliseconds: 10), () {
+        if (mounted) {
+          FocusScope.of(context).requestFocus();
+        }
+      });
     });
   }
 

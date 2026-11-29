@@ -268,6 +268,12 @@ class _HomePageState extends State<_HomePage> with WidgetsBindingObserver {
         BlocListener<UserWorkspaceBloc, UserWorkspaceState>(
           listenWhen: didMobileWorkspaceActionResultChange,
           listener: (context, state) {
+            if (PlatformInfo.isOhos) {
+              // 鸿蒙上 150ms debounce 会被用户感知为“点完没反应”，
+              // 该结果弹窗本身由 bloc 单次事件驱动，无需再去抖。
+              _showResultDialog(context, state);
+              return;
+            }
             Debounce.debounce(
               'workspace_action_result',
               const Duration(milliseconds: 150),
