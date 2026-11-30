@@ -1514,6 +1514,8 @@ class AgentController extends ChangeNotifier {
                 .any((value) => value['id'] == call['id']);
       },
       approve: (spec, args) async {
+        // Creation shows its own approval with the validated next run.
+        if (spec.name == McpTools.createAutomationTool) return true;
         if (args['page_id'] is String &&
             !permissions.disabledTools.contains('get_page')) {
           final snapshot = await tools.executeTool(

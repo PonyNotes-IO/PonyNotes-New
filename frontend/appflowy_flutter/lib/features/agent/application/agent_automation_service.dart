@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'agent_automation.dart';
@@ -15,6 +17,18 @@ class AgentAutomationService {
     Future<AgentCloudAccount> Function()? account,
   })  : _client = client,
         _account = account ?? AgentCloudAccount.current;
+
+  static final createdInWorkspace = ValueNotifier<String?>(null);
+
+  static Map<String, dynamic> modelBody(AiProviderConfig config) => {
+        'model_name': config.modelName,
+        'is_internal': config.isInternal,
+        'base_url': config.baseUrl,
+        'api_key': config.apiKey,
+        'supports_reasoning': config.supportsReasoning,
+        if (config.customModelId.isNotEmpty)
+          'custom_model_id': config.customModelId,
+      };
 
   final http.Client? _client;
   final Future<AgentCloudAccount> Function() _account;
@@ -39,7 +53,15 @@ class AgentAutomationService {
     Map<String, dynamic> body,
   ) async {
     final data = await _send('POST', workspace, '', body);
-    return AgentAutomation.fromJson(Map.from(data['automation'] as Map));
+    final automation =
+        AgentAutomation.fromJson(Map.from(data['automation'] as Map));
+    notifyCreated(workspace);
+    return automation;
+  }
+
+  static void notifyCreated(String workspace) {
+    createdInWorkspace.value = workspace;
+    createdInWorkspace.value = null;
   }
 
   Future<AgentAutomation> update(

@@ -388,10 +388,10 @@ void main() {
   });
 
   testWidgets(
-      'configure opens full desktop settings on the model page at design size',
+      'configure opens desktop settings at automation size with uniform scaling',
       (tester) async {
-    tester.view.physicalSize = const Size(1440, 1000);
-    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1991, 1041);
+    tester.view.devicePixelRatio = 1.5;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final profile = UserProfilePB()
@@ -443,15 +443,46 @@ void main() {
     );
     expect(find.text('模型管理'), findsWidgets);
     expect(find.text('内部 AI 对话'), findsNothing);
-    expect(tester.getSize(find.byType(Scaffold)), const Size(1261, 800));
-    tester.view.physicalSize = const Size(1000, 700);
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(tester.getSize(find.byType(Scaffold)), const Size(920, 676));
-    expect(tester.takeException(), isNull);
+    final menuLabel = tester.element(find.text('通用设置'));
+    final settings = tester.element(find.byType(SettingsDialog));
+    expect(
+      MediaQuery.textScalerOf(menuLabel).scale(14),
+      closeTo(MediaQuery.textScalerOf(settings).scale(14) * 1.10, 0.01),
+    );
 
-    expect(find.byType(AiProviderSettingsView), findsNothing);
-    await tester.pumpWidget(const SizedBox());
+    final content = find.byType(Scaffold);
+    final bounds = tester.getRect(content);
+    final layoutSize = tester.getSize(content);
+    expect(bounds.width, closeTo(1080, 0.01));
+    expect(bounds.height, closeTo(662, 0.01));
+    expect(bounds.center.dx, closeTo(1991 / 3, 0.01));
+    expect(bounds.center.dy, closeTo(347, 0.01));
+    expect(layoutSize.width, closeTo(1261, 0.01));
+    expect(
+      bounds.width / layoutSize.width,
+      closeTo(bounds.height / layoutSize.height, 0.0001),
+    );
+
+    tester.view.physicalSize = const Size(1200, 900);
+    await tester.pump(const Duration(milliseconds: 200));
+    final compactBounds = tester.getRect(content);
+    expect(compactBounds.width, closeTo(776, 0.01));
+    expect(compactBounds.height, closeTo(568, 0.01));
+
+    // Tap the painted menu item inside the scaled layout.
+    final workspaceMenu = find.text('通用设置');
+    await tester.tap(workspaceMenu);
     await tester.pump();
+    expect(
+      tester.element(workspaceMenu).read<SettingsDialogBloc>().state.page,
+      SettingsPage.workspace,
+    );
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(SettingsDialog), findsNothing);
+    expect(find.byType(AiProviderSettingsView), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('thinking choices support keyboard selection and Escape',

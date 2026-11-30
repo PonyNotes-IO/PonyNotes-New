@@ -30,7 +30,7 @@ class AgentPermissions {
         .map((tool) => tool.name)
         .toSet();
     final extended = catalog.difference(McpPermissions.legacyTools);
-    disabledTools.addAll(extended);
+    disabledTools.addAll(extended.difference({McpTools.createAutomationTool}));
     if (raw != null) {
       final enabled = (jsonDecode(raw)['enabledExtendedTools'] as List? ?? [])
           .cast<String>();

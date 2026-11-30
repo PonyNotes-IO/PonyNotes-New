@@ -45,8 +45,8 @@ class AgentConversations extends ChangeNotifier {
     openRequests.value++;
   }
 
-  static final requestedPrompt =
-      ValueNotifier<(String, List<PlatformFile>)?>(null);
+  static final requestedPrompt = ValueNotifier<
+      ({String text, List<PlatformFile> files, bool automation})?>(null);
   final AgentService service;
   final Future<String?> Function() workspace;
   final entries = <AgentConversation>[];

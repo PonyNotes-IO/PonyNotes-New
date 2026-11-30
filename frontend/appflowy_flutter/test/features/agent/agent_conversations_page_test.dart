@@ -81,6 +81,7 @@ void main() {
         userId: 'one',
       );
       var created = 0;
+      final registeredTools = <String>{};
       Completer<void>? refresh;
       final rows = <Map<String, dynamic>>[
         {'id': 'history', 'title': '最新的笔记是什么'},
@@ -94,6 +95,10 @@ void main() {
             startsWith('/api/ai/agent/conversations/workspace'),
           );
           if (request.url.path.endsWith('/tools')) {
+            if (request.method == 'POST') {
+              final payload = jsonDecode(request.body) as Map;
+              registeredTools.addAll((payload['tools'] as List).map((tool) => tool['name'] as String));
+            }
             return http.Response(
               request.method == 'GET' ? '{"calls":[]}' : '',
               request.method == 'GET' ? 200 : 204,
@@ -386,13 +391,25 @@ void main() {
       refresh = Completer<void>();
       await tester.tap(find.byTooltip('刷新会话'));
       await tester.pump();
-      AgentConversations.requestedPrompt.value = ('整理摘要', []);
+      final automation = variant.name == 'desktop';
+      AgentConversations.requestedPrompt.value = (
+        text: '整理摘要',
+        files: [],
+        automation: automation,
+      );
       expect(AgentConversations.requestedPrompt.value, isNotNull);
       refresh.complete();
       await tester.pumpAndSettle();
       expect(AgentConversations.requestedPrompt.value, isNull);
       expect(created, 2);
       expect(store.entries.first.title, '整理摘要');
+      if (automation) {
+        expect(
+          tester.widget<AgentWorkspace>(find.byType(AgentWorkspace)).controller.mode,
+          'smart-reasoning',
+        );
+        expect(registeredTools, contains('create_agent_automation'));
+      }
       expect(tester.takeException(), isNull);
       if (variant.size.width < 820) {
         await tester.tap(find.byTooltip('AI 历史会话'));

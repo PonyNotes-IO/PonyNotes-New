@@ -29,9 +29,11 @@ class AgentAutomation {
   });
 
   factory AgentAutomation.fromJson(Map value) {
-    final trigger = value['trigger'] is Map ? value['trigger'] as Map : const {};
+    final trigger =
+        value['trigger'] is Map ? value['trigger'] as Map : const {};
     final limits = value['limits'] is Map ? value['limits'] as Map : const {};
-    final runtime = value['runtime'] is Map ? value['runtime'] as Map : const {};
+    final runtime =
+        value['runtime'] is Map ? value['runtime'] as Map : const {};
     return AgentAutomation(
       id: value['id'] as String,
       name: (value['name'] as String?) ?? '',
@@ -47,7 +49,8 @@ class AgentAutomation {
       carryLastResult: value['carry_last_result'] == true,
       misfirePolicy: (value['misfire_policy'] as String?) ?? 'skip',
       overlapPolicy: (value['overlap_policy'] as String?) ?? 'skip',
-      approvalTimeoutMinutes: (value['approval_timeout_minutes'] as num?)?.toInt(),
+      approvalTimeoutMinutes:
+          (value['approval_timeout_minutes'] as num?)?.toInt(),
       maxDurationMinutes: (limits['max_duration_minutes'] as num?)?.toInt() ??
           (runtime['max_duration_minutes'] as num?)?.toInt(),
       notifyOnSuccess: value['notify_on_success'] != false,
@@ -55,7 +58,8 @@ class AgentAutomation {
       lastRunAt: value['last_run_at'] as String?,
       lastRunStatus: value['last_run_status'] as String?,
       activeRunStatus: value['active_run_status'] as String?,
-      consecutiveFailures: (value['consecutive_failures'] as num?)?.toInt() ?? 0,
+      consecutiveFailures:
+          (value['consecutive_failures'] as num?)?.toInt() ?? 0,
       pausedReason: value['paused_reason'] as String?,
     );
   }
@@ -93,7 +97,8 @@ class AgentAutomation {
 
   /// Cloud requires the whole editable record on every save; model credentials
   /// stay server-side and are omitted unless the editor supplies new ones.
-  Map<String, dynamic> toSaveBody({bool? enabledOverride}) => {        'name': name,
+  Map<String, dynamic> toSaveBody({bool? enabledOverride}) => {
+        'name': name,
         'description': description,
         'instruction': instruction,
         'trigger': trigger,
@@ -114,6 +119,31 @@ class AgentAutomation {
       return triggerAt.isEmpty ? '仅一次' : '一次 · ${_local(triggerAt)}';
     }
     return triggerExpr.isEmpty ? '未设置' : triggerExpr;
+  }
+
+  String get scheduleSummary {
+    if (triggerType != 'cron') return scheduleLabel;
+    final fields = triggerExpr.trim().split(RegExp(r'\s+'));
+    if (fields.length != 5 || fields[2] != '*' || fields[3] != '*') {
+      return scheduleLabel;
+    }
+    final minute = int.tryParse(fields[0]);
+    final hour = int.tryParse(fields[1]);
+    if (minute == null ||
+        minute < 0 ||
+        minute > 59 ||
+        hour == null ||
+        hour < 0 ||
+        hour > 23) {
+      return scheduleLabel;
+    }
+    final frequency = switch (fields[4]) {
+      '*' => '每天',
+      '1-5' => '工作日',
+      _ => null,
+    };
+    if (frequency == null) return scheduleLabel;
+    return '$frequency ${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
   }
 
   String get nextRunLabel =>

@@ -10,7 +10,11 @@ void main() {
       'enabled': true,
       'instruction': '总结昨天的笔记',
       'model_id': 'm1',
-      'trigger': {'type': 'cron', 'expr': '0 9 * * *', 'timezone': 'Asia/Shanghai'},
+      'trigger': {
+        'type': 'cron',
+        'expr': '0 9 * * *',
+        'timezone': 'Asia/Shanghai'
+      },
       'session_mode': 'persistent',
       'misfire_policy': 'run_once',
       'overlap_policy': 'queue',
@@ -58,6 +62,19 @@ void main() {
       'timezone': 'UTC',
     });
     expect(body.containsKey('model'), false);
+  });
+
+  test('summarizes common schedules without changing custom cron expressions',
+      () {
+    String label(String expr) => AgentAutomation(
+          id: 'a1',
+          name: '项目摘要',
+          triggerExpr: expr,
+        ).scheduleSummary;
+    expect(label('0 8 * * *'), '每天 08:00');
+    expect(label('15 17 * * 1-5'), '工作日 17:15');
+    expect(label('0 9 * * 5'), '0 9 * * 5');
+    expect(label('0 0 9 * * *'), '0 0 9 * * *');
   });
 
   test('labels run statuses and keeps cancellable ones', () {

@@ -67,6 +67,7 @@ import 'package:appflowy/plugins/util.dart';
 import 'package:protobuf/protobuf.dart'
     show GeneratedMessage, FieldInfo, MapFieldInfo, PbFieldType;
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
+import 'package:appflowy/features/agent/application/agent_automation_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:appflowy/features/version_history/version_history_service.dart';
 import 'package:appflowy/features/version_history/version_history_diff.dart';
@@ -193,6 +194,8 @@ class McpToolSpec {
 
 /// MCP 工具注册与处理。所有工具复用客户端现有业务服务，只读工具不修改内容。
 class McpTools {
+  static const createAutomationTool = 'create_agent_automation';
+
   McpTools({
     required this.endpoint,
     required this.version,

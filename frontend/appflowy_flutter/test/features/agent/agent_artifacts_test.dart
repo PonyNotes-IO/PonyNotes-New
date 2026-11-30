@@ -112,8 +112,25 @@ void main() {
     );
     expect((await restarted.list('cloud|one|workspace')).length, 1);
     expect(await restarted.list('no-such-account'), isEmpty);
-    await entries.single.file.delete();
+    await expectLater(
+      restarted.delete('cloud|one|other-workspace', entries.single),
+      throwsStateError,
+    );
+    expect(await entries.single.file.exists(), isTrue);
+    await restarted.delete('cloud|one|workspace', entries.single);
+    expect(await entries.single.file.exists(), isFalse);
+    expect(
+      await File(
+        p.join(
+          folder.path,
+          '${p.basenameWithoutExtension(entries.single.file.path)}.artifact.json',
+        ),
+      ).exists(),
+      isFalse,
+    );
     expect(await restarted.list('cloud|one|workspace'), isEmpty);
+    expect(await restarted.list('cloud|two|workspace'), hasLength(1));
+    expect(await restarted.list('cloud|one|other-workspace'), hasLength(1));
   });
 
   const account = AgentCloudAccount(

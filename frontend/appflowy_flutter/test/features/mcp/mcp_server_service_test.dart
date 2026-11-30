@@ -393,7 +393,7 @@ void main() {
     final tools = McpTools(endpoint: 'test', version: '1.0.0');
     final specs = tools.toolSpecs;
 
-    expect(specs.length, 95);
+    expect(specs.length, 96);
     expect(
       specs.map((spec) => spec.name).toSet().length,
       specs.length,

@@ -100,6 +100,30 @@ extension _McpCloudProductTools on McpTools {
           readOnly: true,
         ),
         _actionTool(
+          McpTools.createAutomationTool,
+          '按用户明确要求为当前工作区创建定时任务，创建前由用户批准。'
+          '先向用户确认缺失的任务内容、时间和时区；不要猜测。'
+          '任务必须能无人值守运行。创建成功后回报名称和下次运行时间，不要重复调用。',
+          {
+            'name': const JsonString(minLength: 1, maxLength: 100),
+            'instruction': const JsonString(minLength: 1, maxLength: 20000),
+            'trigger': const JsonObject(
+              properties: {
+                'type': JsonString(enumValues: ['cron', 'once']),
+                'timezone': JsonString(description: 'IANA 时区，如 Asia/Shanghai'),
+                'expr':
+                    JsonString(description: 'cron 必填，如每周五 17:00 为 0 17 * * 5'),
+                'at': JsonString(description: 'once 必填，带时区偏移的未来 RFC3339 时间'),
+              },
+              required: ['type', 'timezone'],
+              additionalProperties: false,
+            ),
+          },
+          [],
+          _createScheduledAutomation,
+          required: const ['workspace_id', 'name', 'instruction', 'trigger'],
+        ),
+        _actionTool(
           'agent_automations',
           '读取、创建、编辑、暂停/恢复/立即运行自动化，查看或取消运行。',
           {
@@ -312,6 +336,62 @@ extension _McpCloudProductTools on McpTools {
     });
   }
 
+  Future<CallToolResult> _createScheduledAutomation(
+      Map<String, dynamic> args) async {
+    final workspace = _requiredString(args, 'workspace_id');
+    final check = await _validateWorkspace(workspace);
+    if (check != null) return check;
+    final name = _requiredString(args, 'name').trim();
+    final instruction = _requiredString(args, 'instruction').trim();
+    final trigger = _object(args, 'trigger');
+    _requiredString(trigger, 'timezone');
+    if (trigger['type'] == 'cron') {
+      _requiredString(trigger, 'expr');
+    } else {
+      final at = _requiredString(trigger, 'at');
+      final parsed = DateTime.tryParse(at);
+      if (parsed == null || !parsed.isUtc || !parsed.isAfter(DateTime.now())) {
+        throw const FormatException('请选择带时区偏移的未来运行时间');
+      }
+    }
+    final account = await cloudAccount();
+    final service = AgentAutomationService(account: () async => account);
+    final nextRuns = await service.validateTrigger(workspace, trigger);
+    if (nextRuns.isEmpty) throw StateError('没有可用的运行时间');
+    if (!await _confirm(McpTools.createAutomationTool,
+        {...args, 'next_run_at': nextRuns.first})) {
+      return _error('permission_denied', '未批准创建自动化。');
+    }
+    final model = await AgentInternalService(account: () async => account)
+        .preferred(workspaceId: workspace);
+    final current = await cloudAccount();
+    final currentWorkspace = await _validateWorkspace(workspace);
+    if (currentWorkspace != null) return currentWorkspace;
+    if (!_executionIsActive() ||
+        current.userId != account.userId ||
+        current.baseUrl != account.baseUrl) {
+      return _error('permission_denied', '账号或任务授权已失效。');
+    }
+    final created = await service.create(workspace, {
+      'name': name,
+      'instruction': instruction,
+      'trigger': trigger,
+      'session_mode': 'per_run',
+      'misfire_policy': 'skip',
+      'overlap_policy': 'skip',
+      'notify_on_success': true,
+      'enabled': true,
+      'model': AgentAutomationService.modelBody(model),
+    });
+    return _ok({
+      'automation_id': created.id,
+      'name': created.name,
+      'enabled': created.enabled,
+      'next_run_at': created.nextRunAt,
+      'timezone': created.timezone,
+    });
+  }
+
   Future<CallToolResult> _agentAutomations(Map<String, dynamic> args) async {
     final workspace = _requiredString(args, 'workspace_id'),
         action = _requiredString(args, 'action');
@@ -342,9 +422,10 @@ extension _McpCloudProductTools on McpTools {
       if (!await _confirm('agent_automations', args)) {
         return _error('permission_denied', '未批准创建自动化。');
       }
-      return _ok(
-        await _cloudRequest('POST', base, body: _object(args, 'config')),
-      );
+      final created =
+          await _cloudRequest('POST', base, body: _object(args, 'config'));
+      AgentAutomationService.notifyCreated(workspace);
+      return _ok(created);
     }
     final id = Uri.encodeComponent(_requiredString(args, 'automation_id'));
     if (action == 'get_agent_automation') {

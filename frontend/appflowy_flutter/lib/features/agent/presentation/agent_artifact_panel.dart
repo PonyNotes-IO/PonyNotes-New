@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:appflowy/core/helpers/url_launcher.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:pdfrx/pdfrx.dart';
 import 'package:markdown_widget/markdown_widget.dart';
@@ -16,22 +17,17 @@ class AgentArtifactPanel extends StatefulWidget {
     this.onClose,
     this.onRefresh,
     this.initialKey,
-    this.library = false,
-    this.onSource,
   });
   final List<AgentArtifact> artifacts;
   final VoidCallback? onClose;
   final VoidCallback? onRefresh;
   final String? initialKey;
-  final bool library;
-  final Future<void> Function(AgentArtifact)? onSource;
   @override
   State<AgentArtifactPanel> createState() => _AgentArtifactPanelState();
 }
 
 class _AgentArtifactPanelState extends State<AgentArtifactPanel> {
   String? selectedKey;
-  String search = '';
   @override
   void initState() {
     super.initState();
@@ -48,11 +44,7 @@ class _AgentArtifactPanelState extends State<AgentArtifactPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final entries = widget.artifacts
-        .where(
-          (a) => '${a.name} ${a.documentName}'.toLowerCase().contains(search),
-        )
-        .toList();
+    final entries = widget.artifacts;
     final selected = entries.where((a) => a.key == selectedKey).firstOrNull ??
         entries.firstOrNull;
     return Material(
@@ -67,7 +59,7 @@ class _AgentArtifactPanelState extends State<AgentArtifactPanel> {
               children: [
                 Expanded(
                   child: Text(
-                    '${widget.library ? '全部产物' : '会话产物'} · ${widget.artifacts.length}',
+                    '会话产物 · ${widget.artifacts.length}',
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
@@ -82,30 +74,13 @@ class _AgentArtifactPanelState extends State<AgentArtifactPanel> {
                   ),
                 if (widget.onClose != null)
                   IconButton(
-                    tooltip: widget.library ? '返回问 AI' : '关闭产物侧边栏',
+                    tooltip: '关闭产物侧边栏',
                     onPressed: widget.onClose,
-                    icon: Icon(
-                      widget.library ? Icons.arrow_back : Icons.close,
-                      size: 20,
-                    ),
+                    icon: const Icon(Icons.close, size: 20),
                   ),
               ],
             ),
           ),
-          if (widget.library)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: TextField(
-                decoration: const InputDecoration(
-                  hintText: '搜索文件或对话',
-                  prefixIcon: Icon(Icons.search),
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
-                onChanged: (value) =>
-                    setState(() => search = value.trim().toLowerCase()),
-              ),
-            ),
           const Divider(height: 1),
           Expanded(
             child: entries.isEmpty
@@ -117,15 +92,13 @@ class _AgentArtifactPanelState extends State<AgentArtifactPanel> {
                         children: [
                           const Icon(Icons.folder_open_outlined, size: 32),
                           const SizedBox(height: 12),
-                          Text(
-                            search.isNotEmpty ? '没有匹配的产物' : '还没有文件产物',
-                            style: const TextStyle(fontSize: 16),
+                          const Text(
+                            '还没有文件产物',
+                            style: TextStyle(fontSize: 16),
                           ),
                           const SizedBox(height: 8),
-                          Text(
-                            search.isNotEmpty
-                                ? '试试其他文件名或对话名称'
-                                : 'AI 生成的文件保存后会出现在这里',
+                          const Text(
+                            'AI 生成的文件保存后会出现在这里',
                             textAlign: TextAlign.center,
                           ),
                         ],
@@ -134,8 +107,6 @@ class _AgentArtifactPanelState extends State<AgentArtifactPanel> {
                   )
                 : LayoutBuilder(
                     builder: (context, constraints) {
-                      final horizontal =
-                          widget.library && constraints.maxWidth >= 760;
                       final list = ListView.builder(
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         itemCount: entries.length,
@@ -158,7 +129,7 @@ class _AgentArtifactPanelState extends State<AgentArtifactPanel> {
                               ),
                             ),
                             subtitle: Text(
-                              '${artifactSize(item.size)} · ${widget.library && item.documentName.isNotEmpty ? item.documentName : '本地已保存'}',
+                              '${artifactSize(item.size)} · 本地已保存',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -169,17 +140,7 @@ class _AgentArtifactPanelState extends State<AgentArtifactPanel> {
                       final preview = AgentArtifactPreview(
                         key: ValueKey(selected!.key),
                         artifact: selected,
-                        onSource: widget.onSource,
                       );
-                      if (horizontal) {
-                        return Row(
-                          children: [
-                            SizedBox(width: 280, child: list),
-                            const VerticalDivider(width: 1),
-                            Expanded(child: preview),
-                          ],
-                        );
-                      }
                       return Column(
                         children: [
                           SizedBox(
@@ -214,8 +175,15 @@ class AgentArtifactPreview extends StatefulWidget {
 }
 
 class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
+  String get _extension => p.extension(widget.artifact.name).toLowerCase();
+  bool get _rich =>
+      artifactOfficeExtensions.contains(_extension) ||
+      artifactHtmlExtensions.contains(_extension);
+
   late Future<bool> exists = widget.artifact.file.exists();
-  late Future<String> text = readArtifactText(widget.artifact.file);
+  late Future<String> text = _rich
+      ? readArtifactRich(widget.artifact.file, _extension)
+      : readArtifactText(widget.artifact.file);
   String? error;
   bool saving = false;
 
@@ -233,20 +201,7 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
       error = null;
     });
     try {
-      final file = widget.artifact.file;
-      final path = await FilePicker.platform.saveFile(
-        dialogTitle: '另存为',
-        fileName: p.basename(widget.artifact.name),
-        bytes: Platform.isAndroid || Platform.isIOS
-            ? await file.readAsBytes()
-            : null,
-      );
-      if (path != null &&
-          !Platform.isAndroid &&
-          !Platform.isIOS &&
-          p.normalize(path) != p.normalize(file.path)) {
-        await file.copy(path);
-      }
+      await saveAgentArtifactAs(widget.artifact);
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -255,7 +210,15 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
   @override
   Widget build(BuildContext context) {
     final artifact = widget.artifact;
-    final extension = p.extension(artifact.name).toLowerCase();
+    final extension = _extension;
+    final previewLabel = switch (extension) {
+      '.docx' => 'Word · 正文与表格',
+      '.xlsx' => 'Excel · 工作表',
+      '.pptx' => 'PowerPoint · 逐页文字',
+      '.doc' || '.xls' || '.ppt' => '旧版 Office 文件',
+      _ when artifactHtmlExtensions.contains(extension) => 'HTML · 离线预览',
+      _ => '本地文件',
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -271,7 +234,7 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Text(
-            '${artifactSize(artifact.size)} · ${artifactOfficeExtensions.contains(extension) ? '文字预览' : '本地文件'}',
+            '${artifactSize(artifact.size)} · $previewLabel',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ),
@@ -339,10 +302,20 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
                 );
               }
               if (extension == '.pdf') {
-                return PdfViewer.file(artifact.file.path);
+                return PdfViewer.file(
+                  artifact.file.path,
+                  params: PdfViewerParams(
+                    errorBannerBuilder: (_, __, ___, ____) =>
+                        _notice('PDF 无法预览，请打开原文件'),
+                  ),
+                );
               }
-              if (artifactTextExtensions.contains(extension) ||
-                  artifactOfficeExtensions.contains(extension)) {
+              if ({'.doc', '.xls', '.ppt'}.contains(extension)) {
+                return _notice(
+                  '请用 Office 或 WPS 打开旧版文件，另存为 DOCX、XLSX 或 PPTX 后可在这里预览。',
+                );
+              }
+              if (_rich || artifactTextExtensions.contains(extension)) {
                 return FutureBuilder<String>(
                   future: text,
                   builder: (context, data) {
@@ -351,12 +324,27 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
                         child: CircularProgressIndicator(),
                       );
                     }
-                    if (data.hasError) return _notice('无法读取预览，请使用外部应用打开');
+                    if (data.hasError) {
+                      final failure = data.error;
+                      return _notice(
+                        failure is FormatException
+                            ? failure.message
+                            : '无法读取预览，请打开原文件',
+                      );
+                    }
+                    if (_rich) {
+                      return data.data!.isEmpty
+                          ? _notice('文件没有可预览的静态内容，请打开原文件')
+                          : _ArtifactRichPreview(html: data.data!);
+                    }
                     if (extension == '.md' || extension == '.markdown') {
                       return MarkdownWidget(
                         data: data.data!,
                         padding: const EdgeInsets.all(20),
-                        config: MarkdownConfig(
+                        config: (Theme.of(context).brightness == Brightness.dark
+                                ? MarkdownConfig.darkConfig
+                                : MarkdownConfig.defaultConfig)
+                            .copy(
                           configs: [
                             PConfig(
                               textStyle: TextStyle(
@@ -416,9 +404,89 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
       );
 }
 
+class _ArtifactRichPreview extends StatelessWidget {
+  const _ArtifactRichPreview({required this.html});
+  final String html;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    String css(Color color) =>
+        '#${(color.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0')}';
+    return SelectionArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        child: HtmlWidget(
+          html,
+          textStyle:
+              TextStyle(color: scheme.onSurface, fontSize: 14, height: 1.5),
+          factoryBuilder: _OfflineArtifactFactory.new,
+          onTapUrl: (_) => true,
+          customStylesBuilder: (element) => switch (element.localName) {
+            'section' => {
+                'padding': '12px',
+                'margin': '0 0 12px',
+                'border': '1px solid ${css(scheme.outlineVariant)}',
+                'border-radius': '8px',
+              },
+            'table' => {'border-spacing': '0'},
+            'p' when element.parent?.localName == 'td' => {'margin': '0'},
+            'td' || 'th' => {
+                'border': '1px solid ${css(scheme.outlineVariant)}',
+                'padding': '6px 10px',
+                if (element.localName == 'th')
+                  'background-color': css(scheme.surfaceContainerHighest),
+              },
+            _ => null,
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _OfflineArtifactFactory extends WidgetFactory {
+  @override
+  ImageProvider? imageProviderFromAsset(String url) => null;
+
+  @override
+  ImageProvider? imageProviderFromFileUri(String url) => null;
+
+  @override
+  ImageProvider? imageProviderFromNetwork(String url) => null;
+
+  @override
+  ImageProvider? imageProviderFromDataUri(String dataUri) =>
+      isEmbeddedArtifactImage(dataUri)
+          ? super.imageProviderFromDataUri(dataUri)
+          : null;
+}
+
+Future<void> saveAgentArtifactAs(
+  AgentArtifact artifact, {
+  bool Function()? canSave,
+}) async {
+  final file = artifact.file;
+  final mobile = Platform.isAndroid || Platform.isIOS;
+  final bytes = mobile ? await file.readAsBytes() : null;
+  if (canSave?.call() == false) return;
+  final path = await FilePicker.platform.saveFile(
+    dialogTitle: '另存为',
+    fileName: p.basename(artifact.name),
+    bytes: bytes,
+  );
+  if (path != null &&
+      !mobile &&
+      !p.equals(path, file.path) &&
+      (canSave?.call() ?? true)) {
+    await file.copy(path);
+  }
+}
+
 IconData artifactIcon(String name) => switch (p.extension(name).toLowerCase()) {
       '.png' || '.jpg' || '.jpeg' || '.webp' || '.gif' => Icons.image_outlined,
       '.pdf' => Icons.picture_as_pdf_outlined,
+      '.html' || '.htm' || '.xhtml' => Icons.integration_instructions_outlined,
       '.xlsx' || '.csv' || '.tsv' => Icons.table_chart_outlined,
       '.pptx' => Icons.slideshow_outlined,
       '.md' || '.txt' || '.docx' => Icons.description_outlined,

@@ -86,13 +86,13 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   void _prompt() {
     final request = AgentConversations.requestedPrompt.value;
     if (request == null || revoked || sessions.loading) return;
-    input.text = request.$1;
+    input.text = request.text;
     selectedReferences.clear();
     files
       ..clear()
-      ..addAll(request.$2);
+      ..addAll(request.files);
     AgentConversations.requestedPrompt.value = null;
-    unawaited(_create(send: true));
+    unawaited(_create(send: true, forAutomation: request.automation));
   }
 
   void _requested() {
@@ -141,6 +141,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     List<PlatformFile> attachments = const [],
     List<AgentReference> references = const [],
     bool? smartMode,
+    bool useSelectedAgent = true,
   }) {
     if (active?.chatId == row.id) return;
     active?.removeListener(_activity);
@@ -157,7 +158,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
         );
     if (model != null) active!.providerConfig = model;
     if (smartMode != null) active!.configureMode(smartMode);
-    if (smartMode != null && selectedAgent != null) {
+    if (useSelectedAgent && smartMode != null && selectedAgent != null) {
       active!.configureAgent(selectedAgent!);
     }
     active!.addListener(_activity);
@@ -172,6 +173,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
 
   Future<void> _create({
     bool send = false,
+    bool forAutomation = false,
     AgentConversationVisibility visibility =
         AgentConversationVisibility.private,
   }) async {
@@ -184,7 +186,8 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       message: message,
       attachments: send ? files.toList() : [],
       references: send ? selectedReferences.toList() : [],
-      smartMode: smart,
+      smartMode: forAutomation || smart,
+      useSelectedAgent: !forAutomation,
     );
     if (send) {
       input.clear();

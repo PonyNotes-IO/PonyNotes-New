@@ -449,6 +449,77 @@ void main() {
     expect(payload['error']['code'], 'invalid_params', reason: '$payload');
   });
 
+  test('automation MCP validates the schedule and writes only after approval', () async {
+    final overrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = overrides);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final account = AgentCloudAccount(
+      baseUrl: 'http://127.0.0.1:${server.port}',
+      accessToken: 'token',
+      userId: '1',
+    );
+    SharedPreferences.setMockInitialValues({account.selectionKey: 'test-model'});
+    final requests = <String>[];
+    final base = '/api/ai/agent/automations/$workspace';
+    Map? saved;
+    server.listen((request) async {
+      requests.add(request.uri.path);
+      request.response.headers.contentType = ContentType.json;
+      switch (request.uri.path) {
+        case '/api/ai/agent/models':
+          request.response.write(jsonEncode({'data': [{'id': 'test-model'}]}));
+        case final route when route == '$base/validate-trigger':
+          await request.drain<void>();
+          request.response.write(jsonEncode({'next_runs': ['2030-12-02T01:00:00Z']}));
+        case final route when route == base:
+          saved = jsonDecode(await utf8.decoder.bind(request).join()) as Map;
+          request.response.write(jsonEncode({'automation': {
+            'id': 'created',
+            'next_run_at': '2030-12-02T01:00:00Z',
+            ...saved!,
+          }}));
+        default:
+          request.response.statusCode = 404;
+      }
+      await request.response.close();
+    });
+    var approve = false;
+    final cloudTools = McpTools(
+      endpoint: account.baseUrl,
+      version: 'test',
+      cloudAccount: () async => account,
+      confirmOperation: (tool, args) async {
+        expect(tool, McpTools.createAutomationTool);
+        expect(args['next_run_at'], '2030-12-02T01:00:00Z');
+        return approve;
+      },
+    );
+    final args = {
+      'workspace_id': workspace,
+      'name': '每周摘要',
+      'instruction': '汇总项目笔记',
+      'trigger': {'type': 'cron', 'expr': '0 17 * * 5', 'timezone': 'Asia/Shanghai'},
+    };
+    final tool = McpTools.createAutomationTool;
+    expect((await cloudTools.executeTool(tool, {...args, 'workspace_id': 'other'})).isError, true);
+    expect(requests, isEmpty);
+    expect((await cloudTools.executeTool(tool, args)).isError, true);
+    expect(requests, ['$base/validate-trigger']);
+    approve = true;
+    final result = await cloudTools.executeTool(tool, args);
+    expect(result.isError, false, reason: (result.content.single as TextContent).text);
+    expect(saved?['model'], containsPair('model_name', 'test-model'));
+    expect(saved?['instruction'], '汇总项目笔记');
+    expect(requests, [
+      '$base/validate-trigger',
+      '$base/validate-trigger',
+      '/api/ai/agent/models',
+      base,
+    ]);
+  });
+
   test('ZIP import rejects a target parent before contacting the cloud',
       () async {
     final page = await document('Not an import destination');
