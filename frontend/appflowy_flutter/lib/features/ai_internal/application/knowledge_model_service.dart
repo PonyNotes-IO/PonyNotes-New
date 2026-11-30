@@ -29,6 +29,9 @@ class KnowledgeModel {
       KnowledgeModelType.fromApi(data['type'] as String);
   Map<String, dynamic> get parameters =>
       Map<String, dynamic>.from(data['parameters'] as Map? ?? {});
+  bool get isAgentCustom => id.startsWith('custom:');
+  bool get sharedWithWorkspace => data['share_with_workspace'] == true;
+  String? get originWorkspaceId => data['workspace_id'] as String?;
   bool get builtin => data['is_builtin'] == true;
   bool get canEdit => data['can_edit'] as bool? ?? !builtin;
   String? get visibleCreatorName => data['show_creator'] == true
@@ -68,6 +71,7 @@ class KnowledgeModelService {
   final AgentInternalService customService;
   bool canManage = false;
   bool canManageChat = false;
+  bool canShareChat = false;
   List<KnowledgeModelProvider> catalog = [];
 
   static Future<KnowledgeModelService> current({String? workspaceId}) async {
@@ -87,8 +91,10 @@ class KnowledgeModelService {
 
   Future<List<KnowledgeModel>> list() async {
     final data = await knowledge.post('models', {'workspace_id': workspaceId});
-    final custom = await customService.customCatalog(workspaceId);
+    final custom =
+        await customService.customCatalog(workspaceId, personal: true);
     canManageChat = custom['can_manage'] == true;
+    canShareChat = custom['can_share'] == true;
     canManage = data['can_manage'] == true;
     catalog = [
       for (final p in data['providers'] as List? ?? [])

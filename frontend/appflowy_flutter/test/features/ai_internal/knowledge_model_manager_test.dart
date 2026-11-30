@@ -26,6 +26,8 @@ class ModelApiFixture {
   bool rejectSave = false;
   bool rejectDelete = false;
   bool canManage = true;
+  bool? canManageChat;
+  bool canShareChat = false;
   bool rejectModels = false;
   bool rejectInternal = false;
   String chatLabel = 'DeepSeek';
@@ -51,11 +53,13 @@ class ModelApiFixture {
           return http.Response(jsonEncode({'available': false}), 200);
         }
         if (request.method == 'GET') {
+          expect(request.url.queryParameters['personal'], 'true');
           return http.Response.bytes(
             utf8.encode(
               jsonEncode({
                 'models': customModels,
-                'can_manage': canManage,
+                'can_manage': canManageChat ?? canManage,
+                'can_share': canShareChat,
               }),
             ),
             rejectModels ? 503 : 200,
@@ -999,76 +1003,61 @@ void main() {
     expect(tester.takeException(), isNull);
   });
   testWidgets(
-      'workspace members see custom chat models without management actions',
+      'members manage personal chat models without workspace permissions',
       (tester) async {
     final fixture = ModelApiFixture()
       ..canManage = false
+      ..canManageChat = true
       ..customModels = [
-        {
-          'id': 'custom:owned',
-          'name': 'workspace-reasoner',
-          'type': 'KnowledgeQA',
-          'is_builtin': false,
-          'can_edit': false,
-          'creator_name': '小马',
-          'show_creator': true,
-          'status': 'active',
-          'parameters': {'provider': 'generic'},
-        },
         {
           'id': 'custom:mine',
           'name': 'my-reasoner',
           'type': 'KnowledgeQA',
-          'is_builtin': false,
-          'can_edit': false,
-          'creator_name': '当前用户',
-          'show_creator': false,
+          'can_edit': true,
           'parameters': {'provider': 'generic'},
         },
       ];
     addTearDown(fixture.service.close);
     await pumpModelManager(tester, fixture);
-    expect(find.text('workspace-reasoner'), findsOneWidget);
-    final card = find.byKey(const ValueKey('model-card-custom:owned'));
-    expect(
-      find.descendant(of: card, matching: find.text('创建人：小马')),
-      findsOneWidget,
-    );
-    expect(find.text('my-reasoner'), findsOneWidget);
-    expect(find.text('创建人：当前用户'), findsNothing);
-    final edit =
-        find.descendant(of: card, matching: find.byType(IconButton)).first;
-    expect(tester.widget<IconButton>(edit).onPressed, isNull);
-    expect(find.text('添加模型'), findsNothing);
-    final testButton =
-        find.descendant(of: card, matching: find.byTooltip('测试连通性'));
+    expect(find.text('仅自己使用'), findsOneWidget);
+    final testButton = find.byTooltip('测试连通性').last;
     await tester.ensureVisible(testButton);
     await tester.tap(testButton);
     await tester.pumpAndSettle();
     expect(fixture.requests.last.$1, 'shared_test');
-    expect(fixture.requests.last.$2, {'id': 'owned'});
-    expect(find.textContaining('连通性测试失败'), findsOneWidget);
+    expect(fixture.requests.last.$2, {'id': 'mine'});
+    await tester.tap(find.text('添加模型'));
+    await tester.pumpAndSettle();
+    expect(fixture.requests.last.$2['type'], 'KnowledgeQA');
+    expect(find.text('这个模型只供你在私有对话中使用。'), findsOneWidget);
+    expect(find.text('共享给此工作区的协作对话'), findsNothing);
   });
-  testWidgets('workspace managers see custom models without creator labels',
+
+  testWidgets('owners opt into sharing when saving a chat model',
       (tester) async {
-    final fixture = ModelApiFixture()
-      ..customModels = [
-        {
-          'id': 'custom:shared',
-          'name': 'workspace-reasoner',
-          'type': 'KnowledgeQA',
-          'is_builtin': false,
-          'can_edit': true,
-          'creator_name': '另一位管理者',
-          'show_creator': false,
-          'parameters': {'provider': 'generic'},
-        },
-      ];
+    final fixture = ModelApiFixture()..canShareChat = true;
     addTearDown(fixture.service.close);
     await pumpModelManager(tester, fixture);
-    expect(find.text('workspace-reasoner'), findsOneWidget);
-    expect(find.textContaining('创建人：'), findsNothing);
+    await tester.tap(find.text('添加模型'));
+    await tester.pumpAndSettle();
+    final share = find.widgetWithText(SwitchListTile, '共享给此工作区的协作对话');
+    expect(tester.widget<SwitchListTile>(share).value, isFalse);
+    await tester.tap(share);
+    await tester.pumpAndSettle();
+    for (final field in {
+      'model-url': 'https://model.example/v1',
+      'model-name': 'workspace-reasoner',
+      'model-key': 'workspace-key',
+    }.entries) {
+      final input = find.byKey(ValueKey(field.key));
+      await tester.ensureVisible(input);
+      await tester.enterText(input, field.value);
+    }
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(fixture.saved?['share_with_workspace'], isTrue);
   });
+
   testWidgets(
       'model settings use the workspace catalog without a local import step',
       (tester) async {

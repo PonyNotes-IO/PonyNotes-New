@@ -117,7 +117,8 @@ class _Controller extends AgentController {
           service: service,
           workspaceId: () async => 'workspace',
         ) {
-    providerConfig = const AiProviderConfig(modelName: 'test');
+    providerConfig =
+        const AiProviderConfig(modelName: 'test', isInternal: true);
   }
   final tools = _Tools();
   @override

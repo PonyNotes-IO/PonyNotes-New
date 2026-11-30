@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -49,7 +48,6 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   List<PlatformFile> initialFiles = [];
   final selectedReferences = <AgentReference>[];
   List<AgentReference> initialReferences = [];
-  AiProviderConfig? model;
   String thinking = AgentModelPreferences.defaultLevel;
   bool smart = true;
   String? uploadError;
@@ -156,7 +154,6 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
           service: sessions.service,
           workspaceId: () async => sessions.workspaceId,
         );
-    if (model != null) active!.providerConfig = model;
     if (smartMode != null) active!.configureMode(smartMode);
     if (useSelectedAgent && smartMode != null && selectedAgent != null) {
       active!.configureAgent(selectedAgent!);
@@ -434,7 +431,9 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                             if (workspace != await sessions.workspace()) {
                               throw StateError('工作区已切换，请重新选择智能体');
                             }
-                            return agents;
+                            return agents
+                                .where((agent) => agent.sourceTenantId == null)
+                                .toList();
                           },
                           onAgentSelected: (agent) => setState(() {
                             selectedAgent = agent;
@@ -459,13 +458,10 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                         ? const Text('共享方模型', style: TextStyle(fontSize: 12))
                         : AgentModelSettingsButton(
                             enabled: enabled,
-                            currentConfig: model,
+                            workspaceId: sessions.workspaceId,
                             currentThinking: thinking,
-                            onChanged: (config, level) async {
-                              setState(() {
-                                model = config;
-                                thinking = level;
-                              });
+                            onChanged: (_, level) async {
+                              setState(() => thinking = level);
                             },
                           ),
                     actions: [

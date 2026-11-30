@@ -127,6 +127,7 @@ class AgentController extends ChangeNotifier {
   }
   StreamSubscription<Map<String, dynamic>>? _subscription;
   String? _workspaceId;
+  String? get workspaceId => _workspaceId;
   String? _identity;
   String? activeMessageId;
   int _epoch = 0;
@@ -226,7 +227,10 @@ class AgentController extends ChangeNotifier {
       }
       if (selectedAgent?.sourceTenantId != null) return;
       final selected = providerConfig ??
-          await internalService.preferred(workspaceId: _workspaceId);
+          await internalService.preferred(
+            workspaceId: _workspaceId,
+            collaborative: collaborative,
+          );
       if (epoch != _epoch || !await _isCurrent()) return;
       providerConfig = selected;
       model = selected.modelName;
@@ -284,7 +288,12 @@ class AgentController extends ChangeNotifier {
       mode = data['mode'] as String;
     }
     if (!_modeSelected && data['selected_agent'] is Map) {
-      selectedAgent = AgentDefinition.fromJson(data['selected_agent'] as Map);
+      final restored = AgentDefinition.fromJson(data['selected_agent'] as Map);
+      selectedAgent = independent && restored.sourceTenantId != null
+          ? (restored.smart
+              ? AgentDefinition.smartReasoning
+              : AgentDefinition.quick)
+          : restored;
       mode = selectedAgent!.mode;
     }
     messages
@@ -431,8 +440,13 @@ class AgentController extends ChangeNotifier {
     final config = selectedAgent?.sourceTenantId != null
         ? const AiProviderConfig(modelName: 'shared-agent', isInternal: true)
         : providerConfig;
-    if (config == null) {
+    if (config == null || !config.isComplete) {
       error = '请先选择可用模型；已有文件仍可打开';
+      changed();
+      return false;
+    }
+    if (collaborative && !config.isInternal && config.customModelId.isEmpty) {
+      error = '协作对话仅可使用平台模型或工作区主人共享的模型';
       changed();
       return false;
     }
@@ -1084,6 +1098,9 @@ class AgentController extends ChangeNotifier {
   }
 
   void configureAgent(AgentDefinition agent) {
+    if (independent && agent.sourceTenantId != null) {
+      throw StateError('私有和协作对话不能使用自带模型的共享智能体');
+    }
     _modeSelected = true;
     selectedAgent = agent;
     mode = agent.mode;
@@ -1098,7 +1115,9 @@ class AgentController extends ChangeNotifier {
     if (workspace != await _workspace()) {
       throw StateError('工作区已切换，请重新选择智能体');
     }
-    return agents;
+    return independent
+        ? agents.where((agent) => agent.sourceTenantId == null).toList()
+        : agents;
   }
 
   Future<void> configureCloudSync(bool enabled) async {

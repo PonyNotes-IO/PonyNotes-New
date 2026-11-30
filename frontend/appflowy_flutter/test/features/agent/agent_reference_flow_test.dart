@@ -46,7 +46,7 @@ void main() {
       userId: 'one',
     );
     Map? sent;
-    var created = 0;
+    final conversations = <Map>[];
     final client = MockClient((request) async {
       if (request.url.path.endsWith('/references')) {
         return http.Response(
@@ -92,14 +92,14 @@ void main() {
       }
       if (request.url.path.endsWith('/workspace')) {
         if (request.method == 'POST') {
-          created++;
+          conversations.add(jsonDecode(request.body) as Map);
           return http.Response(
             request.body,
             200,
             headers: {'content-type': 'application/json; charset=utf-8'},
           );
         }
-        return http.Response('{"conversations":[]}', 200);
+        return http.Response(jsonEncode({'conversations': conversations}), 200);
       }
       return http.Response('{"messages":[],"sources":{}}', 200);
     });
@@ -200,7 +200,7 @@ void main() {
     await tester.tap(find.byType(TextField));
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(created, 1);
+    expect(conversations, hasLength(1));
     expect(find.byType(AgentWorkspace), findsOneWidget);
     expect(
       tester.getSize(find.byType(TextField)).height,

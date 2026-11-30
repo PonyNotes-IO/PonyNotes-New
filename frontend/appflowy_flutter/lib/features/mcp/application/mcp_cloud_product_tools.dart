@@ -244,7 +244,7 @@ extension _McpCloudProductTools on McpTools {
       final builtin = await service.models();
       final custom = args['source'] == 'builtin'
           ? <Map<String, dynamic>>[]
-          : await service.customModels(workspace);
+          : await service.customModels(workspace, personal: true);
       return _ok({
         'builtin': builtin
             .map(
@@ -284,7 +284,7 @@ extension _McpCloudProductTools on McpTools {
       final id = _requiredString(args, 'model_id');
       AiProviderConfig? model;
       if (id.startsWith('custom:')) {
-        final catalog = await service.customModels(workspace);
+        final catalog = await service.customModels(workspace, personal: true);
         final value = catalog.where((m) => m['id'] == id).firstOrNull;
         if (value != null) model = AgentInternalService.customConfig(value);
       } else {
@@ -467,7 +467,8 @@ extension _McpCloudProductTools on McpTools {
     if (check != null) return check;
     final service = AgentService();
     if (args['action'] == 'update_agent_conversation') {
-      return _error('unsupported_capability', '此工具暂不支持更新对话。创建者可以在问 AI 的对话菜单中删除对话。');
+      return _error(
+          'unsupported_capability', '此工具暂不支持更新对话。创建者可以在问 AI 的对话菜单中删除对话。');
     }
     if (args['action'] == 'configure_agent_conversation') {
       final controller = await _liveAgent(args);
@@ -489,7 +490,8 @@ extension _McpCloudProductTools on McpTools {
             id = args['model_id'] as String;
         AiProviderConfig? model;
         if (id.startsWith('custom:')) {
-          final custom = (await internal.customModels(workspace))
+          final custom = (await internal.customModels(workspace,
+                  personal: !controller.collaborative))
               .where((m) => m['id'] == id)
               .firstOrNull;
           if (custom != null) model = AgentInternalService.customConfig(custom);

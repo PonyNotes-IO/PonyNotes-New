@@ -1173,6 +1173,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                     currentThinking:
                         agent.connected ? agent.thinkingLevel : null,
                     internalService: agent.internalService,
+                    workspaceId: agent.workspaceId,
+                    collaborative: agent.collaborative,
                     enabled: !agent.running && !agent.connecting && !submitting,
                     onChanged: (config, thinking) async {
                       await agent.configureModel(config, thinking);
