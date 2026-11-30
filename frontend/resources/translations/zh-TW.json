@@ -1797,6 +1797,14 @@
     },
     "creating": "正在建立…",
     "slashMenu": {
+      "group": {
+        "suggestions": "建議",
+        "basicBlocks": "基本區塊",
+        "mediaBlocks": "媒體區塊",
+        "database": "資料庫",
+        "advancedBlocks": "進階區塊",
+        "inlineOptions": "行內選項"
+      },
       "board": {
         "selectABoardToLinkTo": "選擇要連結的看板",
         "createANewBoard": "建立新的看板"

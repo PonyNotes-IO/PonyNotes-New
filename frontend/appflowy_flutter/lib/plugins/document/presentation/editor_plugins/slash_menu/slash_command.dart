@@ -3,10 +3,9 @@ import 'package:appflowy/mobile/presentation/selection_menu/mobile_selection_men
 import 'package:appflowy/plugins/document/presentation/editor_configuration.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
-import 'package:universal_platform/universal_platform.dart';
 import 'package:flowy_infra/platform_extension.dart';
 
-typedef SlashMenuItemsBuilder = List<SelectionMenuItem> Function(
+typedef SlashMenuItemsBuilder = Map<String?, List<SelectionMenuItem>> Function(
   EditorState editorState,
   Node node,
 );
@@ -21,7 +20,7 @@ final CharacterShortcutEvent appFlowySlashCommand = CharacterShortcutEvent(
   character: '/',
   handler: (editorState) async => _showSlashMenu(
     editorState,
-    itemsBuilder: (_, __) => standardSelectionMenuItems,
+    itemsBuilder: (_, __) => {null: standardSelectionMenuItems},
     supportSlashMenuNodeTypes: supportSlashMenuNodeTypes,
   ),
 );
@@ -84,7 +83,13 @@ Future<bool> _showSlashMenu(
     return false;
   }
 
-  final items = itemsBuilder(editorState, node);
+  final groups = itemsBuilder(editorState, node);
+  final items = groups.values.expand((items) => items).toList();
+  final groupTitles = {
+    for (final group in groups.entries)
+      if (group.key case final String title)
+        for (final item in group.value) item: title,
+  };
 
   // insert the slash character
   if (shouldInsertSlash) {
@@ -106,28 +111,32 @@ Future<bool> _showSlashMenu(
     //    并注册 SlashKeyboardServiceInterceptor 处理软键盘的删除/回车键，
     //    与 Pad 端触摸+软键盘的交互模式一致。
     final useMobileMenu = PlatformInfo.isMobile || PlatformInfo.isTablet;
-    _selectionMenuService = useMobileMenu
-        ? MobileSelectionMenu(
-            context: context,
-            editorState: editorState,
-            selectionMenuItems: items,
-            deleteSlashByDefault: shouldInsertSlash,
-            deleteKeywordsByDefault: deleteKeywordsByDefault,
-            singleColumn: singleColumn,
-            style: isLight
-                ? MobileSelectionMenuStyle.light
-                : MobileSelectionMenuStyle.dark,
-            startOffset: editorState.selection?.start.offset ?? 0,
-          )
-        : SelectionMenu(
-            context: context,
-            editorState: editorState,
-            selectionMenuItems: items,
-            deleteSlashByDefault: shouldInsertSlash,
-            deleteKeywordsByDefault: deleteKeywordsByDefault,
-            singleColumn: singleColumn,
-            style: style,
-          );
+    _selectionMenuService =
+        useMobileMenu || (singleColumn && groupTitles.isNotEmpty)
+            ? MobileSelectionMenu(
+                context: context,
+                editorState: editorState,
+                selectionMenuItems: items,
+                groupTitles: groupTitles,
+                deleteSlashByDefault: shouldInsertSlash,
+                deleteKeywordsByDefault: deleteKeywordsByDefault,
+                singleColumn: singleColumn,
+                style: useMobileMenu
+                    ? (isLight
+                        ? MobileSelectionMenuStyle.light
+                        : MobileSelectionMenuStyle.dark)
+                    : style,
+                startOffset: editorState.selection?.start.offset ?? 0,
+              )
+            : SelectionMenu(
+                context: context,
+                editorState: editorState,
+                selectionMenuItems: items,
+                deleteSlashByDefault: shouldInsertSlash,
+                deleteKeywordsByDefault: deleteKeywordsByDefault,
+                singleColumn: singleColumn,
+                style: style,
+              );
 
     // disable the keyboard service
     editorState.service.keyboardService?.disable();

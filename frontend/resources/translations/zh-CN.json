@@ -1929,6 +1929,14 @@
       "timeHintTextInTwentyFourHour": "13:00"
     },
     "slashMenu": {
+      "group": {
+        "suggestions": "建议",
+        "basicBlocks": "基本区块",
+        "mediaBlocks": "媒体块",
+        "database": "数据库",
+        "advancedBlocks": "高级区块",
+        "inlineOptions": "行内选项"
+      },
       "board": {
         "selectABoardToLinkTo": "选择要链接到的看板",
         "createANewBoard": "新建看板"

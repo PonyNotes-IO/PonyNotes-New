@@ -1,9 +1,10 @@
+import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/application/document_bloc.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/ai/operations/ai_writer_node_extension.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/plugins.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/protobuf.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
-import 'package:universal_platform/universal_platform.dart';
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra/platform_extension.dart';
 
 import 'slash_menu_items/mobile_items.dart';
@@ -11,198 +12,71 @@ import 'slash_menu_items/slash_menu_items.dart';
 
 /// Build slash menu items
 ///
-List<SelectionMenuItem> slashMenuItemsBuilder({
-  bool isLocalMode = false,
+Map<String?, List<SelectionMenuItem>> slashMenuItemsBuilder({
   DocumentBloc? documentBloc,
   EditorState? editorState,
   Node? node,
   ViewPB? view,
 }) {
   final isInTable = node != null && node.parentTableCellNode != null;
-  final isMobile = PlatformInfo.isMobile;
-  bool isEmpty = false;
-  if (editorState == null || editorState.isEmptyForContinueWriting()) {
-    if (view == null || view.name.isEmpty) {
-      isEmpty = true;
-    }
+  if (PlatformInfo.isMobile) {
+    return {null: isInTable ? mobileItemsInTale : mobileItems};
   }
-  if (isMobile) {
-    if (isInTable) {
-      return mobileItemsInTale;
-    } else {
-      return mobileItems;
-    }
-  } else {
-    if (isInTable) {
-      return _simpleTableSlashMenuItems();
-    } else {
-      return _defaultSlashMenuItems(
-        isLocalMode: isLocalMode,
-        documentBloc: documentBloc,
-        isEmpty: isEmpty,
-      );
-    }
-  }
-}
 
-/// The default slash menu items are used in the text-based block.
-///
-/// Except for the simple table block, the slash menu items in the table block are
-/// built by the `tableSlashMenuItem` function.
-/// If in local mode, disable the ai writer feature
-///
-/// The linked database relies on the documentBloc, so it's required to pass in
-/// the documentBloc when building the slash menu items. If the documentBloc is
-/// not provided, the linked database items will be disabled.
-///
-///
-List<SelectionMenuItem> _defaultSlashMenuItems({
-  bool isLocalMode = false,
-  DocumentBloc? documentBloc,
-  bool isEmpty = false,
-}) {
-  return [
-    // ai
-    if (!isEmpty) continueWritingSlashMenuItem,
-    aiWriterSlashMenuItem,
-
-    paragraphSlashMenuItem,
-
-    // heading 1-3
-    heading1SlashMenuItem,
-    heading2SlashMenuItem,
-    heading3SlashMenuItem,
-
-    // image
-    imageSlashMenuItem,
-
-    // list
-    bulletedListSlashMenuItem,
-    numberedListSlashMenuItem,
-    todoListSlashMenuItem,
-
-    // divider
-    dividerSlashMenuItem,
-
-    // quote
-    quoteSlashMenuItem,
-
-    // simple table
-    tableSlashMenuItem,
-
-    // link to page
-    linkToPageSlashMenuItem,
-
-    // columns
-    // 2-4 columns
-    twoColumnsSlashMenuItem,
-    threeColumnsSlashMenuItem,
-    fourColumnsSlashMenuItem,
-
-    // grid
-    if (documentBloc != null) gridSlashMenuItem(documentBloc),
-    referencedGridSlashMenuItem,
-
-    // kanban
-    if (documentBloc != null) kanbanSlashMenuItem(documentBloc),
-    referencedKanbanSlashMenuItem,
-
-    // calendar
-    if (documentBloc != null) calendarSlashMenuItem(documentBloc),
-    referencedCalendarSlashMenuItem,
-
-    // callout
-    calloutSlashMenuItem,
-
-    // outline
-    outlineSlashMenuItem,
-
-    // math equation
-    mathEquationSlashMenuItem,
-
-    // code block
-    codeBlockSlashMenuItem,
-
-    // toggle list - toggle headings
-    toggleListSlashMenuItem,
-    toggleHeading1SlashMenuItem,
-    toggleHeading2SlashMenuItem,
-    toggleHeading3SlashMenuItem,
-
-    // emoji
-    emojiSlashMenuItem,
-
-    // date or reminder
-    dateOrReminderSlashMenuItem,
-
-    // photo gallery
-    photoGallerySlashMenuItem,
-
-    // file
-    fileSlashMenuItem,
-
-    // sub page
-    subPageSlashMenuItem,
-  ];
-}
-
-/// The slash menu items in the simple table block.
-///
-/// There're some blocks should be excluded in the slash menu items.
-///
-/// - Database Items
-/// - Image Gallery
-List<SelectionMenuItem> _simpleTableSlashMenuItems() {
-  return [
-    paragraphSlashMenuItem,
-
-    // heading 1-3
-    heading1SlashMenuItem,
-    heading2SlashMenuItem,
-    heading3SlashMenuItem,
-
-    // image
-    imageSlashMenuItem,
-
-    // list
-    bulletedListSlashMenuItem,
-    numberedListSlashMenuItem,
-    todoListSlashMenuItem,
-
-    // divider
-    dividerSlashMenuItem,
-
-    // quote
-    quoteSlashMenuItem,
-
-    // link to page
-    linkToPageSlashMenuItem,
-
-    // callout
-    calloutSlashMenuItem,
-
-    // math equation
-    mathEquationSlashMenuItem,
-
-    // code block
-    codeBlockSlashMenuItem,
-
-    // toggle list - toggle headings
-    toggleListSlashMenuItem,
-    toggleHeading1SlashMenuItem,
-    toggleHeading2SlashMenuItem,
-    toggleHeading3SlashMenuItem,
-
-    // emoji
-    emojiSlashMenuItem,
-
-    // date or reminder
-    dateOrReminderSlashMenuItem,
-
-    // file
-    fileSlashMenuItem,
-
-    // sub page
-    subPageSlashMenuItem,
-  ];
+  final isEmpty = (editorState?.isEmptyForContinueWriting() ?? true) &&
+      (view?.name.isEmpty ?? true);
+  return {
+    if (!isInTable)
+      LocaleKeys.document_slashMenu_group_suggestions.tr(): [
+        if (!isEmpty) continueWritingSlashMenuItem,
+        aiWriterSlashMenuItem,
+      ],
+    LocaleKeys.document_slashMenu_group_basicBlocks.tr(): [
+      paragraphSlashMenuItem,
+      heading1SlashMenuItem,
+      heading2SlashMenuItem,
+      heading3SlashMenuItem,
+      bulletedListSlashMenuItem,
+      numberedListSlashMenuItem,
+      todoListSlashMenuItem,
+      dividerSlashMenuItem,
+      quoteSlashMenuItem,
+      linkToPageSlashMenuItem,
+      calloutSlashMenuItem,
+      codeBlockSlashMenuItem,
+      toggleListSlashMenuItem,
+      toggleHeading1SlashMenuItem,
+      toggleHeading2SlashMenuItem,
+      toggleHeading3SlashMenuItem,
+    ],
+    LocaleKeys.document_slashMenu_group_mediaBlocks.tr(): [
+      imageSlashMenuItem,
+      fileSlashMenuItem,
+      subPageSlashMenuItem,
+    ],
+    if (!isInTable)
+      LocaleKeys.document_slashMenu_group_database.tr(): [
+        tableSlashMenuItem,
+        if (documentBloc != null) gridSlashMenuItem(documentBloc),
+        photoGallerySlashMenuItem,
+        if (documentBloc != null) kanbanSlashMenuItem(documentBloc),
+        if (documentBloc != null) calendarSlashMenuItem(documentBloc),
+        referencedGridSlashMenuItem,
+        referencedKanbanSlashMenuItem,
+        referencedCalendarSlashMenuItem,
+      ],
+    LocaleKeys.document_slashMenu_group_advancedBlocks.tr(): [
+      if (!isInTable) ...[
+        twoColumnsSlashMenuItem,
+        threeColumnsSlashMenuItem,
+        fourColumnsSlashMenuItem,
+        outlineSlashMenuItem,
+      ],
+      mathEquationSlashMenuItem,
+    ],
+    LocaleKeys.document_slashMenu_group_inlineOptions.tr(): [
+      emojiSlashMenuItem,
+      dateOrReminderSlashMenuItem,
+    ],
+  };
 }
