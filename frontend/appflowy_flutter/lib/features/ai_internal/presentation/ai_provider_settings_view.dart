@@ -199,7 +199,7 @@ class _AiProviderSettingsViewState extends State<AiProviderSettingsView> {
         ),
         const SizedBox(height: 4),
         Text(
-          '配置自己的问 AI 模型，也可在这里管理知识库模型。',
+          '管理个人模型，查看工作区共享模型，以及配置知识库模型。',
           style: TextStyle(
             fontSize: 12,
             height: 1.5,
@@ -417,16 +417,19 @@ class _AiProviderSettingsViewState extends State<AiProviderSettingsView> {
                       : '已共享给所属工作区')
                   : '仅自己使用',
               style: TextStyle(
-                  fontSize: 12, color: theme.textColorScheme.secondary),
+                fontSize: 12,
+                color: theme.textColorScheme.secondary,
+              ),
             ),
           ],
-          SizedBox(height: showCreator || model.isAgentCustom ? 8 : 16),
+          SizedBox(
+              height: showCreator || (model.isAgentCustom && canEdit) ? 8 : 16),
           SizedBox(
             height: 24,
             child: Row(
               children: [
                 Expanded(child: _providerLine(model)),
-                if (!builtin) ...[
+                if (!builtin && (!model.isAgentCustom || canEdit)) ...[
                   const SizedBox(width: 4),
                   _action(
                     '编辑模型',

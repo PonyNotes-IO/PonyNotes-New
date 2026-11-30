@@ -37,6 +37,7 @@ class ModelApiFixture {
   List<Map<String, dynamic>> additionalModels = [];
   List<Map<String, dynamic>> internalModels = [];
   List<Map<String, dynamic>> customModels = [];
+  List<Map<String, dynamic>> sharedModels = [];
   late final internalService = AgentInternalService(
     account: () async => const AgentCloudAccount(
       baseUrl: 'https://cloud.example',
@@ -53,11 +54,12 @@ class ModelApiFixture {
           return http.Response(jsonEncode({'available': false}), 200);
         }
         if (request.method == 'GET') {
-          expect(request.url.queryParameters['personal'], 'true');
+          final personal = request.url.queryParameters['personal'];
+          expect(personal, anyOf('true', 'false'));
           return http.Response.bytes(
             utf8.encode(
               jsonEncode({
-                'models': customModels,
+                'models': personal == 'true' ? customModels : sharedModels,
                 'can_manage': canManageChat ?? canManage,
                 'can_share': canShareChat,
               }),
@@ -1031,6 +1033,113 @@ void main() {
     expect(fixture.requests.last.$2['type'], 'KnowledgeQA');
     expect(find.text('这个模型只供你在私有对话中使用。'), findsOneWidget);
     expect(find.text('共享给此工作区的协作对话'), findsNothing);
+  });
+
+  testWidgets(
+      'settings show the shared model and creator without other users configuration actions',
+      (tester) async {
+    final fixture = ModelApiFixture()
+      ..canManage = false
+      ..canManageChat = true
+      ..customModels = [
+        {
+          'id': 'custom:mine',
+          'name': 'my-reasoner',
+          'type': 'KnowledgeQA',
+          'can_edit': true,
+        },
+      ]
+      ..sharedModels = [
+        {
+          'id': 'custom:owner-shared',
+          'name': 'deepseek-flash',
+          'display_name': 'deepseek-flash-我的',
+          'type': 'KnowledgeQA',
+          'can_edit': false,
+          'show_creator': true,
+          'creator_name': '工作区主人',
+          'share_with_workspace': true,
+          'workspace_id': ModelApiFixture.workspace,
+        },
+      ];
+    addTearDown(fixture.service.close);
+    await pumpModelManager(tester, fixture);
+    final card = find.byKey(const ValueKey('model-card-custom:owner-shared'));
+    expect(
+      find.descendant(of: card, matching: find.text('deepseek-flash-我的')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('创建人：工作区主人')),
+      findsOneWidget,
+    );
+    for (final action in ['编辑模型', '测试连通性', '删除模型']) {
+      expect(
+        find.descendant(of: card, matching: find.byTooltip(action)),
+        findsNothing,
+      );
+    }
+    final ownCard = find.byKey(const ValueKey('model-card-custom:mine'));
+    expect(
+      tester
+          .widget<IconButton>(
+            find.descendant(
+              of: ownCard,
+              matching: find.byWidgetPredicate(
+                (w) => w is IconButton && w.tooltip == '编辑模型',
+              ),
+            ),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    expect(tester.takeException(), isNull);
+
+    fixture.sharedModels = [];
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpModelManager(tester, fixture);
+    expect(card, findsNothing);
+    expect(ownCard, findsOneWidget);
+  });
+
+  testWidgets('owner sees a shared personal model only once and can edit it',
+      (tester) async {
+    final model = <String, dynamic>{
+      'id': 'custom:owner-shared',
+      'name': 'deepseek-flash',
+      'type': 'KnowledgeQA',
+      'can_edit': true,
+      'share_with_workspace': true,
+      'workspace_id': ModelApiFixture.workspace,
+    };
+    final fixture = ModelApiFixture()
+      ..canShareChat = true
+      ..customModels = [model]
+      ..sharedModels = [
+        {...model, 'can_edit': false},
+      ];
+    addTearDown(fixture.service.close);
+    await pumpModelManager(tester, fixture);
+    final card = find.byKey(const ValueKey('model-card-custom:owner-shared'));
+    expect(card, findsOneWidget);
+    expect(
+      find.text('已共享给当前工作区'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<IconButton>(
+            find.descendant(
+              of: card,
+              matching: find.byWidgetPredicate(
+                (w) => w is IconButton && w.tooltip == '编辑模型',
+              ),
+            ),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('owners opt into sharing when saving a chat model',

@@ -91,10 +91,22 @@ class KnowledgeModelService {
 
   Future<List<KnowledgeModel>> list() async {
     final data = await knowledge.post('models', {'workspace_id': workspaceId});
-    final custom =
-        await customService.customCatalog(workspaceId, personal: true);
-    canManageChat = custom['can_manage'] == true;
-    canShareChat = custom['can_share'] == true;
+    final [personal, shared] = await Future.wait([
+      customService.customCatalog(workspaceId, personal: true),
+      customService.customCatalog(workspaceId),
+    ]);
+    canManageChat = personal['can_manage'] == true;
+    canShareChat = personal['can_share'] == true;
+    // Settings show both scopes, but a model owned and shared by the current
+    // user must keep its personal management permissions and appear only once.
+    final custom = <String, KnowledgeModel>{
+      for (final item in [
+        ...shared['models'] as List,
+        ...personal['models'] as List,
+      ])
+        item['id'] as String:
+            KnowledgeModel(Map<String, dynamic>.from(item as Map)),
+    };
     canManage = data['can_manage'] == true;
     catalog = [
       for (final p in data['providers'] as List? ?? [])
@@ -103,8 +115,7 @@ class KnowledgeModelService {
     return [
       for (final item in data['models'] as List)
         KnowledgeModel(Map<String, dynamic>.from(item as Map)),
-      for (final item in custom['models'] as List)
-        KnowledgeModel(Map<String, dynamic>.from(item as Map)),
+      ...custom.values,
     ];
   }
 
