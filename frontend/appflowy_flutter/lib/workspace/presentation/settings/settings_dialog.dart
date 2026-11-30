@@ -291,6 +291,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
         );
       case SettingsPage.sharing:
         return SettingsSharingView(
+          key: ValueKey(workspace.workspaceId),
           userProfile: user,
         );
       case SettingsPage.aboutXiaoma:
