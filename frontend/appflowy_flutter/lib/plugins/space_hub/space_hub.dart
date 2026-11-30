@@ -21,6 +21,7 @@ import 'package:appflowy/plugins/space_hub/space_hub_selection.dart';
 import 'package:appflowy/plugins/space_hub/space_hub_plugin_view.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
+import 'package:appflowy/workspace/application/view/view_listener.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy/workspace/application/view_info/view_info_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/hotkeys.dart';
@@ -1193,6 +1194,7 @@ class _SpaceDocumentList extends StatefulWidget {
 class _SpaceDocumentListState extends State<_SpaceDocumentList> {
   final _showAddNoteButton = ValueNotifier(false);
   late final SpaceHubDocumentListLoader<List<ViewPB>> _documentListLoader;
+  ViewListener? _backendViewListener;
 
   @override
   void initState() {
@@ -1211,10 +1213,15 @@ class _SpaceDocumentListState extends State<_SpaceDocumentList> {
   void didUpdateWidget(_SpaceDocumentList oldWidget) {
     super.didUpdateWidget(oldWidget);
     _documentListLoader.updateSpace(widget.spaceView.id);
+    if (oldWidget.spaceView.id != widget.spaceView.id) {
+      unawaited(_backendViewListener?.stop());
+      _backendViewListener = null;
+    }
   }
 
   @override
   void dispose() {
+    unawaited(_backendViewListener?.stop());
     widget.scrollController.removeListener(_checkScrollable);
     _showAddNoteButton.dispose();
     super.dispose();
@@ -1656,6 +1663,8 @@ class _SpaceDocumentListState extends State<_SpaceDocumentList> {
   }
 
   Widget _buildListFromBackend(BuildContext context, bool isRestrictedMember) {
+    _backendViewListener ??= ViewListener(viewId: widget.spaceView.id)
+      ..start(onViewUpdated: (_) => _reloadBackendDocumentList());
     final theme = AppFlowyTheme.of(context);
     return FutureBuilder<List<ViewPB>>(
       future: _documentListLoader.future,
