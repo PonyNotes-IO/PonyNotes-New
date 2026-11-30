@@ -13,6 +13,7 @@ import 'package:appflowy/workspace/presentation/home/home_sizes.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/folder/_folder_header.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/create_space_popup.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_entry_style.dart';
+import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_reorderable_list.dart';
 import 'package:appflowy/workspace/presentation/home/menu/view/view_item.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 
@@ -217,7 +218,8 @@ class _SectionFolderState extends State<SectionFolder> {
 
     final itemLevel = 0;
 
-    return widget.views.asMap().entries.map((entry) {
+    final entries = widget.views.asMap().entries;
+    Widget buildItem(MapEntry<int, ViewPB> entry) {
       final index = entry.key;
       final view = entry.value;
       final isSpace = view.isSpace;
@@ -273,7 +275,31 @@ class _SectionFolderState extends State<SectionFolder> {
         isHoverEnabled: widget.isHoverEnabled,
         style: sidebarViewItemStyle(context),
       );
-    });
+    }
+
+    final workspace = context.watch<UserWorkspaceBloc>().state;
+    final workspaceId = workspace.currentWorkspace?.workspaceId;
+    if (workspaceId != null &&
+        workspace.isCollabWorkspaceOn &&
+        widget.spaceType == FolderSpaceType.public &&
+        widget.views.isNotEmpty &&
+        widget.views.every((view) => view.isSpace)) {
+      return [
+        SidebarReorderableList(
+          storageKey:
+              'sidebarOrder.${workspace.userProfile.id}.$workspaceId.collaboration',
+          items: {
+            for (final entry in entries)
+              entry.value.id: (
+                label: entry.value.nameOrDefault,
+                child: buildItem(entry),
+              ),
+          },
+        ),
+      ];
+    }
+
+    return entries.map(buildItem);
   }
 
   Widget _buildDraggablePlaceholder(

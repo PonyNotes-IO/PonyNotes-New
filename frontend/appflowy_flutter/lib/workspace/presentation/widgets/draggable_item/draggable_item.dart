@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
-import 'package:universal_platform/universal_platform.dart';
+import 'dart:math' as math;
+
 import 'package:flowy_infra/platform_extension.dart';
+import 'package:flutter/material.dart';
 
 /// This value is used to disable the auto scroll when dragging.
 ///
@@ -36,7 +37,7 @@ class DraggableItem<T extends Object> extends StatefulWidget {
 
   /// Whether to enable auto scroll when dragging.
   ///
-  /// If true, the draggable item must be wrapped inside a [Scrollable] widget.
+  /// If true, scrolls the enclosing [Scrollable] when one is present.
   final bool enableAutoScroll;
   final Size hitTestSize;
 
@@ -47,22 +48,27 @@ class DraggableItem<T extends Object> extends StatefulWidget {
 }
 
 class _DraggableItemState<T extends Object> extends State<DraggableItem<T>> {
-  ScrollableState? scrollable;
   EdgeDraggingAutoScroller? autoScroller;
-  Rect? dragTarget;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final scrollable = Scrollable.maybeOf(context);
+    autoScroller?.stopAutoScroll();
+    autoScroller = scrollable == null
+        ? null
+        : EdgeDraggingAutoScroller(scrollable, velocityScalar: 20);
+  }
 
-    initAutoScrollerIfNeeded(context);
+  @override
+  void dispose() {
+    autoScroller?.stopAutoScroll();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    initAutoScrollerIfNeeded(context);
-
-    return DragTarget(
+    return DragTarget<T>(
       onAcceptWithDetails: widget.onAcceptWithDetails,
       onWillAcceptWithDetails: widget.onWillAcceptWithDetails,
       onMove: widget.onMove,
@@ -73,48 +79,33 @@ class _DraggableItemState<T extends Object> extends State<DraggableItem<T>> {
         childWhenDragging: widget.childWhenDragging ?? widget.child,
         child: widget.child,
         onDragUpdate: (details) {
-          if (widget.enableAutoScroll && !disableAutoScrollWhenDragging) {
-            dragTarget = details.globalPosition & widget.hitTestSize;
-            autoScroller?.startAutoScrollIfNecessary(dragTarget!);
+          final scroller = autoScroller;
+          final viewport = scroller?.scrollable.context.size;
+          if (widget.enableAutoScroll &&
+              !disableAutoScrollWhenDragging &&
+              scroller != null &&
+              viewport != null) {
+            scroller.startAutoScrollIfNecessary(
+              Rect.fromCenter(
+                center: details.globalPosition,
+                width: math.min(widget.hitTestSize.width, viewport.width),
+                height: math.min(widget.hitTestSize.height, viewport.height),
+              ),
+            );
+          } else {
+            autoScroller?.stopAutoScroll();
           }
           widget.onDragging?.call(true);
         },
         onDragEnd: (details) {
           autoScroller?.stopAutoScroll();
-          dragTarget = null;
           widget.onDragging?.call(false);
         },
         onDraggableCanceled: (_, __) {
           autoScroller?.stopAutoScroll();
-          dragTarget = null;
           widget.onDragging?.call(false);
         },
       ),
-    );
-  }
-
-  void initAutoScrollerIfNeeded(BuildContext context) {
-    if (!widget.enableAutoScroll || disableAutoScrollWhenDragging) {
-      return;
-    }
-
-    scrollable = Scrollable.of(context);
-    if (scrollable == null) {
-      throw FlutterError(
-        'DraggableItem must be wrapped inside a Scrollable widget '
-        'when enableAutoScroll is true.',
-      );
-    }
-
-    autoScroller?.stopAutoScroll();
-    autoScroller = EdgeDraggingAutoScroller(
-      scrollable!,
-      onScrollViewScrolled: () {
-        if (dragTarget != null && !disableAutoScrollWhenDragging) {
-          autoScroller!.startAutoScrollIfNecessary(dragTarget!);
-        }
-      },
-      velocityScalar: 20,
     );
   }
 }
@@ -153,9 +144,11 @@ class _Draggable<T extends Object> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isMobileOrTablet = PlatformInfo.isMobile || PlatformInfo.isTablet;
+    // DragTargetDetails.offset follows the feedback origin.
     return isMobileOrTablet
         ? LongPressDraggable<T>(
             data: data,
+            dragAnchorStrategy: pointerDragAnchorStrategy,
             feedback: feedback,
             childWhenDragging: childWhenDragging,
             onDragUpdate: onDragUpdate,
@@ -165,6 +158,7 @@ class _Draggable<T extends Object> extends StatelessWidget {
           )
         : Draggable<T>(
             data: data,
+            dragAnchorStrategy: pointerDragAnchorStrategy,
             feedback: feedback,
             childWhenDragging: childWhenDragging,
             onDragUpdate: onDragUpdate,
