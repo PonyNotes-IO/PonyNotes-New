@@ -33,10 +33,14 @@ class MobileSectionFolder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider<FolderBloc>(
-      create: (context) => FolderBloc(type: spaceType)
-        ..add(
-          const FolderEvent.initial(),
-        ),
+      create: (context) => FolderBloc(
+        type: spaceType,
+        workspaceId: context
+            .read<UserWorkspaceBloc>()
+            .state
+            .currentWorkspace
+            ?.workspaceId,
+      )..add(const FolderEvent.initial()),
       child: BlocBuilder<FolderBloc, FolderState>(
         builder: (context, state) {
           return Column(
@@ -45,7 +49,7 @@ class MobileSectionFolder extends StatelessWidget {
                 height: HomeSpaceViewSizes.mViewHeight,
                 child: MobileSectionFolderHeader(
                   title: title,
-                  isExpanded: context.read<FolderBloc>().state.isExpanded,
+                  isExpanded: state.isExpanded,
                   onPressed: () => context
                       .read<FolderBloc>()
                       .add(const FolderEvent.expandOrUnExpand()),

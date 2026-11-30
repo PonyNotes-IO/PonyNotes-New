@@ -421,7 +421,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
       if (ancestors.isEmpty) return;
 
       // 批量更新缓存
-      cache.setExpandedBatch(ancestors, true);
+      unawaited(cache.setExpandedBatch(ancestors, true));
 
       // 找到第一个未展开的祖先并展开
       ViewExpander? viewExpander;
