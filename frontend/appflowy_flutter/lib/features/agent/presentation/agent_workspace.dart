@@ -24,6 +24,7 @@ import 'agent_reference_field.dart';
 import 'agent_reference_preview.dart';
 import 'agent_prompt_card.dart';
 import 'agent_citation_syntax.dart';
+import 'agent_welcome.dart';
 
 class AgentWorkspace extends StatefulWidget {
   const AgentWorkspace({
@@ -55,7 +56,6 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
   final selectedReferences = <AgentReference>[];
   AgentController get agent => widget.controller;
   bool initialPending = false;
-  bool details = false;
   bool artifactPanel = false;
   bool _artifactWide = false;
   String? selectedArtifact;
@@ -64,6 +64,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
   late int clearanceVersion;
   bool _followOutput = true;
   bool _scrollScheduled = false;
+  int suggestionSet = 0;
 
   @override
   void initState() {
@@ -221,7 +222,6 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
       listenable: agent,
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 1080;
           final artifactWide = constraints.maxWidth >= 960;
           _artifactWide = artifactWide;
           return ColoredBox(
@@ -235,73 +235,11 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                       constraints: const BoxConstraints(maxWidth: 884),
                       child: Column(
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 12,
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.auto_awesome_outlined,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 8),
-                                const Text(
-                                  '小马 Agent',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    agent.model,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: theme.textColorScheme.secondary,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ),
-                                if (constraints.maxWidth >= 600)
-                                  TextButton.icon(
-                                    onPressed: () =>
-                                        _toggleArtifacts(artifactWide),
-                                    icon: const Icon(
-                                      Icons.folder_open_outlined,
-                                      size: 18,
-                                    ),
-                                    label: Text(
-                                      '产物 · ${agent.savedArtifacts.length}',
-                                    ),
-                                  )
-                                else
-                                  IconButton(
-                                    tooltip: '会话产物',
-                                    icon: const Icon(
-                                      Icons.folder_open_outlined,
-                                      size: 20,
-                                    ),
-                                    onPressed: () =>
-                                        _toggleArtifacts(artifactWide),
-                                  ),
-                                IconButton(
-                                  tooltip: '来源与检索详情',
-                                  icon: const Icon(
-                                    Icons.view_sidebar_outlined,
-                                    size: 20,
-                                  ),
-                                  onPressed: () => _toggleDetails(wide),
-                                ),
-                              ],
-                            ),
-                          ),
                           Expanded(
                             child: agent.messages.isEmpty &&
                                     !agent.running &&
                                     !agent.connecting
-                                ? _empty()
+                                ? _empty(constraints.maxHeight)
                                 : _timeline(),
                           ),
                           if (agent.interactions.isNotEmpty)
@@ -396,7 +334,6 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                     ),
                   ),
                 ),
-                if (wide && details) SizedBox(width: 300, child: _details()),
                 if (artifactWide && artifactPanel) ...[
                   const VerticalDivider(width: 1),
                   SizedBox(
@@ -416,30 +353,11 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     );
   }
 
-  void _toggleDetails(bool wide) {
-    if (wide) {
+  void _openArtifact(String key) {
+    if (_artifactWide) {
       setState(() {
-        details = !details;
-        artifactPanel = false;
-      });
-      return;
-    }
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => SizedBox(
-        height: MediaQuery.sizeOf(context).height * .7,
-        child: _details(),
-      ),
-    );
-  }
-
-  void _toggleArtifacts(bool wide, [String? key]) {
-    selectedArtifact = key;
-    if (wide) {
-      setState(() {
-        artifactPanel = key != null || !artifactPanel;
-        details = false;
+        selectedArtifact = key;
+        artifactPanel = true;
       });
       return;
     }
@@ -472,35 +390,51 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     );
   }
 
-  Widget _empty() => Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.auto_awesome_outlined, size: 28),
-              const SizedBox(height: 16),
-              const Text(
-                '把任务交给小马 Agent',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                '查找资料、比较笔记，或创建和整理页面、编辑数据库。需要修改时会按你的权限设置确认。',
-                textAlign: TextAlign.center,
-              ),
-              if (!agent.connected && agent.error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 20),
-                  child: OutlinedButton(
-                    onPressed: agent.connect,
-                    child: const Text('重试'),
-                  ),
-                ),
-            ],
-          ),
-        ),
+  Widget _empty(double pageHeight) {
+    final retry = !agent.connected && agent.error != null
+        ? Padding(
+            padding: const EdgeInsets.only(top: 20),
+            child: OutlinedButton(
+              onPressed: agent.connect,
+              child: const Text('重试'),
+            ),
+          )
+        : null;
+    if (agent.independent) {
+      return AgentWelcome(
+        pageHeight: pageHeight,
+        input: input,
+        inputFocus: inputFocus,
+        enabled: !submitting && agent.prompts.isEmpty,
+        suggestionSet: suggestionSet,
+        onSuggestionSetChanged: (value) =>
+            setState(() => suggestionSet = value),
+        footer: retry,
       );
+    }
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.auto_awesome_outlined, size: 28),
+            const SizedBox(height: 16),
+            const Text(
+              '把任务交给小马 Agent',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              '查找资料、比较笔记，或创建和整理页面、编辑数据库。需要修改时会按你的权限设置确认。',
+              textAlign: TextAlign.center,
+            ),
+            if (retry != null) retry,
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _timeline() => Stack(
         children: [
@@ -855,8 +789,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
               return TextButton.icon(
                 onPressed: local == null
                     ? null
-                    : () => _toggleArtifacts(
-                          _artifactWide,
+                    : () => _openArtifact(
                           '${agent.chatId}/${message['id']}/${file['index']}',
                         ),
                 icon: const Icon(Icons.insert_drive_file_outlined, size: 18),
@@ -1203,6 +1136,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           builder: (field, referenceButton) => AgentComposer(
             compact: true,
             input: field,
+            inputFocus: inputFocus,
             leading: [
               if (widget.showModeSelector)
                 DecoratedBox(
@@ -1342,24 +1276,6 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
       ),
     );
   }
-
-  Widget _details() => ListenableBuilder(
-        listenable: agent,
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            const Text('引用来源', style: TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 12),
-            ..._referenceLinks(agent.references),
-            if (agent.references.isEmpty) const Text('回答引用的笔记会显示在这里。'),
-            const Divider(),
-            const Text('检索与分析', style: TextStyle(fontWeight: FontWeight.w600)),
-            for (final activity in agent.activities.values) _activity(activity),
-            const Divider(),
-            ...contextDetails(agent),
-          ],
-        ),
-      );
 
   String _messageText(Map<String, dynamic> message) {
     final content = message['content'];

@@ -64,4 +64,20 @@ class AgentDefinition {
     mode: 'smart-reasoning',
     description: '多步思考，深入分析与执行任务',
   );
+  static const builtins = [
+    quick,
+    smartReasoning,
+    AgentDefinition(
+      id: 'builtin-wiki-researcher',
+      name: '维基问答',
+      mode: 'smart-reasoning',
+      description: '专注于在 Wiki 知识库中回答问题的智能体',
+    ),
+    AgentDefinition(
+      id: 'builtin-data-analyst',
+      name: '数据分析师',
+      mode: 'smart-reasoning',
+      description: '专业的数据分析智能体，支持对 CSV/Excel 文件进行 SQL 查询和统计分析',
+    ),
+  ];
 }

@@ -1,44 +1,55 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 
-/// A passive hover card: the model menu keeps handling clicks and keyboard input.
-class AgentModelDetails extends StatefulWidget {
-  const AgentModelDetails({
+/// A passive hover card: the menu keeps handling clicks and keyboard input.
+class AgentHoverDetails extends StatefulWidget {
+  const AgentHoverDetails({
     super.key,
-    required this.config,
-    required this.menuHeaderKey,
+    required this.title,
+    required this.creator,
+    required this.cardKey,
+    this.description = '',
+    this.backgroundColor,
+    this.menuHeaderKey,
     required this.child,
   });
 
-  final AiProviderConfig config;
-  final GlobalKey menuHeaderKey;
+  final String title;
+  final String description;
+  final String creator;
+  final Color? backgroundColor;
+  final Key cardKey;
+  final GlobalKey? menuHeaderKey;
   final Widget child;
 
   @override
-  State<AgentModelDetails> createState() => _AgentModelDetailsState();
+  State<AgentHoverDetails> createState() => _AgentHoverDetailsState();
 }
 
-class _AgentModelDetailsState extends State<AgentModelDetails> {
+class _AgentHoverDetailsState extends State<AgentHoverDetails> {
   final _portal = OverlayPortalController();
   Timer? _delay;
-  Rect? _menuHeader;
+  Rect? _anchor;
 
   void _show() {
     _delay?.cancel();
     _delay = Timer(const Duration(milliseconds: 200), () {
       if (!mounted) return;
-      final header =
-          widget.menuHeaderKey.currentContext?.findRenderObject() as RenderBox?;
+      final headerKey = widget.menuHeaderKey;
+      final target = (headerKey == null ? context : headerKey.currentContext)
+          ?.findRenderObject() as RenderBox?;
       final overlay = Overlay.of(context, rootOverlay: true)
           .context
           .findRenderObject()! as RenderBox;
-      if (header == null || !header.attached) return;
-      _menuHeader =
-          header.localToGlobal(Offset.zero, ancestor: overlay) & header.size;
+      if (target == null || !target.attached) return;
+      final origin = target.localToGlobal(Offset.zero, ancestor: overlay);
+      // The model menu heading is inset 6 px inside its 224 px menu.
+      _anchor = headerKey == null
+          ? (origin & target.size).inflate(5)
+          : (origin - const Offset(6, 6)) & const Size(224, 0);
       _portal.show();
     });
   }
@@ -56,20 +67,22 @@ class _AgentModelDetailsState extends State<AgentModelDetails> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = AppFlowyTheme.of(context);
-    final foreground = theme.textColorScheme.primary;
-    final config = widget.config;
+    final theme = AppFlowyTheme.maybeOf(context);
+    final colors = Theme.of(context).colorScheme;
+    final foreground = theme?.textColorScheme.primary ?? colors.onSurface;
     return OverlayPortal.targetsRootOverlay(
       controller: _portal,
       overlayChildBuilder: (context) => IgnorePointer(
         child: CustomSingleChildLayout(
-          delegate: _ModelDetailsLayout(_menuHeader!),
+          delegate: _HoverDetailsLayout(_anchor!),
           child: Container(
-            key: const ValueKey('agent-model-details'),
-            width: 224,
+            key: widget.cardKey,
+            width: math.min(244, _anchor!.width),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
             decoration: BoxDecoration(
-              color: theme.surfaceColorScheme.layer01,
+              color: widget.backgroundColor ??
+                  theme?.surfaceColorScheme.layer01 ??
+                  colors.surface,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: foreground.withValues(alpha: .12)),
               boxShadow: const [
@@ -85,7 +98,9 @@ class _AgentModelDetailsState extends State<AgentModelDetails> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  config.label,
+                  widget.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: foreground,
                         fontSize: 12,
@@ -93,21 +108,34 @@ class _AgentModelDetailsState extends State<AgentModelDetails> {
                         height: 1.4,
                       ),
                 ),
-                const SizedBox(height: 10),
+                if (widget.description.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    widget.description,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.4,
+                      color: foreground.withValues(alpha: .75),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
                 Text.rich(
                   TextSpan(
                     children: [
                       const TextSpan(text: '创建人：'),
                       TextSpan(
-                        text: config.creatorName.trim().isEmpty
-                            ? '未知'
-                            : config.creatorName,
+                        text: widget.creator,
                         style: TextStyle(
                           color: foreground.withValues(alpha: .8),
                         ),
                       ),
                     ],
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: foreground.withValues(alpha: .45),
                         fontSize: 11,
@@ -132,30 +160,30 @@ class _AgentModelDetailsState extends State<AgentModelDetails> {
   }
 }
 
-class _ModelDetailsLayout extends SingleChildLayoutDelegate {
-  const _ModelDetailsLayout(this.header);
+class _HoverDetailsLayout extends SingleChildLayoutDelegate {
+  const _HoverDetailsLayout(this.header);
 
   final Rect header;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       BoxConstraints(
-        maxWidth: math.max(0, math.min(224, constraints.maxWidth - 16)),
+        maxWidth: math.max(0, math.min(244, constraints.maxWidth - 16)),
         maxHeight: math.max(0, constraints.maxHeight - 16),
       );
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    // Match the menu's outer padding and prefer its left side, as in the design.
-    var left = header.left - 6 - 8 - childSize.width;
-    var top = header.top - 6;
+    var left = header.left - 8 - childSize.width;
+    var top = header.height == 0
+        ? header.top
+        : header.center.dy - childSize.height / 2;
     if (left < 8) {
-      // MenuAnchor lays out the heading at its intrinsic width; the menu itself
-      // is 224 px wide. Use the menu's edge when trying the right side.
-      left = header.left - 6 + 224 + 8;
+      left = header.right + 8;
       if (left + childSize.width > size.width - 8) {
-        left = header.left - 6;
-        top -= childSize.height + 8;
+        left = header.left;
+        top = header.top - childSize.height - 8;
+        if (top < 8) top = header.bottom + 8;
       }
     }
     return Offset(
@@ -165,6 +193,6 @@ class _ModelDetailsLayout extends SingleChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(_ModelDetailsLayout oldDelegate) =>
+  bool shouldRelayout(_HoverDetailsLayout oldDelegate) =>
       header != oldDelegate.header;
 }

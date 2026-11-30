@@ -209,6 +209,44 @@ void main() {
     expect(store.entries, isEmpty);
     expect(store.creating, false);
   });
+  test('delete keeps the row on failure and removes only its id on success',
+      () async {
+    var fail = true;
+    var attempts = 0;
+    final store = AgentConversations(
+      workspace: () async => 'workspace',
+      service: AgentService(
+        account: () async => account,
+        client: MockClient((request) async {
+          if (request.method == 'GET') {
+            return http.Response(
+              '{"conversations":[{"id":"mine","title":"same"},{"id":"other","title":"same","visibility":"shared","can_delete":false}]}',
+              200,
+            );
+          }
+          attempts++;
+          expect(request.method, 'DELETE');
+          expect(
+            request.url.path,
+            '/api/ai/agent/conversations/workspace/mine',
+          );
+          return fail ? http.Response('busy', 409) : http.Response('', 204);
+        }),
+      ),
+    );
+    addTearDown(store.dispose);
+    await store.load();
+    final mine = store.entries.first;
+    expect(await store.remove(store.entries.last), false);
+    await expectLater(store.remove(mine), throwsStateError);
+    expect(store.entries.length, 2);
+    expect(store.deletingId, isNull);
+    fail = false;
+    expect(await store.remove(mine), true);
+    expect(store.entries.single.id, 'other');
+    expect(attempts, 2);
+  });
+
   test('legacy AI spaces hide from note navigation without modifying the views',
       () {
     final legacy =

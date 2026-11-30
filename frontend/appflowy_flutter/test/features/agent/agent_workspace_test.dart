@@ -184,6 +184,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
+      expect(find.text('小马 Agent'), findsNothing);
+      expect(find.text('产物 · 1'), findsNothing);
+      expect(find.byTooltip('会话产物'), findsNothing);
+      expect(find.byTooltip('来源与检索详情'), findsNothing);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('agent-timeline'))).dy,
+        tester.getTopLeft(find.byType(AgentWorkspace)).dy,
+      );
       expect(find.text('项目会议记录'), findsOneWidget);
       expect(find.text('99.74 积分'), findsNothing);
       expect(find.byType(TextField), findsOneWidget);

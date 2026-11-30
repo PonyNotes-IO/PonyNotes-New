@@ -220,6 +220,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('four built-ins are available while the workspace catalog loads',
+      (tester) async {
+    final catalog = Completer<List<AgentDefinition>>();
+    AgentDefinition? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AiModeButton(
+            agentMode: false,
+            loadAgents: () => catalog.future,
+            onAgentSelected: (agent) => selected = agent,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(AiModeButton));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('agent-mode-quick')), findsOneWidget);
+    expect(find.byKey(const ValueKey('agent-mode-smart')), findsOneWidget);
+    expect(find.text('维基问答'), findsOneWidget);
+    await tester.tap(find.text('数据分析师'));
+    await tester.pumpAndSettle();
+    expect(selected?.id, 'builtin-data-analyst');
+
+    await tester.tap(find.byType(AiModeButton));
+    await tester.pump();
+    catalog.complete([AgentDefinition.quick, shared]);
+    await tester.pumpAndSettle();
+    expect(find.text('维基问答'), findsNothing);
+    expect(find.text('数据分析师'), findsNothing);
+    expect(find.text('团队助手'), findsOneWidget);
+  });
+
   testWidgets('a failed catalog shows its cause and can be retried',
       (tester) async {
     var calls = 0;

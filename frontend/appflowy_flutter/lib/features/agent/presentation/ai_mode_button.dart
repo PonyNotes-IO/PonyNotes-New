@@ -93,7 +93,7 @@ class _AiModeButtonState extends State<AiModeButton> {
     setState(() {
       _loading = true;
       _loadError = null;
-      _agents = const [AgentDefinition.quick, AgentDefinition.smartReasoning];
+      _agents = AgentDefinition.builtins;
     });
     try {
       final agents = await load();

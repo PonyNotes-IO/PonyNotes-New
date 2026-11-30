@@ -140,9 +140,3 @@ class AgentWorkspaceControls extends StatelessWidget {
         ),
       );
 }
-
-List<Widget> contextDetails(AgentController agent) => [
-      Text('模型：${agent.model}'),
-      if (agent.credits != null) Text('剩余额度：${agent.credits!.label}'),
-      if (agent.sessionTokens != null) Text('本轮用量：${agent.sessionTokens}'),
-    ];

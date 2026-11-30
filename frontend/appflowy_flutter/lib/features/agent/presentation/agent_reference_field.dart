@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
 import '../application/agent_controller.dart';
 import 'agent_mode_details.dart';
+import 'agent_hover_details.dart';
 import '../application/agent_reference.dart';
 
 /// The welcome page and conversation share the same reference draft and picker.
@@ -398,11 +399,14 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
 
   Color get _accent => Colors.indigo.shade400;
 
+  Color get _referenceSurfaceColor =>
+      Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF262626)
+          : Colors.white;
+
   Widget _surface(Widget child, {bool reference = false}) => Material(
         color: reference
-            ? Theme.of(context).brightness == Brightness.dark
-                ? const Color(0xFF262626)
-                : Colors.white
+            ? _referenceSurfaceColor
             : AppFlowyTheme.maybeOf(context)?.surfaceColorScheme.layer01 ??
                 Theme.of(context).colorScheme.surface,
         elevation: 8,
@@ -930,11 +934,9 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
               key: ValueKey('reference-${item.key}'),
               controller: _scroll,
               index: index,
-              child: Tooltip(
-                message: item.subtitle.isEmpty
-                    ? item.name
-                    : '${item.name}\n${item.subtitle}',
-                child: ListTile(
+              child: _details(
+                item,
+                ListTile(
                   dense: true,
                   minTileHeight: 28,
                   minVerticalPadding: 0,
@@ -1024,6 +1026,22 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
         ),
       );
 
+  Widget _details(AgentReference item, Widget row) {
+    final location = switch (item.kind) {
+      'file' when item.subtitle.isNotEmpty => '所属知识库：${item.subtitle}',
+      'note' => '位置：${item.subtitle.isEmpty ? item.noteSpace : item.subtitle}',
+      _ => item.subtitle,
+    };
+    return AgentHoverDetails(
+      cardKey: const ValueKey('agent-reference-details'),
+      backgroundColor: _referenceSurfaceColor,
+      title: item.name,
+      description: item.description.isEmpty ? location : item.description,
+      creator: item.creatorName.isEmpty ? '未提供' : item.creatorName,
+      child: row,
+    );
+  }
+
   Widget _list() {
     final items = _filtered;
     if (items.isEmpty) {
@@ -1050,40 +1068,44 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
           key: ValueKey('reference-${item.key}'),
           controller: _scroll,
           index: index,
-          child: ListTile(
-            dense: true,
-            minTileHeight: 44,
-            minLeadingWidth: 16,
-            horizontalTitleGap: 7,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
-            selectedTileColor: _foreground.withValues(alpha: .06),
-            selectedColor: _foreground,
-            enabled: item.available && widget.selected.length < 20,
-            selected: _browsing && index == _focused,
-            leading: Icon(
-              _categories.firstWhere((c) => c.kind == item.kind).icon,
-              size: 16,
-            ),
-            title: Text(
-              item.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12),
-            ),
-            subtitle: Text(
-              item.available
-                  ? (item.subtitle.isEmpty ? '可引用' : item.subtitle)
-                  : '暂无可检索内容',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 10,
-                color: _foreground.withValues(alpha: .45),
+          child: _details(
+            item,
+            ListTile(
+              dense: true,
+              minTileHeight: 44,
+              minLeadingWidth: 16,
+              horizontalTitleGap: 7,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(5),
               ),
+              selectedTileColor: _foreground.withValues(alpha: .06),
+              selectedColor: _foreground,
+              enabled: item.available && widget.selected.length < 20,
+              selected: _browsing && index == _focused,
+              leading: Icon(
+                _categories.firstWhere((c) => c.kind == item.kind).icon,
+                size: 16,
+              ),
+              title: Text(
+                item.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12),
+              ),
+              subtitle: Text(
+                item.available
+                    ? (item.subtitle.isEmpty ? '可引用' : item.subtitle)
+                    : '暂无可检索内容',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10,
+                  color: _foreground.withValues(alpha: .45),
+                ),
+              ),
+              onTap: () => _select(item),
             ),
-            onTap: () => _select(item),
           ),
         );
       },

@@ -386,7 +386,7 @@ extension _McpCloudProductTools on McpTools {
     if (check != null) return check;
     final service = AgentService();
     if (args['action'] == 'update_agent_conversation') {
-      return _error('unsupported_capability', '当前会话列表仅支持复制标题，未提供重命名、删除或收藏接口。');
+      return _error('unsupported_capability', '此工具暂不支持更新对话。创建者可以在问 AI 的对话菜单中删除对话。');
     }
     if (args['action'] == 'configure_agent_conversation') {
       final controller = await _liveAgent(args);

@@ -48,13 +48,14 @@ class AgentComposerFrame extends StatelessWidget {
       );
 }
 
-class AgentComposer extends StatelessWidget {
+class AgentComposer extends StatefulWidget {
   const AgentComposer({
     super.key,
     required this.input,
     required this.leading,
     required this.modelSelector,
     required this.actions,
+    this.inputFocus,
     this.footer,
     this.compact = false,
   });
@@ -63,31 +64,54 @@ class AgentComposer extends StatelessWidget {
   final List<Widget> leading;
   final Widget modelSelector;
   final List<Widget> actions;
+  final FocusNode? inputFocus;
   final Widget? footer;
   final bool compact;
 
   @override
+  State<AgentComposer> createState() => _AgentComposerState();
+}
+
+class _AgentComposerState extends State<AgentComposer> {
+  bool _toolbarSelected = false;
+
+  void _selectToolbar(bool selected) {
+    if (_toolbarSelected != selected) {
+      setState(() => _toolbarSelected = selected);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
-    return Container(
-      padding: EdgeInsets.all(compact ? 12 : 16),
-      decoration: BoxDecoration(
-        color: theme.surfaceColorScheme.layer01,
-        border: Border.all(
-          color: compact
-              ? theme.textColorScheme.primary.withValues(alpha: .07)
-              : theme.borderColorScheme.primary,
+    final compact = widget.compact;
+    final inputFocus = widget.inputFocus;
+    final idleBorderColor = compact
+        ? theme.textColorScheme.primary.withValues(alpha: .07)
+        : theme.borderColorScheme.primary;
+    return ListenableBuilder(
+      listenable: Listenable.merge([inputFocus]),
+      builder: (context, child) => Container(
+        padding: EdgeInsets.all(compact ? 12 : 16),
+        decoration: BoxDecoration(
+          color: theme.surfaceColorScheme.layer01,
+          border: Border.all(
+            color: inputFocus?.hasFocus == true || _toolbarSelected
+                ? const Color(0xFFFEA58C)
+                : idleBorderColor,
+          ),
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: compact
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: .06),
+                    blurRadius: 12,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: compact
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: .06),
-                  blurRadius: 12,
-                  offset: const Offset(0, 2),
-                ),
-              ]
-            : null,
+        child: child,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -95,42 +119,52 @@ class AgentComposer extends StatelessWidget {
         children: [
           ConstrainedBox(
             constraints: BoxConstraints(minHeight: compact ? 40 : 72),
-            child: input,
+            child: widget.input,
           ),
           const SizedBox(height: 8),
-          LayoutBuilder(
-            builder: (context, constraints) =>
-                compact && constraints.maxWidth < 520
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: modelSelector,
-                          ),
-                          Row(
-                            children: [...leading, const Spacer(), ...actions],
-                          ),
-                        ],
-                      )
-                    : Row(
-                        children: [
-                          ...leading,
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Align(
+          TapRegion(
+            enabled: inputFocus != null,
+            behavior: HitTestBehavior.translucent,
+            onTapInside: (_) => _selectToolbar(true),
+            onTapOutside: (_) => _selectToolbar(false),
+            child: LayoutBuilder(
+              builder: (context, constraints) =>
+                  compact && constraints.maxWidth < 520
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Align(
                               alignment: Alignment.centerRight,
-                              child: modelSelector,
+                              child: widget.modelSelector,
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          ...actions,
-                        ],
-                      ),
+                            Row(
+                              children: [
+                                ...widget.leading,
+                                const Spacer(),
+                                ...widget.actions,
+                              ],
+                            ),
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            ...widget.leading,
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: widget.modelSelector,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            ...widget.actions,
+                          ],
+                        ),
+            ),
           ),
-          if (footer != null) ...[
+          if (widget.footer != null) ...[
             const SizedBox(height: 8),
-            footer!,
+            widget.footer!,
           ],
         ],
       ),

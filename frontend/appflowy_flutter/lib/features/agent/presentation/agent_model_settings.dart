@@ -14,7 +14,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../application/agent_credits.dart';
 import '../application/agent_model_preferences.dart';
 import '../application/agent_internal_service.dart';
-import 'agent_model_details.dart';
+import 'agent_hover_details.dart';
 
 Future<void> openAgentModelSettings(BuildContext context) async {
   final platform = Theme.of(context).platform;
@@ -297,13 +297,16 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
     );
     return config.isInternal
         ? Tooltip(message: config.label, child: item)
-        : AgentModelDetails(
+        : AgentHoverDetails(
             key: ValueKey(
               config.customModelId.isEmpty
                   ? '${config.baseUrl}|${config.modelName}'
                   : 'custom:${config.customModelId}',
             ),
-            config: config,
+            title: config.label,
+            creator:
+                config.creatorName.trim().isEmpty ? '未知' : config.creatorName,
+            cardKey: const ValueKey('agent-model-details'),
             menuHeaderKey: modelMenuHeaderKey,
             child: item,
           );

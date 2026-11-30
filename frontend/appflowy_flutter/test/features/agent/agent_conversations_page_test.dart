@@ -112,12 +112,19 @@ void main() {
               200,
             );
           }
+          if (request.method == 'DELETE') {
+            rows.removeWhere(
+              (row) => row['id'] == request.url.pathSegments.last,
+            );
+            return http.Response('', 204);
+          }
           if (request.url.path == '/api/ai/agent/conversations/workspace') {
             if (request.method == 'POST') {
               created++;
               final row =
                   Map<String, dynamic>.from(jsonDecode(request.body) as Map);
               row['creator_name'] = '小马';
+              row['can_delete'] = true;
               rows.insert(0, row);
               return http.Response(
                 jsonEncode(row),
@@ -222,6 +229,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(store.error, isNull);
       final composer = find.byType(AgentComposer);
+      final welcomeTitle = find.text('小马笔记AI，让你的知识触手可及');
+      final welcomeTitlePosition = tester.getCenter(welcomeTitle);
       expect(composer, findsOneWidget);
       for (final control in [
         find.byTooltip('上传文件'),
@@ -298,6 +307,7 @@ void main() {
       }
       expect(find.text('最新的笔记是什么？'), findsOneWidget);
       expect(find.byType(AgentWorkspace), findsOneWidget);
+      expect(welcomeTitle, findsNothing);
       final active =
           tester.widget<AgentWorkspace>(find.byType(AgentWorkspace)).controller;
       expect(active.mode, 'smart-reasoning');
@@ -337,7 +347,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(created, 1);
       expect(find.byType(AgentComposer), findsOneWidget);
+      expect(tester.getCenter(welcomeTitle), welcomeTitlePosition);
+      expect(find.text('你可以这样问我'), findsOneWidget);
       await screenshot('agent-new-conversation');
+      final newConversationInput = tester.widget<TextField>(
+        find.byType(TextField),
+      );
+      final suggestion = find.text('帮我总结最近的笔记，提炼重点');
+      await tester.ensureVisible(suggestion);
+      await tester.tap(suggestion);
+      await tester.pumpAndSettle();
+      expect(newConversationInput.controller!.text, '帮我总结最近的笔记，提炼重点');
+      expect(newConversationInput.focusNode!.hasFocus, isTrue);
+      expect(find.byKey(const Key('agent-timeline')), findsNothing);
+      await tester.tap(find.byTooltip('换一组问题'));
+      await tester.pumpAndSettle();
+      expect(find.text('梳理笔记中的关键观点和结论'), findsOneWidget);
+      expect(newConversationInput.controller!.text, '帮我总结最近的笔记，提炼重点');
       expect(store.entries.first.title, '新对话');
       expect(
         tester
@@ -388,6 +414,31 @@ void main() {
         await tester.pumpAndSettle();
       }
       await screenshot('agent-shared-conversation');
+      final sharedId = store.entries.first.id;
+      final previousShadows = debugDisableShadows;
+      try {
+        debugDisableShadows = false;
+        await tester.tap(find.byTooltip('对话选项').last);
+        await tester.pumpAndSettle();
+        await screenshot('agent-conversation-menu');
+      } finally {
+        debugDisableShadows = previousShadows;
+      }
+      await tester.tap(find.text('删除对话'));
+      await tester.pumpAndSettle();
+      expect(find.text('删除协作对话？'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(rows.first['id'], sharedId);
+      await tester.tap(find.byTooltip('对话选项').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除对话'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AgentWorkspace), findsNothing);
+      await store.load();
+      expect(store.entries.any((row) => row.id == sharedId), false);
       await AgentController.revokeAll();
       await tester.pumpAndSettle();
       expect(find.text('账号或工作区已切换，请重新打开问 AI'), findsOneWidget);
