@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
+import 'package:appflowy/util/performance_trace.dart';
 import 'package:appflowy/workspace/application/view/ai_chat_view_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:appflowy/features/mcp/application/mcp_tools.dart';
@@ -164,13 +165,16 @@ class AgentController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<bool> _isCurrent() async =>
-      _workspaceId != null &&
-      await _workspace() == _workspaceId &&
-      await service.identity(_workspaceId!) == _identity;
+  Future<bool> _isCurrent() async {
+    final workspace = _workspaceId;
+    return workspace != null &&
+        await _workspace() == workspace &&
+        await service.identity(workspace) == _identity;
+  }
 
   Future<void> connect() async {
-    if (connecting || connected) return;
+    if (_disposed || connecting || connected) return;
+    final timing = PerformanceTrace.enabled ? (Stopwatch()..start()) : null;
     connecting = true;
     error = null;
     changed();
@@ -178,25 +182,35 @@ class AgentController extends ChangeNotifier {
     _instances.add(this);
     try {
       final workspace = await _workspace();
+      if (epoch != _epoch) return;
       if (workspace == null) throw StateError('请先打开工作区');
       _workspaceId = workspace;
-      _identity = await service.identity(workspace);
+      final identity = await service.identity(workspace);
+      if (epoch != _epoch) return;
+      _identity = identity;
       cloudSync =
           (await SharedPreferences.getInstance()).getBool(_storageKey) ?? false;
-      await permissions.load(_identity!, chatId);
+      if (epoch != _epoch) return;
+      await permissions.load(identity, chatId);
+      if (epoch != _epoch) return;
       _clientId = const Uuid().v4();
-      if (mode == 'smart-reasoning' && selectedAgent?.sourceTenantId == null) {
-        await _registerNoteTools();
-      }
-      _startHeartbeat();
       thinkingLevel =
           initialThinking ?? await AgentModelPreferences.loadThinking();
-      final data = await service.request('GET', workspace, chatId, '');
       if (epoch != _epoch) return;
-      if (!await _isCurrent()) throw StateError('账号或工作区已切换');
-      _history(data);
-      _answerSegments.clear();
-      streamingText = '';
+      _acceptNoteCalls = false;
+      _startHeartbeat();
+      await Future.wait([
+        _loadInitialHistory(workspace, epoch, timing),
+        if (mode == 'smart-reasoning' && selectedAgent?.sourceTenantId == null)
+          _registerNoteTools(),
+      ]);
+      if (epoch != _epoch) return;
+      final current = await _isCurrent();
+      if (epoch != _epoch) return;
+      if (!current) {
+        await disconnect();
+        return;
+      }
       connected = true;
       unawaited(saveArtifacts());
       if (activeMessageId != null) {
@@ -221,9 +235,39 @@ class AgentController extends ChangeNotifier {
       if (epoch == _epoch) error = agentDisplayText('$e');
     } finally {
       if (epoch == _epoch) {
+        if (!connected) _toolTimer?.cancel();
         connecting = false;
         changed();
       }
+    }
+  }
+
+  Future<void> _loadInitialHistory(
+    String workspace,
+    int epoch,
+    Stopwatch? timing,
+  ) async {
+    final readyMs = timing?.elapsedMilliseconds;
+    final data = await service.request('GET', workspace, chatId, '');
+    final responseMs = timing?.elapsedMilliseconds;
+    if (epoch != _epoch) return;
+    final current = await _isCurrent();
+    if (epoch != _epoch) return;
+    if (!current) throw StateError('账号或工作区已切换');
+    _history(data);
+    _answerSegments.clear();
+    streamingText = '';
+    changed();
+    if (readyMs != null && responseMs != null && timing != null) {
+      PerformanceTrace.mark(
+        'agent_history_ready',
+        fields: {
+          'prepareMs': readyMs,
+          'requestMs': responseMs - readyMs,
+          'messageCount': messages.length,
+        },
+        durationMs: timing.elapsedMilliseconds,
+      );
     }
   }
 
@@ -1301,6 +1345,7 @@ class AgentController extends ChangeNotifier {
 
   Future<void> _registerNoteTools() async {
     _cancelApprovals();
+    final toolEpoch = _toolEpoch;
     await service.request('POST', _workspaceId!, chatId, '/tools', {
       'client_id': _clientId,
       'tools': noteTools.toolSpecs
@@ -1318,6 +1363,7 @@ class AgentController extends ChangeNotifier {
           )
           .toList(),
     });
+    if (toolEpoch != _toolEpoch) return;
     _notePollFailures = 0;
     _notePollError = null;
     _acceptNoteCalls = true;
