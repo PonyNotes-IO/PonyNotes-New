@@ -2941,7 +2941,6 @@
       }
     },
     "syncState": {
-      "savedLocallyPending": "Saved on this device, waiting to sync",
       "syncing": "Syncing",
       "synced": "Synced",
       "noNetworkConnected": "No network connected"

@@ -45,7 +45,7 @@ class DocumentCollabAdapter {
 
   Future<void> get pendingLocalWrites => _transactionAdapter.pendingWrites;
 
-  Future<bool> applyLocal(Transaction transaction) =>
+  Future<void> applyLocal(Transaction transaction) =>
       _transactionAdapter.apply(transaction, editorState);
 
   void scheduleSync(DocEventPB event) {

@@ -601,14 +601,10 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
           );
         }
 
-        final bool saved;
+        // apply transaction to backend
         try {
-          saved = await collabAdapter.applyLocal(transaction);
+          await collabAdapter.applyLocal(transaction);
         } catch (error, stackTrace) {
-          if (!isClosing && !isClosed && state.hasLocalSave) {
-            // ignore: invalid_use_of_visible_for_testing_member
-            emit(state.copyWith(hasLocalSave: false));
-          }
           if (!_reportedSaveError) {
             _reportedSaveError = true;
             Log.error('Failed to save document $documentId', error, stackTrace);
@@ -641,12 +637,7 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
 
         if (!isClosed && !isClosing) {
           // ignore: invalid_use_of_visible_for_testing_member
-          emit(
-            state.copyWith(
-              isDocumentEmpty: editorState.document.isEmpty,
-              hasLocalSave: !_reportedSaveError && (saved || state.hasLocalSave),
-            ),
-          );
+          emit(state.copyWith(isDocumentEmpty: editorState.document.isEmpty));
         }
       },
     );
@@ -832,7 +823,6 @@ class DocumentState with _$DocumentState {
     required final bool isLoading,
     required final DocumentSyncState syncState,
     bool? isDocumentEmpty,
-    @Default(false) bool hasLocalSave,
     UserProfilePB? userProfilePB,
     EditorState? editorState,
     FlowyError? error,

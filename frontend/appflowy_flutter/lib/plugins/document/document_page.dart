@@ -36,8 +36,6 @@ import 'package:appflowy/workspace/application/view_info/view_info_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/full_window_controller.dart';
 import 'package:appflowy/workspace/presentation/widgets/favorite_button.dart';
 import 'package:appflowy/workspace/presentation/widgets/more_view_actions/more_view_actions.dart';
-import 'package:appflowy_backend/protobuf/flowy-document/entities.pbenum.dart'
-    show DocumentSyncState;
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart'
     hide AFRolePB;
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
@@ -517,8 +515,6 @@ class _DocumentPageState extends State<DocumentPage>
             if (state.isDeleted && PlatformInfo.isDesktopOrTablet)
               buildBanner(context),
             Expanded(child: child),
-            if (canEditDocument && !state.isDeleted)
-              const _DocumentSaveStatus(),
           ],
         ),
       ),
@@ -978,35 +974,5 @@ class _DocumentPageState extends State<DocumentPage>
     }
 
     return null;
-  }
-}
-
-class _DocumentSaveStatus extends StatelessWidget {
-  const _DocumentSaveStatus();
-
-  @override
-  Widget build(BuildContext context) {
-    final syncEnabled = context.select(
-      (UserWorkspaceBloc bloc) => bloc.state.isCloudSyncEnabled,
-    );
-    final status = context.select((DocumentBloc bloc) {
-      if (!bloc.state.hasLocalSave || bloc.isLocalMode) return null;
-      return bloc.state.syncState;
-    });
-    if (!syncEnabled || status == null) return const SizedBox.shrink();
-
-    final synced = status == DocumentSyncState.SyncFinished;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: Text(
-          synced
-              ? LocaleKeys.newSettings_syncState_synced.tr()
-              : LocaleKeys.newSettings_syncState_savedLocallyPending.tr(),
-          style: Theme.of(context).textTheme.labelSmall,
-        ),
-      ),
-    );
   }
 }
