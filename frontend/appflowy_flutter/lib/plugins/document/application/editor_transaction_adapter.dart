@@ -29,7 +29,7 @@ class TransactionAdapter {
 
   Future<void> get pendingWrites => _pendingWrites;
 
-  Future<void> apply(Transaction transaction, EditorState editorState) async {
+  Future<bool> apply(Transaction transaction, EditorState editorState) async {
     if (enableDocumentInternalLog) {
       Log.info(
         '[TransactionAdapter] 2. apply transaction begin ${transaction.hashCode} in $hashCode',
@@ -53,10 +53,10 @@ class TransactionAdapter {
       );
       _pendingWrites = write;
       await write;
-      return;
+      return false;
     }
     if (actions.isEmpty) {
-      return;
+      return false;
     }
     final write = _pendingWrites.then((_) => _applyInternal(actions));
     _pendingWrites = write;
@@ -67,6 +67,7 @@ class TransactionAdapter {
         '[TransactionAdapter] 3. apply transaction end ${transaction.hashCode} in $hashCode',
       );
     }
+    return true;
   }
 
   Future<void> _applyInternal(List<BlockActionWrapper> actions) async {

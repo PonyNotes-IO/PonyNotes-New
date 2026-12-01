@@ -2817,6 +2817,7 @@
       }
     },
     "syncState": {
+      "savedLocallyPending": "已儲存到本機，等待同步",
       "syncing": "同步中",
       "synced": "已同步",
       "noNetworkConnected": "沒有連線網絡"

@@ -2998,6 +2998,7 @@
       "workplaceNamePlaceholder": "输入空间名称"
     },
     "syncState": {
+      "savedLocallyPending": "已保存到本机，待同步",
       "syncing": "同步中",
       "synced": "已同步",
       "noNetworkConnected": "未连接网络"
