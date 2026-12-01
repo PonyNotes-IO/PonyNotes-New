@@ -368,6 +368,7 @@ class _MentionDateBlockState extends State<MentionDateBlock> {
 
       showMobileBottomSheet(
         context,
+        showDivider: false,
         builder: (_) => DraggableScrollableSheet(
           expand: false,
           snap: true,
