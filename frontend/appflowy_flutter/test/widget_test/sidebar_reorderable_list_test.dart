@@ -1,10 +1,27 @@
+import 'package:appflowy/core/config/kv.dart';
+import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
+import 'package:appflowy/startup/plugin/plugin.dart';
+import 'package:appflowy/startup/startup.dart';
+import 'package:appflowy/workspace/application/sidebar/folder/folder_bloc.dart';
+import 'package:appflowy/workspace/presentation/home/menu/menu_shared_state.dart';
+import 'package:appflowy/workspace/presentation/home/menu/sidebar/folder/_section_folder.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_reorderable_list.dart';
 import 'package:appflowy/workspace/presentation/home/menu/view/draggable_view_item.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
+import 'package:appflowy_backend/protobuf/flowy-user/user_profile.pb.dart';
+import 'package:appflowy_backend/protobuf/flowy-user/workspace.pb.dart';
+import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'widget_test_wrapper.dart';
+
+class _WorkspaceBloc extends MockBloc<UserWorkspaceEvent, UserWorkspaceState>
+    implements UserWorkspaceBloc {}
 
 void main() {
   testWidgets('sidebar drag saves order across refreshes and remounts',
@@ -45,6 +62,59 @@ void main() {
     await tester.pumpWidget(_panel(list(['A', 'C', 'D'], key)));
     await tester.pumpAndSettle();
     expect(rowPositions(['C', 'A', 'D']), expectedPositions);
+  });
+
+  testWidgets('private spaces can be reordered after a saved order read error',
+      (tester) async {
+    const key = 'sidebarOrder.0.workspace.private';
+    SharedPreferences.setMockInitialValues({key: 'invalid order'});
+    getIt.registerSingleton<KeyValueStorage>(DartKeyValue());
+    getIt.registerSingleton(MenuSharedState());
+    getIt.registerSingleton(PluginSandbox());
+    addTearDown(getIt.reset);
+
+    final bloc = _WorkspaceBloc();
+    when(() => bloc.state).thenReturn(
+      UserWorkspaceState(
+        userProfile: UserProfilePB(),
+        currentWorkspace: UserWorkspacePB(workspaceId: 'workspace'),
+        isCollabWorkspaceOn: true,
+      ),
+    );
+
+    await tester.pumpWidget(
+      WidgetTestWrapper(
+        child: BlocProvider<UserWorkspaceBloc>.value(
+          value: bloc,
+          child: SectionFolder(
+            title: 'Private',
+            spaceType: FolderSpaceType.private,
+            views: [
+              for (final name in ['First', 'Second', 'Third'])
+                ViewPB(
+                  id: name,
+                  name: name,
+                  extra: '{"is_space":true,"space_permission":1}',
+                ),
+            ],
+            expandButtonTooltip: '',
+            addButtonTooltip: '',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    await _drag(tester, 'Third', 'First', targetFraction: 0.15);
+    expect(prefs.getStringList(key), ['Third', 'First', 'Second']);
+    expect(
+      tester.getTopLeft(find.text('Third')).dy,
+      lessThan(tester.getTopLeft(find.text('First')).dy),
+    );
+
+    await _drag(tester, 'Third', 'Second', targetFraction: 0.85);
+    expect(prefs.getStringList(key), ['First', 'Second', 'Third']);
   });
 
   testWidgets('database rows use the pointer to distinguish edge and center',

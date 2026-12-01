@@ -280,14 +280,17 @@ class _SectionFolderState extends State<SectionFolder> {
     final workspace = context.watch<UserWorkspaceBloc>().state;
     final workspaceId = workspace.currentWorkspace?.workspaceId;
     if (workspaceId != null &&
-        workspace.isCollabWorkspaceOn &&
-        widget.spaceType == FolderSpaceType.public &&
+        _supportsTreeDrag(widget.spaceType) &&
         widget.views.isNotEmpty &&
         widget.views.every((view) => view.isSpace)) {
+      final section = switch (widget.spaceType) {
+        FolderSpaceType.private => 'private',
+        _ => workspace.isCollabWorkspaceOn ? 'collaboration' : 'personal',
+      };
       return [
         SidebarReorderableList(
           storageKey:
-              'sidebarOrder.${workspace.userProfile.id}.$workspaceId.collaboration',
+              'sidebarOrder.${workspace.userProfile.id}.$workspaceId.$section',
           items: {
             for (final entry in entries)
               entry.value.id: (
