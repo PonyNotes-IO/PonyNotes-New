@@ -8,7 +8,6 @@ import 'package:appflowy/plugins/document/application/document_data_pb_extension
 import 'package:appflowy/plugins/document/application/document_listener.dart';
 import 'package:appflowy/plugins/document/application/document_rules.dart';
 import 'package:appflowy/plugins/document/application/document_service.dart';
-import 'package:appflowy/plugins/document/application/editor_transaction_adapter.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/resource_node_cleanup.dart';
 import 'package:appflowy/plugins/trash/application/trash_service.dart';
 import 'package:appflowy/shared/feature_flags.dart';
@@ -34,6 +33,7 @@ import 'package:appflowy_result/appflowy_result.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Alignment;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
@@ -90,14 +90,11 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
 
   bool get isInitializing => _isInitializing;
 
-  late final TransactionAdapter _transactionAdapter = TransactionAdapter(
-    documentId: documentId,
-    documentService: _documentService,
-  );
-
   late final DocumentRules _documentRules;
 
   StreamSubscription? _transactionSubscription;
+  bool _reportedSaveError = false;
+  ToastificationItem? _saveErrorToast;
 
   bool isClosing = false;
 
@@ -117,8 +114,20 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
   @override
   Future<void> close() async {
     isClosing = true;
+    _documentCollabAdapter?.dispose();
+    final saveErrorToast = _saveErrorToast;
+    if (saveErrorToast != null) {
+      toastification.dismiss(saveErrorToast);
+      _saveErrorToast = null;
+    }
     if (_saveToBlocMap) {
       _documentBlocMap.remove(documentId);
+    }
+    await _transactionSubscription?.cancel();
+    try {
+      await _documentCollabAdapter?.pendingLocalWrites;
+    } catch (_) {
+      // The transaction listener reports write failures.
     }
     await checkDocumentIntegrity();
     await _cancelSubscriptions();
@@ -131,14 +140,11 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
     await _documentListener.stop();
     await _syncStateListener.stop();
     await _viewListener?.stop();
-    await _transactionSubscription?.cancel();
     await _documentService.closeDocument(viewId: documentId);
   }
 
   void _clearEditorState() {
     _updateSelectionDebounce.dispose();
-    _documentCollabAdapter?.dispose();
-
     _syncTimer?.cancel();
     _syncTimer = null;
     state.editorState?.selectionNotifier
@@ -551,9 +557,18 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
       }
     }
 
+    if (isClosing || isClosed) {
+      return null;
+    }
+
     // 性能优化：减少对象创建时的日志记录
     final editorState = EditorState(document: document!);
-    _documentCollabAdapter = DocumentCollabAdapter(editorState, documentId);
+    final collabAdapter = DocumentCollabAdapter(
+      editorState,
+      documentId,
+      documentService: _documentService,
+    );
+    _documentCollabAdapter = collabAdapter;
     _documentRules = DocumentRules(editorState: editorState);
 
     // subscribe to the document change from the editor
@@ -562,7 +577,7 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
         final time = value.$1;
         final transaction = value.$2;
         final options = value.$3;
-        if (time != TransactionTime.before) {
+        if (time != TransactionTime.before || isClosing) {
           return;
         }
 
@@ -587,7 +602,29 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
         }
 
         // apply transaction to backend
-        await _transactionAdapter.apply(transaction, editorState);
+        try {
+          await collabAdapter.applyLocal(transaction);
+        } catch (error, stackTrace) {
+          if (!_reportedSaveError) {
+            _reportedSaveError = true;
+            Log.error('Failed to save document $documentId', error, stackTrace);
+          }
+          final toast = _saveErrorToast;
+          if (!isClosing &&
+              (toast == null ||
+                  toastification.findToastificationItem(toast.id) == null)) {
+            _saveErrorToast = showToastNotification(
+              message: '文档已停止保存，请复制未保存的内容后重新打开文档',
+              type: ToastificationType.error,
+              autoCloseDuration: null,
+              alignment: Alignment.topCenter,
+            );
+          }
+          return;
+        }
+        if (isClosing || editorState.isDisposed) {
+          return;
+        }
 
         // check if the document is empty.
         await _documentRules.applyRules(value: value);
@@ -598,7 +635,7 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
           );
         }
 
-        if (!isClosed) {
+        if (!isClosed && !isClosing) {
           // ignore: invalid_use_of_visible_for_testing_member
           emit(state.copyWith(isDocumentEmpty: editorState.document.isEmpty));
         }

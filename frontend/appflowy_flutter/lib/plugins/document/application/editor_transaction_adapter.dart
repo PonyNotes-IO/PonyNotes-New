@@ -25,6 +25,9 @@ class TransactionAdapter {
 
   final DocumentService documentService;
   final String documentId;
+  Future<void> _pendingWrites = Future.value();
+
+  Future<void> get pendingWrites => _pendingWrites;
 
   Future<void> apply(Transaction transaction, EditorState editorState) async {
     if (enableDocumentInternalLog) {
@@ -33,7 +36,31 @@ class TransactionAdapter {
       );
     }
 
-    await _applyInternal(transaction, editorState);
+    if (enableDocumentInternalLog) {
+      Log.info('transaction => ${transaction.toJson()}');
+    }
+
+    // Resolve node paths before the editor applies the transaction. Only the
+    // writes are deferred, so later edits cannot change the target nodes.
+    final List<BlockActionWrapper> actions;
+    try {
+      actions = transactionToBlockActions(transaction, editorState);
+    } catch (error, stackTrace) {
+      // Keep the failed edit in the queue so a refresh cannot overwrite it.
+      // Wait for the earlier writes before reporting the queue as finished.
+      final write = _pendingWrites.then<void>(
+        (_) => Error.throwWithStackTrace(error, stackTrace),
+      );
+      _pendingWrites = write;
+      await write;
+      return;
+    }
+    if (actions.isEmpty) {
+      return;
+    }
+    final write = _pendingWrites.then((_) => _applyInternal(actions));
+    _pendingWrites = write;
+    await write;
 
     if (enableDocumentInternalLog) {
       Log.info(
@@ -42,39 +69,36 @@ class TransactionAdapter {
     }
   }
 
-  Future<void> _applyInternal(
-    Transaction transaction,
-    EditorState editorState,
-  ) async {
+  Future<void> _applyInternal(List<BlockActionWrapper> actions) async {
     final stopwatch = Stopwatch()..start();
-    if (enableDocumentInternalLog) {
-      Log.info('transaction => ${transaction.toJson()}');
-    }
-
-    final actions = transactionToBlockActions(transaction, editorState);
     final textActions = filterTextDeltaActions(actions);
 
-    final actionCostTime = stopwatch.elapsedMilliseconds;
     for (final textAction in textActions) {
       final payload = textAction.textDeltaPayloadPB!;
       final type = textAction.textDeltaType;
       if (type == TextDeltaType.create) {
-        await documentService.createExternalText(
+        final result = await documentService.createExternalText(
           documentId: payload.documentId,
           textId: payload.textId,
           delta: payload.delta,
         );
+        if (result.isFailure) {
+          throw result.getFailure();
+        }
         if (enableDocumentInternalLog) {
           Log.info(
             '[editor_transaction_adapter] create external text: id: ${payload.textId} delta: ${payload.delta}',
           );
         }
       } else if (type == TextDeltaType.update) {
-        await documentService.updateExternalText(
+        final result = await documentService.updateExternalText(
           documentId: payload.documentId,
           textId: payload.textId,
           delta: payload.delta,
         );
+        if (result.isFailure) {
+          throw result.getFailure();
+        }
         if (enableDocumentInternalLog) {
           Log.info(
             '[editor_transaction_adapter] update external text: id: ${payload.textId} delta: ${payload.delta}',
@@ -93,16 +117,19 @@ class TransactionAdapter {
       }
     }
 
-    await documentService.applyAction(
+    final result = await documentService.applyAction(
       documentId: documentId,
       actions: blockActions,
     );
+    if (result.isFailure) {
+      throw result.getFailure();
+    }
 
     final elapsed = stopwatch.elapsedMilliseconds;
     stopwatch.stop();
     if (enableDocumentInternalLog) {
       Log.info(
-        '[editor_transaction_adapter] apply transaction cost: total $elapsed ms, converter action $actionCostTime ms, apply action ${elapsed - actionCostTime} ms',
+        '[editor_transaction_adapter] write transaction cost: $elapsed ms',
       );
     }
   }
