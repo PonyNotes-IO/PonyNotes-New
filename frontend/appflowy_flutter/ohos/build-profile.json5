@@ -5,13 +5,13 @@
         "name": "default",
         "type": "HarmonyOS",
         "material": {
-          "certpath": "/Users/dong/.ohos/config/default_ohos__4eknbDikp3TbD6bCxaYR8XbTyXg-v40K1kI28INoB8=.cer",
-          "keyAlias": "debugKey",
-          "keyPassword": "0000001B7BF132F240436969EC63CBA39A9DAAB769DD387963E6024575B55ED2B9ECF2851A22BE9B03263D",
-          "profile": "/Users/dong/.ohos/config/default_ohos__4eknbDikp3TbD6bCxaYR8XbTyXg-v40K1kI28INoB8=.p7b",
+          "certpath": "/Users/dong/work/PonyNotes-New/frontend/appflowy_flutter/ohos/cert/ponynote.cer",
+          "keyAlias": "ponynote_release",
+          "keyPassword": "000000224063EF80ACB63D4F9995288A7B6063D8EF8F91FA3ADB3710B56F4F90C0FC8BF5924F8D0D09C110073BB43C879B35",
+          "profile": "/Users/dong/work/PonyNotes-New/frontend/appflowy_flutter/ohos/cert/ponynote_profileRelease.p7b",
           "signAlg": "SHA256withECDSA",
-          "storeFile": "/Users/dong/.ohos/config/default_ohos__4eknbDikp3TbD6bCxaYR8XbTyXg-v40K1kI28INoB8=.p12",
-          "storePassword": "0000001BD8C03B2A17147CC41FC7699B980D1478AAC340EBFE80B9D650E1F8BCF816935B2858C9D86DC3ED"
+          "storeFile": "/Users/dong/work/PonyNotes-New/frontend/appflowy_flutter/ohos/cert/ponynote.p12",
+          "storePassword": "000000220C5A27F80DE3DB05F3F8F4217851822D2F2A0BB4E78E738380C043F350A95B9842A2F57CFE05651DA1261B58B553"
         }
       }
     ],
@@ -26,7 +26,19 @@
           "strictMode": {
             "useNormalizedOHMUrl": true
           }
+        },
+        "output": {
+          "artifactName": "ponynote_debug"
+          // 这里设置安装包名称
         }
+      },
+      {
+        "name": "products_release",
+        "signingConfig": "default",
+        "output": {
+          "artifactName": "ponynote-release"
+        },
+        "compatibleSdkVersion": "5.0.5(17)"
       }
     ],
     "buildModeSet": [

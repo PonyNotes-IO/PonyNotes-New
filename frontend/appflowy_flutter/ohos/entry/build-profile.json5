@@ -6,7 +6,10 @@
   "targets": [
     {
       "name": "default",
-      "runtimeOS": "HarmonyOS"
+      "runtimeOS": "HarmonyOS",
+      "output": {
+        "artifactName": "ponynote"
+      }
     },
     {
       "name": "ohosTest",
