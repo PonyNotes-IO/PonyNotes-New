@@ -18,14 +18,14 @@ class SidebarReorderableList extends StatefulWidget {
 
 class _SidebarReorderableListState extends State<SidebarReorderableList> {
   // The Windows preferences store writes the whole file on each update.
-  static Future<void> _pendingSave = Future<void>.value();
-  SharedPreferences? _preferences;
+  static Future<void>? _pendingSave;
+  late final Future<void> _orderLoaded;
   List<String> _savedOrder = [];
 
   @override
   void initState() {
     super.initState();
-    _loadOrder();
+    _orderLoaded = _loadOrder();
   }
 
   Future<void> _loadOrder() async {
@@ -34,10 +34,7 @@ class _SidebarReorderableListState extends State<SidebarReorderableList> {
       await _pendingSave;
       if (!mounted) return;
       final order = preferences.getStringList(widget.storageKey) ?? <String>[];
-      setState(() {
-        _preferences = preferences;
-        _savedOrder = order;
-      });
+      setState(() => _savedOrder = order);
     } catch (error) {
       debugPrint('Could not read sidebar order: $error');
     }
@@ -48,9 +45,9 @@ class _SidebarReorderableListState extends State<SidebarReorderableList> {
         ...widget.items.keys,
       }.toList();
 
-  void _reorder(String from, String target, {required bool after}) {
-    final preferences = _preferences;
-    if (preferences == null || from == target) return;
+  Future<void> _reorder(String from, String target, {required bool after}) async {
+    await _orderLoaded;
+    if (!mounted || from == target) return;
 
     final order = _orderedIds;
     final oldIndex = order.indexOf(from);
@@ -64,8 +61,9 @@ class _SidebarReorderableListState extends State<SidebarReorderableList> {
     setState(() => _savedOrder = order);
 
     final key = widget.storageKey;
-    _pendingSave = _pendingSave.then((_) async {
+    final save = (_pendingSave ?? Future<void>.value()).then((_) async {
       try {
+        final preferences = await SharedPreferences.getInstance();
         if (!await preferences.setStringList(key, order)) {
           debugPrint('Could not save sidebar order');
         }
@@ -73,6 +71,9 @@ class _SidebarReorderableListState extends State<SidebarReorderableList> {
         debugPrint('Could not save sidebar order: $error');
       }
     });
+    _pendingSave = save;
+    await save;
+    if (identical(_pendingSave, save)) _pendingSave = null;
   }
 
   @override
@@ -91,7 +92,7 @@ class _SidebarReorderableListState extends State<SidebarReorderableList> {
     final id = ids[index];
     final item = widget.items[id]!;
     final key = ValueKey(id);
-    if (_preferences == null || ids.length < 2) {
+    if (ids.length < 2) {
       return KeyedSubtree(key: key, child: item.child);
     }
 
