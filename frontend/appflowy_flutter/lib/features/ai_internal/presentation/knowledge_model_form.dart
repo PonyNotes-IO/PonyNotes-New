@@ -44,6 +44,7 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
   bool _obscureKey = true;
   bool _dimensionOverride = false;
   bool _reasoning = true;
+  bool _shareWithWorkspace = false;
   // Temperature is not part of the WeKnora model parameter allowlist yet, so the
   // slider stays local and is intentionally left out of the save payload.
   double _temperature = 1.3;
@@ -56,6 +57,11 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
   bool get _workspaceChat =>
       _type == KnowledgeModelType.chat &&
       (widget.initial == null || widget.initial!.id.startsWith('custom:'));
+  bool get _canShare =>
+      _workspaceChat &&
+      widget.service.canShareChat &&
+      (widget.initial == null ||
+          widget.initial?.originWorkspaceId == widget.service.workspaceId);
   bool get _fixedEmbedding =>
       widget.initial?.type == KnowledgeModelType.embedding;
 
@@ -65,6 +71,7 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
     final model = widget.initial;
     final params = model?.parameters ?? {};
     _type = model?.type ?? widget.initialType;
+    _shareWithWorkspace = model?.sharedWithWorkspace ?? false;
     _url.text = params['base_url'] as String? ?? '';
     _name.text = model?.name ?? '';
     _displayName.text = model?.data['display_name'] as String? ?? '';
@@ -220,6 +227,7 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
           'type': _type.apiValue,
           'source': _protocol == 'ollama' ? 'local' : 'remote',
           'parameters': params,
+          if (_canShare) 'share_with_workspace': _shareWithWorkspace,
         },
         id: widget.initial?.id,
       );
@@ -270,35 +278,53 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
                       ],
                     ),
                     const SizedBox(height: 24),
-                    const Text(
-                      '模型类型',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
+                    if (widget.service.canManage) ...[
+                      const Text(
+                        '模型类型',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    KnowledgeModelTypes(
-                      spread: true,
-                      models: widget.models,
-                      selected: _type,
-                      allowAll: false,
-                      enabled: widget.initial == null && !_saving,
-                      onSelected: (type) {
-                        setState(() {
-                          _type = type!;
-                          _providerId = 'generic';
-                          _protocol = 'openai';
-                          _key.clear();
-                          _url.clear();
-                          _name.clear();
-                        });
-                        _loadProviders();
-                      },
-                    ),
-                    const SizedBox(height: 18),
+                      const SizedBox(height: 8),
+                      KnowledgeModelTypes(
+                        spread: true,
+                        models: widget.models,
+                        selected: _type,
+                        allowAll: false,
+                        enabled: widget.initial == null && !_saving,
+                        onSelected: (type) {
+                          setState(() {
+                            _type = type!;
+                            _providerId = 'generic';
+                            _protocol = 'openai';
+                            _key.clear();
+                            _url.clear();
+                            _name.clear();
+                          });
+                          _loadProviders();
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                    ],
                     if (_loading) const LinearProgressIndicator(),
                     if (!_loading) ...[
+                      if (_canShare)
+                        SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('共享给此工作区的协作对话'),
+                          subtitle: const Text(
+                              '成员的提问会发往此模型服务，使用你的 API Key。只有你能管理配置。'),
+                          value: _shareWithWorkspace,
+                          onChanged: _saving
+                              ? null
+                              : (value) =>
+                                  setState(() => _shareWithWorkspace = value),
+                        )
+                      else if (_workspaceChat)
+                        Text(widget.initial?.sharedWithWorkspace == true
+                            ? '共享范围在模型所属工作区管理。'
+                            : '这个模型只供你在私有对话中使用。'),
                       modelField(
                         context,
                         '服务商',

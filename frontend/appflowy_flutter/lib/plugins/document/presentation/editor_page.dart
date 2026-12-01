@@ -184,7 +184,6 @@ class _AppFlowyEditorPageState extends State<AppFlowyEditorPage>
   AppLifecycleState? lifecycleState = WidgetsBinding.instance.lifecycleState;
   List<Selection?> previousSelections = [];
 
-  bool _showRelations = false;
   Timer? _tabletKeyboardAvoidanceTimer;
   int _tabletKeyboardAvoidanceRequest = 0;
 
@@ -475,9 +474,6 @@ class _AppFlowyEditorPageState extends State<AppFlowyEditorPage>
         context.watch<PageAccessLevelBloc?>()?.state.isEditable ?? false;
     final isEditable = widget.editable ?? pageAccessEditable;
 
-    final showSidebar = !widget.shrinkWrap &&
-        _showRelations &&
-        MediaQuery.sizeOf(context).width >= 900;
     final editor = Directionality(
       textDirection: textDirection,
       child: AppFlowyEditor(
@@ -516,7 +512,7 @@ class _AppFlowyEditorPageState extends State<AppFlowyEditorPage>
             : appFlowyEditorAutoScrollEdgeOffset,
         footer: Column(
           children: [
-            if (!isViewDeleted && !showSidebar)
+            if (!isViewDeleted)
               BacklinkPanel(
                 key: ValueKey(documentBloc.documentId),
                 pageId: documentBloc.documentId,
@@ -566,7 +562,7 @@ class _AppFlowyEditorPageState extends State<AppFlowyEditorPage>
       );
     }
     final appTheme = AppFlowyTheme.of(context);
-    Widget desktopEditor = Center(
+    final desktopEditor = Center(
       child: BlocProvider.value(
         value: context.read<DocumentBloc>(),
         child: FloatingToolbar(
@@ -607,61 +603,6 @@ class _AppFlowyEditorPageState extends State<AppFlowyEditorPage>
         ),
       ),
     );
-
-    if (!widget.shrinkWrap && MediaQuery.sizeOf(context).width >= 900) {
-      final zh = Localizations.localeOf(context).languageCode == 'zh';
-      desktopEditor = Stack(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: desktopEditor),
-              if (showSidebar)
-                Container(
-                  width: 340,
-                  decoration: BoxDecoration(
-                    border: BorderDirectional(
-                      start: BorderSide(color: Theme.of(context).dividerColor),
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      ListTile(
-                        title: Text(zh ? '笔记关系' : 'Note relationships'),
-                        trailing: IconButton(
-                          tooltip: zh ? '关闭' : 'Close',
-                          icon: const Icon(Icons.close),
-                          onPressed: () =>
-                              setState(() => _showRelations = false),
-                        ),
-                      ),
-                      Expanded(
-                        child: SingleChildScrollView(
-                          child: BacklinkPanel(
-                            pageId: documentBloc.documentId,
-                            editorState: widget.editorState,
-                            editable: isEditable,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-          if (!showSidebar)
-            PositionedDirectional(
-              top: 8,
-              end: 12,
-              child: IconButton(
-                tooltip: zh ? '笔记关系' : 'Note relationships',
-                icon: const Icon(Icons.format_quote_outlined),
-                onPressed: () => setState(() => _showRelations = true),
-              ),
-            ),
-        ],
-      );
-    }
 
     // 🚀 Pad端键盘动画优化：固定MediaQuery.viewInsets，防止键盘弹出时触发布局重建
     // 原因：iPad/Android平板走桌面端布局，但有软键盘，导致MediaQuery.viewInsets变化

@@ -12,19 +12,23 @@ class AgentConversation {
     required this.title,
     this.visibility = AgentConversationVisibility.private,
     this.creatorName = '',
-  });
+    bool? canDelete,
+  }) : canDelete =
+            canDelete ?? (visibility == AgentConversationVisibility.private);
   factory AgentConversation.fromJson(Map value) => AgentConversation(
         id: value['id'] as String,
         title: value['title'] as String,
         visibility: value['visibility'] == 'shared'
             ? AgentConversationVisibility.shared
             : AgentConversationVisibility.private,
+        canDelete: value['can_delete'] as bool?,
         creatorName: value['creator_name'] as String? ?? '',
       );
   final String id;
   final String title;
   final AgentConversationVisibility visibility;
   final String creatorName;
+  final bool canDelete;
   bool get shared => visibility == AgentConversationVisibility.shared;
 }
 
@@ -41,8 +45,8 @@ class AgentConversations extends ChangeNotifier {
     openRequests.value++;
   }
 
-  static final requestedPrompt =
-      ValueNotifier<(String, List<PlatformFile>)?>(null);
+  static final requestedPrompt = ValueNotifier<
+      ({String text, List<PlatformFile> files, bool automation})?>(null);
   final AgentService service;
   final Future<String?> Function() workspace;
   final entries = <AgentConversation>[];
@@ -50,6 +54,7 @@ class AgentConversations extends ChangeNotifier {
   String? identity;
   bool loading = false;
   bool creating = false;
+  String? deletingId;
   String? error;
   bool _disposed = false;
   int _epoch = 0;
@@ -59,7 +64,7 @@ class AgentConversations extends ChangeNotifier {
   }
 
   Future<void> load() async {
-    if (creating) return;
+    if (creating || deletingId != null) return;
     final epoch = ++_epoch;
     loading = true;
     error = null;
@@ -102,7 +107,7 @@ class AgentConversations extends ChangeNotifier {
     AgentConversationVisibility visibility =
         AgentConversationVisibility.private,
   }) async {
-    if (creating || loading) return null;
+    if (creating || loading || deletingId != null) return null;
     final wid = workspaceId;
     final account = identity;
     if (wid == null || account == null) {
@@ -150,6 +155,42 @@ class AgentConversations extends ChangeNotifier {
     }
   }
 
+  Future<bool> remove(AgentConversation entry) async {
+    final wid = workspaceId;
+    final account = identity;
+    if (_disposed ||
+        creating ||
+        loading ||
+        deletingId != null ||
+        wid == null ||
+        account == null ||
+        !entry.canDelete ||
+        !entries.any((row) => row.id == entry.id && row.canDelete)) {
+      return false;
+    }
+    final epoch = _epoch;
+    deletingId = entry.id;
+    changed();
+    try {
+      if (await workspace() != wid || epoch != _epoch) {
+        throw StateError('账号或工作区已切换');
+      }
+      await service.deleteConversation(wid, entry.id, account);
+      if (await workspace() != wid ||
+          await service.identity(wid) != account ||
+          epoch != _epoch) {
+        return false;
+      }
+      entries.removeWhere((row) => row.id == entry.id);
+      return true;
+    } finally {
+      if (epoch == _epoch) {
+        deletingId = null;
+        changed();
+      }
+    }
+  }
+
   void clear() {
     ++_epoch;
     entries.clear();
@@ -158,6 +199,7 @@ class AgentConversations extends ChangeNotifier {
     error = null;
     loading = false;
     creating = false;
+    deletingId = null;
     requestedConversation.value = null;
     requestedPrompt.value = null;
     _pendingCreates.clear();

@@ -112,6 +112,7 @@ void main() {
       ...selected.map((t) => t['name'] as String),
       // 远端 feat/mcp 分支新增：在侧栏创建私有/协作空间，不在原建议清单内。
       'create_space',
+      McpTools.createAutomationTool,
     });
     for (final entry in selected) {
       final spec = specs.firstWhere((s) => s.name == entry['name']);

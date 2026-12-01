@@ -91,6 +91,8 @@ class AgentService {
             id: item.id,
             name: item.name,
             subtitle: item.subtitle,
+            description: item.description,
+            creatorName: item.creatorName,
             available: item.available,
             visibility: item.visibility ??
                 (spaces.any((v) => v.spacePermission == SpacePermission.private)
@@ -312,12 +314,31 @@ class AgentService {
     Map<String, dynamic>? body,
   ]) async {
     final request = await _request(method, workspace, document, suffix, body);
+    return _sendJson(
+      request,
+      agentCatalog: method == 'GET' && document.isEmpty && suffix == '/agents',
+    );
+  }
+
+  Future<void> deleteConversation(
+    String workspace,
+    String id,
+    String identity,
+  ) async {
+    final request = await _request('DELETE', workspace, id, '', null, identity);
+    await _sendJson(request);
+  }
+
+  Future<Map<String, dynamic>> _sendJson(
+    http.Request request, {
+    bool agentCatalog = false,
+  }) async {
     final client = _client ?? http.Client();
     try {
       final response =
           await http.Response.fromStream(await client.send(request))
               .timeout(const Duration(seconds: 90));
-      if (method == 'GET' && document.isEmpty && suffix == '/agents') {
+      if (agentCatalog) {
         if (response.statusCode >= 400) {
           Log.warn('Agent catalog request failed: HTTP ${response.statusCode}');
         }

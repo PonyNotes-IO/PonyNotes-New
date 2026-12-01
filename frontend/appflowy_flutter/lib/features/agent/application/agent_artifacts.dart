@@ -36,18 +36,47 @@ class AgentArtifacts {
       : _directory = directory ?? getApplicationSupportDirectory;
   final Future<Directory> Function() _directory;
 
+  Future<Directory> _scope(String identity) async => Directory(
+        p.join(
+          (await _directory()).path,
+          'agent_artifacts',
+          const Uuid().v5(Namespace.url.value, identity),
+        ),
+      );
+
+  Future<Directory> _documentFolder(String identity, String document) async =>
+      Directory(
+        p.join(
+          (await _scope(identity)).path,
+          const Uuid().v5(Namespace.url.value, document),
+        ),
+      );
+
   Future<Directory> folder(String identity, String document) async {
-    final root = await _directory();
-    final folder = Directory(
-      p.join(
-        root.path,
-        'agent_artifacts',
-        const Uuid().v5(Namespace.url.value, identity),
-        const Uuid().v5(Namespace.url.value, document),
-      ),
-    );
+    final folder = await _documentFolder(identity, document);
     await folder.create(recursive: true);
     return folder;
+  }
+
+  Future<void> delete(String identity, AgentArtifact artifact) async {
+    final folder = await _documentFolder(identity, artifact.document);
+    final id = const Uuid().v5(
+      Namespace.url.value,
+      '${artifact.message}/${artifact.index}',
+    );
+    final file = artifact.file;
+    if (!p.equals(p.dirname(file.absolute.path), folder.absolute.path) ||
+        p.basenameWithoutExtension(file.path) != id ||
+        await FileSystemEntity.type(folder.path, followLinks: false) !=
+            FileSystemEntityType.directory ||
+        await FileSystemEntity.type(file.path, followLinks: false) !=
+            FileSystemEntityType.file) {
+      throw StateError('当前工作区找不到该产物');
+    }
+
+    await file.delete();
+    final metadata = File(p.join(folder.path, '$id.artifact.json'));
+    if (await metadata.exists()) await metadata.delete();
   }
 
   Future<File> save({
@@ -108,14 +137,7 @@ class AgentArtifacts {
 
   /// Enumerate only this server/account/workspace, never other account folders.
   Future<List<AgentArtifact>> list(String identity) async {
-    final root = await _directory();
-    final scope = Directory(
-      p.join(
-        root.path,
-        'agent_artifacts',
-        const Uuid().v5(Namespace.url.value, identity),
-      ),
-    );
+    final scope = await _scope(identity);
     if (!await scope.exists()) return [];
     final result = <AgentArtifact>[];
     await for (final document in scope.list(followLinks: false)) {

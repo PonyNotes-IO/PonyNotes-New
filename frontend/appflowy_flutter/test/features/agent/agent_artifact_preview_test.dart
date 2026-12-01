@@ -1,18 +1,11 @@
-import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
-import 'package:archive/archive.dart';
 import 'package:appflowy/features/agent/application/agent_artifact_preview.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:html/parser.dart' as html;
+import 'artifact_test_helpers.dart';
 
-Uint8List office(Map<String, String> files) {
-  final archive = Archive();
-  for (final entry in files.entries) {
-    final bytes = utf8.encode(entry.value);
-    archive.addFile(ArchiveFile(entry.key, bytes.length, bytes));
-  }
-  return Uint8List.fromList(ZipEncoder().encode(archive));
-}
+const _rels =
+    'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 void main() {
   test(
@@ -22,35 +15,81 @@ void main() {
       extractOfficeArtifact(
         (
           office({
-            'word/document.xml':
-                '<w:document xmlns:w="word"><w:p><w:r><w:t>会议纪要</w:t></w:r></w:p><w:p><w:r><w:t>周五交付</w:t></w:r></w:p></w:document>',
+            'word/document.xml': '<w:document xmlns:w="word"><w:body>'
+                '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>会议纪要</w:t></w:r></w:p>'
+                '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>周五交付</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+                '</w:body></w:document>',
           }),
           '.docx'
         ),
       ),
-      '会议纪要\n周五交付',
+      '<h1>会议纪要</h1><table><tr><td><p>周五交付</p></td></tr></table>',
     );
-    final sheet = extractOfficeArtifact(
-      (
-        office({
-          'xl/sharedStrings.xml': '<sst><si><t>项目</t></si></sst>',
-          'xl/worksheets/sheet1.xml':
-              '<worksheet><row><c r="A1" t="s"><v>0</v></c><c r="C1"><v>42</v></c><c r="D1" t="inlineStr"><is><t>完成</t></is></c></row></worksheet>',
-        }),
-        '.xlsx'
+    final sheet = html.parseFragment(
+      extractOfficeArtifact(
+        (
+          office({
+            'xl/workbook.xml':
+                '<workbook xmlns:r="$_rels"><sheets><sheet name="项目统计" r:id="rId1"/></sheets></workbook>',
+            'xl/_rels/workbook.xml.rels':
+                '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+            'xl/sharedStrings.xml': '<sst><si><t>项目</t></si></sst>',
+            'xl/worksheets/sheet1.xml':
+                '<worksheet><row><c r="A1" t="s"><v>0</v></c><c r="C1"><v>42</v></c><c r="D1" t="inlineStr"><is><t>完成</t></is></c></row></worksheet>',
+          }),
+          '.xlsx'
+        ),
       ),
     );
-    expect(sheet, contains('A1: 项目    C1: 42    D1: 完成'));
+    expect(sheet.querySelector('h2')!.text, '项目统计');
+    expect(
+      sheet.querySelectorAll('td').map((cell) => cell.text),
+      ['项目', '', '42', '完成'],
+    );
     final slides = extractOfficeArtifact(
       (
         office({
+          'ppt/presentation.xml': '<presentation xmlns:r="$_rels"><sldIdLst>'
+              '<sldId id="257" r:id="rId3"/><sldId id="258" r:id="rId2"/>'
+              '</sldIdLst></presentation>',
+          'ppt/_rels/presentation.xml.rels':
+              '<Relationships><Relationship Id="rId3" Target="slides/slide10.xml"/>'
+                  '<Relationship Id="rId2" Target="slides/slide2.xml"/></Relationships>',
           'ppt/slides/slide10.xml': '<slide><p><t>第十页</t></p></slide>',
           'ppt/slides/slide2.xml': '<slide><p><t>第二页</t></p></slide>',
         }),
         '.pptx'
       ),
     );
-    expect(slides.indexOf('第二页'), lessThan(slides.indexOf('第十页')));
+    expect(slides, contains('<h2>幻灯片 1</h2><p>第十页</p>'));
+    expect(slides, contains('<h2>幻灯片 2</h2><p>第二页</p>'));
+  });
+  test('HTML preview keeps content and drops interactive document features',
+      () {
+    final result = html.parseFragment(
+      sanitizeArtifactHtml(
+        '<base href="https://outside.invalid/"><script>ignored</script>'
+        '<style>.summary { font-weight: bold; }</style>'
+        '<h1 style="font-size: 20px" onclick="ignored()">报告</h1>'
+        '<p class="summary">交付内容</p>'
+        '<a href="https://outside.invalid/">原文</a><iframe>ignored</iframe>'
+        '<form><button>提交</button></form><img src="file:///secret.png" alt="附图">',
+      ),
+    );
+    expect(
+      result.querySelector('h1')!.attributes,
+      {'style': 'font-size: 20px'},
+    );
+    expect(
+      result.querySelector('p')!.attributes['style'],
+      contains('font-weight: bold'),
+    );
+    expect(result.querySelector('a')!.attributes, isEmpty);
+    expect(result.querySelector('img')!.attributes['alt'], '附图');
+    expect(result.querySelector('img')!.attributes['src'], isNull);
+    expect(result.querySelectorAll('script, iframe, base, form'), isEmpty);
+    expect(isEmbeddedArtifactImage('data:image/png;base64,iVBORw'), isTrue);
+    expect(isEmbeddedArtifactImage('data:image/svg+xml;base64,PHN2'), isFalse);
   });
   test('large document parts and invalid office files report preview failure',
       () {
@@ -76,6 +115,8 @@ void main() {
     final file = File('${directory.path}/report.txt');
     await file.writeAsString('本地文件');
     expect(await readArtifactText(file), '本地文件');
+    await file.writeAsBytes([0xff, 0xfe, 0x2d, 0x4e, 0x87, 0x65]);
+    expect(await readArtifactText(file), '中文');
     await file.writeAsString('a' * (300 * 1024));
     expect(await readArtifactText(file), contains('仅预览前 256 KB'));
     expect(await file.length(), 300 * 1024);

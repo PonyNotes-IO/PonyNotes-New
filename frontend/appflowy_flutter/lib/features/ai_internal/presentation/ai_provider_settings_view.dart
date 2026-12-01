@@ -128,7 +128,9 @@ class _AiProviderSettingsViewState extends State<AiProviderSettingsView> {
         models: _models,
         service: _service!,
         initial: _initial,
-        initialType: _filter ?? KnowledgeModelType.chat,
+        initialType: _service!.canManage
+            ? _filter ?? KnowledgeModelType.chat
+            : KnowledgeModelType.chat,
         onCancel: () => setState(() => _editing = false),
         onSaved: () {
           setState(() => _editing = false);
@@ -197,7 +199,7 @@ class _AiProviderSettingsViewState extends State<AiProviderSettingsView> {
         ),
         const SizedBox(height: 4),
         Text(
-          '管理不同类型的AI模型，支持 Ollama 本地模型和远程API',
+          '管理个人模型，查看工作区共享模型，以及配置知识库模型。',
           style: TextStyle(
             fontSize: 12,
             height: 1.5,
@@ -361,7 +363,7 @@ class _AiProviderSettingsViewState extends State<AiProviderSettingsView> {
     final theme = AppFlowyTheme.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final canEdit = model.canEdit &&
-        (model.id.startsWith('custom:')
+        (model.isAgentCustom
             ? _service?.canManageChat == true
             : _service?.canManage == true);
     final creatorName = model.visibleCreatorName;
@@ -406,13 +408,28 @@ class _AiProviderSettingsViewState extends State<AiProviderSettingsView> {
               ),
             ),
           ],
-          SizedBox(height: showCreator ? 8 : 16),
+          if (model.isAgentCustom && canEdit) ...[
+            const SizedBox(height: 4),
+            Text(
+              model.sharedWithWorkspace
+                  ? (model.originWorkspaceId == _service?.workspaceId
+                      ? '已共享给当前工作区'
+                      : '已共享给所属工作区')
+                  : '仅自己使用',
+              style: TextStyle(
+                fontSize: 12,
+                color: theme.textColorScheme.secondary,
+              ),
+            ),
+          ],
+          SizedBox(
+              height: showCreator || (model.isAgentCustom && canEdit) ? 8 : 16),
           SizedBox(
             height: 24,
             child: Row(
               children: [
                 Expanded(child: _providerLine(model)),
-                if (!builtin) ...[
+                if (!builtin && (!model.isAgentCustom || canEdit)) ...[
                   const SizedBox(width: 4),
                   _action(
                     '编辑模型',
@@ -434,10 +451,7 @@ class _AiProviderSettingsViewState extends State<AiProviderSettingsView> {
                     _action(
                       '测试连通性',
                       Symbols.link,
-                      _testing == null &&
-                              !_loading &&
-                              _error == null &&
-                              (canEdit || model.id.startsWith('custom:'))
+                      _testing == null && !_loading && _error == null && canEdit
                           ? () => _testConnection(model)
                           : null,
                     ),

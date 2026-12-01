@@ -39,6 +39,82 @@ void main() {
     }
   });
 
+  testWidgets('composer border follows message focus and toolbar clicks',
+      (tester) async {
+    final theme = AppFlowyDefaultTheme().light();
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(
+      AppFlowyTheme(
+        data: theme,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: AgentComposer(
+                compact: true,
+                input: TextField(focusNode: focus),
+                inputFocus: focus,
+                leading: [
+                  AiModeButton(agentMode: true, onSelected: (_) {}),
+                  IconButton(
+                    onPressed: () {},
+                    icon: const Icon(Icons.attach_file),
+                  ),
+                ],
+                modelSelector: const SizedBox.shrink(),
+                actions: const [],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Color borderColor() {
+      final container = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byType(AgentComposer),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      return (container.decoration! as BoxDecoration).border!.top.color;
+    }
+
+    final idleBorderColor =
+        theme.textColorScheme.primary.withValues(alpha: .07);
+    const selectedBorderColor = Color(0xFFFEA58C);
+    Future<void> tapOutside() async {
+      await tester.tapAt(const Offset(790, 10),
+          kind: ui.PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+    }
+
+    expect(borderColor(), idleBorderColor);
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(borderColor(), selectedBorderColor);
+    await tapOutside();
+    expect(borderColor(), idleBorderColor);
+
+    await tester.tap(find.byIcon(Icons.attach_file));
+    await tester.pump();
+    expect(borderColor(), selectedBorderColor);
+    expect(focus.hasFocus, isFalse);
+    await tapOutside();
+    expect(borderColor(), idleBorderColor);
+
+    await tester.tap(find.byType(AiModeButton));
+    await tester.pumpAndSettle();
+    final modePanel = find.byKey(const ValueKey('agent-mode-panel'));
+    expect(modePanel, findsOneWidget);
+    expect(borderColor(), selectedBorderColor);
+    await tapOutside();
+    expect(modePanel, findsNothing);
+    expect(borderColor(), idleBorderColor);
+  });
+
   for (final variant in [
     (name: 'desktop-light', size: const Size(1360, 900), dark: false),
     (name: 'desktop-dark', size: const Size(1360, 900), dark: true),
@@ -61,6 +137,7 @@ void main() {
       final events = StreamController<List<int>>();
       Map? sent;
       Map? steered;
+      Map<String, dynamic>? conversation;
       var stopped = false;
       var completed = false;
       final client = MockClient.streaming((request, body) async {
@@ -82,10 +159,15 @@ void main() {
           steered = jsonDecode(requestBody) as Map;
         }
         if (request.url.path.endsWith('/stop')) stopped = true;
+        if (request.url.path.endsWith('/workspace') && request.method == 'POST') {
+          conversation = jsonDecode(requestBody) as Map<String, dynamic>;
+        }
         final data = request.url.path.endsWith('/workspace')
             ? request.method == 'POST'
                 ? requestBody
-                : '{"conversations":[]}'
+                : jsonEncode({
+                    'conversations': [if (conversation != null) conversation],
+                  })
             : request.url.path.endsWith('/tools')
                 ? '{"calls":[]}'
                 : jsonEncode({
@@ -165,7 +247,8 @@ void main() {
       final before = tester.getRect(composer);
       final mode = tester.getRect(find.byType(AiModeButton));
       final reference = tester.getRect(find.byTooltip('引用知识库、文件或笔记'));
-      final attach = tester.getRect(find.byTooltip('上传文件'));
+      final attachmentButton = find.widgetWithIcon(IconButton, Icons.attach_file);
+      final attach = tester.getRect(attachmentButton);
       final send = tester.getRect(find.byTooltip('发送消息'));
 
       Future<void> screenshot(String state) async {
@@ -196,7 +279,7 @@ void main() {
         expect(tester.getRect(composer), before);
         expect(tester.getRect(find.byType(AiModeButton)), mode);
         expect(tester.getRect(find.byTooltip('引用知识库、文件或笔记')), reference);
-        expect(tester.getRect(find.byTooltip('添加图片或文件')), attach);
+        expect(tester.getRect(attachmentButton), attach);
         expect(tester.getRect(primary), send);
         expect(find.text('产物云同步'), findsNothing);
         expect(find.byKey(const Key('agent-approval-mode')), findsNothing);
@@ -211,6 +294,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(sent?['query'], '帮我整理会议记录');
+      final controller =
+          tester.widget<AgentWorkspace>(find.byType(AgentWorkspace)).controller;
+      expect(controller.error, isNull);
+      expect(controller.running, isTrue);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          isEmpty);
       expectStable(find.byTooltip('停止任务'));
       expect(
         tester
@@ -251,8 +340,6 @@ void main() {
       );
       await screenshot('complete');
 
-      final controller =
-          tester.widget<AgentWorkspace>(find.byType(AgentWorkspace)).controller;
       controller.running = true;
       controller.changed();
       await tester.pump();

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +16,7 @@ import '../application/agent_reference.dart';
 import 'agent_reference_field.dart';
 import 'agent_composer.dart';
 import 'agent_conversation_sidebar.dart';
+import 'agent_welcome.dart';
 
 class AgentConversationsPage extends StatefulWidget {
   const AgentConversationsPage({
@@ -48,32 +48,12 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   List<PlatformFile> initialFiles = [];
   final selectedReferences = <AgentReference>[];
   List<AgentReference> initialReferences = [];
-  AiProviderConfig? model;
   String thinking = AgentModelPreferences.defaultLevel;
   bool smart = true;
   String? uploadError;
   bool wasRunning = false;
   bool revoked = false;
   int suggestionSet = 0;
-
-  static const suggestions = [
-    [
-      '帮我总结最近的笔记，提炼重点',
-      '从知识库中查找相关资料',
-      '把会议记录整理成待办清单',
-      '对比两份资料的异同',
-      '帮我拟一份本周工作计划',
-      '把这个想法扩展成一篇文章',
-    ],
-    [
-      '梳理笔记中的关键观点和结论',
-      '为这个主题整理一份学习提纲',
-      '从资料中提取重要数据',
-      '把零散笔记整理成结构化文档',
-      '帮我润色这段文字',
-      '根据项目记录生成一份周报',
-    ],
-  ];
 
   @override
   void initState() {
@@ -87,6 +67,12 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   Future<void> _load() async {
     await sessions.load();
     if (!mounted) return;
+    if (active != null &&
+        !sessions.loading &&
+        sessions.error == null &&
+        !sessions.entries.any((row) => row.id == active!.chatId)) {
+      _closeActive();
+    }
     final thinking = await AgentModelPreferences.loadThinking();
     if (!mounted) return;
     setState(() => this.thinking = thinking);
@@ -98,13 +84,13 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   void _prompt() {
     final request = AgentConversations.requestedPrompt.value;
     if (request == null || revoked || sessions.loading) return;
-    input.text = request.$1;
+    input.text = request.text;
     selectedReferences.clear();
     files
       ..clear()
-      ..addAll(request.$2);
+      ..addAll(request.files);
     AgentConversations.requestedPrompt.value = null;
-    unawaited(_create(send: true));
+    unawaited(_create(send: true, forAutomation: request.automation));
   }
 
   void _requested() {
@@ -153,6 +139,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     List<PlatformFile> attachments = const [],
     List<AgentReference> references = const [],
     bool? smartMode,
+    bool useSelectedAgent = true,
   }) {
     if (active?.chatId == row.id) return;
     active?.removeListener(_activity);
@@ -167,9 +154,8 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
           service: sessions.service,
           workspaceId: () async => sessions.workspaceId,
         );
-    if (model != null) active!.providerConfig = model;
     if (smartMode != null) active!.configureMode(smartMode);
-    if (smartMode != null && selectedAgent != null) {
+    if (useSelectedAgent && smartMode != null && selectedAgent != null) {
       active!.configureAgent(selectedAgent!);
     }
     active!.addListener(_activity);
@@ -184,6 +170,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
 
   Future<void> _create({
     bool send = false,
+    bool forAutomation = false,
     AgentConversationVisibility visibility =
         AgentConversationVisibility.private,
   }) async {
@@ -196,13 +183,79 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       message: message,
       attachments: send ? files.toList() : [],
       references: send ? selectedReferences.toList() : [],
-      smartMode: smart,
+      smartMode: forAutomation || smart,
+      useSelectedAgent: !forAutomation,
     );
     if (send) {
       input.clear();
       files.clear();
       selectedReferences.clear();
     }
+  }
+
+  Future<void> _delete(AgentConversation row) async {
+    final identity = sessions.identity;
+    final colors = Theme.of(context).colorScheme;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(row.shared ? '删除协作对话？' : '删除对话？'),
+        content: Text(
+          row.shared
+              ? '删除后，所有成员都将无法再查看「${row.title}」的对话记录。此操作无法撤销。'
+              : '「${row.title}」的对话记录将被永久删除。',
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.error,
+              foregroundColor: colors.onError,
+            ),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        revoked ||
+        identity != sessions.identity) {
+      return;
+    }
+    try {
+      final removed = await sessions.remove(row);
+      if (!mounted || revoked || identity != sessions.identity || !removed) {
+        return;
+      }
+      if (active?.chatId == row.id) _closeActive();
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('对话已删除')));
+    } catch (error) {
+      if (!mounted || revoked || identity != sessions.identity) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('删除失败：${error is StateError ? error.message : error}'),
+        ),
+      );
+    }
+  }
+
+  void _closeActive() {
+    active?.removeListener(_activity);
+    active?.dispose();
+    setState(() {
+      active = null;
+      wasRunning = false;
+      initialMessage = '';
+      initialFiles = [];
+      initialReferences = [];
+    });
   }
 
   Future<void> _attach() async {
@@ -258,9 +311,14 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       entries: sessions.entries,
       selectedId: active?.chatId,
       loading: sessions.loading,
-      enabled: !sessions.creating && !revoked && !sessions.loading,
+      enabled: !sessions.creating &&
+          !revoked &&
+          !sessions.loading &&
+          sessions.deletingId == null,
       error: sessions.error,
       onOpen: _open,
+      onDelete: _delete,
+      deletingId: sessions.deletingId,
       onCreate: (visibility) => _create(visibility: visibility),
       onRefresh: _load,
       footer: Padding(
@@ -291,21 +349,16 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     );
   }
 
-  void _useSuggestion(String prompt) {
-    input.value = TextEditingValue(
-      text: prompt,
-      selection: TextSelection.collapsed(offset: prompt.length),
-    );
-    inputFocus.requestFocus();
-  }
-
   KeyEventResult _submitKey(FocusNode _, KeyEvent event) {
     if (event is KeyDownEvent &&
         inputFocus.hasFocus &&
         event.logicalKey == LogicalKeyboardKey.enter &&
         !HardwareKeyboard.instance.isShiftPressed &&
         input.value.composing.isCollapsed) {
-      if (!sessions.creating && !sessions.loading && !revoked) {
+      if (!sessions.creating &&
+          !sessions.loading &&
+          !revoked &&
+          sessions.deletingId == null) {
         unawaited(_create(send: true));
       }
       return KeyEventResult.handled;
@@ -315,130 +368,24 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
 
   Widget _welcome() {
     final theme = AppFlowyTheme.of(context);
-    final secondary = theme.textColorScheme.primary.withValues(alpha: .65);
     final tertiary = theme.textColorScheme.primary.withValues(alpha: .42);
-    final enabled = !sessions.creating && !sessions.loading && !revoked;
+    final enabled = !sessions.creating &&
+        !sessions.loading &&
+        !revoked &&
+        sessions.deletingId == null;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 600;
         return Column(
           children: [
             Expanded(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(
-                  24,
-                  (constraints.maxHeight * .16).clamp(40, 128),
-                  24,
-                  24,
-                ),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Column(
-                    children: [
-                      Text(
-                        '小马笔记AI，让你的知识触手可及',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: compact ? 22 : 26,
-                          fontWeight: FontWeight.w600,
-                          height: 1.5,
-                          color: theme.textColorScheme.primary,
-                        ),
-                      ),
-                      SizedBox(height: compact ? 48 : 98),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            '你可以这样问我',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: tertiary,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: '换一组问题',
-                            constraints: const BoxConstraints.tightFor(
-                              width: 28,
-                              height: 28,
-                            ),
-                            padding: EdgeInsets.zero,
-                            style: IconButton.styleFrom(
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: () => setState(
-                              () => suggestionSet =
-                                  (suggestionSet + 1) % suggestions.length,
-                            ),
-                            visualDensity: VisualDensity.compact,
-                            icon: Icon(
-                              Icons.refresh,
-                              size: 14,
-                              color: tertiary,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 780),
-                        child: Column(
-                          children: [
-                            for (var row = 0; row < 3; row++) ...[
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  for (final prompt
-                                      in suggestions[suggestionSet]
-                                          .skip(row * 2)
-                                          .take(2))
-                                    OutlinedButton(
-                                      onPressed: enabled
-                                          ? () => _useSuggestion(prompt)
-                                          : null,
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: secondary,
-                                        side: BorderSide(
-                                          color: theme.textColorScheme.primary
-                                              .withValues(alpha: .08),
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 9,
-                                        ),
-                                        minimumSize: const Size(0, 36),
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                        textStyle: TextStyle(
-                                          fontFamily: Theme.of(context)
-                                              .textTheme
-                                              .bodyMedium
-                                              ?.fontFamily,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w400,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                      ),
-                                      child: Text(
-                                        prompt,
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              if (row < 2) const SizedBox(height: 8),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              child: AgentWelcome(
+                pageHeight: constraints.maxHeight,
+                input: input,
+                inputFocus: inputFocus,
+                enabled: enabled,
+                suggestionSet: suggestionSet,
+                onSuggestionSetChanged: (value) =>
+                    setState(() => suggestionSet = value),
               ),
             ),
             AgentComposerFrame(
@@ -464,6 +411,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                   builder: (field, referenceButton) => AgentComposer(
                     compact: true,
                     input: field,
+                    inputFocus: inputFocus,
                     leading: [
                       DecoratedBox(
                         decoration: BoxDecoration(
@@ -483,7 +431,9 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                             if (workspace != await sessions.workspace()) {
                               throw StateError('工作区已切换，请重新选择智能体');
                             }
-                            return agents;
+                            return agents
+                                .where((agent) => agent.sourceTenantId == null)
+                                .toList();
                           },
                           onAgentSelected: (agent) => setState(() {
                             selectedAgent = agent;
@@ -508,13 +458,10 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                         ? const Text('共享方模型', style: TextStyle(fontSize: 12))
                         : AgentModelSettingsButton(
                             enabled: enabled,
-                            currentConfig: model,
+                            workspaceId: sessions.workspaceId,
                             currentThinking: thinking,
-                            onChanged: (config, level) async {
-                              setState(() {
-                                model = config;
-                                thinking = level;
-                              });
+                            onChanged: (_, level) async {
+                              setState(() => thinking = level);
                             },
                           ),
                     actions: [

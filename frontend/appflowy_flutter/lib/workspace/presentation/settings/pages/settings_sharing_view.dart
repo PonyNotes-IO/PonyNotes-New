@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:appflowy/core/helpers/url_launcher.dart';
 import 'package:appflowy/env/cloud_env.dart';
@@ -9,20 +11,19 @@ import 'package:appflowy/features/share_tab/logic/share_section_refresh_notifier
 import 'package:appflowy/features/share_tab/logic/share_tab_bloc.dart';
 import 'package:appflowy/features/share_tab/presentation/share_tab.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
-import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/shared/share/constants.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/workspace/application/view/view_publish_service.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy/workspace/presentation/panels/publish_notifier.dart';
-import 'package:appflowy/workspace/presentation/settings/shared/settings_body.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
+import 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
 
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:appflowy_backend/log.dart';
@@ -42,9 +43,7 @@ class SettingsSharingView extends StatefulWidget {
 }
 
 class _SettingsSharingViewState extends State<SettingsSharingView> {
-  // final List<String> _tabs = ['共享', '发布'];
-  final List<String> _tabs = ['共享'];
-  int _currentTab = 0;
+  static final _dateFormat = DateFormat('yyyy-MM-dd HH:mm');
 
   // 发布内容状态
   List<PublishInfoViewPB> _publishedViews = const [];
@@ -62,6 +61,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
     super.initState();
     PublishRefresh.notifier.addListener(_onPublishPing);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _loadSharedNotes();
       _loadPublishedViews();
     });
@@ -75,14 +75,60 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
 
   @override
   Widget build(BuildContext context) {
-    return SettingsBody(
-      // title: '共享发布',
-      title: '共享',
-      description: '',
-      autoSeparate: false,
-      children: [
-        _buildTabContent(),
-      ],
+    final theme = AppFlowyTheme.of(context);
+    final colors = theme.textColorScheme;
+    return DefaultTabController(
+      length: 2,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 18, 20, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '共享发布',
+              style: theme.textStyle.title
+                  .enhanced(color: colors.primary)
+                  .copyWith(fontSize: 18, height: 22 / 18),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '在这里管理您共享的笔记和发布的笔记',
+              style: theme.textStyle.caption.standard(color: colors.secondary),
+            ),
+            const SizedBox(height: 14),
+            TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              padding: const EdgeInsetsDirectional.only(start: 6),
+              labelColor: colors.primary,
+              unselectedLabelColor: colors.secondary,
+              labelStyle: theme.textStyle.caption.enhanced(),
+              unselectedLabelStyle: theme.textStyle.caption.standard(),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 9),
+              dividerHeight: 0,
+              indicatorSize: TabBarIndicatorSize.tab,
+              indicator: BoxDecoration(
+                color: theme.fillColorScheme.contentHover,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              tabs: const [
+                Tab(height: 24, text: '共享'),
+                Tab(height: 24, text: '发布'),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: TabBarView(
+                physics: const NeverScrollableScrollPhysics(),
+                children: [
+                  _buildTable(shared: true),
+                  _buildTable(shared: false),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -114,8 +160,10 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
 
       final token = userProfile.token;
       if (token.isEmpty) {
+        if (!mounted) return;
         Log.warn(
-            '[_loadUserSharedNotes] Token is empty, user may be in offline mode');
+          '[_loadUserSharedNotes] Token is empty, user may be in offline mode',
+        );
         setState(() {
           _isLoadingShared = false;
           _sharedError = '需要登录才能查看共享笔记';
@@ -130,8 +178,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
       // 提取 access_token（可能是 JSON 格式）
       final accessToken = _extractAccessToken(token);
       if (accessToken == null || accessToken.isEmpty) {
-        Log.error('Failed to extract access_token from token');
-        return;
+        throw Exception('无法读取登录凭证');
       }
 
       final response = await http.get(
@@ -193,7 +240,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
       });
 
       // 异步加载每个笔记的详细信息（包括标题）
-      _loadViewDetails(views);
+      unawaited(_loadViewDetails(views));
     } catch (e) {
       Log.error('load shared pages exception: $e');
       if (!mounted) {
@@ -304,7 +351,11 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
           (detailedView) {
             // 如果成功获取到详细信息，使用真实的标题
             if (detailedView.name.isNotEmpty) {
-              updatedViews.add(entry.copyWith(view: detailedView));
+              updatedViews.add(
+                entry.copyWith(
+                  view: detailedView.deepCopy()..createTime = view.createTime,
+                ),
+              );
               hasUpdate = true;
             } else {
               // 如果标题为空，保持原视图
@@ -358,9 +409,11 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
       final items = result.fold((s) {
         final views = List<PublishInfoViewPB>.from(s.items);
         // 按发布时间倒序
-        views.sort((a, b) =>
-            b.info.publishTimestampSec.toInt() -
-            a.info.publishTimestampSec.toInt());
+        views.sort(
+          (a, b) =>
+              b.info.publishTimestampSec.toInt() -
+              a.info.publishTimestampSec.toInt(),
+        );
         return views;
       }, (f) {
         Log.error('load published views failed: $f');
@@ -383,404 +436,210 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
     }
   }
 
-  Widget _buildTabSection() {
-    return Row(
-      children: _tabs.asMap().entries.map((entry) {
-        int index = entry.key;
-        String tab = entry.value;
-        bool isSelected = _currentTab == index;
+  Widget _buildTable({required bool shared}) {
+    final theme = AppFlowyTheme.of(context);
+    final count = shared ? _sharedNotes.length : _publishedViews.length;
+    final isLoading = shared ? _isLoadingShared : _isLoadingPublished;
+    final error = shared ? _sharedError : _loadError;
+    final divider = Divider(
+      height: 1,
+      color: theme.textColorScheme.primary.withValues(alpha: 0.08),
+    );
 
-        return GestureDetector(
-          onTap: () {
-            if (_currentTab != index) {
-              setState(() {
-                _currentTab = index;
-              });
-            }
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: BoxDecoration(
-              color: isSelected ? const Color(0xFFFF6B35) : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-              border: isSelected ? null : Border.all(color: Colors.grey[300]!),
-            ),
-            child: FlowyText(
-              tab,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: isSelected ? Colors.white : Colors.grey[600],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+        return SingleChildScrollView(
+          key: PageStorageKey(shared ? 'shared-table' : 'published-table'),
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: math.max(constraints.maxWidth, 500 * scale),
+            height: constraints.maxHeight,
+            child: Column(
+              children: [
+                divider,
+                DefaultTextStyle(
+                  style: theme.textStyle.caption
+                      .standard(color: theme.textColorScheme.secondary)
+                      .copyWith(fontSize: 11),
+                  child: _tableRow(
+                    title: const Text('文件标题名称'),
+                    time: Text(shared ? '共享时间' : '发布时间'),
+                    access: const Text('访问权限'),
+                    action: const Text('操作'),
+                    minHeight: 26,
+                  ),
+                ),
+                divider,
+                Expanded(
+                  child: count == 0 || isLoading
+                      ? Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: SizedBox(
+                            width: constraints.maxWidth,
+                            child: Center(
+                              child: isLoading
+                                  ? const CircularProgressIndicator.adaptive()
+                                  : Text(
+                                      error ?? (shared ? '暂无共享内容' : '暂无发布'),
+                                      textAlign: TextAlign.center,
+                                      style: theme.textStyle.body.standard(
+                                        color: error == null
+                                            ? theme.textColorScheme.secondary
+                                            : theme.textColorScheme.error,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        )
+                      : DefaultTextStyle(
+                          style: theme.textStyle.body
+                              .standard(
+                                color: theme.textColorScheme.primary,
+                              )
+                              .copyWith(fontSize: 12),
+                          child: ListView.builder(
+                            itemCount: count,
+                            itemBuilder: (context, index) => Column(
+                              children: [
+                                if (shared)
+                                  _buildSharedListItem(_sharedNotes[index])
+                                else
+                                  _buildPublishListItem(_publishedViews[index]),
+                                divider,
+                              ],
+                            ),
+                          ),
+                        ),
+                ),
+              ],
             ),
           ),
         );
-      }).toList(),
+      },
     );
   }
 
-  Widget _buildTabContent() {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 200),
-      switchInCurve: Curves.easeInOut,
-      switchOutCurve: Curves.easeInOut,
-      child: _currentTab == 0
-          ? KeyedSubtree(
-              key: const ValueKey('shared_tab'),
-              child: _buildSharedContent(),
-            )
-          : KeyedSubtree(
-              key: const ValueKey('publish_tab'),
-              child: _buildPublishedContent(),
+  Widget _tableRow({
+    required Widget title,
+    required Widget time,
+    required Widget access,
+    required Widget action,
+    double minHeight = 31,
+  }) {
+    final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: minHeight),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(0, 2, 4, 2),
+        child: Row(
+          children: [
+            Expanded(flex: 12, child: title),
+            const SizedBox(width: 12),
+            Expanded(flex: 8, child: time),
+            const SizedBox(width: 12),
+            Expanded(flex: 5, child: access),
+            const SizedBox(width: 12),
+            SizedBox(
+              width: 76 * scale,
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: action,
+              ),
             ),
-    );
-  }
-
-  Widget _buildSharedContent() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Divider(height: 1),
-        _buildSharedHeader(),
-        const Divider(height: 1),
-        _buildSharedListBody(),
-      ],
-    );
-  }
-
-  Widget _buildPublishedContent() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        FlowyText(
-          '我发布的网站',
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: Colors.grey[600],
+          ],
         ),
-        _buildPublishedListBody(),
-      ],
-    );
-  }
-
-  Widget _buildSharedHeader() {
-    final theme = AppFlowyTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 3,
-            child: FlowyText(
-              '文件标题名称',
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: theme.textColorScheme.secondary,
-            ),
-          ),
-          Expanded(
-            flex: 3,
-            child: FlowyText(
-              '时间',
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: theme.textColorScheme.secondary,
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: FlowyText(
-              '访问权限',
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: theme.textColorScheme.secondary,
-            ),
-          ),
-          const SizedBox(width: 96),
-        ],
       ),
-    );
-  }
-
-  Widget _buildSharedListBody() {
-    if (_isLoadingShared) {
-      return SizedBox(
-        height: 240,
-        child: const Center(
-          child: CircularProgressIndicator.adaptive(),
-        ),
-      );
-    }
-    if (_sharedError != null && _sharedNotes.isEmpty) {
-      return SizedBox(
-        height: 240,
-        child: Center(
-          child: FlowyText(
-            '加载失败：$_sharedError',
-            color: Colors.red,
-          ),
-        ),
-      );
-    }
-    if (_sharedNotes.isEmpty) {
-      return SizedBox(
-        height: 240,
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              FlowySvg(
-                FlowySvgs.share_s,
-                size: const Size(48, 48),
-                color: Colors.grey[400],
-              ),
-              const VSpace(12),
-              FlowyText(
-                '暂无共享内容',
-                color: Colors.grey[500],
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Column(
-      children: [
-        for (int index = 0; index < _sharedNotes.length; index++) ...[
-          _buildSharedListItem(_sharedNotes[index]),
-          if (index != _sharedNotes.length - 1)
-            Divider(height: 1, color: Colors.grey[200]),
-        ],
-      ],
     );
   }
 
   Widget _buildSharedListItem(SharedCollabView entry) {
     final view = entry.view;
     final title = view.name.isNotEmpty ? view.name : '无标题';
-    final shareTime = _formatTimestamp(view.createTime.toInt());
-    const accessLabel = '已共享';
-    final theme = AppFlowyTheme.of(context);
     final isStopping = _stoppingSharedViewIds.contains(view.id);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
+    final theme = AppFlowyTheme.of(context);
+
+    return _tableRow(
+      title: Tooltip(
+        message: title,
+        child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      time: Text(_formatTimestamp(view.createTime.toInt())),
+      access: Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Expanded(
-            flex: 3,
-            child: FlowyText(
-              title,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: theme.textColorScheme.primary,
-              overflow: TextOverflow.ellipsis,
+          const Text('已共享'),
+          TextButton(
+            onPressed:
+                isStopping ? null : () => _showInviteMembersDialog(entry),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFFF3800),
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(0, 27),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: theme.textStyle.caption.enhanced(),
             ),
-          ),
-          Expanded(
-            flex: 3,
-            child: FlowyText(
-              shareTime,
-              fontSize: 14,
-              fontWeight: FontWeight.normal,
-              color: theme.textColorScheme.primary,
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                FlowyText.small(
-                  accessLabel,
-                  color: theme.textColorScheme.secondary,
-                ),
-                TextButton(
-                  onPressed: isStopping
-                      ? null
-                      : () {
-                          Log.debug('查看邀请成员: ${view.id}');
-                          _showInviteMembersDialog(entry);
-                        },
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    minimumSize: const Size(0, 24),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    foregroundColor: const Color(0xFFFF6B35),
-                  ),
-                  child: const Text(
-                    '查看成员',
-                    maxLines: 1,
-                    overflow: TextOverflow.visible,
-                    softWrap: false,
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(
-            width: 96,
-            child: TextButton(
-              onPressed: isStopping ? null : () => _stopSharing(entry),
-              style: TextButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
-              ),
-              child: Text(isStopping ? '停止中…' : '停止共享'),
-            ),
+            child: const Text('查看成员'),
           ),
         ],
       ),
+      action: _actionButton(
+        isStopping ? '停止中…' : '停止共享',
+        isStopping ? null : () => _stopSharing(entry),
+      ),
     );
-  }
-
-  Widget _buildPublishedListBody() {
-    if (_isLoadingPublished) {
-      return SizedBox(
-        height: 320,
-        child: const Center(
-          child: CircularProgressIndicator.adaptive(),
-        ),
-      );
-    }
-    if (_loadError != null && _publishedViews.isEmpty) {
-      return SizedBox(
-        height: 320,
-        child: Center(
-          child: FlowyText(
-            '加载失败：$_loadError',
-            color: Colors.red,
-          ),
-        ),
-      );
-    }
-    if (_publishedViews.isEmpty) {
-      return SizedBox(
-        height: 320,
-        child: Center(
-          child: FlowyText(
-            '暂无发布',
-            color: Colors.grey[600],
-          ),
-        ),
-      );
-    }
-    return Column(
-      children: [
-        for (int index = 0; index < _publishedViews.length; index++) ...[
-          _buildPublishListItem(_publishedViews[index]),
-          if (index != _publishedViews.length - 1)
-            Divider(height: 1, color: Colors.grey[200]),
-        ],
-      ],
-    );
-  }
-
-  String _formatTimestamp(int secondsSinceEpoch) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(
-      secondsSinceEpoch * 1000,
-      isUtc: true,
-    ).toLocal();
-    final two = (int v) => v.toString().padLeft(2, '0');
-    return '${dt.year}年${dt.month}月${dt.day}日 ${two(dt.hour)}:${two(dt.minute)}';
   }
 
   Widget _buildPublishListItem(PublishInfoViewPB item) {
-    final String title =
+    final name =
         item.view.name.isNotEmpty ? item.view.name : item.info.publishName;
-    final String publishTime = _formatPublishTime(
-      item.info.publishTimestampSec.toInt(),
-    );
-    // 获取当前工作区ID
-    final workspaceId =
-        context.read<UserWorkspaceBloc>().state.currentWorkspace?.workspaceId ??
-            '';
-    final String publishUrl = ShareConstants.buildPublishUrl(
-      workspaceId: workspaceId,
-      viewId: item.info.viewId,
-    );
+    final title = name.isNotEmpty ? name : '无标题';
 
-    final theme = AppFlowyTheme.of(context);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 5,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFF0E2),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Center(
-                    child: FlowySvg(
-                      FlowySvgs.share_publish_s,
-                      size: const Size.square(18),
-                      color: const Color(0xFFFF6B35),
-                    ),
-                  ),
-                ),
-                const HSpace(12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      FlowyText(
-                        title.isEmpty ? '无标题' : title,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: theme.textColorScheme.primary,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const VSpace(4),
-                      GestureDetector(
-                        onTap: () => _openPublishUrl(publishUrl),
-                        child: FlowyText.small(
-                          publishUrl,
-                          color: const Color(0xFF2563EB),
-                          overflow: TextOverflow.ellipsis,
-                          decoration: TextDecoration.underline,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: FlowyText(
-              publishTime,
-              fontSize: 14,
-              fontWeight: FontWeight.normal,
-              color: theme.textColorScheme.primary,
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () => _openPublishUrl(publishUrl),
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFFFF6B35),
-                ),
-                child: const Text('打开网址'),
-              ),
-            ),
-          ),
-        ],
+    return _tableRow(
+      title: Tooltip(
+        message: title,
+        child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
+      time: Text(_formatTimestamp(item.info.publishTimestampSec.toInt())),
+      access: const Text('公开访问'),
+      action: _actionButton('打开网址', () => _openPublishUrl(item)),
     );
   }
 
-  Future<void> _openPublishUrl(String url) async {
-    await afLaunchUrlString(url);
+  Widget _actionButton(String label, VoidCallback? onPressed) {
+    final theme = AppFlowyTheme.of(context);
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: theme.textColorScheme.primary,
+        side: BorderSide(
+          color: theme.textColorScheme.primary.withValues(alpha: 0.14),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        minimumSize: const Size(0, 27),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+        textStyle: theme.textStyle.caption.standard(),
+      ),
+      child: Text(label, maxLines: 1),
+    );
+  }
+
+  String _formatTimestamp(int secondsSinceEpoch) => _dateFormat.format(
+        DateTime.fromMillisecondsSinceEpoch(secondsSinceEpoch * 1000),
+      );
+
+  Future<void> _openPublishUrl(PublishInfoViewPB item) async {
+    final workspaceId =
+        context.read<UserWorkspaceBloc>().state.currentWorkspace?.workspaceId ??
+            '';
+    await afLaunchUrlString(
+      ShareConstants.buildPublishUrl(
+        workspaceId: workspaceId,
+        viewId: item.info.viewId,
+      ),
+    );
   }
 
   Future<void> _stopSharing(SharedCollabView entry) async {
@@ -852,7 +711,6 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
 
     await showDialog(
       context: context,
-      barrierDismissible: true,
       builder: (dialogContext) {
         return BlocProvider(
           create: (_) => ShareTabBloc(
@@ -867,14 +725,5 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
         );
       },
     );
-  }
-
-  String _formatPublishTime(int secondsSinceEpoch) {
-    // 后端时间单位是秒
-    final dt = DateTime.fromMillisecondsSinceEpoch(secondsSinceEpoch * 1000,
-            isUtc: true)
-        .toLocal();
-    final two = (int v) => v.toString().padLeft(2, '0');
-    return '${dt.year}年${dt.month}月${dt.day}日 ${two(dt.hour)}:${two(dt.minute)}';
   }
 }

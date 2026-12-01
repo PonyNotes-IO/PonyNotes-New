@@ -14,7 +14,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../application/agent_credits.dart';
 import '../application/agent_model_preferences.dart';
 import '../application/agent_internal_service.dart';
-import 'agent_model_details.dart';
+import 'agent_hover_details.dart';
 
 Future<void> openAgentModelSettings(BuildContext context) async {
   final platform = Theme.of(context).platform;
@@ -40,12 +40,14 @@ class AgentModelSettingsButton extends StatefulWidget {
     this.currentThinking,
     this.internalService,
     this.workspaceId,
+    this.collaborative = false,
   });
   final bool enabled;
   final AiProviderConfig? currentConfig;
   final String? currentThinking;
   final AgentInternalService? internalService;
   final String? workspaceId;
+  final bool collaborative;
   final Future<void> Function(AiProviderConfig config, String thinking)?
       onChanged;
 
@@ -88,9 +90,17 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
   @override
   void didUpdateWidget(covariant AgentModelSettingsButton oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.currentConfig != null) active = widget.currentConfig!;
+    if (widget.currentConfig != null &&
+        widget.currentConfig != oldWidget.currentConfig) {
+      active = widget.currentConfig!;
+    }
     if (widget.currentThinking != null) thinking = widget.currentThinking!;
-    if (oldWidget.workspaceId != widget.workspaceId) _load();
+    if (oldWidget.workspaceId != widget.workspaceId ||
+        oldWidget.collaborative != widget.collaborative) {
+      active = const AiProviderConfig();
+      profiles = [];
+      _load();
+    }
   }
 
   Future<void> _load({AiProviderConfig? selected}) async {
@@ -103,12 +113,15 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
               ?.state
               .currentWorkspace
               ?.workspaceId;
-      final saved = await internal.legacyProfiles();
+      final saved = widget.collaborative
+          ? <AiProviderConfig>[]
+          : await internal.legacyProfiles();
       List<AiProviderConfig> shared = [];
       String? customFailure;
       if (workspaceId != null) {
         try {
-          shared = (await internal.customModels(workspaceId, personal: true))
+          shared = (await internal.customModels(workspaceId,
+                  personal: !widget.collaborative))
               .map(AgentInternalService.customConfig)
               .toList();
         } catch (_) {
@@ -128,6 +141,15 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
               .where((m) => m.customModelId == requested.customModelId)
               .firstOrNull
           : requested;
+      final invalid = requested?.isComplete == true &&
+          (current == null ||
+              (widget.collaborative &&
+                  !requested!.isInternal &&
+                  requested.customModelId.isEmpty));
+      if (invalid) {
+        config = const AiProviderConfig();
+        customFailure = '原模型不适用于当前对话，请重新选择';
+      }
       final level =
           widget.currentThinking ?? await AgentModelPreferences.loadThinking();
       if (!mounted || generation != loadGeneration) return;
@@ -142,18 +164,23 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
       String? failure;
       try {
         managed = await internal.models();
-        config = current ??
-            await internal.preferred(
-              available: managed,
-              workspaceId: workspaceId,
-            );
+        if (!invalid) {
+          config = current ??
+              await internal.preferred(
+                available: managed,
+                workspaceId: workspaceId,
+                collaborative: widget.collaborative,
+              );
+        }
       } catch (e) {
         failure = '$e'.replaceFirst('Bad state: ', '');
-        if (current == null) {
+        if (requested == null &&
+            (workspaceId != null || !widget.collaborative)) {
           try {
             config = await internal.preferred(
               available: managed,
               workspaceId: workspaceId,
+              collaborative: widget.collaborative,
             );
           } catch (_) {
             // Keep the model unselected if account identification failed.
@@ -168,6 +195,9 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
         customError = customFailure;
         loadingInternal = false;
       });
+      if (invalid && identical(widget.currentConfig, requested)) {
+        await widget.onChanged?.call(config, level);
+      }
       // A gateway key can serve several models; offer each one under the same endpoint and key.
       final seen = {for (final p in saved) '${p.baseUrl}|${p.modelName}'};
       for (final endpoint in {
@@ -204,12 +234,15 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
 
   Future<void> _select(AiProviderConfig config, String level) async {
     if (updating) return;
+    final sharedWorkspace =
+        widget.collaborative ? widget.workspaceId ?? loadedWorkspaceId : null;
+    if (widget.collaborative && sharedWorkspace == null) return;
     ++loadGeneration;
     final previous = active;
     final previousThinking = thinking;
     setState(() => updating = true);
     try {
-      await internal.select(config);
+      await internal.select(config, collaborativeWorkspaceId: sharedWorkspace);
       await AgentModelPreferences.saveThinking(level);
       await widget.onChanged?.call(config, level);
       if (mounted) {
@@ -221,7 +254,10 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
       }
     } catch (e) {
       try {
-        await internal.select(previous);
+        if (previous.isComplete) {
+          await internal.select(previous,
+              collaborativeWorkspaceId: sharedWorkspace);
+        }
         await AgentModelPreferences.saveThinking(previousThinking);
         await _load(selected: previous);
         _error(e);
@@ -297,13 +333,16 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
     );
     return config.isInternal
         ? Tooltip(message: config.label, child: item)
-        : AgentModelDetails(
+        : AgentHoverDetails(
             key: ValueKey(
               config.customModelId.isEmpty
                   ? '${config.baseUrl}|${config.modelName}'
                   : 'custom:${config.customModelId}',
             ),
-            config: config,
+            title: config.label,
+            creator:
+                config.creatorName.trim().isEmpty ? '未知' : config.creatorName,
+            cardKey: const ValueKey('agent-model-details'),
             menuHeaderKey: modelMenuHeaderKey,
             child: item,
           );
@@ -420,21 +459,28 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
                   ),
                 ),
               ...internalModels.map(_modelItem),
-              if (profiles.isNotEmpty || customError != null) ...[
+              if (widget.collaborative ||
+                  profiles.isNotEmpty ||
+                  customError != null) ...[
                 const SizedBox(height: 4),
-                _heading('自定义模型'),
+                _heading(widget.collaborative ? '工作区共享模型' : '我的自定义模型'),
                 if (customError != null)
                   Padding(
                     padding: const EdgeInsets.all(8),
                     child: Text(customError!, style: textStyle),
                   ),
+                if (widget.collaborative &&
+                    profiles.isEmpty &&
+                    customError == null &&
+                    !loadingInternal)
+                  _heading('工作区主人尚未共享模型'),
                 ...profiles.map(_modelItem),
               ],
               Divider(height: 9, color: foreground.withValues(alpha: .08)),
               MenuItemButton(
                 onPressed: widget.enabled && !updating ? _custom : null,
                 leadingIcon: const Icon(Icons.edit_outlined, size: 14),
-                child: const Text('配置自定义模型'),
+                child: const Text('管理我的模型'),
               ),
             ],
             builder: (context, controller, child) => Tooltip(

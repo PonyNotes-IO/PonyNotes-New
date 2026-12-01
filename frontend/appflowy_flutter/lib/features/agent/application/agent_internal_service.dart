@@ -23,6 +23,8 @@ class AgentCloudAccount {
   final String accessToken;
   final String userId;
   String get selectionKey => 'ponynotes.agent.model.$baseUrl|$userId';
+  String collaborativeSelectionKey(String workspaceId) =>
+      '$selectionKey.shared|$workspaceId';
   String get customSelectionKey => '$selectionKey.custom';
 
   static Future<AgentCloudAccount> current() async {
@@ -137,23 +139,28 @@ class AgentInternalService {
   Future<AiProviderConfig> preferred({
     List<AiProviderConfig>? available,
     String? workspaceId,
+    bool collaborative = false,
   }) async {
+    if (collaborative && workspaceId == null) throw StateError('请先打开工作区');
     // Existing custom endpoints keep working without a cloud account.
     AgentCloudAccount account;
     try {
       account = await _account();
     } catch (_) {
-      if (!getIt.isRegistered<AppFlowyCloudSharedEnv>() ||
-          !getIt<AppFlowyCloudSharedEnv>()
-              .authenticatorType
-              .isAppFlowyCloudEnabled) {
+      if (!collaborative &&
+          (!getIt.isRegistered<AppFlowyCloudSharedEnv>() ||
+              !getIt<AppFlowyCloudSharedEnv>()
+                  .authenticatorType
+                  .isAppFlowyCloudEnabled)) {
         final custom = await const AiProviderConfigStorage().load();
         if (custom.isComplete) return custom;
       }
       rethrow;
     }
     final prefs = await SharedPreferences.getInstance();
-    final model = prefs.getString(account.selectionKey);
+    final model = prefs.getString(collaborative
+        ? account.collaborativeSelectionKey(workspaceId!)
+        : account.selectionKey);
     if (model != null && !model.startsWith(_customModelPrefix)) {
       available ??= await models(account: account);
       if (available.isEmpty) throw StateError('暂无可用内部模型，请联系管理员');
@@ -161,7 +168,7 @@ class AgentInternalService {
           available.first;
     }
     Map<String, dynamic>? legacySelection;
-    if (model == null) {
+    if (model == null && !collaborative) {
       try {
         final raw = await _secure.read(key: account.customSelectionKey);
         if (raw != null) {
@@ -177,7 +184,7 @@ class AgentInternalService {
     if (customModelId != null) {
       workspaceId ??= (await UserBackendService.getCurrentWorkspace())
           .fold((value) => value.id, (_) => throw StateError('无法读取工作区'));
-      final models = await customModels(workspaceId!, personal: true);
+      final models = await customModels(workspaceId!, personal: !collaborative);
       final match = models
           .where((m) => m['id'] == '$_customModelPrefix$customModelId')
           .firstOrNull;
@@ -201,14 +208,27 @@ class AgentInternalService {
     return available.first;
   }
 
-  Future<void> select(AiProviderConfig config) async {
+  Future<void> select(
+    AiProviderConfig config, {
+    String? collaborativeWorkspaceId,
+  }) async {
+    if (collaborativeWorkspaceId != null &&
+        !config.isInternal &&
+        config.customModelId.isEmpty) {
+      throw StateError('协作对话仅可使用平台模型或工作区主人共享的模型');
+    }
     if (config.isInternal || config.customModelId.isNotEmpty) {
       final account = await _account();
       final prefs = await SharedPreferences.getInstance();
       final selection = config.isInternal
           ? config.modelName
           : '$_customModelPrefix${config.customModelId}';
-      await prefs.setString(account.selectionKey, selection);
+      await prefs.setString(
+        collaborativeWorkspaceId == null
+            ? account.selectionKey
+            : account.collaborativeSelectionKey(collaborativeWorkspaceId),
+        selection,
+      );
       return;
     }
 

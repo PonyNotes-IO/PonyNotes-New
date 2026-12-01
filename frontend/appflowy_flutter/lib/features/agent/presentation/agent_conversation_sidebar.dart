@@ -14,6 +14,8 @@ class AgentConversationSidebar extends StatefulWidget {
     required this.error,
     required this.onOpen,
     required this.onCreate,
+    this.onDelete,
+    this.deletingId,
     required this.onRefresh,
     required this.footer,
   });
@@ -25,6 +27,8 @@ class AgentConversationSidebar extends StatefulWidget {
   final String? error;
   final ValueChanged<AgentConversation> onOpen;
   final ValueChanged<AgentConversationVisibility> onCreate;
+  final ValueChanged<AgentConversation>? onDelete;
+  final String? deletingId;
   final VoidCallback onRefresh;
   final Widget footer;
 
@@ -236,13 +240,18 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
       );
 
   Widget _conversation(AgentConversation entry) {
-    final foreground = AppFlowyTheme.of(context).textColorScheme.primary;
+    final theme = AppFlowyTheme.of(context);
+    final foreground = theme.textColorScheme.primary;
+    final danger = Theme.of(context).colorScheme.error;
+    final deleting = widget.deletingId == entry.id;
     final selected = entry.id == widget.selectedId;
     return Material(
-      color: selected ? foreground.withValues(alpha: .1) : Colors.transparent,
+      color: selected
+          ? theme.textColorScheme.action.withValues(alpha: .10)
+          : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
-        onTap: () => widget.onOpen(entry),
+        onTap: deleting ? null : () => widget.onOpen(entry),
         borderRadius: BorderRadius.circular(8),
         child: Semantics(
           selected: selected,
@@ -250,8 +259,8 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
             padding: EdgeInsets.only(
               left: 7,
               right: 2,
-              top: entry.shared ? 4 : 0,
-              bottom: entry.shared ? 4 : 0,
+              top: entry.shared ? 5 : 2,
+              bottom: entry.shared ? 5 : 2,
             ),
             child: Row(
               children: [
@@ -272,7 +281,7 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 13,
                             height: 1.4,
                             fontWeight:
                                 selected ? FontWeight.w500 : FontWeight.w400,
@@ -294,25 +303,69 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
                   ),
                 ),
                 SizedBox.square(
-                  dimension: 24,
-                  child: PopupMenuButton<String>(
-                    tooltip: '对话选项',
-                    icon: Icon(
-                      Icons.more_horiz,
-                      size: 18,
-                      color: foreground.withValues(alpha: .5),
-                    ),
-                    padding: EdgeInsets.zero,
-                    onSelected: (_) => Clipboard.setData(
-                      ClipboardData(text: entry.title),
-                    ),
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
-                        value: 'copy',
-                        child: Text('复制标题'),
-                      ),
-                    ],
-                  ),
+                  dimension: 26,
+                  child: deleting
+                      ? const Padding(
+                          padding: EdgeInsets.all(6),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.5,
+                            semanticsLabel: '正在删除对话',
+                          ),
+                        )
+                      : PopupMenuButton<String>(
+                          position: PopupMenuPosition.under,
+                          color: theme.surfaceColorScheme.primary,
+                          surfaceTintColor: Colors.transparent,
+                          elevation: 4,
+                          constraints: const BoxConstraints(minWidth: 140),
+                          menuPadding: const EdgeInsets.all(4),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: BorderSide(
+                              color: foreground.withValues(alpha: .10),
+                            ),
+                          ),
+                          tooltip: '对话选项',
+                          icon: Icon(
+                            Icons.more_horiz,
+                            size: 18,
+                            color: foreground.withValues(alpha: .5),
+                          ),
+                          padding: EdgeInsets.zero,
+                          onSelected: (action) {
+                            if (action == 'copy') {
+                              Clipboard.setData(
+                                ClipboardData(text: entry.title),
+                              );
+                            } else if (action == 'delete') {
+                              widget.onDelete?.call(entry);
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: 'copy',
+                              height: 36,
+                              child: _menuLabel(
+                                Icons.copy_outlined,
+                                '复制标题',
+                                foreground,
+                              ),
+                            ),
+                            if (entry.canDelete && widget.onDelete != null) ...[
+                              const PopupMenuDivider(height: 5),
+                              PopupMenuItem(
+                                value: 'delete',
+                                enabled: widget.enabled,
+                                height: 36,
+                                child: _menuLabel(
+                                  Icons.delete_outline,
+                                  '删除对话',
+                                  danger,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                 ),
               ],
             ),
@@ -321,6 +374,15 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
       ),
     );
   }
+
+  Widget _menuLabel(IconData icon, String label, Color color) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 9),
+          Text(label, style: TextStyle(fontSize: 13, color: color)),
+        ],
+      );
 
   Widget _action({
     required String tooltip,

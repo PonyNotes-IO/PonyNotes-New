@@ -208,7 +208,7 @@ class _HomePageState extends State<HomePage> {
         Log.info('✅ 主页: AI Chat视图创建成功，view.id=${view.id}');
       }
       if (!mounted) return;
-      AgentConversations.requestedPrompt.value = (message, attachments);
+      AgentConversations.requestedPrompt.value = (text: message, files: attachments, automation: false);
       openIndependentAiConversation(context);
     } catch (e, stackTrace) {
       Log.error('❌ 主页: 处理消息发送失败: $e', e, stackTrace);

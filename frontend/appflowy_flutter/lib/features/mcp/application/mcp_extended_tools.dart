@@ -117,12 +117,17 @@ extension _McpExtendedTools on McpTools {
     }
 
     final preview = const JsonEncoder.withIndent('  ').convert(redact(args));
+    final creatingAutomation = tool == McpTools.createAutomationTool;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('允许执行 ${args['action'] ?? tool}？'),
+        title: Text(creatingAutomation ? '创建这项自动化？' : '允许执行 ${args['action'] ?? tool}？'),
         content: SingleChildScrollView(
-          child: Text('工具：$tool\n工作区：${workspace?.id ?? ''}\n$preview'),
+          child: Text(creatingAutomation
+              ? '${args['name']}\n工作区：${workspace?.name ?? workspace?.id ?? ''}'
+                  '\n下次运行：${args['next_run_at']}\n时区：${(args['trigger'] as Map)['timezone']}'
+                  '\n\n${args['instruction']}'
+              : '工具：$tool\n工作区：${workspace?.id ?? ''}\n$preview'),
         ),
         actions: [
           TextButton(
@@ -131,7 +136,7 @@ extension _McpExtendedTools on McpTools {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('允许'),
+            child: Text(creatingAutomation ? '确认创建' : '允许'),
           ),
         ],
       ),

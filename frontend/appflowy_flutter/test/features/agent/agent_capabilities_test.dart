@@ -23,13 +23,15 @@ const pageId = '11111111-1111-4111-8111-111111111111';
 class _Service extends AgentService {
   final calls = <(String, String, Map<String, dynamic>?)>[];
   Completer<void>? history;
+  Completer<void>? registration;
   int polls = 0;
   Map<String, dynamic>? sent;
   String? resumePath;
+  String user = 'user';
   List<Map<String, dynamic>> messages = [];
 
   @override
-  Future<String> identity(String workspace) async => 'server|user|$workspace';
+  Future<String> identity(String workspace) async => 'server|$user|$workspace';
 
   @override
   Future<Map<String, dynamic>> request(
@@ -40,6 +42,7 @@ class _Service extends AgentService {
     Map<String, dynamic>? body,
   ]) async {
     calls.add((method, suffix, body));
+    if (method == 'POST' && suffix == '/tools') await registration?.future;
     if (suffix.startsWith('/tools?') && method == 'GET') polls++;
     if (suffix.isEmpty) await history?.future;
     if (suffix == '/prompt-response') return {'resumed': true};
@@ -114,7 +117,8 @@ class _Controller extends AgentController {
           service: service,
           workspaceId: () async => 'workspace',
         ) {
-    providerConfig = const AiProviderConfig(modelName: 'test');
+    providerConfig =
+        const AiProviderConfig(modelName: 'test', isInternal: true);
   }
   final tools = _Tools();
   @override
@@ -211,6 +215,77 @@ void main() {
     expect(agent.messages, isEmpty);
     expect(agent.notice, contains('尚未发送'));
     await agent.disconnect();
+    agent.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('history is visible while note tools are still registering',
+      (tester) async {
+    final service = _Service()
+      ..registration = Completer<void>()
+      ..messages = [
+        {'id': 'u', 'role': 'user', 'content': '历史消息'},
+      ];
+    final agent = _Controller(service, mode: 'smart-reasoning');
+    await tester.pumpWidget(
+      AppFlowyTheme(
+        data: AppFlowyDefaultTheme().light(),
+        child: MaterialApp(
+          home: Scaffold(body: AgentWorkspace(controller: agent)),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(agent.connecting, isTrue);
+    expect(find.text('历史消息', findRichText: true), findsOneWidget);
+    service.registration!.complete();
+    await tester.pump();
+    expect(agent.connected, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    agent.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('late history and registration are ignored after disconnect',
+      (tester) async {
+    final service = _Service()
+      ..history = Completer<void>()
+      ..registration = Completer<void>()
+      ..messages = [
+        {'id': 'u', 'role': 'user', 'content': '旧对话'},
+      ];
+    final agent = _Controller(service, mode: 'smart-reasoning');
+    final connecting = agent.connect();
+    await tester.pump();
+    expect(service.calls.map((call) => call.$2), containsAll(['', '/tools']));
+    await agent.disconnect();
+    service.history!.complete();
+    service.registration!.complete();
+    await connecting;
+    await tester.pump(const Duration(seconds: 2));
+    expect(agent.messages, isEmpty);
+    expect(agent.connected, isFalse);
+    expect(service.polls, 0);
+    agent.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('an account change during registration clears displayed history',
+      (tester) async {
+    final service = _Service()
+      ..registration = Completer<void>()
+      ..messages = [
+        {'id': 'u', 'role': 'user', 'content': '旧账号的消息'},
+      ];
+    final agent = _Controller(service, mode: 'smart-reasoning');
+    final connecting = agent.connect();
+    await tester.pump();
+    expect(agent.messages, isNotEmpty);
+    service.user = 'other';
+    service.registration!.complete();
+    await connecting;
+    expect(agent.messages, isEmpty);
+    expect(agent.connected, isFalse);
     agent.dispose();
     await tester.pump();
   });

@@ -97,7 +97,7 @@ void main() {
     await tester.tap(find.byTooltip('选择模型'));
     await tester.pumpAndSettle();
     expect(find.text('平台模型'), findsOneWidget);
-    expect(find.text('配置自定义模型'), findsOneWidget);
+    expect(find.text('管理我的模型'), findsOneWidget);
     expect(find.text('豆包'), findsOneWidget);
     await tester.tap(find.text('通义千问'));
     await tester.pumpAndSettle();
@@ -152,7 +152,7 @@ void main() {
     await tester.pumpAndSettle();
     final anchorDuringRefresh = tester.getRect(trigger);
     final thinkingDuringRefresh = find.byTooltip('思考强度').evaluate().length;
-    final menuItem = find.widgetWithText(MenuItemButton, '配置自定义模型');
+    final menuItem = find.widgetWithText(MenuItemButton, '管理我的模型');
     final menuRect = tester.getRect(menuItem);
     refresh.complete(response);
     await tester.pumpAndSettle();
@@ -186,7 +186,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('选择模型'));
     await tester.pumpAndSettle();
-    expect(find.text('配置自定义模型'), findsOneWidget);
+    expect(find.text('管理我的模型'), findsOneWidget);
     await tester.tap(find.text('reasoner-one').last);
     await tester.pumpAndSettle();
     expect(selected?.modelName, first.modelName);
@@ -336,7 +336,7 @@ void main() {
   });
 
   testWidgets(
-      'workspace custom models refresh and select without copying a key',
+      'collaborative selection is separate from personal models and other workspaces',
       (tester) async {
     final requests = <http.Request>[];
     final service = AgentInternalService(
@@ -348,33 +348,83 @@ void main() {
       client: MockClient((request) async {
         requests.add(request);
         if (request.url.path.contains('/custom-models/')) {
+          final personal = request.url.queryParameters['personal'] == 'true';
           return http.Response(
-            request.url.path.endsWith('/home')
-                ? '{"models":[{"id":"custom:11111111-1111-4111-8111-111111111111","name":"workspace-reasoner","workspace_id":"home","parameters":{"spec":{"reasoning":true}}}]}'
-                : '{"models":[]}',
+            personal
+                ? '{"models":[{"id":"custom:22222222-2222-4222-8222-222222222222","name":"personal-reasoner","workspace_id":"home"}]}'
+                : request.url.path.endsWith('/home')
+                    ? '{"models":[{"id":"custom:11111111-1111-4111-8111-111111111111","name":"workspace-reasoner","workspace_id":"home","parameters":{"spec":{"reasoning":true}}}]}'
+                    : '{"models":[]}',
             200,
           );
         }
-        return http.Response('{"data":[{"id":"builtin","name":"平台模型"}]}', 200);
+        return http.Response(
+            '{"data":[{"id":"builtin","name":"DeepSeek"}]}', 200);
       }),
     );
     AiProviderConfig? selected;
-    Widget view(String workspace) => WidgetTestWrapper(
-          child: AgentModelSettingsButton(
-            workspaceId: workspace,
-            internalService: service,
-            onChanged: (config, _) async => selected = config,
+    await storage.save(first);
+    final frame = GlobalKey();
+    Widget view(String workspace, {bool collaborative = true}) =>
+        RepaintBoundary(
+          key: frame,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: ThemeData.dark().copyWith(
+              textTheme:
+                  ThemeData.dark().textTheme.apply(fontFamily: 'AgentTestFont'),
+            ),
+            home: Scaffold(
+              body: Align(
+                alignment: const Alignment(.75, .55),
+                child: AppFlowyTheme(
+                  data: AppFlowyDefaultTheme().dark(),
+                  child: AgentModelSettingsButton(
+                    workspaceId: workspace,
+                    collaborative: collaborative,
+                    internalService: service,
+                    onChanged: (config, _) async => selected = config,
+                  ),
+                ),
+              ),
+            ),
           ),
         );
+    Future<void> capture(String scope) async {
+      final output = Platform.environment['PONYNOTES_AGENT_SCREENSHOTS'];
+      if (output == null) return;
+      await tester.runAsync(() async {
+        final render =
+            frame.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await render.toImage();
+        try {
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          await File('$output/model-scope-$scope.png')
+              .writeAsBytes(bytes!.buffer.asUint8List());
+        } finally {
+          image.dispose();
+        }
+      });
+    }
+
     await tester.pumpWidget(view('home'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('选择模型'));
     await tester.pumpAndSettle();
+    expect(find.text('工作区共享模型'), findsOneWidget);
+    expect(find.widgetWithText(MenuItemButton, 'DeepSeek'), findsOneWidget);
+    await capture('collaborative');
+    expect(find.text('personal-reasoner'), findsNothing);
+    expect(find.text(first.modelName), findsNothing);
     await tester.tap(find.text('workspace-reasoner'));
     await tester.pumpAndSettle();
     expect(selected?.customModelId, '11111111-1111-4111-8111-111111111111');
     expect(selected?.apiKey, isEmpty);
-    expect(await storage.loadProfiles(), isEmpty);
+    expect((await storage.loadProfiles()).single.modelName, first.modelName);
+    expect(
+        (await service.preferred(workspaceId: 'home', collaborative: true))
+            .customModelId,
+        selected?.customModelId);
     await tester.pumpWidget(view('other'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('选择模型'));
@@ -384,14 +434,24 @@ void main() {
       requests.where((r) => r.url.path.endsWith('/other')).isNotEmpty,
       true,
     );
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(view('home', collaborative: false));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('选择模型'));
+    await tester.pumpAndSettle();
+    expect(find.text('personal-reasoner'), findsOneWidget);
+    expect(find.widgetWithText(MenuItemButton, 'DeepSeek'), findsOneWidget);
+    await capture('private');
+    expect(find.text('workspace-reasoner'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-      'configure opens full desktop settings on the model page at design size',
+      'configure opens desktop settings at automation size with uniform scaling',
       (tester) async {
-    tester.view.physicalSize = const Size(1440, 1000);
-    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1991, 1041);
+    tester.view.devicePixelRatio = 1.5;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final profile = UserProfilePB()
@@ -433,7 +493,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('选择模型'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('配置自定义模型'));
+    await tester.tap(find.text('管理我的模型'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(SettingsDialog), findsOneWidget);
@@ -443,15 +503,46 @@ void main() {
     );
     expect(find.text('模型管理'), findsWidgets);
     expect(find.text('内部 AI 对话'), findsNothing);
-    expect(tester.getSize(find.byType(Scaffold)), const Size(1261, 800));
-    tester.view.physicalSize = const Size(1000, 700);
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(tester.getSize(find.byType(Scaffold)), const Size(920, 676));
-    expect(tester.takeException(), isNull);
+    final menuLabel = tester.element(find.text('通用设置'));
+    final settings = tester.element(find.byType(SettingsDialog));
+    expect(
+      MediaQuery.textScalerOf(menuLabel).scale(14),
+      closeTo(MediaQuery.textScalerOf(settings).scale(14) * 1.10, 0.01),
+    );
 
-    expect(find.byType(AiProviderSettingsView), findsNothing);
-    await tester.pumpWidget(const SizedBox());
+    final content = find.byType(Scaffold);
+    final bounds = tester.getRect(content);
+    final layoutSize = tester.getSize(content);
+    expect(bounds.width, closeTo(1080, 0.01));
+    expect(bounds.height, closeTo(662, 0.01));
+    expect(bounds.center.dx, closeTo(1991 / 3, 0.01));
+    expect(bounds.center.dy, closeTo(347, 0.01));
+    expect(layoutSize.width, closeTo(1261, 0.01));
+    expect(
+      bounds.width / layoutSize.width,
+      closeTo(bounds.height / layoutSize.height, 0.0001),
+    );
+
+    tester.view.physicalSize = const Size(1200, 900);
+    await tester.pump(const Duration(milliseconds: 200));
+    final compactBounds = tester.getRect(content);
+    expect(compactBounds.width, closeTo(776, 0.01));
+    expect(compactBounds.height, closeTo(568, 0.01));
+
+    // Tap the painted menu item inside the scaled layout.
+    final workspaceMenu = find.text('通用设置');
+    await tester.tap(workspaceMenu);
     await tester.pump();
+    expect(
+      tester.element(workspaceMenu).read<SettingsDialogBloc>().state.page,
+      SettingsPage.workspace,
+    );
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(SettingsDialog), findsNothing);
+    expect(find.byType(AiProviderSettingsView), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('thinking choices support keyboard selection and Escape',
@@ -656,10 +747,10 @@ void main() {
         expect(tester.takeException(), isNull);
         if (menu == 'model') {
           expect(find.text('平台模型'), findsOneWidget);
-          expect(find.text('自定义模型'), findsOneWidget);
+          expect(find.text('我的自定义模型'), findsOneWidget);
           expect(find.byIcon(Icons.check), findsOneWidget);
           final lastItem =
-              tester.getRect(find.widgetWithText(MenuItemButton, '配置自定义模型'));
+              tester.getRect(find.widgetWithText(MenuItemButton, '管理我的模型'));
           expect(lastItem.left, greaterThanOrEqualTo(0));
           expect(lastItem.right, lessThanOrEqualTo(variant.size.width));
           final triggerRight = tester.getTopRight(find.byTooltip('选择模型')).dx;
@@ -668,7 +759,7 @@ void main() {
           }
           expect(
             tester
-                .getBottomRight(find.widgetWithText(MenuItemButton, '配置自定义模型'))
+                .getBottomRight(find.widgetWithText(MenuItemButton, '管理我的模型'))
                 .dy,
             lessThan(tester.getTopLeft(find.byTooltip('选择模型')).dy),
           );
@@ -735,7 +826,7 @@ void main() {
           expect(tester.takeException(), isNull);
           if (variant.size.width >= 890) {
             final menuItem = tester.getRect(
-              find.widgetWithText(MenuItemButton, '配置自定义模型'),
+              find.widgetWithText(MenuItemButton, '管理我的模型'),
             );
             expect(card.right, lessThan(menuItem.left));
             expect(card.top, lessThan(tester.getTopLeft(find.text('平台模型')).dy));

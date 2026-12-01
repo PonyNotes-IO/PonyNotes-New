@@ -4,6 +4,8 @@ class AgentReference {
     required this.id,
     required this.name,
     this.subtitle = '',
+    this.description = '',
+    this.creatorName = '',
     this.available = true,
     this.visibility,
     this.spaceName = '',
@@ -16,6 +18,8 @@ class AgentReference {
       id: value['id'] as String,
       name: name.trim().isEmpty ? '未命名' : name,
       subtitle: value['subtitle'] as String? ?? '',
+      description: (value['description'] as String? ?? '').trim(),
+      creatorName: (value['creator_name'] as String? ?? '').trim(),
       visibility: value['visibility'] as String?,
       spaceName: value['space_name'] as String? ?? '',
       available: value['kind'] == 'note' ||
@@ -27,6 +31,8 @@ class AgentReference {
   final String id;
   final String name;
   final String subtitle;
+  final String description;
+  final String creatorName;
   final bool available;
 
   /// Optional catalog metadata. Missing visibility must not imply private access.

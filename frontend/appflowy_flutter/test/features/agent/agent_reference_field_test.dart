@@ -13,7 +13,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const references = [
-  AgentReference(kind: 'base', id: 'kb', name: '产品知识库', subtitle: '私有知识库'),
+  AgentReference(
+    kind: 'base',
+    id: 'kb',
+    name: '产品知识库',
+    subtitle: '私有知识库',
+    description: '产品需求、设计记录与版本说明',
+    creatorName: '马同学',
+  ),
   AgentReference(kind: 'base', id: 'shared', name: '团队资料', subtitle: '共享知识库'),
   AgentReference(kind: 'file', id: 'file', name: '需求说明.pdf', subtitle: '团队资料'),
   AgentReference(
@@ -142,6 +149,45 @@ void main() {
       );
       if (variant.size.width >= 504) {
         expect(find.text(references.last.name), findsOneWidget);
+        final mouse =
+            await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+        await mouse.addPointer(location: const Offset(1, 1));
+        final details = find.byKey(const ValueKey('agent-reference-details'));
+        for (final item in [references.first, references[2], references.last]) {
+          final category =
+              find.byKey(ValueKey('agent-reference-category-${item.kind}'));
+          await mouse.moveTo(tester.getCenter(category));
+          await tester.pumpAndSettle();
+          expect(details, findsNothing);
+          final row = find.byKey(ValueKey('reference-${item.key}'));
+          await mouse.moveTo(tester.getCenter(row));
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.pumpAndSettle();
+          final expectedDescription = switch (item.kind) {
+            'base' => item.description,
+            'file' => '所属知识库：${item.subtitle}',
+            _ => '位置：${item.subtitle}',
+          };
+          for (final text in [
+            item.name,
+            expectedDescription,
+            '创建人：${item.creatorName.isEmpty ? "未提供" : item.creatorName}',
+          ]) {
+            expect(
+              find.descendant(of: details, matching: find.text(text)),
+              findsOneWidget,
+            );
+          }
+          expect(
+            tester.getRect(details).right,
+            lessThan(tester.getRect(row).left),
+          );
+          expect(selected, isEmpty);
+          if (item.kind == 'base') await screenshot('hover-reference');
+        }
+        await mouse.removePointer();
+        await tester.pumpAndSettle();
+        expect(details, findsNothing);
       }
       await screenshot('mention-references');
       final panel =

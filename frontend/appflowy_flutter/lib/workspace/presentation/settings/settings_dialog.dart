@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:appflowy/env/cloud_env.dart';
 import 'package:appflowy/features/ai_internal/presentation/ai_provider_settings_view.dart';
 import 'package:appflowy/features/mcp/presentation/mcp_settings_view.dart';
@@ -126,16 +124,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final screenSize = MediaQuery.of(context).size;
-    const settingsMenuWidthRatio = 0.275;
-    final horizontalMargin = screenSize.width < 900 ? 24.0 : 80.0;
-    final verticalMargin = screenSize.height < 720 ? 24.0 : 80.0;
-    final width = math.min(1261.0, screenSize.width - horizontalMargin);
-    final height = math.min(800.0, screenSize.height - verticalMargin);
-    final settingsMenuWidth = math.min(
-      360.0,
-      math.max(300.0, width * settingsMenuWidthRatio),
-    );
+    const width = 1080.0;
+    const contentScale = width / 1261.0;
     final theme = AppFlowyTheme.of(context);
     final currentWorkspaceMemberRole =
         context.read<UserWorkspaceBloc>().state.currentUserRole;
@@ -147,21 +137,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
       )..add(const SettingsDialogEvent.initial()),
       child: BlocBuilder<SettingsDialogBloc, SettingsDialogState>(
         builder: (context, state) {
-          return FlowyDialog(
-            width: width,
-            insetPadding: EdgeInsets.symmetric(
-              horizontal: horizontalMargin / 2,
-              vertical: verticalMargin / 2,
-            ),
-            backgroundColor: theme.backgroundColorScheme.primary,
-            constraints: BoxConstraints(
-              minWidth: width,
-              maxWidth: width,
-              minHeight: height,
-              maxHeight: height,
-            ),
-            expandHeight: false,
-            child: ScaffoldMessenger(
+          Widget buildContent(double layoutWidth) {
+            final settingsMenuWidth = (layoutWidth * 0.275).clamp(300.0, 360.0);
+            return ScaffoldMessenger(
               child: Scaffold(
                 backgroundColor: theme.backgroundColorScheme.primary,
                 body: BlocBuilder<UserWorkspaceBloc, UserWorkspaceState>(
@@ -234,6 +212,55 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   },
                 ),
               ),
+            );
+          }
+
+          return Dialog(
+            insetPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+            backgroundColor: theme.backgroundColorScheme.primary,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            clipBehavior: Clip.antiAlias,
+            child: SizedBox(
+              width: width,
+              height: 780,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      // Preserve the layout proportions without squashing either axis.
+                      final layoutWidth = constraints.maxWidth / contentScale;
+                      return FittedBox(
+                        child: SizedBox(
+                          width: layoutWidth,
+                          height: constraints.maxHeight / contentScale,
+                          child: MediaQuery(
+                            data: MediaQuery.of(context).copyWith(
+                              textScaler: TextScaler.linear(
+                                MediaQuery.textScalerOf(context).scale(1.10),
+                              ),
+                            ),
+                            child: buildContent(layoutWidth),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: IconButton(
+                      tooltip:
+                          MaterialLocalizations.of(context).closeButtonTooltip,
+                      color: Colors.grey,
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         },
@@ -291,6 +318,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
         );
       case SettingsPage.sharing:
         return SettingsSharingView(
+          key: ValueKey(workspace.workspaceId),
           userProfile: user,
         );
       case SettingsPage.aboutXiaoma:

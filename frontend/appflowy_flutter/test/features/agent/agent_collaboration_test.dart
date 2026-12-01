@@ -18,6 +18,7 @@ class _Service extends AgentService {
   final paths = <String>[];
   int reads = 0;
   int sends = 0;
+  Map<String, dynamic>? sent;
   String user = 'member';
   Completer<void>? reading;
 
@@ -51,7 +52,10 @@ class _Service extends AgentService {
     Map<String, dynamic>? body,
   ]) {
     paths.add('$method/$document$suffix');
-    if (method == 'POST') sends++;
+    if (method == 'POST') {
+      sends++;
+      sent = body;
+    }
     return events.stream;
   }
 }
@@ -62,7 +66,10 @@ AgentController _controller(_Service service) => AgentController(
       collaborative: true,
       service: service,
       workspaceId: () async => 'workspace',
-    )..providerConfig = const AiProviderConfig(modelName: 'custom');
+    )..providerConfig = const AiProviderConfig(
+        modelName: 'shared-model',
+        customModelId: 'workspace-model-id',
+      );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -96,6 +103,9 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(await sending, true);
     expect(service.sends, 1);
+    expect(service.sent?['model']['custom_model_id'], 'workspace-model-id');
+    expect(service.sent?['model'].containsKey('api_key'), isFalse);
+    expect(service.sent?['model'].containsKey('base_url'), isFalse);
     expect(controller.canControlRun, true);
     await controller.disconnect();
     controller.dispose();
