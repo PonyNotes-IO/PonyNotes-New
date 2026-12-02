@@ -330,7 +330,6 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       onDelete: _delete,
       deletingId: sessions.deletingId,
       onCreate: (visibility) => _create(visibility: visibility),
-      onRefresh: _load,
       footer: Padding(
         padding: const EdgeInsets.all(8),
         child: TextButtonTheme(

@@ -370,27 +370,17 @@ void main() {
       expect(find.text('梳理笔记中的关键观点和结论'), findsOneWidget);
       expect(newConversationInput.controller!.text, '帮我总结最近的笔记，提炼重点');
       expect(store.entries.first.title, '新对话');
-      expect(
-        tester
-            .widget<AgentWorkspace>(find.byType(AgentWorkspace))
-            .controller
-            .mode,
-        'quick-answer',
-      );
-      expect(
-        tester
-            .widget<AgentWorkspace>(find.byType(AgentWorkspace))
-            .controller
-            .chatId,
-        store.entries.first.id,
-      );
-      if (variant.size.width < 820) {
-        await tester.tap(find.byTooltip('AI 历史会话'));
-        await tester.pumpAndSettle();
-      }
+      final newConversation =
+          tester.widget<AgentWorkspace>(find.byType(AgentWorkspace)).controller;
+      expect(newConversation.mode, 'quick-answer');
+      expect(newConversation.chatId, store.entries.first.id);
       refresh = Completer<void>();
-      await tester.tap(find.byTooltip('刷新会话'));
+      newConversation.running = true;
+      newConversation.changed();
+      newConversation.running = false;
+      newConversation.changed();
       await tester.pump();
+      expect(store.loading, isTrue);
       final automation = variant.name == 'desktop';
       AgentConversations.requestedPrompt.value = (
         text: '整理摘要',

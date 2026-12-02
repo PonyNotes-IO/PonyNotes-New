@@ -16,7 +16,6 @@ class AgentConversationSidebar extends StatefulWidget {
     required this.onCreate,
     this.onDelete,
     this.deletingId,
-    required this.onRefresh,
     required this.footer,
   });
 
@@ -29,7 +28,6 @@ class AgentConversationSidebar extends StatefulWidget {
   final ValueChanged<AgentConversationVisibility> onCreate;
   final ValueChanged<AgentConversation>? onDelete;
   final String? deletingId;
-  final VoidCallback onRefresh;
   final Widget footer;
 
   @override
@@ -56,27 +54,17 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
+          Container(
+            constraints: const BoxConstraints(minHeight: 30),
+            alignment: Alignment.centerLeft,
             padding: const EdgeInsets.fromLTRB(14, 6, 8, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '小马笔记AI',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: foreground,
-                    ),
-                  ),
-                ),
-                _action(
-                  tooltip: '刷新会话',
-                  icon: Icons.refresh,
-                  onPressed: widget.enabled ? widget.onRefresh : null,
-                  color: muted,
-                ),
-              ],
+            child: Text(
+              '小马笔记AI',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: foreground,
+              ),
             ),
           ),
           if (widget.loading) const LinearProgressIndicator(minHeight: 2),
@@ -92,9 +80,8 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
                       onToggle: () => setState(
                         () => personalExpanded = !personalExpanded,
                       ),
-                      trailing: _action(
+                      trailing: _addAction(
                         tooltip: '新建对话',
-                        icon: Icons.add,
                         onPressed: widget.enabled
                             ? () {
                                 setState(() => personalExpanded = true);
@@ -148,9 +135,8 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
                           onToggle: () => setState(
                             () => membersExpanded = !membersExpanded,
                           ),
-                          trailing: _action(
+                          trailing: _addAction(
                             tooltip: '新建协作对话',
-                            icon: Icons.add,
                             onPressed: widget.enabled
                                 ? () {
                                     setState(() => membersExpanded = true);
@@ -384,9 +370,8 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
         ],
       );
 
-  Widget _action({
+  Widget _addAction({
     required String tooltip,
-    required IconData icon,
     required VoidCallback? onPressed,
     required Color color,
   }) =>
@@ -398,6 +383,6 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
         style: IconButton.styleFrom(
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        icon: Icon(icon, size: icon == Icons.add ? 18 : 14, color: color),
+        icon: Icon(Icons.add, size: 18, color: color),
       );
 }
