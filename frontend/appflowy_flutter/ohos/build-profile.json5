@@ -28,17 +28,8 @@
           }
         },
         "output": {
-          "artifactName": "ponynote_debug"
-          // 这里设置安装包名称
+          "artifactName": "ponynote"
         }
-      },
-      {
-        "name": "products_release",
-        "signingConfig": "default",
-        "output": {
-          "artifactName": "ponynote-release"
-        },
-        "compatibleSdkVersion": "5.0.5(17)"
       }
     ],
     "buildModeSet": [
