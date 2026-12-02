@@ -192,7 +192,13 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 child: Row(
                   children: [
-                    Text(title, style: TextStyle(fontSize: 11, color: muted)),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF888888),
+                      ),
+                    ),
                     const SizedBox(width: 4),
                     Icon(
                       expanded ? Icons.expand_more : Icons.chevron_right,
@@ -271,7 +277,7 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
                             height: 1.4,
                             fontWeight:
                                 selected ? FontWeight.w500 : FontWeight.w400,
-                            color: foreground,
+                            color: const Color(0xFF4F4F4F),
                           ),
                         ),
                         if (entry.shared && entry.creatorName.isNotEmpty)

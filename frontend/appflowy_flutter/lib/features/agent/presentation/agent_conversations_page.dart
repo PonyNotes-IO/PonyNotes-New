@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flowy_infra/platform_extension.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../application/agent_conversations.dart';
@@ -315,8 +316,6 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   }
 
   Widget _history() {
-    final theme = AppFlowyTheme.of(context);
-    final muted = theme.textColorScheme.primary.withValues(alpha: .6);
     return AgentConversationSidebar(
       entries: sessions.entries,
       selectedId: active?.chatId,
@@ -330,29 +329,35 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       onDelete: _delete,
       deletingId: sessions.deletingId,
       onCreate: (visibility) => _create(visibility: visibility),
-      footer: Padding(
-        padding: const EdgeInsets.all(8),
-        child: TextButtonTheme(
-          data: TextButtonThemeData(
-            style: TextButton.styleFrom(
-              foregroundColor: muted,
-              textStyle:
-                  Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12),
-              alignment: Alignment.centerLeft,
-            ),
+      footer: PlatformInfo.isDesktop ? const SizedBox.shrink() : _historyFooter(),
+    );
+  }
+
+  Widget _historyFooter() {
+    final theme = AppFlowyTheme.of(context);
+    final muted = theme.textColorScheme.primary.withValues(alpha: .6);
+    return Padding(
+      padding: const EdgeInsets.all(8),
+      child: TextButtonTheme(
+        data: TextButtonThemeData(
+          style: TextButton.styleFrom(
+            foregroundColor: muted,
+            textStyle:
+                Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12),
+            alignment: Alignment.centerLeft,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const AllAgentArtifactsButton(),
-              if (widget.onLegacy != null)
-                TextButton.icon(
-                  onPressed: widget.onLegacy,
-                  icon: const Icon(Icons.history, size: 17),
-                  label: const Text('旧对话（保留）'),
-                ),
-            ],
-          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const AllAgentArtifactsButton(),
+            if (widget.onLegacy != null)
+              TextButton.icon(
+                onPressed: widget.onLegacy,
+                icon: const Icon(Icons.history, size: 17),
+                label: const Text('旧对话（保留）'),
+              ),
+          ],
         ),
       ),
     );

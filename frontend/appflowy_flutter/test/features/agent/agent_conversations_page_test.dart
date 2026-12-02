@@ -301,6 +301,8 @@ void main() {
       }
       expect(find.text('私有对话'), findsOneWidget);
       expect(find.text('我的AI会话'), findsNothing);
+      expect(find.text('全部产物'), findsNothing);
+      expect(find.text('旧对话（保留）'), findsNothing);
       await tester.tap(find.text('最新的笔记是什么'));
       await tester.pumpAndSettle();
       if (variant.name == 'compact') {
