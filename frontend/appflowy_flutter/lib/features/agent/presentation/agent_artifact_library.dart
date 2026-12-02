@@ -190,38 +190,43 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
   }
 
   void _preview(AgentArtifact item) {
+    final surface =
+        AppFlowyTheme.maybeOf(context)?.surfaceColorScheme.primary ??
+            Theme.of(context).colorScheme.surface;
     showDialog<void>(
       context: context,
       builder: (context) => Dialog(
         insetPadding: const EdgeInsets.all(16),
+        backgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
         child: SizedBox(
-          width: 800,
-          height: 640,
-          child: Column(
-            children: [
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: IconButton(
-                  tooltip: '关闭预览',
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close),
-                ),
-              ),
-              Expanded(
-                child: ValueListenableBuilder<int>(
-                  valueListenable: AgentController.accountClearance,
-                  builder: (_, value, __) => value != clearance
-                      ? const Center(child: Text('账号已切换，请关闭预览'))
-                      : AgentArtifactPreview(
-                          artifact: item,
-                          onSource: (_) async {
-                            Navigator.of(context).pop();
-                            await _run(() => _source(item));
-                          },
+          width: 1020,
+          height: 780,
+          child: ValueListenableBuilder<int>(
+            valueListenable: AgentController.accountClearance,
+            builder: (_, value, __) => value != clearance
+                ? Stack(
+                    children: [
+                      const Center(child: Text('账号已切换，请关闭预览')),
+                      Align(
+                        alignment: AlignmentDirectional.topEnd,
+                        child: IconButton(
+                          tooltip: '关闭预览',
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.close),
                         ),
-                ),
-              ),
-            ],
+                      ),
+                    ],
+                  )
+                : AgentArtifactPreview(
+                    artifact: item,
+                    onClose: () => Navigator.of(context).pop(),
+                    onSource: (_) async {
+                      Navigator.of(context).pop();
+                      await _run(() => _source(item));
+                    },
+                  ),
           ),
         ),
       ),

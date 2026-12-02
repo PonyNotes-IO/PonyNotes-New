@@ -9,6 +9,7 @@ import 'package:markdown_widget/markdown_widget.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import '../application/agent_artifacts.dart';
 import '../application/agent_artifact_preview.dart';
+import 'agent_office_preview.dart';
 
 class AgentArtifactPanel extends StatefulWidget {
   const AgentArtifactPanel({
@@ -167,18 +168,19 @@ class AgentArtifactPreview extends StatefulWidget {
     super.key,
     required this.artifact,
     this.onSource,
+    this.onClose,
   });
   final AgentArtifact artifact;
   final Future<void> Function(AgentArtifact)? onSource;
+  final VoidCallback? onClose;
   @override
   State<AgentArtifactPreview> createState() => _AgentArtifactPreviewState();
 }
 
 class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
   String get _extension => p.extension(widget.artifact.name).toLowerCase();
-  bool get _rich =>
-      artifactOfficeExtensions.contains(_extension) ||
-      artifactHtmlExtensions.contains(_extension);
+  bool get _office => artifactOfficeExtensions.contains(_extension);
+  bool get _rich => _office || artifactHtmlExtensions.contains(_extension);
 
   late Future<bool> exists = widget.artifact.file.exists();
   late Future<String> text = _rich
@@ -212,9 +214,9 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
     final artifact = widget.artifact;
     final extension = _extension;
     final previewLabel = switch (extension) {
-      '.docx' => 'Word · 正文与表格',
-      '.xlsx' => 'Excel · 工作表',
-      '.pptx' => 'PowerPoint · 逐页文字',
+      '.docx' => 'Word',
+      '.xlsx' => 'Excel',
+      '.pptx' => 'PowerPoint',
       '.doc' || '.xls' || '.ppt' => '旧版 Office 文件',
       _ when artifactHtmlExtensions.contains(extension) => 'HTML · 离线预览',
       _ => '本地文件',
@@ -223,19 +225,38 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Text(
-            artifact.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(
-            '${artifactSize(artifact.size)} · $previewLabel',
-            style: Theme.of(context).textTheme.bodySmall,
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 0),
+          child: Row(
+            children: [
+              Icon(artifactIcon(artifact.name), size: 24),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      artifact.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      '${artifactSize(artifact.size)} · $previewLabel',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              if (widget.onClose != null)
+                IconButton(
+                  tooltip: '关闭预览',
+                  onPressed: widget.onClose,
+                  icon: const Icon(Icons.close),
+                ),
+            ],
           ),
         ),
         Padding(
@@ -316,77 +337,94 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
                 );
               }
               if (_rich || artifactTextExtensions.contains(extension)) {
-                return FutureBuilder<String>(
-                  future: text,
-                  builder: (context, data) {
-                    if (data.connectionState != ConnectionState.done) {
-                      return const Center(
-                        child: CircularProgressIndicator(),
-                      );
-                    }
-                    if (data.hasError) {
-                      final failure = data.error;
-                      return _notice(
-                        failure is FormatException
-                            ? failure.message
-                            : '无法读取预览，请打开原文件',
-                      );
-                    }
-                    if (_rich) {
-                      return data.data!.isEmpty
-                          ? _notice('文件没有可预览的静态内容，请打开原文件')
-                          : _ArtifactRichPreview(html: data.data!);
-                    }
-                    if (extension == '.md' || extension == '.markdown') {
-                      return MarkdownWidget(
-                        data: data.data!,
-                        padding: const EdgeInsets.all(20),
-                        config: (Theme.of(context).brightness == Brightness.dark
-                                ? MarkdownConfig.darkConfig
-                                : MarkdownConfig.defaultConfig)
-                            .copy(
-                          configs: [
-                            PConfig(
-                              textStyle: TextStyle(
+                Widget content({bool contentOnly = false}) =>
+                    FutureBuilder<String>(
+                      future: text,
+                      builder: (context, data) {
+                        if (data.connectionState != ConnectionState.done) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+                        if (data.hasError) {
+                          final failure = data.error;
+                          return _notice(
+                            failure is FormatException
+                                ? failure.message
+                                : '无法读取预览，请打开原文件',
+                          );
+                        }
+                        if (_rich) {
+                          return data.data!.isEmpty
+                              ? _notice('文件没有可预览的静态内容，请打开原文件')
+                              : _ArtifactRichPreview(
+                                  html: data.data!,
+                                  contentOnly: contentOnly,
+                                );
+                        }
+                        if (extension == '.md' || extension == '.markdown') {
+                          return MarkdownWidget(
+                            data: data.data!,
+                            padding: const EdgeInsets.all(20),
+                            config:
+                                (Theme.of(context).brightness == Brightness.dark
+                                        ? MarkdownConfig.darkConfig
+                                        : MarkdownConfig.defaultConfig)
+                                    .copy(
+                              configs: [
+                                PConfig(
+                                  textStyle: TextStyle(
+                                    fontSize: 14,
+                                    height: 1.65,
+                                    color:
+                                        Theme.of(context).colorScheme.onSurface,
+                                  ),
+                                ),
+                                ImgConfig(
+                                  builder: (_, attributes) =>
+                                      Text(attributes['alt'] ?? '图片引用'),
+                                ),
+                                LinkConfig(
+                                  onTap: (url) {
+                                    final uri = Uri.tryParse(url);
+                                    if (uri != null &&
+                                        ['https', 'http']
+                                            .contains(uri.scheme)) {
+                                      _action(() async {
+                                        await afLaunchUri(uri);
+                                      });
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+                        return SingleChildScrollView(
+                          padding: const EdgeInsets.all(20),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: SelectableText(
+                              data.data!.isEmpty ? '文件内容为空' : data.data!,
+                              style: const TextStyle(
                                 fontSize: 14,
                                 height: 1.65,
-                                color: Theme.of(context).colorScheme.onSurface,
                               ),
                             ),
-                            ImgConfig(
-                              builder: (_, attributes) =>
-                                  Text(attributes['alt'] ?? '图片引用'),
-                            ),
-                            LinkConfig(
-                              onTap: (url) {
-                                final uri = Uri.tryParse(url);
-                                if (uri != null &&
-                                    ['https', 'http'].contains(uri.scheme)) {
-                                  _action(() async {
-                                    await afLaunchUri(uri);
-                                  });
-                                }
-                              },
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-                    return SingleChildScrollView(
-                      padding: const EdgeInsets.all(20),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: SelectableText(
-                          data.data!.isEmpty ? '文件内容为空' : data.data!,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            height: 1.65,
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     );
-                  },
-                );
+                return _office
+                    ? AgentOfficePreview(
+                        key: ValueKey(artifact.file.path),
+                        file: artifact.file,
+                        extension: extension,
+                        fallback: Builder(
+                          builder: (_) => content(contentOnly: true),
+                        ),
+                      )
+                    : content();
               }
               return _notice('此格式可用关联应用打开，原始文件已保存在本地');
             },
@@ -405,8 +443,9 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
 }
 
 class _ArtifactRichPreview extends StatelessWidget {
-  const _ArtifactRichPreview({required this.html});
+  const _ArtifactRichPreview({required this.html, required this.contentOnly});
   final String html;
+  final bool contentOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -417,7 +456,7 @@ class _ArtifactRichPreview extends StatelessWidget {
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         child: HtmlWidget(
-          html,
+          contentOnly ? '<p>当前仅显示内容。查看原始排版，请打开原文件。</p>$html' : html,
           textStyle:
               TextStyle(color: scheme.onSurface, fontSize: 14, height: 1.5),
           factoryBuilder: _OfflineArtifactFactory.new,

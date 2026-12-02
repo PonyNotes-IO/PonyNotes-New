@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:appflowy/features/agent/application/agent_artifact_preview.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -102,6 +103,29 @@ void main() {
     expect(
       () => extractOfficeArtifact(
         (office({'irrelevant.xml': '<empty/>'}), '.docx'),
+      ),
+      throwsFormatException,
+    );
+  });
+  test('formatted preview only accepts bounded Office packages', () {
+    const mainPart = 'word/document.xml';
+    final oldSample = office({mainPart: '<document/>'});
+    expect(prepareFormattedOffice((oldSample, '.docx')), isNull);
+    final valid = {'[Content_Types].xml': '<Types/>', mainPart: '<document/>'};
+    final bytes = office(valid);
+    expect(prepareFormattedOffice((bytes, '.docx')), base64Encode(bytes));
+    expect(
+      () => prepareFormattedOffice(
+        (office({...valid, 'word/../extra.xml': '<extra/>'}), '.docx'),
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => prepareFormattedOffice(
+        (
+          office({...valid, 'word/huge.xml': 'x' * (16 * 1024 * 1024 + 1)}),
+          '.docx'
+        ),
       ),
       throwsFormatException,
     );

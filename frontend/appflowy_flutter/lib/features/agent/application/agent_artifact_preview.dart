@@ -86,6 +86,66 @@ Future<String> readArtifactRich(File file, String extension) async {
   return compute(extractOfficeArtifact, (await file.readAsBytes(), extension));
 }
 
+/// Applies the same size policy before handing a package to an Office engine.
+Future<String?> readFormattedOffice(File file, String extension) async {
+  if (await file.length() > _officeLimit) {
+    throw const FormatException('文件较大，请使用外部应用打开');
+  }
+  return compute(prepareFormattedOffice, (await file.readAsBytes(), extension));
+}
+
+String? prepareFormattedOffice((Uint8List, String) input) {
+  final directory = ZipDirectory()..read(InputMemoryStream(input.$1));
+  final mainPart = switch (input.$2) {
+    '.docx' => 'word/document.xml',
+    '.xlsx' => 'xl/workbook.xml',
+    '.pptx' => 'ppt/presentation.xml',
+    _ => throw ArgumentError.value(input.$2),
+  };
+  final headers = directory.fileHeaders;
+  if (!headers.any((header) => header.filename == mainPart) ||
+      !headers.any((header) => header.filename == '[Content_Types].xml')) {
+    return null;
+  }
+  if (headers.length > 2048) {
+    throw const FormatException('文件较复杂，请使用外部应用打开');
+  }
+  var remaining = 32 * 1024 * 1024;
+  final names = <String>{};
+  for (final header in headers) {
+    final part = header.file;
+    if (part == null ||
+        part.filename != header.filename ||
+        p.posix.normalize(part.filename) !=
+            part.filename.replaceFirst(RegExp(r'/$'), '') ||
+        part.filename.contains(r'\') ||
+        part.filename.startsWith('/') ||
+        part.filename == '..' ||
+        part.filename.startsWith('../') ||
+        !names.add(part.filename)) {
+      throw const FormatException('Office 文件结构无效，请打开原文件');
+    }
+    final method = switch (part.compressionMethod) {
+      CompressionType.none => 0,
+      CompressionType.deflate => 8,
+      CompressionType.bzip2 => 12,
+    };
+    final limit = remaining < _officeLimit ? remaining : _officeLimit;
+    if (part.uncompressedSize > limit ||
+        header.compressionMethod != method ||
+        part.uncompressedSize != header.uncompressedSize ||
+        part.compressedSize != header.compressedSize) {
+      throw const FormatException('文件较复杂或已损坏，请使用外部应用打开');
+    }
+    final length = _readOfficePart(part, limit).length;
+    if (length != part.uncompressedSize) {
+      throw const FormatException('Office 文件结构无效，请打开原文件');
+    }
+    remaining -= length;
+  }
+  return base64Encode(input.$1);
+}
+
 /// Only static HTML reaches the widget renderer; it has no browser or script runtime.
 String sanitizeArtifactHtml(String source) {
   final document = html.parse(source);
