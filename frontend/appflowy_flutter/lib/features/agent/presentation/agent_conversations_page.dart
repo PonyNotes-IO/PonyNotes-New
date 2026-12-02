@@ -15,6 +15,7 @@ import 'ai_mode_button.dart';
 import '../application/agent_reference.dart';
 import 'agent_reference_field.dart';
 import 'agent_composer.dart';
+import 'agent_composer_input.dart';
 import 'agent_conversation_sidebar.dart';
 import 'agent_welcome.dart';
 
@@ -267,13 +268,22 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
         allowedExtensions: agentAttachmentExtensions,
       );
       if (!mounted || picked == null) return;
-      validateAgentAttachments([...files, ...picked.files]);
-      setState(() {
-        files.addAll(picked.files);
-        uploadError = null;
-      });
+      _addAttachments(picked.files);
     } catch (e) {
       if (mounted) setState(() => uploadError = '$e');
+    }
+  }
+
+  void _addAttachments(List<PlatformFile> picked) {
+    if (revoked || active != null || sessions.creating) return;
+    try {
+      validateAgentAttachments([...files, ...picked]);
+      setState(() {
+        files.addAll(picked);
+        uploadError = null;
+      });
+    } on StateError catch (e) {
+      setState(() => uploadError = e.message);
     }
   }
 
@@ -368,7 +378,6 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
 
   Widget _welcome() {
     final theme = AppFlowyTheme.of(context);
-    final tertiary = theme.textColorScheme.primary.withValues(alpha: .42);
     final enabled = !sessions.creating &&
         !sessions.loading &&
         !revoked &&
@@ -504,33 +513,11 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      TextField(
+                      AgentComposerInput(
                         controller: input,
                         focusNode: inputFocus,
-                        minLines: 1,
-                        maxLines: 5,
                         enabled: enabled,
-                        style: TextStyle(
-                          fontSize: 14,
-                          height: 1.5,
-                          color: theme.textColorScheme.primary,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: '我可以帮你写代码、写作各种创意内容，请把你的任务交给我吧～',
-                          hintMaxLines: 1,
-                          hintStyle: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w400,
-                            color: tertiary,
-                          ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          disabledBorder: InputBorder.none,
-                          contentPadding:
-                              const EdgeInsets.only(top: 2, bottom: 8),
-                          isDense: true,
-                        ),
+                        onImagePasted: (file) => _addAttachments([file]),
                       ),
                       if (files.isNotEmpty)
                         Wrap(

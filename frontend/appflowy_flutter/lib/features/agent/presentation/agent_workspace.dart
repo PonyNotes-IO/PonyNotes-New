@@ -17,6 +17,7 @@ import '../application/agent_permissions.dart';
 import 'agent_model_settings.dart';
 import 'agent_workspace_controls.dart';
 import 'agent_composer.dart';
+import 'agent_composer_input.dart';
 import 'ai_mode_button.dart';
 import 'agent_artifact_panel.dart';
 import '../application/agent_reference.dart';
@@ -204,15 +205,20 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
       allowedExtensions: agentAttachmentExtensions,
     );
     if (!mounted || result == null) return;
+    _addAttachments(result.files);
+  }
+
+  void _addAttachments(List<PlatformFile> files) {
+    if (submitting || agent.running) return;
     try {
-      validateAgentAttachments([...attachments, ...result.files]);
+      validateAgentAttachments([...attachments, ...files]);
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(agentDisplayText('$e'))),
       );
       return;
     }
-    setState(() => attachments.addAll(result.files));
+    setState(() => attachments.addAll(files));
   }
 
   @override
@@ -1229,31 +1235,13 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
+              AgentComposerInput(
+                key: ValueKey(clearanceVersion),
                 controller: input,
                 focusNode: inputFocus,
-                minLines: 1,
-                maxLines: 5,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.5,
-                  color: theme.textColorScheme.primary,
-                ),
-                decoration: InputDecoration(
-                  hintText: '我可以帮你写代码、写作各种创意内容，请把你的任务交给我吧～',
-                  hintMaxLines: 1,
-                  hintStyle: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w400,
-                    color: theme.textColorScheme.primary.withValues(alpha: .42),
-                  ),
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.only(top: 2, bottom: 8),
-                  isDense: true,
-                ),
+                onImagePasted: submitting || agent.running
+                    ? null
+                    : (file) => _addAttachments([file]),
               ),
               if (attachments.isNotEmpty)
                 Wrap(
