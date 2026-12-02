@@ -7,15 +7,17 @@ class AgentComposerFrame extends StatelessWidget {
 
   final Widget child;
 
+  static double horizontalInset(double width) => width < 600 ? 16 : 52;
+
   @override
   Widget build(BuildContext context) => SafeArea(
         top: false,
         child: LayoutBuilder(
           builder: (context, constraints) => Padding(
             padding: EdgeInsets.fromLTRB(
-              constraints.maxWidth < 600 ? 16 : 52,
+              horizontalInset(constraints.maxWidth),
               12,
-              constraints.maxWidth < 600 ? 16 : 52,
+              horizontalInset(constraints.maxWidth),
               16,
             ),
             child: Align(

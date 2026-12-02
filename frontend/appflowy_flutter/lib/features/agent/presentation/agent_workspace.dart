@@ -25,6 +25,7 @@ import 'agent_reference_field.dart';
 import 'agent_reference_preview.dart';
 import 'agent_prompt_card.dart';
 import 'agent_citation_syntax.dart';
+import 'agent_reply_actions.dart';
 import 'agent_welcome.dart';
 
 class AgentWorkspace extends StatefulWidget {
@@ -461,130 +462,58 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                 }
                 return false;
               },
-              child: ListView(
-                key: const Key('agent-timeline'),
-                controller: scroll,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                children: [
-                  for (final message in agent.messages)
-                    if (message['role'] == 'user' ||
-                        message['role'] == 'assistant')
+              child: LayoutBuilder(
+                builder: (context, constraints) => ListView(
+                  key: const Key('agent-timeline'),
+                  controller: scroll,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: AgentComposerFrame.horizontalInset(
+                      constraints.maxWidth,
+                    ),
+                    vertical: 16,
+                  ),
+                  children: [
+                    ..._messages(),
+                    if (agent.activities.isNotEmpty)
+                      _toolFlow(agent.activities.values.toList()),
+                    if (agent.streamingText.isNotEmpty)
+                      _markdown(agent.streamingText),
+                    if (agent.running)
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 22),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Row(
                           children: [
-                            Text(
-                              message['role'] == 'user' ? '你' : 'AI',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: AppFlowyTheme.of(context)
-                                    .textColorScheme
-                                    .secondary,
+                            SizedBox(
+                              width: 12,
+                              height: 12,
+                              child:
+                                  CircularProgressIndicator(strokeWidth: 1.5),
+                            ),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                agent.prompts.isNotEmpty
+                                    ? agent.prompts.values.first.kind ==
+                                            'ask_user'
+                                        ? '等待你的回答'
+                                        : '等待你的确认'
+                                    : agent.interactions.isNotEmpty
+                                        ? '等待你的确认'
+                                        : submitting && attachments.isNotEmpty
+                                            ? '正在上传并准备附件…'
+                                            : agent.progressText.isNotEmpty
+                                                ? agent.progressText
+                                                : '正在处理…',
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13),
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            if (message['agent_steps'] is List)
-                              _historyTools(message['agent_steps'] as List),
-                            if (message['local_activities']
-                                is List<AgentActivity>)
-                              _toolFlow(
-                                message['local_activities']
-                                    as List<AgentActivity>,
-                              ),
-                            if (_messageText(message).isNotEmpty)
-                              _markdown(
-                                _messageText(message),
-                                message: message,
-                              ),
-                            if (message['role'] == 'user')
-                              ..._messageAttachments(message),
-                            if (message['role'] == 'user')
-                              Wrap(
-                                spacing: 6,
-                                children: [
-                                  for (final item
-                                      in (message['mentioned_items'] as List? ??
-                                              [])
-                                          .whereType<Map>())
-                                    Chip(
-                                      avatar: const Icon(
-                                        Icons.alternate_email,
-                                        size: 14,
-                                      ),
-                                      label: ConstrainedBox(
-                                        constraints:
-                                            const BoxConstraints(maxWidth: 200),
-                                        child: Text(
-                                          '${item['name'] ?? ''}',
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            if (message['role'] == 'assistant')
-                              ..._referenceLinks(
-                                message['knowledge_references'],
-                              ),
-                            for (final prompt
-                                in (message['prompt_history'] as List? ?? [])
-                                    .whereType<Map>())
-                              if (prompt['kind'] == 'ask_user' &&
-                                  prompt['status'] != 'pending' &&
-                                  prompt['status'] != 'suspended')
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 8),
-                                  child: Text(
-                                    '${(prompt['request'] as Map?)?['question'] ?? '补充信息'}\n${_promptAnswer(prompt)}',
-                                    style:
-                                        Theme.of(context).textTheme.bodyMedium,
-                                  ),
-                                ),
-                            ..._artifactLinks(message),
                           ],
                         ),
                       ),
-                  if (agent.activities.isNotEmpty)
-                    _toolFlow(agent.activities.values.toList()),
-                  if (agent.streamingText.isNotEmpty)
-                    _markdown(agent.streamingText),
-                  if (agent.running)
-                    Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 12,
-                            height: 12,
-                            child: CircularProgressIndicator(strokeWidth: 1.5),
-                          ),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              agent.prompts.isNotEmpty
-                                  ? agent.prompts.values.first.kind ==
-                                          'ask_user'
-                                      ? '等待你的回答'
-                                      : '等待你的确认'
-                                  : agent.interactions.isNotEmpty
-                                      ? '等待你的确认'
-                                      : submitting && attachments.isNotEmpty
-                                          ? '正在上传并准备附件…'
-                                          : agent.progressText.isNotEmpty
-                                              ? agent.progressText
-                                              : '正在处理…',
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -600,6 +529,129 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                 icon: const Icon(Icons.arrow_downward, size: 16),
                 label: const Text('回到最新'),
               ),
+            ),
+        ],
+      );
+
+  List<Widget> _messages() {
+    final theme = AppFlowyTheme.of(context);
+    final localizations = MaterialLocalizations.of(context);
+    final today = DateTime.now();
+    DateTime? previousDay;
+    final rows = <Widget>[];
+    for (final message in agent.messages) {
+      final role = message['role'];
+      if (role != 'user' && role != 'assistant') continue;
+      final time = agentMessageTime(message);
+      if (time != null && !DateUtils.isSameDay(time, previousDay)) {
+        previousDay = time;
+        final day = DateUtils.isSameDay(time, today)
+            ? '今天'
+            : localizations.formatShortDate(time);
+        final clock = localizations.formatTimeOfDay(
+          TimeOfDay.fromDateTime(time),
+          alwaysUse24HourFormat: true,
+        );
+        rows.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Text(
+              '$day $clock',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                color: theme.textColorScheme.secondary,
+              ),
+            ),
+          ),
+        );
+      }
+      final text = _messageText(message);
+      rows.add(
+        Padding(
+          key: message['id'] is String
+              ? ValueKey((role, message['id']))
+              : ObjectKey(message),
+          padding: EdgeInsets.only(bottom: role == 'user' ? 28 : 22),
+          child: role == 'user'
+              ? _userMessage(message, text)
+              : _assistantMessage(message, text),
+        ),
+      );
+    }
+    return rows;
+  }
+
+  Widget _userMessage(Map<String, dynamic> message, String text) {
+    final theme = AppFlowyTheme.of(context);
+    final mentions =
+        (message['mentioned_items'] as List? ?? []).whereType<Map>();
+    return FractionallySizedBox(
+      widthFactor: .84,
+      alignment: Alignment.centerRight,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (text.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: theme.textColorScheme.primary.withValues(alpha: .06),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: _markdown(text, message: message),
+            ),
+          ..._messageAttachments(message),
+          if (mentions.isNotEmpty)
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 6,
+              children: [
+                for (final item in mentions)
+                  Chip(
+                    avatar: const Icon(Icons.alternate_email, size: 14),
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 200),
+                      child: Text(
+                        '${item['name'] ?? ''}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _assistantMessage(Map<String, dynamic> message, String text) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (message['agent_steps'] is List)
+            _historyTools(message['agent_steps'] as List),
+          if (message['local_activities'] is List<AgentActivity>)
+            _toolFlow(message['local_activities'] as List<AgentActivity>),
+          if (text.isNotEmpty) _markdown(text, message: message),
+          ..._referenceLinks(message['knowledge_references']),
+          for (final prompt
+              in (message['prompt_history'] as List? ?? []).whereType<Map>())
+            if (prompt['kind'] == 'ask_user' &&
+                prompt['status'] != 'pending' &&
+                prompt['status'] != 'suspended')
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  '${(prompt['request'] as Map?)?['question'] ?? '补充信息'}\n${_promptAnswer(prompt)}',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+          ..._artifactLinks(message),
+          if (text.trim().isNotEmpty && message['is_completed'] != false)
+            AgentReplyActions(
+              agent: agent,
+              message: message,
+              text: text,
             ),
         ],
       );
@@ -726,23 +778,60 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     final running = activities
         .where((a) => a.status == 'running' || a.status == 'waiting')
         .toList();
+    final searchCompleted = running.isEmpty &&
+        failed == 0 &&
+        activities.every(
+          (activity) => const {'search_knowledge', 'search_notes', 'web_search'}
+              .contains(activity.name),
+        );
     return ExpansionTile(
       key: ValueKey('tool-flow-${activities.first.id}'),
       tilePadding: EdgeInsets.zero,
-      title: Text(
-        running.isNotEmpty
-            ? '${_toolName(running.last.name)} · ${running.last.status == 'waiting' ? '等待确认' : '进行中'}'
-            : '已完成 ${activities.length} 项操作${failed == 0 ? '' : '，$failed 项失败'}',
-        style: const TextStyle(fontSize: 13),
-      ),
-      leading: Icon(
-        running.isNotEmpty
-            ? Icons.more_horiz
-            : failed > 0
-                ? Icons.error_outline
-                : Icons.check_circle_outline,
-        size: 18,
-      ),
+      minTileHeight: 32,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      title: searchCompleted
+          ? Builder(
+              builder: (context) {
+                final controller = ExpansibleController.of(context);
+                final muted =
+                    AppFlowyTheme.of(context).textColorScheme.secondary;
+                return ListenableBuilder(
+                  listenable: controller,
+                  builder: (_, __) => Row(
+                    children: [
+                      Text('检索完成',
+                          style: TextStyle(fontSize: 13, color: muted)),
+                      const SizedBox(width: 4),
+                      Icon(
+                        controller.isExpanded
+                            ? Icons.expand_more
+                            : Icons.chevron_right,
+                        size: 16,
+                        color: muted,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            )
+          : Text(
+              running.isNotEmpty
+                  ? '${_toolName(running.last.name)} · ${running.last.status == 'waiting' ? '等待确认' : '进行中'}'
+                  : '已完成 ${activities.length} 项操作${failed == 0 ? '' : '，$failed 项失败'}',
+              style: const TextStyle(fontSize: 13),
+            ),
+      trailing: searchCompleted ? const SizedBox.shrink() : null,
+      leading: searchCompleted
+          ? null
+          : Icon(
+              running.isNotEmpty
+                  ? Icons.more_horiz
+                  : failed > 0
+                      ? Icons.error_outline
+                      : Icons.check_circle_outline,
+              size: 18,
+            ),
       children: activities.map(_activity).toList(),
     );
   }
@@ -1284,64 +1373,65 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
       theme.textColorScheme.action.withValues(alpha: dark ? .16 : .08),
       theme.surfaceColorScheme.primary,
     );
+    final data = agentDisplayText(text);
+    final config =
+        (dark ? MarkdownConfig.darkConfig : MarkdownConfig.defaultConfig).copy(
+      configs: [
+        CodeConfig(
+          style: TextStyle(
+            color: theme.textColorScheme.primary,
+            backgroundColor: codeBackground,
+          ),
+        ),
+        PConfig(
+          textStyle: TextStyle(
+            fontSize: 15,
+            height: 1.6,
+            color: theme.textColorScheme.primary,
+          ),
+        ),
+        (dark ? PreConfig.darkConfig : const PreConfig()).copy(
+          decoration: BoxDecoration(
+            color: codeBackground,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          textStyle: TextStyle(
+            fontSize: 13,
+            color: theme.textColorScheme.primary,
+          ),
+        ),
+        LinkConfig(
+          onTap: _openLink,
+          style: TextStyle(color: theme.textColorScheme.action),
+        ),
+      ],
+    );
+    if (message?['role'] == 'user') {
+      return MarkdownBlock(data: data, config: config);
+    }
     return MarkdownWidget(
-      data: agentDisplayText(text),
-      markdownGenerator: MarkdownGenerator(
-        blockSyntaxList: [
-          if (message == null || message['role'] == 'assistant')
-            AgentCitationBlockSyntax(),
-        ],
-        inlineSyntaxList: [
-          if (message == null || message['role'] == 'assistant')
-            AgentCitationSyntax(agent.sources, [
-              ...(message?['knowledge_references'] as List? ?? agent.references)
-                  .whereType<Map>(),
-              for (final step
-                  in (message?['agent_steps'] as List? ?? []).whereType<Map>())
-                for (final call
-                    in (step['tool_calls'] as List? ?? []).whereType<Map>())
-                  if (call['result'] is Map && call['result']['data'] is Map)
-                    call['result']['data'] as Map,
-              for (final activity in message == null
-                  ? agent.activities.values
-                  : (message['local_activities'] as List? ?? [])
-                      .whereType<AgentActivity>())
-                activity.resultData,
-            ]),
-        ],
-      ),
+      data: data,
+      config: config,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      config: (dark ? MarkdownConfig.darkConfig : MarkdownConfig.defaultConfig)
-          .copy(
-        configs: [
-          CodeConfig(
-            style: TextStyle(
-              color: theme.textColorScheme.primary,
-              backgroundColor: codeBackground,
-            ),
-          ),
-          PConfig(
-            textStyle: TextStyle(
-              fontSize: 14,
-              height: 1.6,
-              color: theme.textColorScheme.primary,
-            ),
-          ),
-          (dark ? PreConfig.darkConfig : const PreConfig()).copy(
-            decoration: BoxDecoration(
-              color: codeBackground,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            textStyle: TextStyle(
-              fontSize: 13,
-              color: theme.textColorScheme.primary,
-            ),
-          ),
-          LinkConfig(
-            onTap: _openLink,
-            style: TextStyle(color: theme.textColorScheme.action),
-          ),
+      markdownGenerator: MarkdownGenerator(
+        blockSyntaxList: [AgentCitationBlockSyntax()],
+        inlineSyntaxList: [
+          AgentCitationSyntax(agent.sources, [
+            ...(message?['knowledge_references'] as List? ?? agent.references)
+                .whereType<Map>(),
+            for (final step
+                in (message?['agent_steps'] as List? ?? []).whereType<Map>())
+              for (final call
+                  in (step['tool_calls'] as List? ?? []).whereType<Map>())
+                if (call['result'] is Map && call['result']['data'] is Map)
+                  call['result']['data'] as Map,
+            for (final activity in message == null
+                ? agent.activities.values
+                : (message['local_activities'] as List? ?? [])
+                    .whereType<AgentActivity>())
+              activity.resultData,
+          ]),
         ],
       ),
     );

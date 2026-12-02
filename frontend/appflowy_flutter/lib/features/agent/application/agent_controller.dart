@@ -173,6 +173,44 @@ class AgentController extends ChangeNotifier {
         await service.identity(workspace) == _identity;
   }
 
+  Future<AgentCloudAccount> replyAccount() async {
+    final workspace = _workspaceId;
+    final identity = _identity;
+    final epoch = _epoch;
+    if (_disposed ||
+        !connected ||
+        workspace == null ||
+        identity == null ||
+        await _workspace() != workspace) {
+      throw StateError('请重新打开当前对话');
+    }
+    final account = await service.accountFor(workspace, identity);
+    if (_disposed || epoch != _epoch) throw StateError('账号或工作区已切换');
+    return account;
+  }
+
+  Future<({String id, bool degraded})> forkReply(
+    String messageId,
+    String branchId,
+  ) async {
+    if (!independent || collaborative || running) {
+      throw StateError('当前对话暂时无法创建分支');
+    }
+    await replyAccount();
+    final workspace = _workspaceId!;
+    final epoch = _epoch;
+    final title = documentName.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final fork = await service.forkConversation(workspace, chatId, _identity!, {
+      'id': branchId,
+      'message_id': messageId,
+      'title': '${String.fromCharCodes(title.runes.take(90))}（分支）',
+    });
+    if (!await _isCurrent() || _disposed || epoch != _epoch) {
+      throw StateError('账号或工作区已切换');
+    }
+    return (id: fork['id'] as String, degraded: fork['degraded'] == true);
+  }
+
   Future<void> connect() async {
     if (_disposed || connecting || connected) return;
     final timing = PerformanceTrace.enabled ? (Stopwatch()..start()) : null;
@@ -469,6 +507,7 @@ class AgentController extends ChangeNotifier {
     final question = <String, dynamic>{
       'role': 'user',
       'content': text,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
       if (attachments.isNotEmpty)
         'attachments': attachments
             .map(
@@ -929,7 +968,13 @@ class AgentController extends ChangeNotifier {
       case 'user_message_injected':
         final text = '${data['query'] ?? event['content'] ?? ''}';
         queuedInputs.remove(text);
-        if (text.isNotEmpty) messages.add({'role': 'user', 'content': text});
+        if (text.isNotEmpty) {
+          messages.add({
+            'role': 'user',
+            'content': text,
+            'created_at': DateTime.now().toUtc().toIso8601String(),
+          });
+        }
       case 'context_compacted':
         notice = '较早的对话已自动压缩';
       case 'error':
@@ -946,6 +991,9 @@ class AgentController extends ChangeNotifier {
         if (streamingText.isNotEmpty) {
           messages.add({
             'role': 'assistant',
+            if (activeMessageId != null) 'id': activeMessageId,
+            if (event['request_id'] is String) 'request_id': event['request_id'],
+            'created_at': DateTime.now().toUtc().toIso8601String(),
             'content': streamingText,
             'knowledge_references': references.toList(),
             'local_activities': activities.values.toList(),
