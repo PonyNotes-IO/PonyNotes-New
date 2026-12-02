@@ -12,6 +12,7 @@ class MobileSelectionMenu extends SelectionMenuService {
     required this.context,
     required this.editorState,
     required this.selectionMenuItems,
+    this.groupTitles = const {},
     this.deleteSlashByDefault = false,
     this.deleteKeywordsByDefault = false,
     this.style = MobileSelectionMenuStyle.light,
@@ -23,16 +24,20 @@ class MobileSelectionMenu extends SelectionMenuService {
   final BuildContext context;
   final EditorState editorState;
   final List<SelectionMenuItem> selectionMenuItems;
+  final Map<SelectionMenuItem, String> groupTitles;
   final bool deleteSlashByDefault;
   final bool deleteKeywordsByDefault;
   final bool singleColumn;
 
   @override
-  final MobileSelectionMenuStyle style;
+  final SelectionMenuStyle style;
+
+  bool get _usesPhysicalKeyboard => style is! MobileSelectionMenuStyle;
 
   OverlayEntry? _selectionMenuEntry;
   Offset _offset = Offset.zero;
   Alignment _alignment = Alignment.topLeft;
+  double _menuHeight = 192;
   final int itemCountFilter;
   final int startOffset;
   ValueNotifier<_Position> _positionNotifier = ValueNotifier(_Position.zero);
@@ -42,8 +47,10 @@ class MobileSelectionMenu extends SelectionMenuService {
     if (_selectionMenuEntry != null) {
       editorState.service.keyboardService?.enable();
       editorState.service.scrollService?.enable();
-      editorState
-          .removeScrollViewScrolledListener(_checkPositionAfterScrolling);
+      if (!_usesPhysicalKeyboard) {
+        editorState
+            .removeScrollViewScrolledListener(_checkPositionAfterScrolling);
+      }
       _positionNotifier.dispose();
     }
 
@@ -55,8 +62,13 @@ class MobileSelectionMenu extends SelectionMenuService {
   Future<void> show() async {
     final completer = Completer<void>();
     WidgetsBinding.instance.addPostFrameCallback((timeStamp) {
-      _show();
-      editorState.addScrollViewScrolledListener(_checkPositionAfterScrolling);
+      if (context.mounted && !editorState.isDisposed) {
+        _show();
+        if (!_usesPhysicalKeyboard && _selectionMenuEntry != null) {
+          editorState
+              .addScrollViewScrolledListener(_checkPositionAfterScrolling);
+        }
+      }
       completer.complete();
     });
     return completer.future;
@@ -95,6 +107,8 @@ class MobileSelectionMenu extends SelectionMenuService {
                         scrollDirection: Axis.horizontal,
                         child: MobileSelectionMenuWidget(
                           selectionMenuStyle: style,
+                          groupTitles: groupTitles,
+                          menuHeight: _menuHeight,
                           singleColumn: singleColumn,
                           showAtTop: showAtTop,
                           items: selectionMenuItems
@@ -210,6 +224,33 @@ class MobileSelectionMenu extends SelectionMenuService {
   }
 
   void calculateSelectionMenuOffset(Rect rect, Size screenSize) {
+    if (_usesPhysicalKeyboard) {
+      const gap = 10.0;
+      final below = screenSize.height - rect.bottom - gap;
+      final above = rect.top - gap;
+      final showAbove =
+          below < MobileSelectionMenuWidget.desktopHeight && above > below;
+      final showLeft = rect.right + MobileSelectionMenuWidget.desktopWidth >
+              screenSize.width &&
+          rect.right > MobileSelectionMenuWidget.desktopWidth;
+      final availableHeight = showAbove ? above : below;
+      _menuHeight =
+          availableHeight.clamp(0.0, MobileSelectionMenuWidget.desktopHeight);
+      _alignment = showAbove
+          ? (showLeft ? Alignment.topLeft : Alignment.topRight)
+          : (showLeft ? Alignment.bottomLeft : Alignment.bottomRight);
+      _offset = Offset(
+        showLeft
+            ? rect.right - MobileSelectionMenuWidget.desktopWidth
+            : (screenSize.width -
+                    rect.right -
+                    MobileSelectionMenuWidget.desktopWidth)
+                .clamp(0.0, screenSize.width),
+        availableHeight - _menuHeight,
+      );
+      return;
+    }
+
     // 使用屏幕尺寸计算菜单位置：
     // rect 是光标的全局坐标，Overlay 中的 SizedBox 也覆盖整个屏幕，
     // 因此 left/right/top/bottom 都基于屏幕坐标系，与光标坐标一致。

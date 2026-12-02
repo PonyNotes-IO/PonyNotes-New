@@ -173,7 +173,7 @@ class _AppFlowyEditorPageState extends State<AppFlowyEditorPage>
   final editorKeyboardInterceptor = EditorKeyboardInterceptor();
 
   Future<bool> showSlashMenu(editorState) async => customSlashCommand(
-        _customSlashMenuItems(),
+        _customSlashMenuItems().values.expand((items) => items).toList(),
         shouldInsertSlash: false,
         style: styleCustomizer.selectionMenuStyleBuilder(),
         supportSlashMenuNodeTypes: supportSlashMenuNodeTypes,
@@ -621,17 +621,15 @@ class _AppFlowyEditorPageState extends State<AppFlowyEditorPage>
     return desktopEditor;
   }
 
-  List<SelectionMenuItem> _customSlashMenuItems({
+  Map<String?, List<SelectionMenuItem>> _customSlashMenuItems({
     EditorState? editorState,
     Node? node,
   }) {
     final documentBloc = context.read<DocumentBloc>();
-    final isLocalMode = documentBloc.isLocalMode;
     final view = context.read<ViewBloc>().state.view;
     return slashMenuItemsBuilder(
       editorState: editorState,
       node: node,
-      isLocalMode: isLocalMode,
       documentBloc: documentBloc,
       view: view,
     );

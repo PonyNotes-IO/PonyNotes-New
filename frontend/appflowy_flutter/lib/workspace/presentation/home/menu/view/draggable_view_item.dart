@@ -7,7 +7,6 @@ import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:universal_platform/universal_platform.dart';
 import 'package:flowy_infra/platform_extension.dart';
 
 enum DraggableHoverPosition {
@@ -94,27 +93,14 @@ class _DraggableViewItemState extends State<DraggableViewItem> {
     return DraggableItem<ViewPB>(
       data: widget.view,
       onDragging: widget.onDragging,
-      onWillAcceptWithDetails: (data) => true,
-      onMove: (data) {
-        final renderBox = context.findRenderObject() as RenderBox;
-        final offset = renderBox.globalToLocal(data.offset);
-
-        if (offset.dx > renderBox.size.width) {
-          return;
-        }
-
-        final position = _computeHoverPosition(offset, renderBox.size);
-        if (!_shouldAccept(data.data, position)) {
-          return;
-        }
-        _updatePosition(position);
-      },
+      onWillAcceptWithDetails: (details) => _canMove(details.data),
+      onMove: (details) => _updatePosition(_dropPosition(details)),
       onLeave: (_) {
         // 确保离开时清理位置状态
         _updatePosition(DraggableHoverPosition.none);
       },
       onAcceptWithDetails: (details) async {
-        final dropPosition = position;
+        final dropPosition = _dropPosition(details);
         _updatePosition(DraggableHoverPosition.none);
         await _move(details.data, widget.view, dropPosition);
       },
@@ -233,7 +219,8 @@ class _DraggableViewItemState extends State<DraggableViewItem> {
   }
 
   void _updatePosition(DraggableHoverPosition position) {
-    if (PlatformInfo.isMobile && position != this.position) {
+    if (position == this.position) return;
+    if (PlatformInfo.isMobile) {
       HapticFeedback.mediumImpact();
     }
     setState(() => this.position = position);
@@ -244,9 +231,7 @@ class _DraggableViewItemState extends State<DraggableViewItem> {
     ViewPB to,
     DraggableHoverPosition dropPosition,
   ) async {
-    if (dropPosition == DraggableHoverPosition.center &&
-        to.layout.isDatabaseView) {
-      // not support moving into a database view (Grid/Board/Calendar)
+    if (dropPosition == DraggableHoverPosition.none) {
       return;
     }
 
@@ -260,7 +245,7 @@ class _DraggableViewItemState extends State<DraggableViewItem> {
       target: to,
       previousViewId: widget.previousViewId,
     );
-    if (target == null) {
+    if (target == null || target.prevViewId == from.id) {
       return;
     }
 
@@ -287,6 +272,20 @@ class _DraggableViewItemState extends State<DraggableViewItem> {
     sidebarRefresher.refresh();
   }
 
+  DraggableHoverPosition _dropPosition(DragTargetDetails<ViewPB> details) {
+    final row = context.findRenderObject()! as RenderBox;
+    final offset = row.globalToLocal(details.offset);
+    if (!(Offset.zero & row.size).contains(offset) || !_canMove(details.data)) {
+      return DraggableHoverPosition.none;
+    }
+    final position = _computeHoverPosition(offset, row.size);
+    if (position == DraggableHoverPosition.center &&
+        widget.view.layout.isDatabaseView) {
+      return DraggableHoverPosition.none;
+    }
+    return position;
+  }
+
   DraggableHoverPosition _computeHoverPosition(Offset offset, Size size) {
     final y = offset.dy;
     final height = size.height;
@@ -304,25 +303,7 @@ class _DraggableViewItemState extends State<DraggableViewItem> {
     return DraggableHoverPosition.center;
   }
 
-  bool _shouldAccept(ViewPB data, DraggableHoverPosition position) {
-    // center 位置不能拖入数据库视图（Grid/Board/Calendar），但 top/bottom 可以作为同级
-    if (position == DraggableHoverPosition.center &&
-        widget.view.layout.isDatabaseView) {
-      return false;
-    }
-
-    // ignore moving the view to itself
-    if (data.id == widget.view.id) {
-      return false;
-    }
-
-    // ignore moving the view to its child view
-    if (data.containsView(widget.view)) {
-      return false;
-    }
-
-    return true;
-  }
+  bool _canMove(ViewPB data) => !data.containsView(widget.view);
 }
 
 extension on ViewPB {

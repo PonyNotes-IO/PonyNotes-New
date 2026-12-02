@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:appflowy/plugins/document/application/document_awareness_metadata.dart';
 import 'package:appflowy/plugins/document/application/document_data_pb_extension.dart';
 import 'package:appflowy/plugins/document/application/document_diff.dart';
+import 'package:appflowy/plugins/document/application/editor_transaction_adapter.dart';
 import 'package:appflowy/plugins/document/application/prelude.dart';
 import 'package:appflowy/shared/list_extension.dart';
 import 'package:appflowy/user/application/auth/device_id.dart';
 import 'package:appflowy/util/color_generator/color_generator.dart';
 import 'package:appflowy/util/json_print.dart';
+import 'package:appflowy/util/throttle.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
@@ -19,14 +22,53 @@ import 'package:flutter/material.dart';
 class DocumentCollabAdapter {
   DocumentCollabAdapter(
     this.editorState,
-    this.docId,
-  );
+    this.docId, {
+    DocumentService? documentService,
+  }) : _service = documentService ?? DocumentService();
 
   final EditorState editorState;
   final String docId;
   final DocumentDiff diff = const DocumentDiff();
 
-  final _service = DocumentService();
+  final DocumentService _service;
+  late final _transactionAdapter = TransactionAdapter(
+    documentId: docId,
+    documentService: _service,
+  );
+  final _syncThrottle = Throttler(
+    duration: const Duration(milliseconds: 250),
+    trailing: true,
+  );
+  Future<void>? _syncInProgress;
+  bool _syncRequested = false;
+  bool _disposed = false;
+
+  Future<void> get pendingLocalWrites => _transactionAdapter.pendingWrites;
+
+  Future<bool> applyLocal(Transaction transaction) =>
+      _transactionAdapter.apply(transaction, editorState);
+
+  void scheduleSync(DocEventPB event, {bool includeLocal = false}) {
+    if ((!event.isRemote && !includeLocal) ||
+        _disposed ||
+        editorState.isDisposed) {
+      return;
+    }
+
+    if (_syncInProgress != null) {
+      _syncRequested = true;
+      return;
+    }
+
+    // Each refresh reads the latest Rust document, so one trailing refresh
+    // can pick up all changes that arrived after the initial read.
+    _syncThrottle.call(() => unawaited(syncV3()));
+  }
+
+  void dispose() {
+    _disposed = true;
+    _syncThrottle.dispose();
+  }
 
   /// Sync version 1
   ///
@@ -73,16 +115,55 @@ class DocumentCollabAdapter {
   /// Sync version 3
   ///
   /// Diff the local document with the remote document and apply the changes
-  Future<void> syncV3({
-    DocEventPB? docEvent,
-    bool Function()? shouldApply,
-  }) async {
-    final result = await _service.getDocument(documentId: docId);
-    final document = result.fold((s) => s.toDocument(), (f) => null);
-    if (document == null || shouldApply?.call() == false) {
-      return;
+  Future<void> syncV3() {
+    if (_disposed || editorState.isDisposed) {
+      return Future.value();
     }
 
+    _syncRequested = true;
+    return _syncInProgress ??= _refreshDocument();
+  }
+
+  Future<void> _refreshDocument() async {
+    try {
+      while (_syncRequested && !_disposed && !editorState.isDisposed) {
+        final writes = pendingLocalWrites;
+        try {
+          await writes;
+        } catch (_) {
+          // The editor still contains an unsaved edit. Keep it visible.
+          return;
+        }
+        if (_disposed || editorState.isDisposed) {
+          return;
+        }
+        if (!identical(writes, pendingLocalWrites)) {
+          continue;
+        }
+
+        _syncRequested = false;
+        final result = await _service.getDocument(documentId: docId);
+        if (_disposed || editorState.isDisposed) {
+          return;
+        }
+        // A write or remote notification during the read invalidates the
+        // snapshot, even if that write has already completed.
+        if (_syncRequested || !identical(writes, pendingLocalWrites)) {
+          _syncRequested = true;
+          continue;
+        }
+
+        final document = result.fold((s) => s.toDocument(), (f) => null);
+        if (document != null) {
+          await _applySnapshot(document);
+        }
+      }
+    } finally {
+      _syncInProgress = null;
+    }
+  }
+
+  Future<void> _applySnapshot(Document document) async {
     final ops = diff.diffDocument(editorState.document, document);
     if (ops.isEmpty) {
       return;

@@ -5,6 +5,8 @@ import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:scroll_to_index/scroll_to_index.dart';
 
 import 'mobile_selection_menu_item.dart';
 import 'mobile_selection_menu_item_widget.dart';
@@ -24,10 +26,14 @@ class MobileSelectionMenuWidget extends StatefulWidget {
     required this.singleColumn,
     required this.startOffset,
     required this.showAtTop,
+    this.groupTitles = const {},
+    this.menuHeight = 192,
     this.nameBuilder,
   });
 
   final List<SelectionMenuItem> items;
+  final Map<SelectionMenuItem, String> groupTitles;
+  final double menuHeight;
   final int itemCountFilter;
   final int maxItemInRow;
 
@@ -36,7 +42,7 @@ class MobileSelectionMenuWidget extends StatefulWidget {
 
   final VoidCallback onExit;
 
-  final MobileSelectionMenuStyle selectionMenuStyle;
+  final SelectionMenuStyle selectionMenuStyle;
 
   final bool deleteSlashByDefault;
   final bool singleColumn;
@@ -45,6 +51,9 @@ class MobileSelectionMenuWidget extends StatefulWidget {
 
   final SelectionMenuItemNameBuilder? nameBuilder;
 
+  static const desktopWidth = 300.0;
+  static const desktopHeight = 300.0;
+
   @override
   State<MobileSelectionMenuWidget> createState() =>
       _MobileSelectionMenuWidgetState();
@@ -52,6 +61,11 @@ class MobileSelectionMenuWidget extends StatefulWidget {
 
 class _MobileSelectionMenuWidgetState extends State<MobileSelectionMenuWidget> {
   final _focusNode = FocusNode(debugLabel: 'popup_list_widget');
+  final _scrollController = AutoScrollController();
+  bool _editingKeyword = false;
+
+  bool get _usesPhysicalKeyboard =>
+      widget.selectionMenuStyle is! MobileSelectionMenuStyle;
 
   List<SelectionMenuItem> _showingItems = [];
 
@@ -128,47 +142,38 @@ class _MobileSelectionMenuWidgetState extends State<MobileSelectionMenuWidget> {
 
     keepEditorFocusNotifier.increase();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _focusNode.requestFocus();
+      if (mounted) _focusNode.requestFocus();
     });
 
-    keyboardInterceptor = SlashKeyboardServiceInterceptor(
-      onDelete: () async {
-        if (!mounted) return false;
-        final hasItemsChanged = !isInitialItems();
-        if (keyword.isEmpty && hasItemsChanged) {
-          _showingItems = buildInitialItems();
-          refreshSelectedIndex();
-          return true;
-        }
-        return false;
-      },
-      onEnter: () {
-        if (!mounted) return;
-        if (_showingItems.isEmpty) return;
-        final item = _showingItems[selectedIndex];
-        if (item is MobileSelectionMenuItem) {
-          selectedIndex = 0;
-          item.onSelected?.call();
-        } else {
-          item.handler(
-            editorState,
-            menuService,
-            context,
-          );
-        }
-      },
-    );
-    editorState.service.keyboardService
-        ?.registerInterceptor(keyboardInterceptor);
+    if (!_usesPhysicalKeyboard) {
+      keyboardInterceptor = SlashKeyboardServiceInterceptor(
+        onDelete: () async {
+          if (!mounted) return false;
+          final hasItemsChanged = !isInitialItems();
+          if (keyword.isEmpty && hasItemsChanged) {
+            _showingItems = buildInitialItems();
+            refreshSelectedIndex();
+            return true;
+          }
+          return false;
+        },
+        onEnter: _selectCurrentItem,
+      );
+      editorState.service.keyboardService
+          ?.registerInterceptor(keyboardInterceptor);
+    }
     editorState.selectionNotifier.addListener(onSelectionChanged);
   }
 
   @override
   void dispose() {
-    editorState.service.keyboardService
-        ?.unregisterInterceptor(keyboardInterceptor);
+    if (!_usesPhysicalKeyboard) {
+      editorState.service.keyboardService
+          ?.unregisterInterceptor(keyboardInterceptor);
+    }
     editorState.selectionNotifier.removeListener(onSelectionChanged);
     _focusNode.dispose();
+    _scrollController.dispose();
     keepEditorFocusNotifier.decrease();
     super.dispose();
   }
@@ -176,13 +181,14 @@ class _MobileSelectionMenuWidgetState extends State<MobileSelectionMenuWidget> {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 192,
+      height: widget.menuHeight,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (widget.showAtTop) Spacer(),
           Focus(
             focusNode: _focusNode,
+            onKeyEvent: _usesPhysicalKeyboard ? _onKeyEvent : null,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: widget.selectionMenuStyle.selectionMenuBackgroundColor,
@@ -212,24 +218,76 @@ class _MobileSelectionMenuWidgetState extends State<MobileSelectionMenuWidget> {
 
   void onSelectionChanged() {
     final selection = editorState.selection;
-    if (selection == null) {
-      widget.onExit();
-      return;
-    }
-    if (!selection.isCollapsed) {
+    if (selection == null ||
+        !selection.isCollapsed ||
+        (_usesPhysicalKeyboard && !_editingKeyword)) {
       widget.onExit();
       return;
     }
     final startOffset = widget.startOffset;
     final endOffset = selection.end.offset;
-    if (endOffset < startOffset) {
+    final node = editorState.getNodeAtPath(selection.start.path);
+    final text = node?.delta?.toPlainText() ?? '';
+    if (endOffset < startOffset || endOffset > text.length) {
       widget.onExit();
       return;
     }
-    final node = editorState.getNodeAtPath(selection.start.path);
-    final text = node?.delta?.toPlainText() ?? '';
     final search = text.substring(startOffset, endOffset);
     keyword = search;
+  }
+
+  void _selectCurrentItem() {
+    if (!mounted || _showingItems.isEmpty) return;
+    final item = _showingItems[selectedIndex];
+    if (item is MobileSelectionMenuItem) {
+      selectedIndex = 0;
+      item.onSelected?.call();
+    } else {
+      item.handler(editorState, menuService, context);
+    }
+  }
+
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final step = switch (key) {
+      LogicalKeyboardKey.arrowUp => -1,
+      LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.tab => 1,
+      LogicalKeyboardKey.arrowLeft => -widget.maxItemInRow,
+      LogicalKeyboardKey.arrowRight => widget.maxItemInRow,
+      _ => 0,
+    };
+    if (step != 0) {
+      if (_showingItems.isNotEmpty) {
+        setState(() {
+          selectedIndex = (selectedIndex + step) % _showingItems.length;
+        });
+        _scrollController.scrollToIndex(
+          selectedIndex,
+          preferPosition: AutoScrollPosition.middle,
+        );
+      }
+    } else if (key == LogicalKeyboardKey.enter && _showingItems.isNotEmpty) {
+      _selectCurrentItem();
+    } else if (key == LogicalKeyboardKey.escape) {
+      widget.onExit();
+    } else if (key == LogicalKeyboardKey.backspace) {
+      final wasEmpty = keyword.isEmpty;
+      _editingKeyword = true;
+      if (!wasEmpty || widget.deleteSlashByDefault) {
+        editorState.deleteBackward();
+      }
+      _editingKeyword = false;
+      if (wasEmpty) widget.onExit();
+    } else if (event.character case final String character
+        when key != LogicalKeyboardKey.enter) {
+      _editingKeyword = true;
+      editorState.insertTextAtCurrentSelection(character);
+      _editingKeyword = false;
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
   }
 
   Widget _buildResultsWidget(
@@ -241,6 +299,53 @@ class _MobileSelectionMenuWidgetState extends State<MobileSelectionMenuWidget> {
       final List<Widget> itemWidgets = [];
       for (var i = 0; i < items.length; i++) {
         final item = items[i];
+        final groupTitle = widget.groupTitles[item];
+        if (groupTitle != null &&
+            (i == 0 || groupTitle != widget.groupTitles[items[i - 1]])) {
+          itemWidgets.add(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (i != 0) const Divider(height: 12),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 2),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        groupTitle,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: widget
+                              .selectionMenuStyle.selectionMenuItemTextColor
+                              .withValues(alpha: 0.7),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        if (_usesPhysicalKeyboard) {
+          itemWidgets.add(
+            AutoScrollTag(
+              key: ValueKey(item),
+              index: i,
+              controller: _scrollController,
+              child: SelectionMenuItemWidget(
+                item: item,
+                isSelected: i == selectedIndex,
+                editorState: editorState,
+                menuService: menuService,
+                selectionMenuStyle: widget.selectionMenuStyle,
+              ),
+            ),
+          );
+          continue;
+        }
         itemWidgets.add(
           GestureDetector(
             onTapDown: (e) {
@@ -253,7 +358,8 @@ class _MobileSelectionMenuWidgetState extends State<MobileSelectionMenuWidget> {
               isSelected: i == selectedIndex,
               editorState: editorState,
               menuService: menuService,
-              selectionMenuStyle: widget.selectionMenuStyle,
+              selectionMenuStyle:
+                  widget.selectionMenuStyle as MobileSelectionMenuStyle,
               onTap: () {
                 if (item is MobileSelectionMenuItem) refreshSelectedIndex();
               },
@@ -261,16 +367,18 @@ class _MobileSelectionMenuWidgetState extends State<MobileSelectionMenuWidget> {
           ),
         );
       }
-      return ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxHeight: 192,
-          minWidth: 240,
-          maxWidth: 240,
-        ),
-        child: ListView(
-          shrinkWrap: true,
-          padding: EdgeInsets.zero,
-          children: itemWidgets,
+      return SizedBox(
+        width: _usesPhysicalKeyboard
+            ? MobileSelectionMenuWidget.desktopWidth
+            : 240,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: widget.menuHeight),
+          child: ListView(
+            controller: _usesPhysicalKeyboard ? _scrollController : null,
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            children: itemWidgets,
+          ),
         ),
       );
     } else {
@@ -298,7 +406,8 @@ class _MobileSelectionMenuWidgetState extends State<MobileSelectionMenuWidget> {
             isSelected: false,
             editorState: editorState,
             menuService: menuService,
-            selectionMenuStyle: widget.selectionMenuStyle,
+            selectionMenuStyle:
+                widget.selectionMenuStyle as MobileSelectionMenuStyle,
             onTap: () {
               if (item is MobileSelectionMenuItem) refreshSelectedIndex();
             },
@@ -323,6 +432,7 @@ class _MobileSelectionMenuWidgetState extends State<MobileSelectionMenuWidget> {
 
   void refreshSelectedIndex() {
     if (!mounted) return;
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
     setState(() {
       selectedIndex = 0;
     });

@@ -156,7 +156,7 @@ class SpaceBloc extends Bloc<SpaceEvent, SpaceState> {
                             m.role == AFRolePB.Owner &&
                             m.uid.toInt() == userProfile.id.toInt());
                         if (!isOwner) {
-                          showToastNotification(message: '仅工作空间所有者可以创建团队协作区');
+                          showToastNotification(message: '仅空间所有者可以创建团队协作区');
                           shouldProceed = false;
                         }
                       }, (e) {
@@ -173,14 +173,14 @@ class SpaceBloc extends Bloc<SpaceEvent, SpaceState> {
                   // failed to get settings - allow create attempt, backend will enforce if necessary
                   Log.error('Failed to get workspace settings: ${err.msg}');
                   showToastNotification(
-                      message: '工作空间创建失败：仅工作空间所有者可以创建团队协作区',
+                      message: '空间创建失败：仅空间所有者可以创建团队协作区',
                       type: ToastificationType.error);
                 });
               } catch (e, st) {
                 Log.error(
                     'Exception when checking workspace settings: $e\n$st');
                 showToastNotification(
-                    message: '工作空间创建失败：仅工作空间所有者可以创建团队协作区',
+                    message: '空间创建失败：仅空间所有者可以创建团队协作区',
                     type: ToastificationType.error);
               }
             }
@@ -577,8 +577,10 @@ class SpaceBloc extends Bloc<SpaceEvent, SpaceState> {
             afterOpen?.call();
           },
           expand: (space, isExpanded) async {
-            await _setSpaceExpandStatus(space, isExpanded);
+            final save =
+                ExpandedViewsCache.instance.setExpanded(space.id, isExpanded);
             emit(state.copyWith(isExpanded: isExpanded));
+            await save;
           },
           createPage: (name, layout, index, openAfterCreate, extra) async {
             final parentViewId = state.currentSpace?.id;
@@ -1016,7 +1018,7 @@ class SpaceBloc extends Bloc<SpaceEvent, SpaceState> {
     }, (error) {
       Log.error('Failed to create space: $error');
       showToastNotification(
-          message: '工作空间创建失败：${error.msg}', type: ToastificationType.error);
+          message: '空间创建失败：${error.msg}', type: ToastificationType.error);
       return null;
     });
   }
@@ -1147,14 +1149,6 @@ class SpaceBloc extends Bloc<SpaceEvent, SpaceState> {
     await getIt<KeyValueStorage>().set(KVKeys.lastOpenedSpaceId, space.id);
   }
 
-  /// 设置空间展开状态（使用缓存，性能优化）
-  Future<void> _setSpaceExpandStatus(ViewPB? space, bool isExpanded) async {
-    if (space == null) {
-      return;
-    }
-    ExpandedViewsCache.instance.setExpanded(space.id, isExpanded);
-  }
-
   /// 获取空间展开状态（使用缓存，同步快速访问）
   Future<bool> _getSpaceExpandStatus(ViewPB? space) async {
     if (space == null) {
@@ -1163,8 +1157,7 @@ class SpaceBloc extends Bloc<SpaceEvent, SpaceState> {
     // 确保缓存已初始化
     await ExpandedViewsCache.instance.initialize();
     // 空间默认展开（如果缓存中没有记录）
-    return ExpandedViewsCache.instance.isExpanded(space.id) ||
-        !ExpandedViewsCache.instance.cache.containsKey(space.id);
+    return ExpandedViewsCache.instance.isExpanded(space.id, defaultValue: true);
   }
 
   /// 检查当前用户是否有创建权限

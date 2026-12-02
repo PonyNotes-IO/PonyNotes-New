@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:flowy_infra/platform_extension.dart';
 
 import 'package:appflowy/core/helpers/url_launcher.dart';
@@ -14,9 +15,8 @@ import 'package:appflowy/plugins/document/presentation/editor_plugins/copy_and_p
 import 'package:appflowy/plugins/document/presentation/editor_plugins/file/file_util.dart';
 import 'package:appflowy/startup/tasks/file_storage_task.dart';
 import 'package:appflowy/startup/startup.dart';
-import 'package:appflowy/workspace/application/subscription/membership_checker_service.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
-import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
+import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-database2/file_entities.pbenum.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:cross_file/cross_file.dart';
@@ -69,6 +69,9 @@ class FileBlockKeys {
   ///
   static const String uploadedBy = 'uploaded_by';
 
+  // Only new, admitted uploads may be removed on a local terminal failure.
+  static const String pendingUpload = 'pending_upload';
+
   /// The GlobalKey of the FileBlockComponentState.
   ///
   /// **Note: This value is used in extraInfos of the Node, not in the attributes.**
@@ -120,6 +123,7 @@ Node fileNode({
   required String url,
   FileUrlType type = FileUrlType.local,
   String? name,
+  bool pendingUpload = false,
 }) {
   return Node(
     type: FileBlockKeys.type,
@@ -127,6 +131,7 @@ Node fileNode({
       FileBlockKeys.url: url,
       FileBlockKeys.urlType: type.toIntValue(),
       FileBlockKeys.name: name,
+      if (pendingUpload) FileBlockKeys.pendingUpload: true,
       FileBlockKeys.uploadedAt: DateTime.now().millisecondsSinceEpoch,
     },
   );
@@ -194,62 +199,105 @@ class FileBlockComponentState extends State<FileBlockComponent>
   bool isDragging = false;
   bool isHovering = false;
   bool _isUploadingFromLocal = false;
+  String? _preparingFileName;
+  bool _settlingUpload = false;
   AutoRemoveNotifier<FileProgress>? _uploadProgressNotifier;
   String? _progressFileUrl;
 
-  String? get _uploadedByUserId {
-    final value = node.attributes[FileBlockKeys.uploadedBy];
-    if (value == null) {
-      return null;
-    }
-    return value.toString();
+  FileProgress? get _uploadProgress => _uploadProgressNotifier?.value;
+
+  bool get _canOpenFile => _uploadProgress?.isReady ?? true;
+
+  bool get _awaitingRemoteUpload =>
+      node.attributes[FileBlockKeys.pendingUpload] == true &&
+      _uploadProgress?.isMissing == true &&
+      _uploadProgress?.uploadFailed == false;
+
+  bool get _canChooseFile {
+    final url = node.attributes[FileBlockKeys.url] as String?;
+    final progress = _uploadProgress;
+    return editorState.editable &&
+        (url == null ||
+            url.isEmpty ||
+            (!_awaitingRemoteUpload &&
+                (progress?.isMissing == true || progress?.error != null)));
   }
 
-  String? get _currentUserId {
-    final user = context.read<DocumentBloc?>()?.state.userProfilePB;
-    if (user == null) {
-      return null;
+  String? get _uploadStatus {
+    final progress = _uploadProgress;
+    if (progress == null || progress.isReady) return null;
+    if (_awaitingRemoteUpload) {
+      return LocaleKeys.document_plugins_pendingSync.tr();
     }
-    return user.id.toString();
-  }
-
-  bool get _isUploading {
-    final value = _uploadProgressNotifier?.value;
-    if (value == null || value.error != null) {
-      return false;
+    if (progress.isMissing) {
+      return 'document.plugins.file.uploadUnavailable'.tr();
     }
-    return value.progress >= 0 && value.progress < 1;
-  }
-
-  double get _uploadProgressValue {
-    final value = _uploadProgressNotifier?.value.progress ?? 0;
-    return value.clamp(0.0, 1.0).toDouble();
-  }
-
-  bool get _shouldShowUploadProgress {
-    if (!_isUploading) {
-      return false;
+    if (progress.error case final error?) {
+      final reason = uploadFailureMessage(progress.errorCode, error);
+      final failed = LocaleKeys.button_uploadFailed.tr();
+      return reason == failed
+          ? failed
+          : 'document.plugins.file.uploadFailureDetails'.tr(args: [reason]);
     }
-    // Always allow showing progress in the local upload session.
-    if (_isUploadingFromLocal) {
-      return true;
+    if (progress.progress < 0) {
+      return progress.errorCode == null
+          ? 'document.plugins.file.uploadChecking'.tr()
+          : 'document.plugins.file.uploadStatusUnavailable'.tr();
     }
-
-    final uploadedBy = _uploadedByUserId;
-    final currentUserId = _currentUserId;
-    if (uploadedBy == null ||
-        uploadedBy.isEmpty ||
-        currentUserId == null ||
-        currentUserId.isEmpty) {
-      return false;
-    }
-    return uploadedBy == currentUserId;
+    return progress.progress == 0
+        ? LocaleKeys.document_plugins_pendingSync.tr()
+        : 'document.plugins.file.uploadInProgress'.tr();
   }
 
   void _onUploadProgressChanged() {
-    if (mounted) {
-      setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    _settlePendingUpload();
+  }
+
+  void _settlePendingUpload() {
+    final progress = _uploadProgress;
+    if (_settlingUpload ||
+        _isUploadingFromLocal ||
+        node.attributes[FileBlockKeys.pendingUpload] != true ||
+        progress == null ||
+        (!progress.isReady && !progress.uploadFailed)) {
+      return;
     }
+    _settlingUpload = true;
+    // Never mutate editor blocks while their widgets are being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (!mounted ||
+            !editorState.editable ||
+            editorState.isDisposed ||
+            _isUploadingFromLocal) {
+          return;
+        }
+        final current = editorState.getNodeAtPath(node.path);
+        if (current == null ||
+            current.id != node.id ||
+            current.attributes[FileBlockKeys.url] != progress.fileUrl ||
+            current.attributes[FileBlockKeys.pendingUpload] != true ||
+            !identical(_uploadProgress, progress)) {
+          return;
+        }
+        final transaction = editorState.transaction;
+        if (progress.uploadFailed) {
+          // Preserve historical attachments and remote missing objects; only
+          // remove an attachment whose own pending upload actually failed.
+          transaction.deleteNode(current);
+        } else {
+          transaction.updateNode(current, {FileBlockKeys.pendingUpload: null});
+        }
+        await editorState.apply(
+          transaction,
+          options: const ApplyOptions(recordUndo: false),
+        );
+      } finally {
+        _settlingUpload = false;
+      }
+    });
   }
 
   void _disposeUploadProgressNotifier() {
@@ -266,11 +314,7 @@ class FileBlockComponentState extends State<FileBlockComponent>
     final url = node.attributes[FileBlockKeys.url] as String?;
     final urlType =
         FileUrlType.fromIntValue(node.attributes[FileBlockKeys.urlType] ?? 0);
-    final shouldTrack = urlType == FileUrlType.cloud &&
-        url?.isNotEmpty == true &&
-        (_isUploadingFromLocal ||
-            (_uploadedByUserId?.isNotEmpty == true &&
-                _uploadedByUserId == _currentUserId));
+    final shouldTrack = urlType == FileUrlType.cloud && url?.isNotEmpty == true;
     if (!shouldTrack) {
       _disposeUploadProgressNotifier();
       return;
@@ -313,8 +357,9 @@ class FileBlockComponentState extends State<FileBlockComponent>
   Widget build(BuildContext context) {
     _syncUploadProgressNotifier();
     final url = node.attributes[FileBlockKeys.url];
-    final FileUrlType urlType =
-        FileUrlType.fromIntValue(node.attributes[FileBlockKeys.urlType] ?? 0);
+    final uploadProgress = _uploadProgress;
+    _settlePendingUpload();
+    final canChooseFile = _canChooseFile && !_isUploadingFromLocal;
 
     Widget child = MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -331,9 +376,13 @@ class FileBlockComponentState extends State<FileBlockComponent>
       opaque: false,
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onTap: url != null && url.isNotEmpty
-            ? () async => _openFile(context, urlType, url)
-            : _openMenu,
+        onTap: _isUploadingFromLocal
+            ? null
+            : canChooseFile
+                ? _openMenu
+                : url != null && url.isNotEmpty
+                    ? () async => _openFile(context, url)
+                    : null,
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: isHovering
@@ -362,11 +411,18 @@ class FileBlockComponentState extends State<FileBlockComponent>
                         color: Theme.of(context).hintColor,
                         size: const Size.square(24),
                       ),
-                      if (_shouldShowUploadProgress)
+                      if (_isUploadingFromLocal ||
+                          (uploadProgress != null &&
+                              uploadProgress.error == null &&
+                              !uploadProgress.isWaitingForNetwork &&
+                              uploadProgress.progress >= 0 &&
+                              !uploadProgress.isReady))
                         SizedBox.square(
                           dimension: 34,
                           child: CircularProgressIndicator(
-                            value: _uploadProgressValue,
+                            value: _isUploadingFromLocal
+                                ? null
+                                : uploadProgress?.progress,
                             strokeWidth: 3,
                             backgroundColor: Theme.of(
                               context,
@@ -386,7 +442,7 @@ class FileBlockComponentState extends State<FileBlockComponent>
     );
 
     if (PlatformInfo.isDesktopOrTabletOrWeb) {
-      if (url == null || url.isEmpty) {
+      if (canChooseFile) {
         child = DropTarget(
           enable: dropManagerState?.isDropEnabled == true ||
               dropManagerState?.contains(FileBlockKeys.type) == true,
@@ -484,15 +540,29 @@ class FileBlockComponentState extends State<FileBlockComponent>
     return child;
   }
 
-  Future<void> _openFile(
-    BuildContext context,
-    FileUrlType urlType,
-    String url,
-  ) async {
+  Future<void> _openFile(BuildContext context, String url) async {
+    final notifier = _uploadProgressNotifier;
+    if (notifier != null && notifier.value.progress < 0) {
+      await getIt<FileStorageService>().refreshFileProgress(notifier);
+    }
+    if (!context.mounted || node.attributes[FileBlockKeys.url] != url) return;
+    if (!_canOpenFile) {
+      final status = _uploadStatus;
+      if (status != null) {
+        showToastNotification(
+          message: status,
+          type: !_awaitingRemoteUpload && _uploadProgress?.error != null
+              ? ToastificationType.error
+              : ToastificationType.info,
+        );
+      }
+      return;
+    }
     await afLaunchUrlString(url, context: context);
   }
 
   void _openMenu() {
+    if (!_canChooseFile || _isUploadingFromLocal) return;
     if (PlatformInfo.isDesktopOrTabletOrWeb) {
       controller.show();
       dropManagerState?.add(FileBlockComponent.uploadDragKey);
@@ -503,13 +573,33 @@ class FileBlockComponentState extends State<FileBlockComponent>
   }
 
   List<Widget> _buildTrailing(BuildContext context) {
-    if (node.attributes[FileBlockKeys.url]?.isNotEmpty == true) {
-      final name = node.attributes[FileBlockKeys.name] as String;
+    final hasUrl = node.attributes[FileBlockKeys.url]?.isNotEmpty == true;
+    final isPreparing = _preparingFileName != null;
+    final name =
+        _preparingFileName ?? (node.attributes[FileBlockKeys.name] as String?);
+    if (name != null && (hasUrl || isPreparing)) {
+      final status = isPreparing
+          ? 'document.plugins.file.preparingUpload'.tr()
+          : _uploadStatus;
       return [
         Expanded(
-          child: FlowyText(
-            name,
-            overflow: TextOverflow.ellipsis,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FlowyText(name, overflow: TextOverflow.ellipsis),
+              if (status != null)
+                FlowyText(
+                  status,
+                  fontSize: 12,
+                  overflow: TextOverflow.ellipsis,
+                  color: !isPreparing &&
+                          !_awaitingRemoteUpload &&
+                          _uploadProgress?.error != null
+                      ? Theme.of(context).colorScheme.error
+                      : Theme.of(context).hintColor,
+                ),
+            ],
           ),
         ),
         const HSpace(8),
@@ -543,6 +633,7 @@ class FileBlockComponentState extends State<FileBlockComponent>
                       controller: menuController,
                       node: node,
                       editorState: editorState,
+                      canDownload: () => _canOpenFile,
                     );
                   },
                   child: const FileMenuTrigger(),
@@ -634,102 +725,90 @@ class FileBlockComponentState extends State<FileBlockComponent>
   }
 
   Future<void> insertFileFromLocal(List<XFile> files) async {
-    if (files.isEmpty || _isUploadingFromLocal) {
+    if (files.isEmpty || _isUploadingFromLocal || !_canChooseFile) {
       return;
     }
 
-    _isUploadingFromLocal = true;
-    try {
-      final file = files.first;
-      final path = file.path;
-      final documentBloc = context.read<DocumentBloc>();
-      final isLocalMode = documentBloc.isLocalMode;
-      final urlType = isLocalMode ? FileUrlType.local : FileUrlType.cloud;
+    final file = files.first;
+    final documentBloc = context.read<DocumentBloc>();
+    final isLocalMode = documentBloc.isLocalMode;
+    final editor = editorState;
+    final targetNode = node;
+    final previousUrl = targetNode.attributes[FileBlockKeys.url];
+    setState(() {
+      _isUploadingFromLocal = true;
+      _preparingFileName = file.name;
+      isDragging = false;
+    });
 
+    try {
       String? url;
       String? errorMsg;
       if (isLocalMode) {
-        url = await saveFileToLocalStorage(path);
+        url = await saveFileToLocalStorage(file.path);
+      } else if (await File(file.path).length() > kMaxUploadFileSizeBytes) {
+        errorMsg = LocaleKeys.sideBar_singleFileSizeLimitExceeded.tr();
       } else {
-        // 检查1：单文件大小不能超过 3GB（客户端立即拒绝，无 I/O，仅读元数据）
-        final fileSize = File(path).lengthSync();
-        if (fileSize > kMaxUploadFileSizeBytes) {
-          if (mounted) {
-            showToastNotification(
-              message: '对不起，您最大可上传的单个文件不能超过3GB',
-              type: ToastificationType.error,
-            );
-          }
-          return;
+        (url, errorMsg) =
+            await saveFileToCloudStorage(file.path, documentBloc.documentId);
+      }
+      if (url == null) {
+        if (mounted) {
+          showToastNotification(
+            message: errorMsg ?? LocaleKeys.button_uploadFailed.tr(),
+            type: ToastificationType.error,
+          );
         }
-
-        // 检查2：已用空间 + 本次文件大小 不能超过订阅计划允许的最大云存储空间
-        final userProfile = documentBloc.state.userProfilePB;
-        if (userProfile != null) {
-          final hasSpace = await hasEnoughCloudStorage(userProfile, fileSize);
-          if (!hasSpace) {
-            if (mounted) {
-              final userProfileForDialog = userProfile;
-              await showSimpleAFDialog(
-                context: context,
-                title: '云存储空间不足',
-                content: '您当前可用的云存储空间不足，无法上传文件。请升级会员以获得更多存储空间。',
-                primaryAction: (
-                  '升级',
-                  (ctx) => MembershipCheckerService().navigateToUpgradePage(
-                        ctx,
-                        userProfile: userProfileForDialog,
-                      ),
-                ),
-                secondaryAction: ('取消', null),
-              );
-            }
-            return;
-          }
-        }
-
-        final result =
-            await saveFileToCloudStorage(path, documentBloc.documentId);
-        url = result.$1;
-        errorMsg = result.$2;
+        return;
       }
 
-      if (errorMsg != null && mounted) {
+      final currentNode = editor.getNodeAtPath(targetNode.path);
+      if (editor.isDisposed ||
+          !editor.editable ||
+          currentNode == null ||
+          currentNode.id != targetNode.id ||
+          currentNode.attributes[FileBlockKeys.url] != previousUrl) {
+        if (!isLocalMode && currentNode?.attributes[FileBlockKeys.url] != url) {
+          await DocumentService().deleteFile(url: url);
+        }
+        return;
+      }
+
+      dropManagerState?.remove(FileBlockKeys.type);
+      final transaction = editor.transaction
+        ..updateNode(currentNode, {
+          FileBlockKeys.url: url,
+          FileBlockKeys.urlType:
+              (isLocalMode ? FileUrlType.local : FileUrlType.cloud)
+                  .toIntValue(),
+          FileBlockKeys.name: file.name,
+          FileBlockKeys.pendingUpload: isLocalMode ? null : true,
+          FileBlockKeys.uploadedAt: DateTime.now().millisecondsSinceEpoch,
+          FileBlockKeys.uploadedBy:
+              documentBloc.state.userProfilePB?.id.toString(),
+        });
+      await editor.apply(transaction);
+    } catch (error, stackTrace) {
+      Log.error('Failed to prepare document attachment', error, stackTrace);
+      if (mounted) {
         showToastNotification(
-          message: errorMsg,
+          message: LocaleKeys.button_uploadFailed.tr(),
           type: ToastificationType.error,
         );
-        return;
       }
-
-      final currentNode = editorState.getNodeAtPath(widget.node.path);
-      if (currentNode == null || currentNode.id != widget.node.id) {
-        if (!isLocalMode && url?.isNotEmpty == true) {
-          await DocumentService().deleteFile(url: url!);
-        }
-        return;
-      }
-
-      // Remove the file block from the drop state manager
-      dropManagerState?.remove(FileBlockKeys.type);
-
-      final transaction = editorState.transaction;
-      final currentUserId = documentBloc.state.userProfilePB?.id.toString();
-      transaction.updateNode(currentNode, {
-        FileBlockKeys.url: url,
-        FileBlockKeys.urlType: urlType.toIntValue(),
-        FileBlockKeys.name: file.name,
-        FileBlockKeys.uploadedAt: DateTime.now().millisecondsSinceEpoch,
-        FileBlockKeys.uploadedBy: currentUserId,
-      });
-      await editorState.apply(transaction);
-      _syncUploadProgressNotifier();
     } finally {
-      _isUploadingFromLocal = false;
+      if (mounted) {
+        setState(() {
+          _isUploadingFromLocal = false;
+          _preparingFileName = null;
+        });
+        _settlePendingUpload();
+      }
     }
   }
 
   Future<void> insertNetworkFile(String url) async {
+    if (!_canChooseFile || _isUploadingFromLocal) return;
     if (url.isEmpty || !isURL(url)) {
       // show error
       showToastNotification(
@@ -760,12 +839,17 @@ class FileBlockComponentState extends State<FileBlockComponent>
     transaction.updateNode(widget.node, {
       FileBlockKeys.url: url,
       FileBlockKeys.urlType: FileUrlType.network.toIntValue(),
+      FileBlockKeys.pendingUpload: null,
       FileBlockKeys.name: name,
       FileBlockKeys.uploadedAt: DateTime.now().millisecondsSinceEpoch,
       FileBlockKeys.uploadedBy: currentUserId,
     });
     await editorState.apply(transaction);
-    _syncUploadProgressNotifier();
+    if (mounted) {
+      setState(() {
+        _preparingFileName = null;
+      });
+    }
   }
 
   @override

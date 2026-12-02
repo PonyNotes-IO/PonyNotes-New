@@ -15,7 +15,6 @@ import 'package:appflowy/plugins/homepage/widgets/todo_plan_section.dart';
 import 'package:appflowy/plugins/standalone_ai_chat/presentation/widgets/ai_input_area.dart';
 import 'package:appflowy/plugins/standalone_ai_chat/models/chat_image.dart';
 import 'package:appflowy/core/network/ai_model_service.dart';
-import 'package:appflowy/workspace/application/view/ai_chat_view_service.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -156,7 +155,6 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// 处理来自AIInputArea的消息发送
-  /// 改为创建原生AI Chat视图
   void _handleMessageSent(
       String message,
       AIModel? selectedModel,
@@ -173,14 +171,22 @@ class _HomePageState extends State<HomePage> {
             (image.filePath == null
                 ? null
                 : await File(image.filePath!).readAsBytes());
-        if (bytes != null)
-          attachments.add(PlatformFile(
+        if (bytes != null) {
+          attachments.add(
+            PlatformFile(
               name: image.name ?? 'image.png',
               size: bytes.length,
-              bytes: bytes));
+              bytes: bytes,
+            ),
+          );
+        }
       }
       if (!mounted) return;
-      AgentConversations.requestedPrompt.value = (text: message, files: attachments, automation: false);
+      AgentConversations.requestedPrompt.value = (
+        text: message,
+        files: attachments,
+        automation: false,
+      );
       openIndependentAiConversation(context);
     } catch (e, stackTrace) {
       Log.error('❌ 主页: 处理消息发送失败: $e', e, stackTrace);
@@ -510,7 +516,7 @@ class _HomePageState extends State<HomePage> {
       if (userProfile == null || workspaceId == null || workspaceId.isEmpty) {
         if (mounted) {
           showToastNotification(
-            message: '无法获取当前用户或工作空间信息',
+            message: '无法获取当前用户或空间信息',
             type: ToastificationType.error,
           );
         }

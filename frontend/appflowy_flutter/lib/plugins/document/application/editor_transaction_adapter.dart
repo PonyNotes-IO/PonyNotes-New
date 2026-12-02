@@ -26,36 +26,55 @@ class TransactionAdapter {
 
   final DocumentService documentService;
   final String documentId;
+  Future<void> _pendingWrites = Future.value();
 
-  Future<void> apply(Transaction transaction, EditorState editorState) async {
+  Future<void> get pendingWrites => _pendingWrites;
+
+  Future<bool> apply(Transaction transaction, EditorState editorState) async {
     if (enableDocumentInternalLog) {
       Log.info(
         '[TransactionAdapter] 2. apply transaction begin ${transaction.hashCode} in $hashCode',
       );
     }
 
-    await _applyInternal(transaction, editorState);
+    if (enableDocumentInternalLog) {
+      Log.info('transaction => ${transaction.toJson()}');
+    }
+
+    // Resolve node paths before the editor applies the transaction. Only the
+    // writes are deferred, so later edits cannot change the target nodes.
+    final List<BlockActionWrapper> actions;
+    try {
+      actions = transactionToBlockActions(transaction, editorState);
+    } catch (error, stackTrace) {
+      // Keep the failed edit in the queue so a refresh cannot overwrite it.
+      // Wait for the earlier writes before reporting the queue as finished.
+      final write = _pendingWrites.then<void>(
+        (_) => Error.throwWithStackTrace(error, stackTrace),
+      );
+      _pendingWrites = write;
+      await write;
+      return false;
+    }
+    if (actions.isEmpty) {
+      return false;
+    }
+    final write = _pendingWrites.then((_) => _applyInternal(actions));
+    _pendingWrites = write;
+    await write;
 
     if (enableDocumentInternalLog) {
       Log.info(
         '[TransactionAdapter] 3. apply transaction end ${transaction.hashCode} in $hashCode',
       );
     }
+    return true;
   }
 
-  Future<void> _applyInternal(
-    Transaction transaction,
-    EditorState editorState,
-  ) async {
+  Future<void> _applyInternal(List<BlockActionWrapper> actions) async {
     final stopwatch = Stopwatch()..start();
-    if (enableDocumentInternalLog) {
-      Log.info('transaction => ${transaction.toJson()}');
-    }
-
-    final actions = transactionToBlockActions(transaction, editorState);
     final textActions = filterTextDeltaActions(actions);
 
-    final actionCostTime = stopwatch.elapsedMilliseconds;
     for (final textAction in textActions) {
       final payload = textAction.textDeltaPayloadPB!;
       final type = textAction.textDeltaType;
@@ -109,7 +128,7 @@ class TransactionAdapter {
     stopwatch.stop();
     if (enableDocumentInternalLog) {
       Log.info(
-        '[editor_transaction_adapter] apply transaction cost: total $elapsed ms, converter action $actionCostTime ms, apply action ${elapsed - actionCostTime} ms',
+        '[editor_transaction_adapter] write transaction cost: $elapsed ms',
       );
     }
   }

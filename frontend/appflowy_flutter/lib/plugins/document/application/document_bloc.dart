@@ -8,7 +8,6 @@ import 'package:appflowy/plugins/document/application/document_data_pb_extension
 import 'package:appflowy/plugins/document/application/document_listener.dart';
 import 'package:appflowy/plugins/document/application/document_rules.dart';
 import 'package:appflowy/plugins/document/application/document_service.dart';
-import 'package:appflowy/plugins/document/application/editor_transaction_adapter.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/resource_node_cleanup.dart';
 import 'package:appflowy/plugins/trash/application/trash_service.dart';
 import 'package:appflowy/shared/feature_flags.dart';
@@ -35,6 +34,7 @@ import 'package:appflowy_result/appflowy_result.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Alignment;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
@@ -72,9 +72,9 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
 
   static Future<void> flushPendingChanges() async {
     await Future.wait(
-      _documentBlocMap.values.expand((editors) => editors).map(
-            (editor) => editor._transactionsDrained?.future ?? Future<void>.value(),
-          ),
+      _documentBlocMap.values
+          .expand((editors) => editors)
+          .map((editor) => editor._waitForPendingWrites()),
     );
   }
 
@@ -95,32 +95,22 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
 
   final DocumentService _documentService = DocumentService();
   late final Future<void> _sessionReady;
-  int _pendingLocalTransactions = 0;
-  int _localTransactionVersion = 0;
-  Completer<void>? _transactionsDrained;
-  bool _isSyncingDocument = false;
   final TrashService _trashService = TrashService();
   DocumentCollabAdapter? _documentCollabAdapter;
   bool _isInitializing = false;
 
   bool get isInitializing => _isInitializing;
 
-  late final TransactionAdapter _transactionAdapter = TransactionAdapter(
-    documentId: documentId,
-    documentService: _documentService,
-  );
-
   late final DocumentRules _documentRules;
 
   StreamSubscription? _transactionSubscription;
+  bool _reportedSaveError = false;
+  ToastificationItem? _saveErrorToast;
 
   bool isClosing = false;
 
   static const _syncDuration = Duration(milliseconds: 250);
   final _updateSelectionDebounce = Debounce(duration: _syncDuration);
-  // Coalesce notifications while retaining the last update in each interval.
-  Timer? _syncTimer;
-  DocEventPB? _pendingDocEvent;
 
   bool get isLocalMode {
     final userProfilePB = state.userProfilePB;
@@ -131,15 +121,38 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
   @override
   Future<void> close() async {
     isClosing = true;
+    _documentCollabAdapter?.dispose();
+    final saveErrorToast = _saveErrorToast;
+    if (saveErrorToast != null) {
+      toastification.dismiss(saveErrorToast);
+      _saveErrorToast = null;
+    }
     if (_saveToBlocMap) {
       final editors = _documentBlocMap[documentId];
       editors?.remove(this);
       if (editors?.isEmpty == true) _documentBlocMap.remove(documentId);
     }
+    await _transactionSubscription?.cancel();
+    await _waitForPendingWrites();
     await checkDocumentIntegrity();
     await _cancelSubscriptions();
     _clearEditorState();
     return super.close();
+  }
+
+  Future<void> _waitForPendingWrites() async {
+    final adapter = _documentCollabAdapter;
+    if (adapter == null) return;
+
+    Future<void> writes;
+    do {
+      writes = adapter.pendingLocalWrites;
+      try {
+        await writes;
+      } catch (_) {
+        // The transaction listener reports write failures.
+      }
+    } while (!identical(writes, adapter.pendingLocalWrites));
   }
 
   Future<void> _cancelSubscriptions() async {
@@ -147,8 +160,6 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
     await _documentListener.stop();
     await _syncStateListener.stop();
     await _viewListener?.stop();
-    await _transactionSubscription?.cancel();
-    await _transactionsDrained?.future;
     if (await DocumentSessions.release(documentId)) {
       await _documentService.syncAwarenessStates(documentId: documentId);
       await _documentService.closeDocument(viewId: documentId);
@@ -157,9 +168,6 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
 
   void _clearEditorState() {
     _updateSelectionDebounce.dispose();
-
-    _syncTimer?.cancel();
-    _syncTimer = null;
     state.editorState?.selectionNotifier
         .removeListener(_debounceOnSelectionUpdate);
     state.editorState?.service.keyboardService?.closeKeyboard();
@@ -229,8 +237,7 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
               if (currentEditorState != null) {
                 // 删除成功后再销毁 editor 资源，避免失败时落入错误页。
                 _updateSelectionDebounce.dispose();
-                _syncTimer?.cancel();
-                _syncTimer = null;
+                _documentCollabAdapter?.dispose();
                 currentEditorState.selectionNotifier
                     .removeListener(_debounceOnSelectionUpdate);
                 currentEditorState.service.keyboardService?.closeKeyboard();
@@ -316,9 +323,8 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
     final int maxAttempts = isOnline ? onlineMaxAttempts : offlineMaxAttempts;
 
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-      final waitMs = isOnline
-          ? 300 + (attempt - 1) * 250
-          : 500; // 离线重试间隔固定 500ms
+      final waitMs =
+          isOnline ? 300 + (attempt - 1) * 250 : 500; // 离线重试间隔固定 500ms
       await Future.delayed(Duration(milliseconds: waitMs));
       final result = await _fetchDocumentState();
       if (result.isSuccess) {
@@ -368,7 +374,7 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
   /// subscribe to the document content change
   void _onDocumentChanged() {
     _documentListener.start(
-      onDocEventUpdate: _throttleSyncDoc,
+      onDocEventUpdate: _onDocumentStateUpdate,
       onDocAwarenessUpdate: _onAwarenessStatesUpdate,
     );
 
@@ -477,8 +483,8 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
                   '[DocumentBloc] Detected RecordAlreadyExists for $documentId, will retry openDocument for a short period');
               const int openAttempts = 12;
               for (var attempt = 1; attempt <= openAttempts; attempt++) {
-                final retryResult =
-                    await _documentService.openDocument(documentId: documentId, workspaceId: workspaceId);
+                final retryResult = await _documentService.openDocument(
+                    documentId: documentId, workspaceId: workspaceId);
                 if (retryResult.isSuccess) {
                   final retryData = retryResult.toNullable();
                   final retryDocument = retryData?.toDocument();
@@ -508,8 +514,8 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
                 '[DocumentBloc] Entering extended openDocument polling for documentId: $documentId');
             const int longOpenAttempts = 20; // ~10s with 500ms backoff
             for (var attempt = 1; attempt <= longOpenAttempts; attempt++) {
-              final retryResult =
-                  await _documentService.openDocument(documentId: documentId, workspaceId: workspaceId);
+              final retryResult = await _documentService.openDocument(
+                  documentId: documentId, workspaceId: workspaceId);
               if (retryResult.isSuccess) {
                 final retryData = retryResult.toNullable();
                 final retryDocument = retryData?.toDocument();
@@ -570,9 +576,18 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
       }
     }
 
+    if (isClosing || isClosed) {
+      return null;
+    }
+
     // 性能优化：减少对象创建时的日志记录
     final editorState = EditorState(document: document!);
-    _documentCollabAdapter = DocumentCollabAdapter(editorState, documentId);
+    final collabAdapter = DocumentCollabAdapter(
+      editorState,
+      documentId,
+      documentService: _documentService,
+    );
+    _documentCollabAdapter = collabAdapter;
     _documentRules = DocumentRules(editorState: editorState);
 
     // subscribe to the document change from the editor
@@ -581,7 +596,7 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
         final time = value.$1;
         final transaction = value.$2;
         final options = value.$3;
-        if (time != TransactionTime.before) {
+        if (time != TransactionTime.before || isClosing) {
           return;
         }
 
@@ -605,26 +620,33 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
           );
         }
 
-        // apply transaction to backend
-        _localTransactionVersion++;
-        if (_pendingLocalTransactions == 0) {
-          _transactionsDrained = Completer<void>();
-        }
-        _pendingLocalTransactions++;
+        final bool saved;
         try {
-          await _transactionAdapter.apply(transaction, editorState);
-        } on FlowyError catch (e) {
-          Log.error('[DocumentBloc] save transaction failed: $e');
-          showToastNotification(
-            message: '保存失败：${e.msg}',
-            type: ToastificationType.error,
-          );
-          return;
-        } finally {
-          _pendingLocalTransactions--;
-          if (_pendingLocalTransactions == 0) {
-            _transactionsDrained?.complete();
+          saved = await collabAdapter.applyLocal(transaction);
+        } catch (error, stackTrace) {
+          if (!isClosing && !isClosed && state.hasLocalSave) {
+            // ignore: invalid_use_of_visible_for_testing_member
+            emit(state.copyWith(hasLocalSave: false));
           }
+          if (!_reportedSaveError) {
+            _reportedSaveError = true;
+            Log.error('Failed to save document $documentId', error, stackTrace);
+          }
+          final toast = _saveErrorToast;
+          if (!isClosing &&
+              (toast == null ||
+                  toastification.findToastificationItem(toast.id) == null)) {
+            _saveErrorToast = showToastNotification(
+              message: '文档已停止保存，请复制未保存的内容后重新打开文档',
+              type: ToastificationType.error,
+              autoCloseDuration: null,
+              alignment: Alignment.topCenter,
+            );
+          }
+          return;
+        }
+        if (isClosing || editorState.isDisposed) {
+          return;
         }
 
         // check if the document is empty.
@@ -636,9 +658,15 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
           );
         }
 
-        if (!isClosed) {
+        if (!isClosed && !isClosing) {
           // ignore: invalid_use_of_visible_for_testing_member
-          emit(state.copyWith(isDocumentEmpty: editorState.document.isEmpty));
+          emit(
+            state.copyWith(
+              isDocumentEmpty: editorState.document.isEmpty,
+              hasLocalSave:
+                  !_reportedSaveError && (saved || state.hasLocalSave),
+            ),
+          );
         }
       },
     );
@@ -657,36 +685,20 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
     return editorState;
   }
 
-  Future<void> _onDocumentStateUpdate(DocEventPB docEvent) async {
+  void _onDocumentStateUpdate(DocEventPB docEvent) {
     if (isClosing || (docEvent.isRemote && !FeatureFlag.syncDocument.isOn)) {
       return;
     }
-    if (_pendingLocalTransactions > 0 || _isSyncingDocument) {
-      _throttleSyncDoc(docEvent);
-      return;
+    if (enableDocumentInternalLog) {
+      Log.info('[DocumentBloc] schedule doc sync: ${docEvent.toProto3Json()}');
     }
     if (_documentCollabAdapter != null) {
-      _isSyncingDocument = true;
-      final version = _localTransactionVersion;
-      try {
-        await _documentCollabAdapter!.syncV3(
-          docEvent: docEvent,
-          shouldApply: () {
-            if (isClosing) return false;
-            if (_pendingLocalTransactions > 0 ||
-                version != _localTransactionVersion) {
-              _throttleSyncDoc(docEvent);
-              return false;
-            }
-            return true;
-          },
-        );
-      } finally {
-        _isSyncingDocument = false;
-      }
+      // Local Rust updates also refresh other editors of the same document.
+      _documentCollabAdapter!.scheduleSync(docEvent, includeLocal: true);
     } else {
       Log.debug(
-          '[DocumentBloc] _onDocumentStateUpdate called but _documentCollabAdapter is not initialized yet for documentId: $documentId');
+        '[DocumentBloc] _onDocumentStateUpdate called but _documentCollabAdapter is not initialized yet for documentId: $documentId',
+      );
     }
   }
 
@@ -713,17 +725,6 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
 
   void _debounceOnSelectionUpdate() {
     _updateSelectionDebounce.call(_onSelectionUpdate);
-  }
-
-  void _throttleSyncDoc(DocEventPB docEvent) {
-    if (enableDocumentInternalLog) {
-      Log.info('[DocumentBloc] throttle sync doc: ${docEvent.toProto3Json()}');
-    }
-    _pendingDocEvent = docEvent;
-    _syncTimer ??= Timer(_syncDuration, () {
-      _syncTimer = null;
-      unawaited(_onDocumentStateUpdate(_pendingDocEvent!));
-    });
   }
 
   Future<void> _onSelectionUpdate() async {
@@ -852,6 +853,7 @@ class DocumentState with _$DocumentState {
     required final bool isLoading,
     required final DocumentSyncState syncState,
     bool? isDocumentEmpty,
+    @Default(false) bool hasLocalSave,
     UserProfilePB? userProfilePB,
     EditorState? editorState,
     FlowyError? error,

@@ -171,6 +171,7 @@ class _ReminderSelector extends StatelessWidget {
       ),
       onTap: () => showMobileBottomSheet(
         context,
+        showDivider: false,
         builder: (_) => DraggableScrollableSheet(
           expand: false,
           snap: true,

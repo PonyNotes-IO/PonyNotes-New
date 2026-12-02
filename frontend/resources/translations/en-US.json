@@ -1948,6 +1948,14 @@
     },
     "creating": "Creating...",
     "slashMenu": {
+      "group": {
+        "suggestions": "Suggestions",
+        "basicBlocks": "Basic Blocks",
+        "mediaBlocks": "Media Blocks",
+        "database": "Database",
+        "advancedBlocks": "Advanced Blocks",
+        "inlineOptions": "Inline Options"
+      },
       "board": {
         "selectABoardToLinkTo": "Select a Board to link to",
         "createANewBoard": "Create a new Board"
@@ -2227,6 +2235,17 @@
         "uploadMobileGallery": "From Photo Gallery",
         "networkTab": "Embed link",
         "placeholderText": "Upload or embed a file",
+        "uploadSizeUnknown": "This file exceeds the workspace’s upload size limit.",
+        "uploadSizeLimit": "This workspace allows up to {} per file.",
+        "uploadFailureDetails": "Upload failed: {}",
+        "uploadQuotaExceeded": "The workspace owner doesn’t have enough cloud storage. The file wasn’t uploaded.",
+        "uploadNoPermission": "You don’t have permission to upload or access this attachment.",
+        "uploadUnavailable": "The attachment isn’t in cloud storage. It may not have finished uploading.",
+        "uploadSourceMissing": "The local file is missing. Select the file again.",
+        "uploadStatusUnavailable": "Can’t check the attachment right now",
+        "uploadInProgress": "Uploading",
+        "preparingUpload": "Preparing file…",
+        "uploadChecking": "Checking attachment",
         "placeholderDragging": "Drop the file to upload",
         "dropFileToUpload": "Drop a file to upload",
         "fileUploadHint": "Drag & drop a file or click to ",
@@ -2995,6 +3014,7 @@
       }
     },
     "syncState": {
+      "savedLocallyPending": "Saved on this device, waiting to sync",
       "syncing": "Syncing",
       "synced": "Synced",
       "noNetworkConnected": "No network connected"
