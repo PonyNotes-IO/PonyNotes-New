@@ -70,7 +70,8 @@ void main() {
     final result = html.parseFragment(
       sanitizeArtifactHtml(
         '<base href="https://outside.invalid/"><script>ignored</script>'
-        '<style>.summary { font-weight: bold; }</style>'
+        '<style>p:last-of-type { font-size: 12px; }'
+        '.summary { font-weight: bold; }</style>'
         '<h1 style="font-size: 20px" onclick="ignored()">报告</h1>'
         '<p class="summary">交付内容</p>'
         '<a href="https://outside.invalid/">原文</a><iframe>ignored</iframe>'
@@ -130,6 +131,69 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('offline pages preserve CSS and inline diagrams without active markup',
+      () async {
+    final directory = await Directory.systemTemp.createTemp('artifact-page-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/report.HTML');
+    const svg = '<svg viewBox="0 0 40 30"><title>流程图</title>'
+        '<rect width="40" height="30" fill="blue"/></svg>';
+    await file.writeAsString(
+      '<html lang="zh"><head>'
+      '<meta http-equiv="refresh" content="0;url=https://outside.invalid">'
+      '<link rel="stylesheet" href="https://outside.invalid/report.css">'
+      '<style>.report { display:grid } @media (max-width: 500px) {'
+      '.report { display:block } }</style></head>'
+      '<body><main class="report" onclick="ignored()"><h1>报告</h1>'
+      '<a href="https://outside.invalid">原文</a>'
+      '<img src="file:///private.png"><img srcset="https://outside.invalid/2x">'
+      '<script>ignored</script><iframe srcdoc="ignored"></iframe>$svg'
+      '</main></body></html>',
+    );
+    final page = html.parse((await readArtifactPage(file, '.html'))!);
+    final policy = page.head!.children.first.attributes['content'];
+    expect(policy, contains("default-src 'none'"));
+    expect(policy, contains("form-action 'none'"));
+    expect(page.querySelectorAll('style').last.text, contains('@media'));
+    expect(page.querySelector('main.report h1')?.text, '报告');
+    expect(page.querySelector('html')?.attributes['lang'], 'zh');
+    expect(
+      page.querySelectorAll('script, iframe, link, [http-equiv=refresh], '
+          '[href], [srcset], [onclick], [src^="file:"]'),
+      isEmpty,
+    );
+    final chart = page.querySelector('img[alt="流程图"]')!;
+    expect(chart.attributes['src'], startsWith('data:image/svg+xml;base64,'));
+    await file.writeAsString(svg);
+    final standalone = html.parse((await readArtifactPage(file, '.svg'))!);
+    expect(standalone.querySelector('img')!.attributes, chart.attributes);
+    await file.writeAsString('<h1>不是 SVG</h1>');
+    expect(await readArtifactPage(file, '.svg'), isNull);
+    await file.writeAsString('a' * (512 * 1024 + 1));
+    expect(await readArtifactPage(file, '.html'), isNull);
+  });
+
+  test('JSON preview indents without rewriting values or duplicate keys',
+      () async {
+    final directory = await Directory.systemTemp.createTemp('artifact-json-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/sample.json');
+    const source = r'{"x":1.0e+50,"x":"escaped \"text\", [a]","rows":[]}';
+    await file.writeAsString(source);
+    expect(
+      await readArtifactText(file, formatJson: true),
+      '{\n  "x": 1.0e+50,\n'
+      r'  "x": "escaped \"text\", [a]",'
+      '\n  "rows": []\n}',
+    );
+    expect(await readArtifactText(file), source);
+    for (final raw in ['{"x":broken}', '${'[' * 25}0${']' * 25}']) {
+      await file.writeAsString(raw);
+      expect(await readArtifactText(file, formatJson: true), raw);
+    }
+  });
+
   test(
       'text preview reads a bounded prefix while leaving original bytes intact',
       () async {

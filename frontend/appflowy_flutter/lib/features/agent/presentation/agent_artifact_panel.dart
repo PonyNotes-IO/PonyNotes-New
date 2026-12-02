@@ -9,6 +9,7 @@ import 'package:markdown_widget/markdown_widget.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import '../application/agent_artifacts.dart';
 import '../application/agent_artifact_preview.dart';
+import 'agent_local_page_preview.dart';
 import 'agent_office_preview.dart';
 
 class AgentArtifactPanel extends StatefulWidget {
@@ -181,13 +182,32 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
   String get _extension => p.extension(widget.artifact.name).toLowerCase();
   bool get _office => artifactOfficeExtensions.contains(_extension);
   bool get _rich => _office || artifactHtmlExtensions.contains(_extension);
+  bool get _page => artifactPageExtensions.contains(_extension);
 
-  late Future<bool> exists = widget.artifact.file.exists();
-  late Future<String> text = _rich
-      ? readArtifactRich(widget.artifact.file, _extension)
-      : readArtifactText(widget.artifact.file);
+  late Future<bool> _exists = widget.artifact.file.exists();
+  Future<String>? _text;
+  Future<String>? _source;
+  bool _showSource = false;
   String? error;
   bool saving = false;
+
+  @override
+  void didUpdateWidget(AgentArtifactPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final old = oldWidget.artifact;
+    final current = widget.artifact;
+    if (old.key != current.key ||
+        old.file.path != current.file.path ||
+        old.name != current.name ||
+        old.size != current.size ||
+        old.createdAt != current.createdAt) {
+      _exists = current.file.exists();
+      _text = null;
+      _source = null;
+      _showSource = false;
+      error = null;
+    }
+  }
 
   Future<void> _action(Future<void> Function() action) async {
     try {
@@ -219,6 +239,8 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
       '.pptx' => 'PowerPoint',
       '.doc' || '.xls' || '.ppt' => '旧版 Office 文件',
       _ when artifactHtmlExtensions.contains(extension) => 'HTML · 离线预览',
+      '.svg' => 'SVG · 矢量图',
+      '.json' => 'JSON',
       _ => '本地文件',
     };
     return Column(
@@ -280,6 +302,15 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
                 icon: const Icon(Icons.save_alt, size: 16),
                 label: Text(saving ? '正在保存…' : '另存为'),
               ),
+              if (_page)
+                TextButton.icon(
+                  onPressed: () => setState(() => _showSource = !_showSource),
+                  icon: Icon(
+                    _showSource ? Icons.visibility_outlined : Icons.code,
+                    size: 16,
+                  ),
+                  label: Text(_showSource ? '返回预览' : '查看源码'),
+                ),
               if (widget.onSource != null)
                 TextButton.icon(
                   onPressed: () => _action(() => widget.onSource!(artifact)),
@@ -300,7 +331,7 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
         const Divider(height: 1),
         Expanded(
           child: FutureBuilder<bool>(
-            future: exists,
+            future: _exists,
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(child: CircularProgressIndicator());
@@ -308,8 +339,7 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
               if (snapshot.data != true) {
                 return _notice('本地文件已移走或删除，请回到来源对话重新下载');
               }
-              if ({'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'}
-                  .contains(extension)) {
+              if (artifactImageExtensions.contains(extension)) {
                 return InteractiveViewer(
                   minScale: .5,
                   maxScale: 5,
@@ -336,10 +366,19 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
                   '请用 Office 或 WPS 打开旧版文件，另存为 DOCX、XLSX 或 PPTX 后可在这里预览。',
                 );
               }
-              if (_rich || artifactTextExtensions.contains(extension)) {
-                Widget content({bool contentOnly = false}) =>
+              if (_page ||
+                  _office ||
+                  artifactTextExtensions.contains(extension)) {
+                Widget content({bool source = false, String? note}) =>
                     FutureBuilder<String>(
-                      future: text,
+                      future: source
+                          ? (_source ??= readArtifactText(artifact.file))
+                          : (_text ??= _rich
+                              ? readArtifactRich(artifact.file, extension)
+                              : readArtifactText(
+                                  artifact.file,
+                                  formatJson: extension == '.json',
+                                )),
                       builder: (context, data) {
                         if (data.connectionState != ConnectionState.done) {
                           return const Center(
@@ -354,12 +393,12 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
                                 : '无法读取预览，请打开原文件',
                           );
                         }
-                        if (_rich) {
+                        if (!source && _rich) {
                           return data.data!.isEmpty
                               ? _notice('文件没有可预览的静态内容，请打开原文件')
                               : _ArtifactRichPreview(
                                   html: data.data!,
-                                  contentOnly: contentOnly,
+                                  note: note,
                                 );
                         }
                         if (extension == '.md' || extension == '.markdown') {
@@ -415,16 +454,43 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
                         );
                       },
                     );
-                return _office
-                    ? AgentOfficePreview(
-                        key: ValueKey(artifact.file.path),
-                        file: artifact.file,
-                        extension: extension,
-                        fallback: Builder(
-                          builder: (_) => content(contentOnly: true),
-                        ),
-                      )
-                    : content();
+                if (_showSource) return content(source: true);
+                final previewKey = ValueKey(
+                  (
+                    artifact.key,
+                    artifact.file.path,
+                    artifact.size,
+                    artifact.createdAt,
+                    extension,
+                  ),
+                );
+                if (_page) {
+                  final fallback = Builder(
+                    builder: (_) => extension == '.svg'
+                        ? _notice('无法显示 SVG 图像，可查看源码或打开原文件')
+                        : content(note: '当前为简版预览，部分网页样式可能不显示。'),
+                  );
+                  if (!AgentLocalPagePreview.available) return fallback;
+                  return AgentLocalPagePreview(
+                    key: previewKey,
+                    file: artifact.file,
+                    extension: extension,
+                    fallback: fallback,
+                  );
+                }
+                if (_office) {
+                  return AgentOfficePreview(
+                    key: previewKey,
+                    file: artifact.file,
+                    extension: extension,
+                    fallback: Builder(
+                      builder: (_) => content(
+                        note: '当前仅显示内容。查看原始排版，请打开原文件。',
+                      ),
+                    ),
+                  );
+                }
+                return content();
               }
               return _notice('此格式可用关联应用打开，原始文件已保存在本地');
             },
@@ -443,9 +509,9 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
 }
 
 class _ArtifactRichPreview extends StatelessWidget {
-  const _ArtifactRichPreview({required this.html, required this.contentOnly});
+  const _ArtifactRichPreview({required this.html, this.note});
   final String html;
-  final bool contentOnly;
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
@@ -455,29 +521,40 @@ class _ArtifactRichPreview extends StatelessWidget {
     return SelectionArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        child: HtmlWidget(
-          contentOnly ? '<p>当前仅显示内容。查看原始排版，请打开原文件。</p>$html' : html,
-          textStyle:
-              TextStyle(color: scheme.onSurface, fontSize: 14, height: 1.5),
-          factoryBuilder: _OfflineArtifactFactory.new,
-          onTapUrl: (_) => true,
-          customStylesBuilder: (element) => switch (element.localName) {
-            'section' => {
-                'padding': '12px',
-                'margin': '0 0 12px',
-                'border': '1px solid ${css(scheme.outlineVariant)}',
-                'border-radius': '8px',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (note case final String message)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child:
+                    Text(message, style: Theme.of(context).textTheme.bodySmall),
+              ),
+            HtmlWidget(
+              html,
+              textStyle:
+                  TextStyle(color: scheme.onSurface, fontSize: 14, height: 1.5),
+              factoryBuilder: _OfflineArtifactFactory.new,
+              onTapUrl: (_) => true,
+              customStylesBuilder: (element) => switch (element.localName) {
+                'section' => {
+                    'padding': '12px',
+                    'margin': '0 0 12px',
+                    'border': '1px solid ${css(scheme.outlineVariant)}',
+                    'border-radius': '8px',
+                  },
+                'table' => {'border-spacing': '0'},
+                'p' when element.parent?.localName == 'td' => {'margin': '0'},
+                'td' || 'th' => {
+                    'border': '1px solid ${css(scheme.outlineVariant)}',
+                    'padding': '6px 10px',
+                    if (element.localName == 'th')
+                      'background-color': css(scheme.surfaceContainerHighest),
+                  },
+                _ => null,
               },
-            'table' => {'border-spacing': '0'},
-            'p' when element.parent?.localName == 'td' => {'margin': '0'},
-            'td' || 'th' => {
-                'border': '1px solid ${css(scheme.outlineVariant)}',
-                'padding': '6px 10px',
-                if (element.localName == 'th')
-                  'background-color': css(scheme.surfaceContainerHighest),
-              },
-            _ => null,
-          },
+            ),
+          ],
         ),
       ),
     );
@@ -523,12 +600,18 @@ Future<void> saveAgentArtifactAs(
 }
 
 IconData artifactIcon(String name) => switch (p.extension(name).toLowerCase()) {
-      '.png' || '.jpg' || '.jpeg' || '.webp' || '.gif' => Icons.image_outlined,
+      '.svg' => Icons.image_outlined,
+      _
+          when artifactImageExtensions
+              .contains(p.extension(name).toLowerCase()) =>
+        Icons.image_outlined,
       '.pdf' => Icons.picture_as_pdf_outlined,
       '.html' || '.htm' || '.xhtml' => Icons.integration_instructions_outlined,
       '.xlsx' || '.csv' || '.tsv' => Icons.table_chart_outlined,
       '.pptx' => Icons.slideshow_outlined,
       '.md' || '.txt' || '.docx' => Icons.description_outlined,
+      _ when artifactTextExtensions.contains(p.extension(name).toLowerCase()) =>
+        Icons.code,
       _ => Icons.insert_drive_file_outlined,
     };
 

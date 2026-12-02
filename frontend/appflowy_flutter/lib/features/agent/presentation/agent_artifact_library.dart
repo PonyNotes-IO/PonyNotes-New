@@ -68,6 +68,7 @@ class AgentArtifactLibrary extends StatefulWidget {
 
 class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
   final clearance = AgentController.accountClearance.value;
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
   late Future<List<AgentArtifact>> entries =
       (widget.load ?? loadLocalAgentArtifacts)();
   bool? _wasActive;
@@ -75,6 +76,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
   String _query = '';
   String? _saving;
   bool _deleting = false;
+  AgentArtifact? _previewed;
 
   bool get _active =>
       mounted && clearance == AgentController.accountClearance.value;
@@ -190,48 +192,57 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
   }
 
   void _preview(AgentArtifact item) {
-    final surface =
-        AppFlowyTheme.maybeOf(context)?.surfaceColorScheme.primary ??
-            Theme.of(context).colorScheme.surface;
-    showDialog<void>(
-      context: context,
-      builder: (context) => Dialog(
-        insetPadding: const EdgeInsets.all(16),
-        backgroundColor: surface,
-        surfaceTintColor: Colors.transparent,
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          width: 1020,
-          height: 780,
-          child: ValueListenableBuilder<int>(
-            valueListenable: AgentController.accountClearance,
-            builder: (_, value, __) => value != clearance
-                ? Stack(
-                    children: [
-                      const Center(child: Text('账号已切换，请关闭预览')),
-                      Align(
-                        alignment: AlignmentDirectional.topEnd,
-                        child: IconButton(
-                          tooltip: '关闭预览',
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.close),
-                        ),
-                      ),
-                    ],
-                  )
-                : AgentArtifactPreview(
-                    artifact: item,
-                    onClose: () => Navigator.of(context).pop(),
-                    onSource: (_) async {
-                      Navigator.of(context).pop();
-                      await _run(() => _source(item));
-                    },
-                  ),
-          ),
-        ),
-      ),
-    );
+    if (!_active) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _previewed = item);
+    _scaffoldKey.currentState?.openEndDrawer();
   }
+
+  void _closePreview() => _scaffoldKey.currentState?.closeEndDrawer();
+
+  Widget _previewDrawer(Color surface) => LayoutBuilder(
+        builder: (context, constraints) {
+          final item = _previewed;
+          if (item == null) return const SizedBox.shrink();
+          final width = constraints.maxWidth;
+          return Drawer(
+            semanticLabel: '产物预览',
+            width: (width * .72).clamp(600.0, 1020.0),
+            shape: width <= 600 ? const RoundedRectangleBorder() : null,
+            backgroundColor: surface,
+            surfaceTintColor: Colors.transparent,
+            clipBehavior: Clip.antiAlias,
+            child: SafeArea(
+              child: ValueListenableBuilder<int>(
+                valueListenable: AgentController.accountClearance,
+                builder: (_, value, __) => value != clearance
+                    ? Stack(
+                        children: [
+                          const Center(child: Text('账号已切换，请关闭预览')),
+                          Align(
+                            alignment: AlignmentDirectional.topEnd,
+                            child: IconButton(
+                              tooltip: '关闭预览',
+                              onPressed: _closePreview,
+                              icon: const Icon(Icons.close),
+                            ),
+                          ),
+                        ],
+                      )
+                    : AgentArtifactPreview(
+                        key: ValueKey(item.key),
+                        artifact: item,
+                        onClose: _closePreview,
+                        onSource: (_) async {
+                          _closePreview();
+                          await _run(() => _source(item));
+                        },
+                      ),
+              ),
+            ),
+          );
+        },
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -241,7 +252,11 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
             ? AppFlowyDefaultTheme().dark()
             : AppFlowyDefaultTheme().light());
     return Scaffold(
+      key: _scaffoldKey,
       backgroundColor: tokens.surfaceColorScheme.primary,
+      endDrawer: _previewDrawer(tokens.surfaceColorScheme.primary),
+      endDrawerEnableOpenDragGesture: false,
+      drawerScrimColor: const Color(0x52000000),
       body: SafeArea(
         child: ValueListenableBuilder<int>(
           valueListenable: AgentController.accountClearance,

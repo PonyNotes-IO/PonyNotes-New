@@ -149,18 +149,21 @@ void main() {
       expect(find.byType(AgentArtifactPreview), findsNothing);
       expect(tester.takeException(), isNull);
       final output = Platform.environment['PONYNOTES_AGENT_SCREENSHOTS'];
-      if (output != null) {
+      Future<void> capture(String state) async {
+        if (output == null) return;
         await tester.runAsync(() async {
           final image = await (boundary.currentContext!.findRenderObject()!
                   as RenderRepaintBoundary)
               .toImage();
           final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
           await Directory(output).create(recursive: true);
-          await File('$output/artifact-library-${variant.name}.png')
+          await File('$output/artifact-$state-${variant.name}.png')
               .writeAsBytes(bytes!.buffer.asUint8List());
           image.dispose();
         });
       }
+
+      await capture('library');
       visible = [...files];
       await tester.tap(find.byTooltip('刷新产物'));
       await tester.pumpAndSettle();
@@ -184,11 +187,37 @@ void main() {
       expect(find.text('共 1 个文件'), findsOneWidget);
       expect(find.text('更早'), findsOneWidget);
       await tester.tap(find.widgetWithText(ListTile, '分析结果.json'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      final opening = tester.getRect(find.byType(Drawer));
       await settleArtifactFiles(tester);
-      expect(find.text('{"status":"ready","tasks":3}'), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
+      final drawer = tester.getRect(find.byType(Drawer));
+      expect(opening.left, greaterThan(drawer.left));
+      expect(drawer.right, variant.size.width);
+      expect(drawer.top, 0);
+      expect(drawer.bottom, variant.size.height);
+      if (variant.name == 'phone-dark') {
+        expect(drawer.left, 0);
+      } else {
+        expect(drawer.left, greaterThan(300));
+      }
+      expect(
+        find.text('{\n  "status": "ready",\n  "tasks": 3\n}'),
+        findsOneWidget,
+      );
       expect(find.text('另存为'), findsOneWidget);
-      await tester.tap(find.byTooltip('关闭预览'));
+      await capture('drawer');
+      if (variant.name == 'phone-dark') {
+        await tester.binding.handlePopRoute();
+      } else if (variant.dark) {
+        await tester.tapAt(Offset(drawer.left / 2, drawer.center.dy));
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      }
       await tester.pumpAndSettle();
+      expect(find.byType(Drawer), findsNothing);
+      expect(find.text('共 1 个文件'), findsOneWidget);
       await tester.tap(find.byTooltip('删除本地产物'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('取消'));
@@ -341,6 +370,33 @@ void main() {
     await settleArtifactFiles(tester);
     expect(picker.suggestedName, 'about-weknora.html');
     expect(copy.readAsBytesSync(), files.last.file.readAsBytesSync());
+  });
+
+  testWidgets('source mode returns to preview and resets when the file changes',
+      (tester) async {
+    Widget preview(AgentArtifact artifact) => MaterialApp(
+          home: Scaffold(body: AgentArtifactPreview(artifact: artifact)),
+        );
+    await tester.pumpWidget(preview(files.last));
+    await settleArtifactFiles(tester);
+    expect(find.text('WeKnora', findRichText: true), findsOneWidget);
+    await tester.tap(find.text('查看源码'));
+    await settleArtifactFiles(tester);
+    expect(find.text('<h1>WeKnora</h1>'), findsOneWidget);
+    await tester.tap(find.text('返回预览'));
+    await settleArtifactFiles(tester);
+    expect(find.text('WeKnora', findRichText: true), findsOneWidget);
+
+    await tester.tap(find.text('查看源码'));
+    await settleArtifactFiles(tester);
+    final next = files[1];
+    await tester.pumpWidget(preview(next));
+    await settleArtifactFiles(tester);
+    expect(find.text('<h1>WeKnora</h1>'), findsNothing);
+    expect(
+      find.text('{\n  "status": "ready",\n  "tasks": 3\n}'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('sidebar and Ask AI entries open the same artifact plugin',
