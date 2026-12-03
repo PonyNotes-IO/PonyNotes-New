@@ -1,8 +1,11 @@
+import 'package:appflowy/features/ai_internal/application/knowledge_model_service.dart';
+import 'package:appflowy/features/ai_internal/presentation/knowledge_model_bindings.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_sources.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_document_detail.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_gallery.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
 import 'package:appflowy/plugins/knowledge_graph/application/knowledge_graph_data.dart';
@@ -39,11 +42,32 @@ enum _Section {
         folders => kbText(context, '文件夹', 'Folders'),
         web => kbText(context, '网页', 'Web pages'),
         sources => kbText(context, '数据源', 'Data sources'),
-        wiki => 'Wiki',
+        wiki => kbText(context, 'Wiki 页面', 'Wiki pages'),
       };
 }
 
-enum _LibraryAction { files, wiki, graph, search, refresh, back }
+enum KnowledgeBaseTab {
+  documents(Icons.description_outlined),
+  wiki(Icons.menu_book_outlined),
+  graph(Icons.hub_outlined),
+  gallery(Icons.collections_outlined);
+
+  const KnowledgeBaseTab(this.icon);
+  final IconData icon;
+
+  bool get showsDocuments => this == documents || this == gallery;
+
+  String label(BuildContext context) => switch (this) {
+        documents => kbText(context, '文档', 'Documents'),
+        wiki => 'Wiki',
+        graph => kbText(context, '图谱', 'Graph'),
+        gallery => kbText(context, '画廊', 'Gallery'),
+      };
+}
+
+enum _LibraryAction { search, refresh, back }
+
+enum _SettingsAction { visibility, models, sources }
 
 TabBar knowledgeBaseTabs(
   BuildContext context, {
@@ -69,19 +93,18 @@ TabBar knowledgeBaseTabs(
       fontWeight: FontWeight.w500,
     ),
     tabs: [
-      for (final (icon, label) in [
-        (Icons.description_outlined, kbText(context, '文件', 'Files')),
-        (Icons.menu_book_outlined, 'Wiki'),
-        (Icons.hub_outlined, kbText(context, '图谱', 'Graph')),
-      ])
+      for (final tab in KnowledgeBaseTab.values)
         Tab(
           height: 36,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 15),
+              Icon(tab.icon, size: 15),
               const SizedBox(width: 5),
-              Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+              Flexible(
+                child:
+                    Text(tab.label(context), overflow: TextOverflow.ellipsis),
+              ),
             ],
           ),
         ),
@@ -191,7 +214,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   Map<String, dynamic>? _selected;
   bool _isSource = false;
   bool _enablingWiki = false;
-  late int _tab = widget.initialTab;
+  late KnowledgeBaseTab _tab = KnowledgeBaseTab.values[widget.initialTab];
+  int _galleryRevision = 0;
   bool _showSearch = false;
   String _query = '';
   final _collapsedSections = <_Section>{};
@@ -216,15 +240,21 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   @override
   void didUpdateWidget(covariant KnowledgeBaseContents oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.base != widget.base) _load();
+    if (oldWidget.base.id != widget.base.id ||
+        oldWidget.base.workspaceId != widget.base.workspaceId ||
+        oldWidget.base.ready != widget.base.ready ||
+        oldWidget.base.canManage != widget.base.canManage) {
+      _load();
+    }
   }
 
   void _load() {
-    _files = _tab == 0 ? _request('documents') : null;
-    _sources = _tab == 0 ? _request('sources') : null;
-    _wiki = _tab != 0 ? _request('wiki') : null;
+    _files = _tab.showsDocuments ? _request('documents') : null;
+    _sources = _tab.showsDocuments ? _request('sources') : null;
+    _wiki = !_tab.showsDocuments ? _request('wiki') : null;
     _selected = null;
     _preview = null;
+    _galleryRevision++;
   }
 
   Future<void> _importWebPage() async {
@@ -238,21 +268,25 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     );
     if (imported == true && mounted) {
       setState(() {
-        _files = _tab == 0 ? _request('documents') : null;
+        _files = _tab.showsDocuments ? _request('documents') : null;
+        _galleryRevision++;
       });
     }
   }
 
   void _open(Map<String, dynamic> entry, {bool source = false}) {
+    if (_tab == KnowledgeBaseTab.gallery) {
+      _selectTab(KnowledgeBaseTab.documents);
+    }
     _dataSourceBaseId.value = null;
     setState(() {
       _selected = entry;
       _isSource = source;
       _preview = source
           ? null
-          : _service.post(_tab == 0 ? 'document' : 'wiki_page', {
+          : _service.post(_tab.showsDocuments ? 'document' : 'wiki_page', {
               ...widget.base.target,
-              _tab == 0 ? 'document_id' : 'slug': entry['id'],
+              _tab.showsDocuments ? 'document_id' : 'slug': entry['id'],
             });
     });
   }
@@ -264,7 +298,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       if (!mounted) return;
       setState(() {
         _wiki = _request('wiki');
-        if (_tab == 0) _files = _request('documents');
+        if (_tab.showsDocuments) _files = _request('documents');
       });
     } catch (error) {
       if (!mounted) return;
@@ -283,15 +317,15 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     }
   }
 
-  void _selectTab(int index) {
-    if (index == _tab) return;
+  void _selectTab(KnowledgeBaseTab tab) {
     _dataSourceBaseId.value = null;
+    if (tab == _tab) return;
     setState(() {
-      _tab = index;
+      _tab = tab;
       _query = '';
       _selected = null;
       _preview = null;
-      if (index == 0) {
+      if (tab.showsDocuments) {
         _files ??= _request('documents');
         _sources ??= _request('sources');
       } else {
@@ -302,12 +336,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
 
   void _onLibraryAction(_LibraryAction action) {
     switch (action) {
-      case _LibraryAction.files:
-        _selectTab(0);
-      case _LibraryAction.wiki:
-        _selectTab(1);
-      case _LibraryAction.graph:
-        _selectTab(2);
       case _LibraryAction.search:
         setState(() {
           _showSearch = !_showSearch;
@@ -338,39 +366,23 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                 ),
                 onSelected: _onLibraryAction,
                 itemBuilder: (context) => [
-                  for (final (action, icon, label, tab) in [
-                    (
-                      _LibraryAction.files,
-                      Icons.description_outlined,
-                      kbText(context, '文件', 'Files'),
-                      0,
-                    ),
-                    (_LibraryAction.wiki, Icons.menu_book_outlined, 'Wiki', 1),
-                    (
-                      _LibraryAction.graph,
-                      Icons.hub_outlined,
-                      kbText(context, '图谱', 'Graph'),
-                      2,
-                    ),
+                  for (final (action, icon, label) in [
                     (
                       _LibraryAction.search,
                       Icons.search,
                       _showSearch
                           ? kbText(context, '收起搜索', 'Hide search')
                           : kbText(context, '搜索当前知识库', 'Search this library'),
-                      null,
                     ),
                     (
                       _LibraryAction.refresh,
                       Icons.refresh,
                       kbText(context, '刷新', 'Refresh'),
-                      null,
                     ),
                     (
                       _LibraryAction.back,
                       Icons.chevron_left,
                       kbText(context, '返回知识库列表', 'Back to knowledge bases'),
-                      null,
                     ),
                   ])
                     PopupMenuItem(
@@ -378,7 +390,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       height: 36,
                       child: Row(
                         children: [
-                          Icon(tab == _tab ? Icons.check : icon, size: 16),
+                          Icon(icon, size: 16),
                           const SizedBox(width: 10),
                           Text(label),
                         ],
@@ -430,90 +442,287 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     );
   }
 
+  Future<void> _showModels() async {
+    final service = KnowledgeModelService(_service, widget.base.workspaceId);
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: KnowledgeModelBindings.forBase(
+            base: widget.base,
+            service: service,
+            onBack: () => Navigator.pop(dialogContext),
+            onSaved: () => Navigator.pop(dialogContext, true),
+          ),
+        ),
+      ),
+    );
+    if (saved == true && mounted && !_tab.showsDocuments) {
+      setState(() {
+        _wiki = _request('wiki');
+      });
+    }
+  }
+
+  Future<void> _onSettingsAction(_SettingsAction action) async {
+    switch (action) {
+      case _SettingsAction.visibility:
+        final saved = await showKnowledgeBaseVisibility(
+          context,
+          widget.base,
+          _service,
+        );
+        if (saved && mounted) widget.onRefreshBases();
+      case _SettingsAction.models:
+        await _showModels();
+      case _SettingsAction.sources:
+        _dataSourceBaseId.value = widget.base.id;
+    }
+  }
+
+  Widget _toolbar() {
+    final theme = AppFlowyTheme.of(context);
+    final accent = Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFFFF825E)
+        : const Color(0xFFE34B25);
+    final radius = BorderRadius.circular(10);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 16, 12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 470),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 375;
+              return Row(
+                children: [
+                  Expanded(
+                    child: Material(
+                      color: theme.fillColorScheme.contentVisible,
+                      borderRadius: radius,
+                      child: Padding(
+                        padding: const EdgeInsets.all(3),
+                        child: Row(
+                          children: [
+                            for (final tab in KnowledgeBaseTab.values)
+                              Expanded(
+                                child: Tooltip(
+                                  message: tab.label(context),
+                                  child: Semantics(
+                                    button: true,
+                                    selected: tab == _tab,
+                                    child: Material(
+                                      color: tab == _tab
+                                          ? theme.surfaceColorScheme.primary
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(7),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(7),
+                                        onTap: () => _selectTab(tab),
+                                        child: SizedBox(
+                                          height: 34,
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                tab.icon,
+                                                size: 17,
+                                                color: tab == _tab
+                                                    ? accent
+                                                    : theme.iconColorScheme
+                                                        .secondary,
+                                              ),
+                                              if (!compact) ...[
+                                                const SizedBox(width: 6),
+                                                Flexible(
+                                                  child: Text(
+                                                    tab.label(context),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: tab == _tab
+                                                          ? accent
+                                                          : theme
+                                                              .textColorScheme
+                                                              .secondary,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox.square(
+                    dimension: 40,
+                    child: Material(
+                      color: theme.fillColorScheme.contentVisible,
+                      borderRadius: radius,
+                      child: PopupMenuButton<_SettingsAction>(
+                        tooltip:
+                            kbText(context, '知识库设置', 'Knowledge base settings'),
+                        enabled: widget.base.canManage,
+                        padding: EdgeInsets.zero,
+                        position: PopupMenuPosition.under,
+                        icon: const Icon(Icons.settings_outlined, size: 19),
+                        onSelected: _onSettingsAction,
+                        itemBuilder: (context) => [
+                          PopupMenuItem(
+                            value: _SettingsAction.visibility,
+                            child: Text(kbText(context, '可见性', 'Visibility')),
+                          ),
+                          PopupMenuItem(
+                            value: _SettingsAction.models,
+                            enabled: widget.base.ready,
+                            child:
+                                Text(kbText(context, '模型绑定', 'Model bindings')),
+                          ),
+                          PopupMenuItem(
+                            value: _SettingsAction.sources,
+                            enabled: widget.base.ready,
+                            child: Text(
+                              kbText(context, '数据源管理', 'Manage data sources'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Material(
         color: Theme.of(context).scaffoldBackgroundColor,
-        child: Row(
-          children: [
-            SizedBox(
-              key: const ValueKey('knowledge-base-middle-pane'),
-              width: knowledgeBaseMiddlePaneWidth,
-              child: Material(
-                color: AppFlowyTheme.of(context).surfaceColorScheme.layer01,
+        child: LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              SizedBox(
+                key: const ValueKey('knowledge-base-middle-pane'),
+                width: constraints.maxWidth < 585
+                    ? constraints.maxWidth * 0.41
+                    : knowledgeBaseMiddlePaneWidth,
+                child: Material(
+                  color: AppFlowyTheme.of(context).surfaceColorScheme.layer01,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _libraryHeader(),
+                      if (_showSearch)
+                        Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: KnowledgeBaseSearchField(
+                            key: ValueKey(_tab),
+                            autofocus: true,
+                            onChanged: (value) => setState(() {
+                              final query = value.trim().toLowerCase();
+                              if (_query.isEmpty && query.isNotEmpty) {
+                                _collapsedSections.clear();
+                              }
+                              _query = query;
+                            }),
+                            hint: kbText(
+                              context,
+                              '搜索当前知识库',
+                              'Search within this library',
+                            ),
+                          ),
+                        ),
+                      Expanded(
+                        child: FutureBuilder<Map<String, dynamic>>(
+                          future: _sources,
+                          builder: (_, sources) => _navigation(sources),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const VerticalDivider(width: 1),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _libraryHeader(),
-                    if (_showSearch)
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: KnowledgeBaseSearchField(
-                          key: ValueKey(_tab),
-                          autofocus: true,
-                          onChanged: (value) => setState(() {
-                            final query = value.trim().toLowerCase();
-                            if (_query.isEmpty && query.isNotEmpty) {
-                              _collapsedSections.clear();
-                            }
-                            _query = query;
-                          }),
-                          hint: kbText(
-                            context,
-                            '搜索当前知识库',
-                            'Search within this library',
-                          ),
-                        ),
-                      ),
+                    _toolbar(),
                     Expanded(
-                      child: FutureBuilder<Map<String, dynamic>>(
-                        future: _sources,
-                        builder: (_, sources) => _navigation(sources),
+                      child: ValueListenableBuilder<String?>(
+                        valueListenable: _dataSourceBaseId,
+                        builder: (_, baseId, __) => baseId == widget.base.id
+                            ? KnowledgeBaseDataSources(
+                                base: widget.base,
+                                service: _service,
+                                onChanged: () => setState(() {
+                                  _sources = _request('sources');
+                                  if (_tab.showsDocuments) {
+                                    _files = _request('documents');
+                                  }
+                                  _galleryRevision++;
+                                }),
+                                onClose: () => _dataSourceBaseId.value = null,
+                              )
+                            : _selected != null
+                                ? _detail()
+                                : switch (_tab) {
+                                    KnowledgeBaseTab.documents => _notice(
+                                        kbText(
+                                          context,
+                                          '选择左侧条目以查看内容。',
+                                          'Select an item to view its content.',
+                                        ),
+                                      ),
+                                    KnowledgeBaseTab.gallery =>
+                                      KnowledgeBaseGallery(
+                                        key: ValueKey(_galleryRevision),
+                                        base: widget.base,
+                                        service: _service,
+                                        onOpenDocument: _open,
+                                      ),
+                                    _ => _wikiView(),
+                                  },
                       ),
                     ),
                   ],
                 ),
               ),
-            ),
-            const VerticalDivider(width: 1),
-            Expanded(
-              child: ValueListenableBuilder<String?>(
-                valueListenable: _dataSourceBaseId,
-                builder: (_, baseId, __) => baseId == widget.base.id
-                    ? KnowledgeBaseDataSources(
-                        base: widget.base,
-                        service: _service,
-                        onChanged: () => setState(() {
-                          _sources = _request('sources');
-                          if (_tab == 0) _files = _request('documents');
-                        }),
-                        onClose: () => _dataSourceBaseId.value = null,
-                      )
-                    : _selected != null
-                        ? _detail()
-                        : _tab == 0
-                            ? _notice(
-                                kbText(
-                                  context,
-                                  '选择左侧条目以查看内容。',
-                                  'Select an item to view its content.',
-                                ),
-                              )
-                            : _wikiView(),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
 
   Widget _navigation(AsyncSnapshot<Map<String, dynamic>> sources) =>
       FutureBuilder<Map<String, dynamic>>(
-        future: _tab == 0 ? _files : _wiki,
+        future: _tab.showsDocuments ? _files : _wiki,
         builder: (context, snapshot) {
-          final field = _tab == 0 ? 'documents' : 'pages';
+          final field = _tab.showsDocuments ? 'documents' : 'pages';
           final entries = (snapshot.data?[field] as List? ?? [])
               .cast<Map<String, dynamic>>();
           final documents = <_Section, List<Map<String, dynamic>>>{};
-          if (_tab == 0) {
+          if (_tab.showsDocuments) {
             for (final entry in entries) {
               (documents[_Section.forDocument(entry)] ??= []).add(entry);
             }
@@ -524,21 +733,23 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             key: ValueKey(_tab),
             slivers: [
               _section(
-                section: _tab == 0 ? _Section.files : _Section.wiki,
-                entries: _tab == 0 ? documents[_Section.files] ?? [] : entries,
+                section: _tab.showsDocuments ? _Section.files : _Section.wiki,
+                entries: _tab.showsDocuments
+                    ? documents[_Section.files] ?? []
+                    : entries,
                 snapshot: snapshot,
-                empty: _tab == 0
+                empty: _tab.showsDocuments
                     ? kbText(context, '暂无可访问的文件', 'No accessible files')
                     : kbText(context, '暂无 Wiki 页面', 'No Wiki pages'),
                 retry: () => setState(() {
-                  if (_tab == 0) {
+                  if (_tab.showsDocuments) {
                     _files = _request('documents');
                   } else {
                     _wiki = _request('wiki');
                   }
                 }),
               ),
-              if (_tab == 0) ...[
+              if (_tab.showsDocuments) ...[
                 for (final section in [
                   _Section.notes,
                   _Section.folders,
@@ -776,7 +987,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
 
   Widget _detail() {
     final entry = _selected!;
-    if (_tab == 0 && !_isSource) {
+    if (_tab.showsDocuments && !_isSource) {
       return KnowledgeBaseDocumentDetail(
         key: ValueKey(entry['id']),
         entry: entry,
@@ -909,7 +1120,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           }
           final pages = (snapshot.data?['pages'] as List? ?? [])
               .cast<Map<String, dynamic>>();
-          if (_tab == 1 || pages.isEmpty) {
+          if (_tab == KnowledgeBaseTab.wiki || pages.isEmpty) {
             final status = snapshot.data?['status'];
             if (status == 'awaiting_sync') {
               return _notice(kbText(context, '等待知识库同步', 'Awaiting sync'));
@@ -938,6 +1149,10 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                   '请先在知识库模型绑定中配置对话模型，再开启自动 Wiki。',
                   'Bind a chat model to this knowledge base to enable automatic Wiki.',
                 ),
+                footer: TextButton(
+                  onPressed: widget.base.ready ? _showModels : null,
+                  child: Text(kbText(context, '模型绑定', 'Model bindings')),
+                ),
               );
             }
             if (pages.isEmpty &&
@@ -957,7 +1172,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       '选择左侧 Wiki 页面以查看内容。',
                       'Select a Wiki page to read it.',
                     )
-                  : _tab == 2
+                  : _tab == KnowledgeBaseTab.graph
                       ? kbText(context, '暂无 Wiki 关系图谱。', 'No Wiki graph yet.')
                       : kbText(
                           context,

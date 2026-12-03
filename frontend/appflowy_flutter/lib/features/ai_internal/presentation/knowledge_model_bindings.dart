@@ -9,16 +9,28 @@ class KnowledgeModelBindings extends StatefulWidget {
     required this.service,
     required this.models,
     required this.onBack,
-  });
+  })  : base = null,
+        onSaved = null;
+  const KnowledgeModelBindings.forBase({
+    super.key,
+    required this.service,
+    required this.base,
+    required this.onBack,
+    required this.onSaved,
+  }) : models = null;
+
   final KnowledgeModelService service;
-  final List<KnowledgeModel> models;
+  final List<KnowledgeModel>? models;
+  final KnowledgeBase? base;
   final VoidCallback onBack;
+  final VoidCallback? onSaved;
   @override
   State<KnowledgeModelBindings> createState() => _KnowledgeModelBindingsState();
 }
 
 class _KnowledgeModelBindingsState extends State<KnowledgeModelBindings> {
   List<KnowledgeBase> _bases = [];
+  late List<KnowledgeModel> _models = widget.models ?? [];
   String? _baseId;
   Map<String, dynamic>? _settings;
   bool _loading = true;
@@ -42,10 +54,13 @@ class _KnowledgeModelBindingsState extends State<KnowledgeModelBindings> {
 
   Future<void> _loadBases() async {
     try {
-      final bases = await widget.service.bases();
+      final base = widget.base;
+      final bases = base == null ? await widget.service.bases() : [base];
+      final models = widget.models ?? await widget.service.bindingModels();
       if (!mounted) return;
       setState(() {
         _bases = bases;
+        _models = models;
         _loading = false;
       });
       if (bases.isNotEmpty) await _select(bases.first.id);
@@ -100,7 +115,7 @@ class _KnowledgeModelBindingsState extends State<KnowledgeModelBindings> {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)
             ?.showSnackBar(const SnackBar(content: Text('知识库模型绑定已保存')));
-        widget.onBack();
+        (widget.onSaved ?? widget.onBack)();
       }
     } catch (e) {
       if (mounted) setState(() => _error = modelError(e));
@@ -130,7 +145,7 @@ class _KnowledgeModelBindingsState extends State<KnowledgeModelBindings> {
               const SizedBox(height: 16),
               const Text('为知识库选择实际使用的模型。已有文档时保留当前向量模型；其他解析配置用于之后的入库任务。'),
               const SizedBox(height: 24),
-              if (_bases.isNotEmpty)
+              if (_bases.isNotEmpty && widget.base == null)
                 modelField(
                   context,
                   '知识库',
@@ -215,7 +230,7 @@ class _KnowledgeModelBindingsState extends State<KnowledgeModelBindings> {
         ),
       );
   Widget _selector(String field, KnowledgeModelType type) {
-    final options = widget.models
+    final options = _models
         .where((model) => model.type == type && !model.id.startsWith('custom:'))
         .toList();
     final selected = _settings![field] as String? ?? '';

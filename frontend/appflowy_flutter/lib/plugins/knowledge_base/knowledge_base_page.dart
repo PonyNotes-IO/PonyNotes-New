@@ -181,8 +181,8 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
                       child: _message(
                         kbText(
                           context,
-                          '选择知识库以查看文件、数据源、Wiki 和图谱。',
-                          'Select a knowledge base to browse files, data sources, Wiki and graph.',
+                          '选择知识库以浏览文档、Wiki、图谱和画廊。',
+                          'Select a knowledge base to browse documents, Wiki, graph and gallery.',
                         ),
                       ),
                     ),
@@ -201,7 +201,7 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
         )
         .toList();
     return DefaultTabController(
-      length: 3,
+      length: KnowledgeBaseTab.values.length,
       initialIndex: _tab,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
