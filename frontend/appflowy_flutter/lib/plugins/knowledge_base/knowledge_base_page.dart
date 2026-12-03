@@ -3,6 +3,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -50,7 +51,6 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
   String _query = '';
   KnowledgeBase? _selected;
   bool _browsing = false;
-  int _tab = 0;
 
   KnowledgeBaseCubit get _cubit => context.read<KnowledgeBaseCubit>();
 
@@ -100,38 +100,35 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
                 base: _selected!,
                 onBack: _back,
                 onRefreshBases: () => _cubit.load(),
-                initialTab: _tab,
               )
             : Material(
-                color: Theme.of(context).scaffoldBackgroundColor,
+                color: KnowledgeBaseStyle.of(context).surface,
                 child: Row(
                   children: [
                     SizedBox(
                       key: const ValueKey('knowledge-base-middle-pane'),
                       width: knowledgeBaseMiddlePaneWidth,
                       child: Material(
-                        color: AppFlowyTheme.of(context)
-                            .surfaceColorScheme
-                            .layer01,
+                        color: KnowledgeBaseStyle.of(context).surface,
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                          padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.menu_book_outlined,
                                     size: 18,
+                                    color: KnowledgeBaseStyle.of(context)
+                                        .secondary,
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
                                       kbText(context, '知识库', 'Knowledge bases'),
-                                      style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                      style:
+                                          KnowledgeBaseStyle.of(context).title,
                                     ),
                                   ),
                                   PopupMenuButton<KnowledgeBaseCategory>(
@@ -176,13 +173,17 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
                         ),
                       ),
                     ),
-                    const VerticalDivider(width: 1),
+                    VerticalDivider(
+                      width: 1,
+                      thickness: 1,
+                      color: KnowledgeBaseStyle.of(context).border,
+                    ),
                     Expanded(
                       child: _message(
                         kbText(
                           context,
-                          '选择知识库以浏览文档、Wiki、图谱和画廊。',
-                          'Select a knowledge base to browse documents, Wiki, graph and gallery.',
+                          '选择知识库以浏览其中的文件。',
+                          'Select a knowledge base to browse its files.',
                         ),
                       ),
                     ),
@@ -200,43 +201,33 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
               base.name.toLowerCase().contains(_query.toLowerCase()),
         )
         .toList();
-    return DefaultTabController(
-      length: KnowledgeBaseTab.values.length,
-      initialIndex: _tab,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          knowledgeBaseTabs(
-            context,
-            onTap: (index) => setState(() => _tab = index),
-          ),
-          const SizedBox(height: 12),
-          KnowledgeBaseSearchField(
-            initialQuery: _query,
-            onChanged: (value) => setState(() => _query = value.trim()),
-            hint: kbText(context, '搜索知识库名称', 'Search library names'),
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: state.connectionState == ConnectionState.waiting
-                ? const Center(child: CircularProgressIndicator())
-                : state.hasError
-                    ? _message(
-                        kbError(context, state.error),
-                        retry: () => _cubit.load(),
-                      )
-                    : filtered.isEmpty
-                        ? _message(_emptyMessage())
-                        : ListView.separated(
-                            itemCount: filtered.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 4),
-                            itemBuilder: (_, index) =>
-                                _baseRow(filtered[index]),
-                          ),
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        KnowledgeBaseSearchField(
+          initialQuery: _query,
+          onChanged: (value) => setState(() => _query = value.trim()),
+          hint: kbText(context, '搜索知识库名称', 'Search library names'),
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: state.connectionState == ConnectionState.waiting
+              ? const Center(child: CircularProgressIndicator())
+              : state.hasError
+                  ? _message(
+                      kbError(context, state.error),
+                      retry: () => _cubit.load(),
+                    )
+                  : filtered.isEmpty
+                      ? _message(_emptyMessage())
+                      : ListView.separated(
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 4),
+                          itemBuilder: (_, index) => _baseRow(filtered[index]),
+                        ),
+        ),
+      ],
     );
   }
 
@@ -266,9 +257,10 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
   Widget _baseRow(KnowledgeBase base) {
     final private = base.visibility == 'private';
     final theme = AppFlowyTheme.of(context);
+    final style = KnowledgeBaseStyle.of(context);
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       hoverColor: theme.fillColorScheme.contentHover,
       minLeadingWidth: 0,
       horizontalTitleGap: 8,
@@ -276,13 +268,13 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
         base: base,
         fallback: private ? Icons.lock_outline : Icons.people_outline,
         size: 17,
-        color: theme.iconColorScheme.secondary,
+        color: style.secondary,
       ),
       title: Text(
         base.name,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        style: style.body,
       ),
       subtitle: Text(
         [
@@ -292,7 +284,7 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
               : kbText(context, '空间成员可见', 'Workspace members'),
           if (!base.ready) kbText(context, '等待同步', 'Awaiting sync'),
         ].join(' · '),
-        style: TextStyle(fontSize: 11, color: theme.textColorScheme.secondary),
+        style: style.caption.copyWith(color: style.sectionText),
       ),
       onTap: () => _open(base),
       trailing: Row(
@@ -363,13 +355,17 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.menu_book_outlined,
                 size: 34,
-                color: Colors.grey,
+                color: KnowledgeBaseStyle.of(context).muted,
               ),
               const SizedBox(height: 12),
-              Text(message, textAlign: TextAlign.center),
+              Text(
+                message,
+                style: KnowledgeBaseStyle.of(context).label,
+                textAlign: TextAlign.center,
+              ),
               if (retry != null) ...[
                 const SizedBox(height: 12),
                 TextButton(

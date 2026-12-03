@@ -139,6 +139,14 @@ String kbError(BuildContext context, Object? error) {
       ),
     404
         when error is KnowledgeBaseException &&
+            (error.action == 'wiki' || error.action == 'wiki_page') =>
+      kbText(
+        context,
+        '查看此文件的 Wiki 或图谱需要更新知识库服务。',
+        'Viewing this file’s Wiki or graph requires a server update.',
+      ),
+    404
+        when error is KnowledgeBaseException &&
             (error.action == 'web_import_options' ||
                 error.action == 'import_url') =>
       kbText(
@@ -204,6 +212,24 @@ class KnowledgeBaseService {
         jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     if (result['success'] != true) throw const KnowledgeBaseException(503);
     return result['data'] as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> fileView(
+    String action,
+    KnowledgeBase base,
+    String documentId, [
+    Map<String, dynamic> options = const {},
+  ]) async {
+    final data = await post(action, {
+      ...base.target,
+      ...options,
+      'document_id': documentId,
+    });
+    if (data['status'] != 'awaiting_sync' &&
+        data['document_id'] != documentId) {
+      throw KnowledgeBaseException(404, action: action);
+    }
+    return data;
   }
 
   Future<Uint8List> galleryImage(

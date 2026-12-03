@@ -7,9 +7,11 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_plugin.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
+import 'package:appflowy/workspace/presentation/home/home_sizes.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_entry_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flowy_infra_ui/widget/mouse_hover_builder.dart';
@@ -27,6 +29,10 @@ class SidebarKnowledgeBaseButton extends StatefulWidget {
 
 class _SidebarKnowledgeBaseButtonState
     extends State<SidebarKnowledgeBaseButton> {
+  static const _entryInset = 9.0;
+  static const _entryIconSize = 16.0;
+  static const _entryIconGap = 4.0;
+
   bool? _expanded;
   final _expandedCategories = {KnowledgeBaseCategory.private};
   (KnowledgeBaseCategory, String)? _openMenu;
@@ -84,6 +90,7 @@ class _SidebarKnowledgeBaseButtonState
 
   @override
   Widget build(BuildContext context) {
+    final appearance = KnowledgeBaseStyle.of(context);
     final activePlugin = context.select((TabsBloc bloc) {
       final plugin = bloc.state.currentPageManager.plugin;
       return plugin is KnowledgeBasePlugin ? plugin : null;
@@ -102,7 +109,11 @@ class _SidebarKnowledgeBaseButtonState
         _sectionHeader(
           label: kbText(context, '知识库', 'Knowledge bases'),
           expanded: expanded,
-          style: sidebarTextStyle(context),
+          style: appearance.label.copyWith(
+            color: appearance.isDark
+                ? appearance.sectionText
+                : const Color(0xFF888888),
+          ),
           onTap: () {
             setState(() => _expanded = !expanded);
             if (expanded) return;
@@ -130,29 +141,44 @@ class _SidebarKnowledgeBaseButtonState
     required bool expanded,
     required TextStyle style,
     required VoidCallback onTap,
+    double? height,
   }) {
     final theme = AppFlowyTheme.of(context);
-    return Semantics(
+    final appearance = KnowledgeBaseStyle.of(context);
+    final verticalPadding = height == null ? 7.0 : 0.0;
+    final header = Semantics(
       expanded: expanded,
-      child: AFGhostIconTextButton.primary(
-        key: key,
-        text: label,
-        textStyle: style,
-        mainAxisAlignment: MainAxisAlignment.start,
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        iconTextGap: 0,
-        borderRadius: theme.borderRadius.s,
-        showExpandArrow: true,
-        isExpanded: expanded,
-        iconBuilder: (_, __, ___) => const SizedBox.shrink(),
-        expandArrowBuilder: (_, __, ___) => Icon(
-          expanded ? Icons.keyboard_arrow_down : Icons.chevron_right,
-          size: 14,
-          color: sidebarTextStyle(context).color?.withValues(alpha: 0.5),
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: AFGhostIconTextButton.primary(
+          key: key,
+          text: label,
+          textStyle: style,
+          mainAxisAlignment: MainAxisAlignment.start,
+          padding: EdgeInsetsDirectional.fromSTEB(
+            height == null
+                ? sidebarEntryPaddingNoIcon.left + theme.spacing.m
+                : 13,
+            verticalPadding,
+            6,
+            verticalPadding,
+          ),
+          iconTextGap: 0,
+          borderRadius: theme.borderRadius.s,
+          showExpandArrow: true,
+          isExpanded: expanded,
+          iconBuilder: (_, __, ___) => const SizedBox.shrink(),
+          expandArrowBuilder: (_, __, ___) => Icon(
+            expanded ? Icons.keyboard_arrow_down : Icons.chevron_right,
+            size: 14,
+            color: appearance.muted,
+          ),
+          onTap: onTap,
         ),
-        onTap: onTap,
       ),
     );
+    return SizedBox(height: height, child: header);
   }
 
   Widget _category(
@@ -160,10 +186,7 @@ class _SidebarKnowledgeBaseButtonState
     AsyncSnapshot<List<KnowledgeBase>> state,
     String? activeBaseId,
   ) {
-    final style = sidebarEntryTextStyle(context).copyWith(
-      fontSize: 13,
-      fontWeight: FontWeight.w600,
-    );
+    final appearance = KnowledgeBaseStyle.of(context);
     final expanded = _expandedCategories.contains(category);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -175,7 +198,10 @@ class _SidebarKnowledgeBaseButtonState
                 child: _sectionHeader(
                   key: ValueKey('knowledge-base-category-${category.name}'),
                   label: category.label(context),
-                  style: style,
+                  style: sidebarEntryTextStyle(context).copyWith(
+                    color: appearance.primary,
+                  ),
+                  height: HomeSpaceViewSizes.viewHeight,
                   expanded: expanded,
                   onTap: () {
                     setState(() {
@@ -199,13 +225,13 @@ class _SidebarKnowledgeBaseButtonState
                   ),
                   constraints: const BoxConstraints.tightFor(
                     width: 28,
-                    height: 25,
+                    height: 28,
                   ),
                   style: IconButton.styleFrom(
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   padding: EdgeInsets.zero,
-                  icon: Icon(Icons.add, size: 16, color: style.color),
+                  icon: Icon(Icons.add, size: 16, color: appearance.muted),
                   onPressed: () => _create(category),
                 )
               else if (category != KnowledgeBaseCategory.favorites)
@@ -215,7 +241,7 @@ class _SidebarKnowledgeBaseButtonState
         ),
         if (expanded)
           Padding(
-            padding: const EdgeInsets.only(bottom: 2),
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 2),
             child: _bases(category, state, activeBaseId),
           ),
       ],
@@ -252,15 +278,17 @@ class _SidebarKnowledgeBaseButtonState
       );
     }
     final bases = (state.data ?? []).where(category.includes).toList();
-    final style = sidebarEntryTextStyle(context).copyWith(fontSize: 13);
     if (bases.isEmpty) {
       return Padding(
-        padding: sidebarEntryPadding,
+        padding: const EdgeInsetsDirectional.fromSTEB(
+          _entryInset + _entryIconSize + _entryIconGap,
+          6,
+          8,
+          6,
+        ),
         child: Text(
           kbText(context, '暂无知识库', 'No knowledge bases'),
-          style: style.copyWith(
-            color: AppFlowyTheme.of(context).textColorScheme.tertiary,
-          ),
+          style: KnowledgeBaseStyle.of(context).label,
         ),
       );
     }
@@ -279,11 +307,11 @@ class _SidebarKnowledgeBaseButtonState
     required bool selected,
   }) {
     final theme = AppFlowyTheme.of(context);
+    final appearance = KnowledgeBaseStyle.of(context);
     final sidebarStyle = sidebarViewItemStyle(context);
-    final actionColor = sidebarTextStyle(context).color!.withValues(alpha: 0.7);
     final style = sidebarEntryTextStyle(context).copyWith(
-      fontSize: 13,
-      color: selected ? sidebarStyle.selectedTextColor : null,
+      color:
+          selected && appearance.isDark ? sidebarStyle.selectedTextColor : null,
     );
     final id = (category, base.id);
     return MouseHoverBuilder(
@@ -304,30 +332,33 @@ class _SidebarKnowledgeBaseButtonState
           child: Row(
             children: [
               Expanded(
-                child: Semantics(
-                  selected: selected,
-                  child: Tooltip(
-                    message: base.name,
-                    child: AFGhostIconTextButton(
-                      key: ValueKey(
-                        'knowledge-base-${category.name}-${base.id}',
+                child: SizedBox(
+                  height: HomeSpaceViewSizes.viewHeight,
+                  child: Semantics(
+                    selected: selected,
+                    child: Tooltip(
+                      message: base.name,
+                      child: AFGhostIconTextButton(
+                        key: ValueKey(
+                          'knowledge-base-${category.name}-${base.id}',
+                        ),
+                        text: base.name,
+                        mainAxisAlignment: MainAxisAlignment.start,
+                        padding: const EdgeInsetsDirectional.only(
+                          start: _entryInset,
+                          end: 4,
+                        ),
+                        textStyle: style,
+                        borderRadius: theme.borderRadius.s,
+                        iconTextGap: _entryIconGap,
+                        iconBuilder: (_, __, ___) => KnowledgeBaseIcon(
+                          base: base,
+                          fallback: Icons.auto_stories_outlined,
+                          size: _entryIconSize,
+                          color: style.color,
+                        ),
+                        onTap: () => _open(base),
                       ),
-                      text: base.name,
-                      mainAxisAlignment: MainAxisAlignment.start,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 4,
-                      ),
-                      textStyle: style,
-                      borderRadius: theme.borderRadius.s,
-                      iconTextGap: 5,
-                      iconBuilder: (_, __, ___) => KnowledgeBaseIcon(
-                        base: base,
-                        fallback: Icons.auto_stories_outlined,
-                        size: 14,
-                        color: style.color,
-                      ),
-                      onTap: () => _open(base),
                     ),
                   ),
                 ),
@@ -340,7 +371,7 @@ class _SidebarKnowledgeBaseButtonState
                       'knowledge-base-more-${category.name}-${base.id}',
                     ),
                     base: base,
-                    iconColor: actionColor,
+                    iconColor: appearance.muted,
                     onOpenChanged: menuChanged,
                     onDuplicated: (copy) {
                       if (!mounted) return;
@@ -358,7 +389,7 @@ class _SidebarKnowledgeBaseButtonState
                       'knowledge-base-add-${category.name}-${base.id}',
                     ),
                     canManage: base.canManage,
-                    iconColor: actionColor,
+                    iconColor: appearance.muted,
                     onOpenChanged: menuChanged,
                     onImportWebPage: () => _importWebPage(base),
                     onLinkDataSource: () => _open(base, dataSources: true),

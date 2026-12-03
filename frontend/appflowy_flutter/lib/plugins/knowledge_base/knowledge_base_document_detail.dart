@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -12,6 +13,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     super.key,
     required this.entry,
     required this.preview,
+    required this.showProperties,
     required this.onBack,
     required this.onRefresh,
     required this.loadChunks,
@@ -19,91 +21,70 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
 
   final Map<String, dynamic> entry;
   final Future<Map<String, dynamic>>? preview;
+  final bool showProperties;
   final VoidCallback onBack;
   final VoidCallback onRefresh;
   final Future<Map<String, dynamic>> Function(int page) loadChunks;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = AppFlowyTheme.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final inset = constraints.maxWidth < 460 ? 16.0 : 28.0;
-        final back = kbText(context, '返回', 'Back');
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(inset - 8, 7, inset - 8, 0),
-              child: Row(
-                children: [
-                  Tooltip(
-                    message: back,
-                    child: TextButton.icon(
-                      onPressed: onBack,
-                      icon: const Icon(Icons.arrow_back_rounded, size: 17),
-                      label: Text(back),
-                      style: TextButton.styleFrom(
-                        foregroundColor: theme.textColorScheme.secondary,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: onRefresh,
-                    tooltip: kbText(context, '刷新详情', 'Refresh details'),
-                    icon: const Icon(Icons.refresh_rounded, size: 20),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: FutureBuilder<Map<String, dynamic>>(
-                future: preview,
-                builder: (context, snapshot) {
-                  final ready =
-                      snapshot.connectionState == ConnectionState.done;
-                  final data = ready ? snapshot.data : null;
-                  return SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _heading(context, data),
-                        if (!ready)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 16),
-                            child: LinearProgressIndicator(minHeight: 2),
-                          )
-                        else if (snapshot.hasError)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 16),
-                            child: _panel(
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 460;
+          final inset = compact ? 16.0 : 30.0;
+          return FutureBuilder<Map<String, dynamic>>(
+            future: preview,
+            builder: (context, snapshot) {
+              final ready = snapshot.connectionState == ConnectionState.done;
+              final data = ready ? snapshot.data : null;
+              return SingleChildScrollView(
+                padding:
+                    EdgeInsets.fromLTRB(inset, compact ? 20 : 30, inset, 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _heading(context, data, compact: compact),
+                    Padding(
+                      padding:
+                          EdgeInsets.symmetric(horizontal: compact ? 0 : 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!ready)
+                            const LinearProgressIndicator(minHeight: 2)
+                          else if (snapshot.hasError)
+                            _panel(
                               context,
                               _message(
                                 context,
                                 kbError(context, snapshot.error),
                                 retry: onRefresh,
                               ),
-                            ),
-                          )
-                        else
-                          ..._sections(context, data ?? const {}),
-                      ],
+                            )
+                          else
+                            ..._sections(context, data ?? const {}),
+                        ],
+                      ),
                     ),
-                  );
-                },
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      );
 
-  Widget _heading(BuildContext context, Map<String, dynamic>? data) {
-    final theme = AppFlowyTheme.of(context);
-    final accent = _accent(context);
+  Widget _heading(
+    BuildContext context,
+    Map<String, dynamic>? data, {
+    required bool compact,
+  }) {
+    final style = KnowledgeBaseStyle.of(context);
+    final actionStyle = IconButton.styleFrom(
+      foregroundColor: style.secondary,
+      minimumSize: const Size.square(32),
+      padding: const EdgeInsets.all(6),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
     final title = _text(data?['title']) ?? entry['title'] as String;
     final tags = (data?['tags'] as List? ?? const []).whereType<String>();
     final type = _text(data?['type']) ?? entry['type'];
@@ -117,21 +98,21 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                 : Icons.description_outlined,
           };
     return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: EdgeInsets.only(bottom: compact ? 24 : 36),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           DecoratedBox(
             decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.09),
-              borderRadius: BorderRadius.circular(10),
+              color: style.accent.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(8),
             ),
             child: SizedBox.square(
-              dimension: 48,
-              child: Icon(icon, color: accent, size: 27),
+              dimension: compact ? 36 : 44,
+              child: Icon(icon, color: style.accent, size: compact ? 22 : 28),
             ),
           ),
-          const SizedBox(width: 14),
+          SizedBox(width: compact ? 8 : 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,16 +121,11 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                   header: true,
                   child: SelectableText(
                     title,
-                    style: TextStyle(
-                      color: theme.textColorScheme.primary,
-                      fontSize: 21,
-                      height: 1.35,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: style.title,
                   ),
                 ),
                 if (tags.isNotEmpty) ...[
-                  const SizedBox(height: 7),
+                  const SizedBox(height: 4),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
@@ -158,6 +134,19 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                 ],
               ],
             ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            onPressed: onBack,
+            tooltip: kbText(context, '返回', 'Back'),
+            style: actionStyle,
+            icon: const Icon(Icons.arrow_back_rounded, size: 18),
+          ),
+          IconButton(
+            onPressed: onRefresh,
+            tooltip: kbText(context, '刷新详情', 'Refresh details'),
+            style: actionStyle,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
           ),
         ],
       ),
@@ -186,35 +175,36 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     final metadata = data['custom_metadata'];
     final summary = _text(data['summary']);
     return [
-      _section(
-        context,
-        kbText(context, '基本信息', 'Overview'),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (statusLabel != null)
+      if (showProperties)
+        _section(
+          context,
+          kbText(context, '基本信息', 'Overview'),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (statusLabel != null)
+                _fact(
+                  context,
+                  kbText(context, '状态', 'Status'),
+                  _badge(context, statusLabel, color: statusColor),
+                ),
+              if (upload.isNotEmpty)
+                _fact(
+                  context,
+                  type == 'file'
+                      ? kbText(context, '上传', 'Uploaded')
+                      : kbText(context, '添加时间', 'Added'),
+                  Text(upload),
+                ),
               _fact(
                 context,
-                kbText(context, '状态', 'Status'),
-                _badge(context, statusLabel, color: statusColor),
+                kbText(context, '类型', 'Type'),
+                _badge(context, typeLabel),
               ),
-            if (upload.isNotEmpty)
-              _fact(
-                context,
-                type == 'file'
-                    ? kbText(context, '上传', 'Uploaded')
-                    : kbText(context, '添加时间', 'Added'),
-                Text(upload),
-              ),
-            _fact(
-              context,
-              kbText(context, '类型', 'Type'),
-              _badge(context, typeLabel),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-      if (data.containsKey('custom_metadata'))
+      if (showProperties && data.containsKey('custom_metadata'))
         _section(
           context,
           kbText(context, '自定义元数据', 'Custom metadata'),
@@ -378,24 +368,22 @@ class _DocumentContentState extends State<_DocumentContent> {
 
   Widget _modeButton(BuildContext context, String label, bool chunks) {
     final selected = _showChunks == chunks;
-    final accent = _accent(context);
+    final style = KnowledgeBaseStyle.of(context);
     return Semantics(
       selected: selected,
       child: OutlinedButton(
         onPressed: () => _selectMode(chunks),
         style: OutlinedButton.styleFrom(
           foregroundColor: selected
-              ? accent
-              : AppFlowyTheme.of(context).textColorScheme.secondary,
-          backgroundColor: selected ? accent.withValues(alpha: 0.09) : null,
-          side: BorderSide(
-            color: selected
-                ? accent.withValues(alpha: 0.35)
-                : AppFlowyTheme.of(context).borderColorScheme.primary,
-          ),
+              ? (style.isDark ? const Color(0xFF29150F) : Colors.white)
+              : style.primary,
+          backgroundColor: selected ? style.accent : style.surface,
+          side: BorderSide(color: selected ? style.accent : style.border),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          minimumSize: const Size(0, 32),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          minimumSize: const Size(0, 30),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          textStyle: style.label,
         ),
         child: Text(label),
       ),
@@ -509,11 +497,6 @@ class _DocumentContentState extends State<_DocumentContent> {
 String? _text(Object? value) =>
     value is String && value.trim().isNotEmpty ? value : null;
 
-Color _accent(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFFFF967A)
-        : const Color(0xFFCD3D1B);
-
 String _fileSize(int bytes) {
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
@@ -527,7 +510,7 @@ String _fileSize(int bytes) {
     switch (status) {
       'completed' || 'ready' => (
           kbText(context, '解析已完成', 'Parsed'),
-          _accent(context)
+          KnowledgeBaseStyle.of(context).accent,
         ),
       'pending' || 'queued' => (kbText(context, '等待解析', 'Queued'), null),
       'processing' || 'finalizing' => (kbText(context, '解析中', 'Parsing'), null),
@@ -548,126 +531,123 @@ Widget _section(
   Widget body, {
   Widget? count,
   List<Widget> actions = const [],
-}) =>
-    Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Divider(
-            height: 1,
-            color: AppFlowyTheme.of(context).borderColorScheme.primary,
-          ),
-          const SizedBox(height: 19),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 9,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: _accent(context),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                        child: const SizedBox(width: 3, height: 15),
+}) {
+  final style = KnowledgeBaseStyle.of(context);
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 28),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Divider(
+          height: 1,
+          color: style.border,
+        ),
+        const SizedBox(height: 28),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 9,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: style.accent,
+                        borderRadius: BorderRadius.circular(2),
                       ),
-                      const SizedBox(width: 8),
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          title,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                      child: const SizedBox(width: 3, height: 16),
+                    ),
+                    const SizedBox(width: 8),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        title,
+                        style: style.body,
                       ),
-                    ],
-                  ),
-                  if (count != null) count,
-                ],
-              ),
-              if (actions.isNotEmpty)
-                Wrap(spacing: 7, runSpacing: 3, children: actions),
-            ],
-          ),
-          const SizedBox(height: 11),
-          body,
-        ],
-      ),
-    );
+                    ),
+                  ],
+                ),
+                if (count != null) count,
+              ],
+            ),
+            if (actions.isNotEmpty)
+              Wrap(spacing: 7, runSpacing: 3, children: actions),
+          ],
+        ),
+        const SizedBox(height: 16),
+        body,
+      ],
+    ),
+  );
+}
 
 Widget _panel(BuildContext context, Widget child) {
-  final theme = AppFlowyTheme.of(context);
+  final style = KnowledgeBaseStyle.of(context);
   return Container(
-    padding: const EdgeInsets.all(14),
+    padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: theme.surfaceColorScheme.primary,
-      border: Border.all(color: theme.borderColorScheme.primary),
-      borderRadius: BorderRadius.circular(10),
+      color: style.surface,
+      border: Border.all(color: style.border),
+      borderRadius: BorderRadius.circular(8),
     ),
     child: child,
   );
 }
 
 Widget _badge(BuildContext context, String text, {Color? color}) {
-  final theme = AppFlowyTheme.of(context);
+  final style = KnowledgeBaseStyle.of(context);
   return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
     decoration: BoxDecoration(
-      color: color?.withValues(alpha: 0.09) ??
-          theme.fillColorScheme.contentVisible,
+      color: color?.withValues(alpha: 0.08) ?? style.fill,
       borderRadius: BorderRadius.circular(6),
     ),
     child: Text(
       text,
-      style: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-        color: color ?? theme.textColorScheme.primary,
-      ),
+      style: style.label.copyWith(color: color ?? style.primary),
     ),
   );
 }
 
-Widget _fact(BuildContext context, String label, Widget value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Flexible(
-            flex: 2,
-            child: SizedBox(
-              width: 92,
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: AppFlowyTheme.of(context).textColorScheme.secondary,
-                ),
-              ),
+Widget _fact(BuildContext context, String label, Widget value) {
+  final style = KnowledgeBaseStyle.of(context);
+  return ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 34),
+    child: Row(
+      children: [
+        Flexible(
+          flex: 2,
+          child: SizedBox(
+            width: 97,
+            child: Text(
+              label,
+              style: style.label,
             ),
           ),
-          const SizedBox(width: 8),
-          Flexible(flex: 5, child: value),
-        ],
-      ),
-    );
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          flex: 5,
+          child: DefaultTextStyle.merge(
+            style: style.label.copyWith(color: style.primary),
+            child: value,
+          ),
+        ),
+      ],
+    ),
+  );
+}
 
 Widget _message(BuildContext context, String text, {VoidCallback? retry}) {
   final message = Text(
     text,
-    style: TextStyle(
-      fontSize: 13,
-      color: AppFlowyTheme.of(context).textColorScheme.secondary,
-    ),
+    style: KnowledgeBaseStyle.of(context).label,
   );
   return retry == null
       ? message
@@ -685,18 +665,16 @@ Widget _message(BuildContext context, String text, {VoidCallback? retry}) {
 
 Widget _markdown(BuildContext context, String text) {
   final theme = AppFlowyTheme.of(context);
-  final dark = Theme.of(context).brightness == Brightness.dark;
+  final style = KnowledgeBaseStyle.of(context);
   return MarkdownBlock(
     data: text,
-    config:
-        (dark ? MarkdownConfig.darkConfig : MarkdownConfig.defaultConfig).copy(
+    config: (style.isDark
+            ? MarkdownConfig.darkConfig
+            : MarkdownConfig.defaultConfig)
+        .copy(
       configs: [
         PConfig(
-          textStyle: TextStyle(
-            color: theme.textColorScheme.primary,
-            fontSize: 14,
-            height: 1.65,
-          ),
+          textStyle: style.body.copyWith(height: 28 / 16),
         ),
         ImgConfig(builder: (_, attributes) => Text(attributes['alt'] ?? '')),
         LinkConfig(

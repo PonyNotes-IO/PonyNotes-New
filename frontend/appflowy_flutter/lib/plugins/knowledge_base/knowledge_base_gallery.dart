@@ -8,13 +8,15 @@ class KnowledgeBaseGallery extends StatefulWidget {
   const KnowledgeBaseGallery({
     super.key,
     required this.base,
+    required this.documentId,
     required this.service,
     required this.onOpenDocument,
   });
 
   final KnowledgeBase base;
+  final String documentId;
   final KnowledgeBaseService service;
-  final ValueChanged<Map<String, dynamic>> onOpenDocument;
+  final VoidCallback onOpenDocument;
 
   @override
   State<KnowledgeBaseGallery> createState() => _KnowledgeBaseGalleryState();
@@ -24,10 +26,12 @@ class _KnowledgeBaseGalleryState extends State<KnowledgeBaseGallery> {
   final _pages = <Map<String, dynamic>>[{}];
   late Future<Map<String, dynamic>> _gallery = _load();
 
-  Future<Map<String, dynamic>> _load() => widget.service.post('gallery', {
-        ...widget.base.target,
-        ..._pages.last,
-      });
+  Future<Map<String, dynamic>> _load() => widget.service.fileView(
+        'gallery',
+        widget.base,
+        widget.documentId,
+        _pages.last,
+      );
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
@@ -48,8 +52,8 @@ class _KnowledgeBaseGalleryState extends State<KnowledgeBaseGallery> {
                       ? kbText(context, '本页暂无可预览的图片', 'No images on this page')
                       : kbText(
                           context,
-                          '暂无已解析的图片',
-                          'No extracted images yet',
+                          '此文件暂无已解析的图片',
+                          'No extracted images for this file yet',
                         );
           return Column(
             children: [
@@ -92,13 +96,10 @@ class _KnowledgeBaseGalleryState extends State<KnowledgeBaseGallery> {
                             image: image,
                             load: () => widget.service.galleryImage(
                               widget.base,
-                              image['document_id'] as String,
+                              widget.documentId,
                               image['id'] as String,
                             ),
-                            onOpenDocument: () => widget.onOpenDocument({
-                              'id': image['document_id'],
-                              'title': image['title'],
-                            }),
+                            onOpenDocument: widget.onOpenDocument,
                           );
                         },
                       ),

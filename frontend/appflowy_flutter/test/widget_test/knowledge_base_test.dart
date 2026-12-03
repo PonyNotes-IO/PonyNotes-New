@@ -285,9 +285,7 @@ void main() {
     expect(inMiddlePane('我的研究'), findsNothing);
     expect(find.byTooltip('知识库权限'), findsOneWidget); // owner only
     expect(find.byType(ChoiceChip), findsNothing);
-    for (final label in ['文档', 'Wiki', '图谱', '画廊']) {
-      expect(find.text(label), findsOneWidget);
-    }
+    expect(find.byType(TabBar), findsNothing);
 
     await tester.tap(find.byTooltip('加入最爱').first);
     await tester.pumpAndSettle();
@@ -726,13 +724,10 @@ void main() {
     expect(find.text('personal 的文件'), findsNothing);
     expect(sharedAdd, findsOneWidget);
     expect(requests.where((request) => request.$1 == 'bases'), hasLength(1));
-    // The active library must switch only its right pane, even when its plugin
-    // is already open (TabsState selects existing plugins by ID).
-    await selectLibraryAction(tester, '图谱');
     final middle = find.byKey(const ValueKey('knowledge-base-middle-pane'));
     final middleBounds = tester.getRect(middle);
     final libraryContents = tester.element(middle);
-    final previousContent = find.text('暂无 Wiki 关系图谱。');
+    final previousContent = find.text('选择左侧条目以查看内容。');
     expect(previousContent, findsOneWidget);
     await hover('团队手册');
     await tester.tap(sharedAdd);
@@ -803,7 +798,6 @@ void main() {
     await tester.tap(find.byTooltip('关闭数据源设置'));
     await tester.pumpAndSettle();
     expect(previousContent, findsOneWidget);
-    await selectLibraryAction(tester, '文档');
     await mouse.moveTo(const Offset(1100, 700));
     await tester.pumpAndSettle();
     await tester.tap(entry('私有知识库'));
@@ -1030,8 +1024,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-      'current library switches documents, Wiki, graph and gallery from its toolbar',
+  testWidgets('the toolbar switches views for the selected library file',
       (tester) async {
     tester.view.physicalSize = const Size(1180, 740);
     tester.view.devicePixelRatio = 1;
@@ -1168,13 +1161,14 @@ void main() {
           case 'wiki':
             expectSync(wid, 'current');
             data = {
+              'document_id': payload['document_id'],
               'status': wikiEnabled
                   ? 'ready'
                   : boundWikiModel
                       ? 'wiki_setup'
                       : 'wiki_model_required',
               'pages': [
-                if (wikiEnabled) ...[
+                if (wikiEnabled && payload['document_id'] == 'roadmap') ...[
                   {
                     'id': 'concept/product',
                     'title': '产品概览',
@@ -1209,20 +1203,22 @@ void main() {
           case 'gallery':
             expectSync(wid, 'current');
             expectSync(payload['base_id'], 'current');
-            data = payload['page'] == 2
-                ? {'images': [], 'next': null, 'status': 'ready'}
-                : {
-                    'images': [
-                      {
-                        'id': 'chunk#0',
-                        'document_id': 'roadmap',
-                        'title': '路线图插图',
-                        'caption': '研发流程图',
-                      },
-                    ],
-                    'next': {'batch': 0, 'page': 2},
-                    'status': 'ready',
-                  };
+            expectSync(payload['document_id'], 'roadmap');
+            final firstPage = payload['page'] != 2;
+            data = {
+              'document_id': 'roadmap',
+              'images': [
+                if (firstPage)
+                  {
+                    'id': 'chunk#0',
+                    'document_id': 'roadmap',
+                    'title': '路线图插图',
+                    'caption': '研发流程图',
+                  },
+              ],
+              'next': firstPage ? {'batch': 0, 'page': 2} : null,
+              'status': 'ready',
+            };
           case 'gallery_image':
             expectSync(payload['document_id'], 'roadmap');
             expectSync(payload['image_id'], 'chunk#0');
@@ -1236,8 +1232,15 @@ void main() {
             );
           case 'wiki_page':
             expectSync(wid, 'current');
-            expectSync(payload['slug'], 'concept/product');
-            data = {'content': '产品概览的 Wiki 正文。'};
+            expectSync(payload['document_id'], 'roadmap');
+            data = {
+              'document_id': 'roadmap',
+              'content': switch (payload['slug']) {
+                'concept/product' => '产品概览的 Wiki 正文。',
+                'concept/research' => '用户研究的 Wiki 正文。',
+                final slug => throw StateError('Unexpected Wiki page: $slug'),
+              },
+            };
           default:
             throw StateError(action);
         }
@@ -1317,7 +1320,7 @@ void main() {
 
     expect(find.text('产品知识库'), findsOneWidget);
     expect(find.byType(TabBar), findsNothing);
-    for (final label in ['文档', 'Wiki', '图谱', '画廊', '知识库设置']) {
+    for (final label in ['文档', 'Wiki', '图谱', '画廊', '文件设置']) {
       expect(find.byTooltip(label), findsOneWidget);
     }
     expect(find.byType(TextField), findsNothing);
@@ -1333,6 +1336,8 @@ void main() {
     expect(find.text('PDF'), findsOneWidget);
     expect(find.text('知识库暂时无法连接，请稍后重试。'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Wiki'), warnIfMissed: false);
+    await tester.pumpAndSettle();
     expect(calls.where((call) => call.$1 == 'wiki'), isEmpty);
     sourceFails = false;
     await tester.tap(find.text('重试'));
@@ -1357,7 +1362,7 @@ void main() {
       of: find.descendant(of: middle, matching: find.text('产品路线图')),
       matching: find.byType(ListTile),
     );
-    expect(tester.getSize(fileRow).height, 30);
+    expect(tester.getSize(fileRow).height, 36);
     expect(
       tester.getRect(documentText).left,
       greaterThan(tester.getRect(middle).right),
@@ -1437,8 +1442,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('已同步条目：12'), findsOneWidget);
 
+    await tester.tap(find.text('产品路线图'));
+    await tester.pumpAndSettle();
     await selectLibraryAction(tester, 'Wiki');
-    expect(find.text('暂无 Wiki 页面'), findsOneWidget);
     await tester.tap(find.text('模型绑定'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('binding-summary_model_id')));
@@ -1453,10 +1459,9 @@ void main() {
     await tester.tap(find.text('开启自动 Wiki'));
     await tester.pumpAndSettle();
     expect(find.text('Wiki'), findsOneWidget);
-    expect(find.text('产品路线图'), findsNothing);
-    await tester.tap(find.text('产品概览'));
-    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(fileRow).selected, isTrue);
     expect(find.text('产品概览的 Wiki 正文。'), findsOneWidget);
+    expect(calls.where((call) => call.$1 == 'wiki_page'), hasLength(1));
 
     await selectLibraryAction(tester, '图谱');
     final canvas =
@@ -1466,11 +1471,27 @@ void main() {
       ['concept/product', 'concept/research'],
     );
     expect(canvas.data.edges, hasLength(1));
-    canvas.onOpen(canvas.data.nodes.first);
-    await tester.pumpAndSettle();
-    expect(find.text('产品概览的 Wiki 正文。'), findsOneWidget);
-    expect(calls.where((call) => call.$1 == 'wiki_enable'), hasLength(1));
     expect(calls.where((call) => call.$1 == 'wiki'), hasLength(3));
+
+    await tester.tap(find.text('官网参考'));
+    await tester.pumpAndSettle();
+    expect(find.byType(KnowledgeGraphCanvas), findsNothing);
+    await selectLibraryAction(tester, 'Wiki');
+    expect(find.text('此文件暂无 Wiki 页面。'), findsOneWidget);
+    expect(find.text('产品概览'), findsNothing);
+    expect(find.text('产品概览的 Wiki 正文。'), findsNothing);
+    await tester.tap(find.text('产品路线图'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(fileRow).selected, isTrue);
+    await selectLibraryAction(tester, 'Wiki');
+    expect(find.text('产品概览的 Wiki 正文。'), findsOneWidget);
+    await selectLibraryAction(tester, '图谱');
+    final restoredCanvas =
+        tester.widget<KnowledgeGraphCanvas>(find.byType(KnowledgeGraphCanvas));
+    restoredCanvas.onOpen(restoredCanvas.data.nodes.last);
+    await tester.pumpAndSettle();
+    expect(find.text('用户研究的 Wiki 正文。'), findsOneWidget);
+    expect(calls.where((call) => call.$1 == 'wiki_enable'), hasLength(1));
 
     await selectLibraryAction(tester, '画廊');
     expect(find.text('路线图插图'), findsOneWidget);
@@ -1491,13 +1512,22 @@ void main() {
     await tester.tap(find.text('查看来源文档'));
     await tester.pumpAndSettle();
     expect(find.text('基本信息'), findsOneWidget);
-    await tester.tap(find.byTooltip('知识库设置'));
+    await tester.tap(find.byTooltip('文件设置'));
     await tester.pumpAndSettle();
-    expect(find.text('可见性'), findsOneWidget);
-    expect(find.text('模型绑定'), findsOneWidget);
-    expect(find.text('数据源管理'), findsOneWidget);
-    await tester.tap(find.text('可见性'));
+    await tester.tap(
+      find.widgetWithText(CheckedPopupMenuItem<bool>, '显示文件属性'),
+    );
     await tester.pumpAndSettle();
+    expect(find.text('基本信息'), findsNothing);
+    expect(documentText, findsOneWidget);
+    await tester.tap(find.text('官网参考'));
+    await tester.pumpAndSettle();
+    await selectLibraryAction(tester, '文档');
+    expect(find.text('基本信息'), findsOneWidget);
+    await tester.tap(find.text('产品路线图'));
+    await tester.pumpAndSettle();
+    expect(find.text('基本信息'), findsNothing);
+    await selectLibraryAction(tester, '可见性');
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
 
@@ -1515,30 +1545,16 @@ void main() {
     expect(find.text('另一库的文件'), findsNothing);
     expect(find.text('知识库暂时无法连接，请稍后重试。'), findsOneWidget);
     expect(find.byType(ChoiceChip), findsNothing);
-    for (final label in ['文档', 'Wiki', '图谱', '画廊']) {
-      expect(find.text(label), findsOneWidget);
-    }
-    await tester.tap(find.text('Wiki'));
-    await tester.pumpAndSettle();
-    expect(
-      DefaultTabController.of(tester.element(find.byType(TabBar))).index,
-      1,
-    );
+    expect(find.byTooltip('Wiki'), findsNothing);
     denied = false;
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
     await selectCategory(tester, '私有知识库  1');
-    final fileRequests = calls.where((call) => call.$1 == 'documents').length;
     await tester.tap(find.text('产品知识库'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Wiki'), findsOneWidget);
-    expect(find.text('产品概览'), findsOneWidget);
-    expect(
-      calls.where((call) => call.$1 == 'documents'),
-      hasLength(fileRequests),
-    );
-    await selectLibraryAction(tester, '文档');
     expect(find.text('产品路线图'), findsOneWidget);
+    expect(find.text('产品概览'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
