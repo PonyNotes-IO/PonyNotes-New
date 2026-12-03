@@ -118,7 +118,10 @@ void main() {
       controller.messages.addAll([
         {
           'role': 'user',
-          'content': '对比项目会议记录，列出还没有完成的事项。',
+          'content': '你好',
+          'mentioned_items': [
+            {'kind': 'note', 'name': '小白'},
+          ],
           'attachments': [
             {
               'id': 'pdf',
@@ -184,6 +187,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
+      final noteTag = find.ancestor(
+        of: find.text('小白'),
+        matching: find.byType(Chip),
+      );
+      expect(
+        (tester.widget<Chip>(noteTag).avatar as Icon).icon,
+        Icons.insert_drive_file_outlined,
+      );
+      expect(
+        tester.getRect(noteTag).bottom,
+        lessThan(tester.getRect(find.byType(MarkdownBlock)).top),
+      );
       expect(find.text('小马 Agent'), findsNothing);
       expect(find.text('产物 · 1'), findsNothing);
       expect(find.byTooltip('会话产物'), findsNothing);
