@@ -1,4 +1,5 @@
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
@@ -78,8 +79,7 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
     final initial =
         bases.where((base) => base.id == widget.currentBaseId).firstOrNull;
     setState(() {
-      _selected = selected ??
-          (_browsing || widget.currentBaseId == null ? null : initial);
+      _selected = selected ?? (_browsing || _selected != null ? null : initial);
     });
   }
 
@@ -109,59 +109,70 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
                     SizedBox(
                       key: const ValueKey('knowledge-base-middle-pane'),
                       width: knowledgeBaseMiddlePaneWidth,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.menu_book_outlined, size: 20),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    kbText(context, '知识库', 'Knowledge bases'),
-                                    style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w600,
+                      child: Material(
+                        color: AppFlowyTheme.of(context)
+                            .surfaceColorScheme
+                            .layer01,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.menu_book_outlined,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      kbText(context, '知识库', 'Knowledge bases'),
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                PopupMenuButton<KnowledgeBaseCategory>(
-                                  tooltip: kbText(
-                                    context,
-                                    '知识库分类',
-                                    'Knowledge base category',
-                                  ),
-                                  icon: const Icon(Icons.filter_list, size: 18),
-                                  onSelected: (category) =>
-                                      setState(() => _category = category),
-                                  itemBuilder: (_) => [
-                                    for (final category
-                                        in KnowledgeBaseCategory.values)
-                                      PopupMenuItem(
-                                        value: category,
-                                        child: Text(
-                                          '${category.label(context)}  ${(_cubit.state.data ?? []).where(category.includes).length}',
+                                  PopupMenuButton<KnowledgeBaseCategory>(
+                                    position: PopupMenuPosition.under,
+                                    tooltip: kbText(
+                                      context,
+                                      '知识库分类',
+                                      'Knowledge base category',
+                                    ),
+                                    icon:
+                                        const Icon(Icons.filter_list, size: 18),
+                                    onSelected: (category) =>
+                                        setState(() => _category = category),
+                                    itemBuilder: (_) => [
+                                      for (final category
+                                          in KnowledgeBaseCategory.values)
+                                        PopupMenuItem(
+                                          value: category,
+                                          child: Text(
+                                            '${category.label(context)}  ${(_cubit.state.data ?? []).where(category.includes).length}',
+                                          ),
                                         ),
-                                      ),
-                                  ],
-                                ),
-                                IconButton(
-                                  tooltip: kbText(context, '刷新', 'Refresh'),
-                                  onPressed: () => _cubit.load(),
-                                  icon: const Icon(Icons.refresh, size: 18),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            Expanded(
-                              child: BlocBuilder<KnowledgeBaseCubit,
-                                  AsyncSnapshot<List<KnowledgeBase>>>(
-                                builder: (context, state) => _bases(state),
+                                    ],
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: kbText(context, '刷新', 'Refresh'),
+                                    onPressed: () => _cubit.load(),
+                                    icon: const Icon(Icons.refresh, size: 18),
+                                  ),
+                                ],
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 8),
+                              Expanded(
+                                child: BlocBuilder<KnowledgeBaseCubit,
+                                    AsyncSnapshot<List<KnowledgeBase>>>(
+                                  builder: (context, state) => _bases(state),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -199,21 +210,13 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
             context,
             onTap: (index) => setState(() => _tab = index),
           ),
-          const SizedBox(height: 18),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: TextField(
-              onChanged: (value) => setState(() => _query = value),
-              decoration: InputDecoration(
-                isDense: true,
-                prefixIcon: const Icon(Icons.search, size: 19),
-                hintText:
-                    kbText(context, '搜索知识库名称', 'Search knowledge base names'),
-                border: const OutlineInputBorder(),
-              ),
-            ),
+          const SizedBox(height: 12),
+          KnowledgeBaseSearchField(
+            initialQuery: _query,
+            onChanged: (value) => setState(() => _query = value.trim()),
+            hint: kbText(context, '搜索知识库名称', 'Search library names'),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
           Expanded(
             child: state.connectionState == ConnectionState.waiting
                 ? const Center(child: CircularProgressIndicator())
@@ -227,7 +230,7 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
                         : ListView.separated(
                             itemCount: filtered.length,
                             separatorBuilder: (_, __) =>
-                                const Divider(height: 1),
+                                const SizedBox(height: 4),
                             itemBuilder: (_, index) =>
                                 _baseRow(filtered[index]),
                           ),
@@ -262,17 +265,24 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
 
   Widget _baseRow(KnowledgeBase base) {
     final private = base.visibility == 'private';
+    final theme = AppFlowyTheme.of(context);
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(vertical: 4),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+      hoverColor: theme.fillColorScheme.contentHover,
       minLeadingWidth: 0,
       horizontalTitleGap: 8,
-      leading:
-          Icon(private ? Icons.lock_outline : Icons.people_outline, size: 18),
+      leading: KnowledgeBaseIcon(
+        base: base,
+        fallback: private ? Icons.lock_outline : Icons.people_outline,
+        size: 17,
+        color: theme.iconColorScheme.secondary,
+      ),
       title: Text(
         base.name,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 13),
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
       ),
       subtitle: Text(
         [
@@ -282,7 +292,7 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
               : kbText(context, '空间成员可见', 'Workspace members'),
           if (!base.ready) kbText(context, '等待同步', 'Awaiting sync'),
         ].join(' · '),
-        style: const TextStyle(fontSize: 11),
+        style: TextStyle(fontSize: 11, color: theme.textColorScheme.secondary),
       ),
       onTap: () => _open(base),
       trailing: Row(

@@ -2,7 +2,10 @@ import 'dart:async';
 
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_plugin.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
@@ -24,10 +27,9 @@ class SidebarKnowledgeBaseButton extends StatefulWidget {
 
 class _SidebarKnowledgeBaseButtonState
     extends State<SidebarKnowledgeBaseButton> {
-  bool _expanded = false;
-  final _expandedCategories = <KnowledgeBaseCategory>{};
-  KnowledgeBaseCategory? _selectedCategory;
-  String? _addingToBaseId;
+  bool? _expanded;
+  final _expandedCategories = {KnowledgeBaseCategory.private};
+  (KnowledgeBaseCategory, String)? _openMenu;
 
   KnowledgeBaseCubit get _cubit => context.read<KnowledgeBaseCubit>();
 
@@ -65,39 +67,56 @@ class _SidebarKnowledgeBaseButtonState
     if (mounted) _open(base);
   }
 
+  Future<void> _importWebPage(KnowledgeBase base) async {
+    final cubit = _cubit;
+    final imported = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => KnowledgeBaseWebImportDialog(
+        base: base,
+        service: cubit.service,
+      ),
+    );
+    if (imported != true || !mounted || cubit.isClosed) return;
+    await cubit.load();
+    if (mounted) _open(base);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final style = sidebarEntryTextStyle(context);
+    final activePlugin = context.select((TabsBloc bloc) {
+      final plugin = bloc.state.currentPageManager.plugin;
+      return plugin is KnowledgeBasePlugin ? plugin : null;
+    });
+    final expanded = _expanded ?? (activePlugin != null);
+    final activeBaseId = activePlugin?.base?.id ??
+        (activePlugin != null && activePlugin.category == null
+            ? context.select(
+                (UserWorkspaceBloc? bloc) =>
+                    bloc?.state.currentWorkspace?.workspaceId,
+              )
+            : null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AFGhostIconTextButton.primary(
-          text: kbText(context, '知识库', 'Knowledge bases'),
-          showExpandArrow: true,
-          isExpanded: _expanded,
-          mainAxisAlignment: MainAxisAlignment.start,
-          padding: sidebarEntryPadding,
-          textStyle: style,
-          borderRadius: AppFlowyTheme.of(context).borderRadius.s,
-          iconTextGap: sidebarEntryIconTextGap,
-          iconBuilder: (_, __, ___) =>
-              Icon(Icons.menu_book_outlined, size: 18, color: style.color),
+        _sectionHeader(
+          label: kbText(context, '知识库', 'Knowledge bases'),
+          expanded: expanded,
+          style: sidebarTextStyle(context),
           onTap: () {
-            setState(() {
-              _expanded = !_expanded;
-              _selectedCategory = null;
-            });
-            if (_expanded) unawaited(_cubit.load());
-            _open(null);
+            setState(() => _expanded = !expanded);
+            if (expanded) return;
+            unawaited(_cubit.load());
+            if (activePlugin == null) _open(null);
           },
         ),
-        if (_expanded)
+        if (expanded)
           BlocBuilder<KnowledgeBaseCubit, AsyncSnapshot<List<KnowledgeBase>>>(
             builder: (context, state) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final category in KnowledgeBaseCategory.values)
-                  _category(category, state),
+                  _category(category, state, activeBaseId),
               ],
             ),
           ),
@@ -105,97 +124,108 @@ class _SidebarKnowledgeBaseButtonState
     );
   }
 
+  Widget _sectionHeader({
+    Key? key,
+    required String label,
+    required bool expanded,
+    required TextStyle style,
+    required VoidCallback onTap,
+  }) {
+    final theme = AppFlowyTheme.of(context);
+    return Semantics(
+      expanded: expanded,
+      child: AFGhostIconTextButton.primary(
+        key: key,
+        text: label,
+        textStyle: style,
+        mainAxisAlignment: MainAxisAlignment.start,
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        iconTextGap: 0,
+        borderRadius: theme.borderRadius.s,
+        showExpandArrow: true,
+        isExpanded: expanded,
+        iconBuilder: (_, __, ___) => const SizedBox.shrink(),
+        expandArrowBuilder: (_, __, ___) => Icon(
+          expanded ? Icons.keyboard_arrow_down : Icons.chevron_right,
+          size: 14,
+          color: sidebarTextStyle(context).color?.withValues(alpha: 0.5),
+        ),
+        onTap: onTap,
+      ),
+    );
+  }
+
   Widget _category(
     KnowledgeBaseCategory category,
     AsyncSnapshot<List<KnowledgeBase>> state,
+    String? activeBaseId,
   ) {
-    final style = sidebarEntryTextStyle(context).copyWith(fontSize: 13);
+    final style = sidebarEntryTextStyle(context).copyWith(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+    );
     final expanded = _expandedCategories.contains(category);
-    final selected = _selectedCategory == category;
-    return Padding(
-      padding: const EdgeInsets.only(left: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: selected
-                  ? AppFlowyTheme.of(context).fillColorScheme.contentHover
-                  : null,
-              borderRadius: BorderRadius.circular(
-                AppFlowyTheme.of(context).borderRadius.s,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MouseHoverBuilder(
+          builder: (context, isHovered) => Row(
+            children: [
+              Expanded(
+                child: _sectionHeader(
+                  key: ValueKey('knowledge-base-category-${category.name}'),
+                  label: category.label(context),
+                  style: style,
+                  expanded: expanded,
+                  onTap: () {
+                    setState(() {
+                      if (expanded) {
+                        _expandedCategories.remove(category);
+                      } else {
+                        _expandedCategories.add(category);
+                      }
+                    });
+                    _open(category);
+                  },
+                ),
               ),
-            ),
-            child: MouseHoverBuilder(
-              builder: (context, isHovered) => Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      expanded: expanded,
-                      child: AFGhostIconTextButton.primary(
-                        key: ValueKey(
-                          'knowledge-base-category-${category.name}',
-                        ),
-                        text: category.label(context),
-                        showExpandArrow: true,
-                        isExpanded: expanded,
-                        mainAxisAlignment: MainAxisAlignment.start,
-                        padding: sidebarEntryPadding,
-                        textStyle: style,
-                        borderRadius: AppFlowyTheme.of(context).borderRadius.s,
-                        iconTextGap: sidebarEntryIconTextGap,
-                        iconBuilder: (_, __, ___) =>
-                            Icon(category.icon, size: 16, color: style.color),
-                        onTap: () {
-                          setState(() {
-                            _selectedCategory = category;
-                            if (expanded) {
-                              _expandedCategories.remove(category);
-                            } else {
-                              _expandedCategories.add(category);
-                            }
-                          });
-                          _open(category);
-                        },
-                      ),
-                    ),
+              if (isHovered && category != KnowledgeBaseCategory.favorites)
+                IconButton(
+                  key: ValueKey('knowledge-base-create-${category.name}'),
+                  tooltip: kbText(
+                    context,
+                    '创建${category.label(context)}',
+                    'Create ${category == KnowledgeBaseCategory.private ? 'private' : 'shared'} knowledge base',
                   ),
-                  if (isHovered && category != KnowledgeBaseCategory.favorites)
-                    IconButton(
-                      key: ValueKey('knowledge-base-create-${category.name}'),
-                      tooltip: kbText(
-                        context,
-                        '创建${category.label(context)}',
-                        'Create ${category == KnowledgeBaseCategory.private ? 'private' : 'shared'} knowledge base',
-                      ),
-                      constraints: const BoxConstraints.tightFor(
-                        width: 28,
-                        height: 28,
-                      ),
-                      style: IconButton.styleFrom(
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      padding: EdgeInsets.zero,
-                      icon: Icon(Icons.add, size: 16, color: style.color),
-                      onPressed: () => _create(category),
-                    ),
-                ],
-              ),
-            ),
+                  constraints: const BoxConstraints.tightFor(
+                    width: 28,
+                    height: 25,
+                  ),
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: Icon(Icons.add, size: 16, color: style.color),
+                  onPressed: () => _create(category),
+                )
+              else if (category != KnowledgeBaseCategory.favorites)
+                const SizedBox(width: 28),
+            ],
           ),
-          if (expanded)
-            Padding(
-              padding: const EdgeInsets.only(left: 16),
-              child: _bases(category, state),
-            ),
-        ],
-      ),
+        ),
+        if (expanded)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: _bases(category, state, activeBaseId),
+          ),
+      ],
     );
   }
 
   Widget _bases(
     KnowledgeBaseCategory category,
     AsyncSnapshot<List<KnowledgeBase>> state,
+    String? activeBaseId,
   ) {
     if (state.connectionState == ConnectionState.waiting) {
       return const Padding(
@@ -238,91 +268,108 @@ class _SidebarKnowledgeBaseButtonState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final base in bases)
-          MouseHoverBuilder(
-            builder: (context, isHovered) => Row(
-              children: [
-                Expanded(
+          _baseRow(category, base, selected: base.id == activeBaseId),
+      ],
+    );
+  }
+
+  Widget _baseRow(
+    KnowledgeBaseCategory category,
+    KnowledgeBase base, {
+    required bool selected,
+  }) {
+    final theme = AppFlowyTheme.of(context);
+    final sidebarStyle = sidebarViewItemStyle(context);
+    final actionColor = sidebarTextStyle(context).color!.withValues(alpha: 0.7);
+    final style = sidebarEntryTextStyle(context).copyWith(
+      fontSize: 13,
+      color: selected ? sidebarStyle.selectedTextColor : null,
+    );
+    final id = (category, base.id);
+    return MouseHoverBuilder(
+      builder: (context, isHovered) {
+        final showActions = selected || isHovered || _openMenu == id;
+        void menuChanged(bool open) =>
+            setState(() => _openMenu = open ? id : null);
+
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: selected
+                ? sidebarStyle.selectedBackgroundColor
+                : isHovered
+                    ? sidebarStyle.hoverColor
+                    : null,
+            borderRadius: BorderRadius.circular(theme.borderRadius.s),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  selected: selected,
                   child: Tooltip(
                     message: base.name,
-                    child: AFGhostIconTextButton.primary(
+                    child: AFGhostIconTextButton(
                       key: ValueKey(
                         'knowledge-base-${category.name}-${base.id}',
                       ),
                       text: base.name,
                       mainAxisAlignment: MainAxisAlignment.start,
-                      padding: sidebarEntryPadding,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 4,
+                      ),
                       textStyle: style,
-                      borderRadius: AppFlowyTheme.of(context).borderRadius.s,
-                      iconTextGap: sidebarEntryIconTextGap,
-                      iconBuilder: (_, __, ___) => Icon(
-                        Icons.menu_book_outlined,
-                        size: 16,
+                      borderRadius: theme.borderRadius.s,
+                      iconTextGap: 5,
+                      iconBuilder: (_, __, ___) => KnowledgeBaseIcon(
+                        base: base,
+                        fallback: Icons.auto_stories_outlined,
+                        size: 14,
                         color: style.color,
                       ),
                       onTap: () => _open(base),
                     ),
                   ),
                 ),
-                if (isHovered || _addingToBaseId == base.id)
-                  SizedBox.square(
-                    dimension: 28,
-                    child: PopupMenuButton<String>(
-                      key: ValueKey(
-                        'knowledge-base-add-${category.name}-${base.id}',
-                      ),
-                      tooltip: kbText(context, '添加资料', 'Add content'),
-                      padding: EdgeInsets.zero,
-                      position: PopupMenuPosition.under,
-                      icon: Icon(Icons.add, size: 16, color: style.color),
-                      onOpened: () => setState(() => _addingToBaseId = base.id),
-                      onCanceled: () => setState(() => _addingToBaseId = null),
-                      onSelected: (action) async {
-                        setState(() => _addingToBaseId = null);
-                        if (action == 'Link data source') {
-                          _open(base, dataSources: true);
-                          return;
-                        }
-                        if (action != 'Import web page') return;
-                        final cubit = _cubit;
-                        final imported = await showDialog<bool>(
-                          context: context,
-                          barrierDismissible: false,
-                          builder: (_) => KnowledgeBaseWebImportDialog(
-                            base: base,
-                            service: cubit.service,
-                          ),
-                        );
-                        if (imported != true || !mounted || cubit.isClosed) {
-                          return;
-                        }
-                        await cubit.load();
-                        if (mounted) _open(base);
-                      },
-                      itemBuilder: (context) => [
-                        for (final (zh, en) in const [
-                          ('选择笔记', 'Select notes'),
-                          ('上传文件', 'Upload files'),
-                          ('上传文件夹', 'Upload folder'),
-                          ('导入网页', 'Import web page'),
-                          ('在线编辑', 'Edit online'),
-                          ('链接数据源', 'Link data source'),
-                        ])
-                          PopupMenuItem(
-                            value: en,
-                            enabled: en != 'Link data source' || base.canManage,
-                            height: 32,
-                            child: Text(
-                              kbText(context, zh, en),
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ),
-                      ],
+              ),
+              if (showActions) ...[
+                SizedBox.square(
+                  dimension: 26,
+                  child: KnowledgeBaseActions(
+                    key: ValueKey(
+                      'knowledge-base-more-${category.name}-${base.id}',
                     ),
+                    base: base,
+                    iconColor: actionColor,
+                    onOpenChanged: menuChanged,
+                    onDuplicated: (copy) {
+                      if (!mounted) return;
+                      setState(() {
+                        _expandedCategories.add(KnowledgeBaseCategory.private);
+                      });
+                      _open(copy);
+                    },
                   ),
-              ],
-            ),
+                ),
+                SizedBox.square(
+                  dimension: 28,
+                  child: KnowledgeBaseAddMenu(
+                    key: ValueKey(
+                      'knowledge-base-add-${category.name}-${base.id}',
+                    ),
+                    canManage: base.canManage,
+                    iconColor: actionColor,
+                    onOpenChanged: menuChanged,
+                    onImportWebPage: () => _importWebPage(base),
+                    onLinkDataSource: () => _open(base, dataSources: true),
+                  ),
+                ),
+              ] else
+                const SizedBox(width: 54),
+            ],
           ),
-      ],
+        );
+      },
     );
   }
 }

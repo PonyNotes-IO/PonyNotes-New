@@ -38,6 +38,9 @@ class KnowledgeBase {
       : id = (json['id'] ?? json['workspace_id']) as String,
         workspaceId = json['workspace_id'] as String,
         name = json['name'] as String,
+        icon = (json['icon'] as Map<String, dynamic>?)?['name'] as String?,
+        iconColor =
+            (json['icon'] as Map<String, dynamic>?)?['color'] as String?,
         visibility = json['visibility'] as String,
         isFavorite = json['is_favorite'] == true,
         canManage = json['can_manage'] == true,
@@ -46,10 +49,14 @@ class KnowledgeBase {
   final String id;
   final String workspaceId;
   final String name;
+  final String? icon;
+  final String? iconColor;
   final String visibility;
   final bool isFavorite;
   final bool canManage;
   final bool ready;
+
+  bool get canDelete => canManage && id != workspaceId;
 
   Map<String, String> get target =>
       {'workspace_id': workspaceId, 'base_id': id};
@@ -132,10 +139,16 @@ String kbError(BuildContext context, Object? error) {
         '当前知识库服务尚不支持网页导入，请联系管理员更新。',
         'Importing web pages requires a server update. Contact your administrator.',
       ),
-    409 => kbText(
+    409 when error is KnowledgeBaseException && error.action == 'import_url' =>
+      kbText(
         context,
         '该网页已存在于知识库中。',
         'This web page already exists in the knowledge base.',
+      ),
+    409 => kbText(
+        context,
+        '操作冲突，请刷新后重试。',
+        'The knowledge base changed. Refresh and try again.',
       ),
     _ => kbText(
         context,
