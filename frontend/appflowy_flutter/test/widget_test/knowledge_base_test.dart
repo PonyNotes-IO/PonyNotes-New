@@ -70,6 +70,11 @@ void main() {
   }
 
   Future<void> selectLibraryAction(WidgetTester tester, String label) async {
+    if (['文档', 'Wiki', '图谱', '画廊'].contains(label)) {
+      await tester.tap(find.byTooltip(label));
+      await tester.pumpAndSettle();
+      return;
+    }
     await tester.tap(find.byTooltip('知识库操作'));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -280,7 +285,7 @@ void main() {
     expect(inMiddlePane('我的研究'), findsNothing);
     expect(find.byTooltip('知识库权限'), findsOneWidget); // owner only
     expect(find.byType(ChoiceChip), findsNothing);
-    for (final label in ['文件', 'Wiki', '图谱']) {
+    for (final label in ['文档', 'Wiki', '图谱', '画廊']) {
       expect(find.text(label), findsOneWidget);
     }
 
@@ -798,7 +803,7 @@ void main() {
     await tester.tap(find.byTooltip('关闭数据源设置'));
     await tester.pumpAndSettle();
     expect(previousContent, findsOneWidget);
-    await selectLibraryAction(tester, '文件');
+    await selectLibraryAction(tester, '文档');
     await mouse.moveTo(const Offset(1100, 700));
     await tester.pumpAndSettle();
     await tester.tap(entry('私有知识库'));
@@ -1026,7 +1031,7 @@ void main() {
   });
 
   testWidgets(
-      'current library keeps files, sources, Wiki and graph in a middle pane',
+      'current library switches documents, Wiki, graph and gallery from its toolbar',
       (tester) async {
     tester.view.physicalSize = const Size(1180, 740);
     tester.view.devicePixelRatio = 1;
@@ -1035,6 +1040,7 @@ void main() {
     var sourceFails = true;
     var denied = false;
     var wikiEnabled = false;
+    var boundWikiModel = false;
     final calls = <(String, String?)>[];
     final service = KnowledgeBaseService(
       () async => ('https://notes.example', 'token'),
@@ -1162,7 +1168,11 @@ void main() {
           case 'wiki':
             expectSync(wid, 'current');
             data = {
-              'status': wikiEnabled ? 'ready' : 'wiki_setup',
+              'status': wikiEnabled
+                  ? 'ready'
+                  : boundWikiModel
+                      ? 'wiki_setup'
+                      : 'wiki_model_required',
               'pages': [
                 if (wikiEnabled) ...[
                   {
@@ -1179,6 +1189,51 @@ void main() {
             expectSync(payload['base_id'], 'current');
             wikiEnabled = true;
             data = {'updated': true};
+          case 'models':
+            data = {
+              'models': [
+                {'id': 'chat', 'name': 'Wiki 对话模型', 'type': 'KnowledgeQA'},
+              ],
+            };
+          case 'model_settings':
+            expectSync(payload['base_id'], 'current');
+            data = {
+              'settings': {'rerank_top_k': 10},
+              'embedding_locked': true,
+            };
+          case 'model_bind':
+            expectSync(payload['base_id'], 'current');
+            expectSync(payload['settings']['summary_model_id'], 'chat');
+            boundWikiModel = true;
+            data = {'updated': true};
+          case 'gallery':
+            expectSync(wid, 'current');
+            expectSync(payload['base_id'], 'current');
+            data = payload['page'] == 2
+                ? {'images': [], 'next': null, 'status': 'ready'}
+                : {
+                    'images': [
+                      {
+                        'id': 'chunk#0',
+                        'document_id': 'roadmap',
+                        'title': '路线图插图',
+                        'caption': '研发流程图',
+                      },
+                    ],
+                    'next': {'batch': 0, 'page': 2},
+                    'status': 'ready',
+                  };
+          case 'gallery_image':
+            expectSync(payload['document_id'], 'roadmap');
+            expectSync(payload['image_id'], 'chunk#0');
+            expectSync(request.headers['Authorization'], 'Bearer token');
+            return http.Response.bytes(
+              base64Decode(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4HWoDAAOrAX10h8h4AAAAAElFTkSuQmCC',
+              ),
+              200,
+              headers: {'content-type': 'image/png'},
+            );
           case 'wiki_page':
             expectSync(wid, 'current');
             expectSync(payload['slug'], 'concept/product');
@@ -1262,6 +1317,9 @@ void main() {
 
     expect(find.text('产品知识库'), findsOneWidget);
     expect(find.byType(TabBar), findsNothing);
+    for (final label in ['文档', 'Wiki', '图谱', '画廊', '知识库设置']) {
+      expect(find.byTooltip(label), findsOneWidget);
+    }
     expect(find.byType(TextField), findsNothing);
     expect(find.text('产品路线图'), findsOneWidget);
     for (final label in ['文件名', '笔记', '文件夹', '网页', '数据源']) {
@@ -1381,6 +1439,17 @@ void main() {
 
     await selectLibraryAction(tester, 'Wiki');
     expect(find.text('暂无 Wiki 页面'), findsOneWidget);
+    await tester.tap(find.text('模型绑定'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('binding-summary_model_id')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wiki 对话模型').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存使用设置'));
+    await tester.pumpAndSettle();
+    expect(boundWikiModel, isTrue);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('开启自动 Wiki'));
     await tester.pumpAndSettle();
     expect(find.text('Wiki'), findsOneWidget);
@@ -1401,7 +1470,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('产品概览的 Wiki 正文。'), findsOneWidget);
     expect(calls.where((call) => call.$1 == 'wiki_enable'), hasLength(1));
-    expect(calls.where((call) => call.$1 == 'wiki'), hasLength(2));
+    expect(calls.where((call) => call.$1 == 'wiki'), hasLength(3));
+
+    await selectLibraryAction(tester, '画廊');
+    expect(find.text('路线图插图'), findsOneWidget);
+    expect(find.text('图片无法预览'), findsNothing);
+    expect(calls.where((call) => call.$1 == 'gallery_image'), hasLength(1));
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    expect(find.text('本页暂无可预览的图片'), findsOneWidget);
+    await tester.tap(find.byTooltip('上一页'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) => widget is Image && widget.semanticLabel == '研发流程图',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('查看来源文档'), findsOneWidget);
+    await tester.tap(find.text('查看来源文档'));
+    await tester.pumpAndSettle();
+    expect(find.text('基本信息'), findsOneWidget);
+    await tester.tap(find.byTooltip('知识库设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('可见性'), findsOneWidget);
+    expect(find.text('模型绑定'), findsOneWidget);
+    expect(find.text('数据源管理'), findsOneWidget);
+    await tester.tap(find.text('可见性'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
 
     await selectLibraryAction(tester, '返回知识库列表');
     await tester.tap(find.text('另一知识库'));
@@ -1417,7 +1515,7 @@ void main() {
     expect(find.text('另一库的文件'), findsNothing);
     expect(find.text('知识库暂时无法连接，请稍后重试。'), findsOneWidget);
     expect(find.byType(ChoiceChip), findsNothing);
-    for (final label in ['文件', 'Wiki', '图谱']) {
+    for (final label in ['文档', 'Wiki', '图谱', '画廊']) {
       expect(find.text(label), findsOneWidget);
     }
     await tester.tap(find.text('Wiki'));
@@ -1433,13 +1531,13 @@ void main() {
     final fileRequests = calls.where((call) => call.$1 == 'documents').length;
     await tester.tap(find.text('产品知识库'));
     await tester.pumpAndSettle();
-    expect(find.text('Wiki'), findsOneWidget);
+    expect(find.byTooltip('Wiki'), findsOneWidget);
     expect(find.text('产品概览'), findsOneWidget);
     expect(
       calls.where((call) => call.$1 == 'documents'),
       hasLength(fileRequests),
     );
-    await selectLibraryAction(tester, '文件');
+    await selectLibraryAction(tester, '文档');
     expect(find.text('产品路线图'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
