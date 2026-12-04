@@ -314,12 +314,14 @@ class KnowledgeBaseService {
   Future<Uint8List> galleryImage(
     KnowledgeBase base,
     String documentId,
-    String imageId,
-  ) async {
+    String imageId, {
+    String? reference,
+  }) async {
     final response = await _post('gallery_image', {
       ...base.target,
       'document_id': documentId,
       'image_id': imageId,
+      if (reference != null) 'reference': reference,
     });
     if (response.headers['content-type']?.startsWith('image/') != true) {
       throw const KnowledgeBaseException(415, action: 'gallery_image');

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
@@ -17,6 +18,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     required this.onBack,
     required this.onRefresh,
     required this.loadChunks,
+    required this.loadImage,
     this.onEdit,
   });
 
@@ -27,6 +29,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
   final VoidCallback onRefresh;
   final VoidCallback? onEdit;
   final Future<Map<String, dynamic>> Function(int page) loadChunks;
+  final Future<Uint8List> Function(String chunkId, String reference) loadImage;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -264,7 +267,11 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                   ),
           ),
         ),
-      _DocumentContent(data: data, loadChunks: loadChunks),
+      _DocumentContent(
+        data: data,
+        loadChunks: loadChunks,
+        loadImage: loadImage,
+      ),
     ];
   }
 
@@ -284,10 +291,15 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
 }
 
 class _DocumentContent extends StatefulWidget {
-  const _DocumentContent({required this.data, required this.loadChunks});
+  const _DocumentContent({
+    required this.data,
+    required this.loadChunks,
+    required this.loadImage,
+  });
 
   final Map<String, dynamic> data;
   final Future<Map<String, dynamic>> Function(int page) loadChunks;
+  final Future<Uint8List> Function(String chunkId, String reference) loadImage;
 
   @override
   State<_DocumentContent> createState() => _DocumentContentState();
@@ -462,7 +474,7 @@ class _DocumentContentState extends State<_DocumentContent> {
                       ),
                       const SizedBox(height: 8),
                     ],
-                    _markdown(context, chunk['content'] as String),
+                    _chunkMarkdown(context, chunk),
                   ],
                 ),
               ),
@@ -475,7 +487,7 @@ class _DocumentContentState extends State<_DocumentContent> {
               children: [
                 for (final (i, chunk) in chunks.indexed) ...[
                   if (i != 0) const SizedBox(height: 12),
-                  _markdown(context, chunk['content'] as String),
+                  _chunkMarkdown(context, chunk),
                 ],
               ],
             ),
@@ -501,6 +513,74 @@ class _DocumentContentState extends State<_DocumentContent> {
       ],
     );
   }
+
+  Widget _chunkMarkdown(BuildContext context, Map chunk) {
+    final id = _text(chunk['id']);
+    return _markdown(
+      context,
+      chunk['content'] as String,
+      imageBuilder: id == null
+          ? null
+          : (url, attributes) {
+              final label = attributes['alt'] ?? '';
+              if (!const {
+                'resource',
+                'storage',
+                'local',
+                'minio',
+                'cos',
+                'tos',
+                's3',
+                'oss',
+                'ks3',
+                'obs',
+              }.contains(Uri.tryParse(url)?.scheme)) {
+                return Text(label);
+              }
+              return _DocumentImage(
+                key: ValueKey((id, url)),
+                label: label,
+                load: () => widget.loadImage(id, url),
+              );
+            },
+    );
+  }
+}
+
+class _DocumentImage extends StatefulWidget {
+  const _DocumentImage({
+    required super.key,
+    required this.label,
+    required this.load,
+  });
+
+  final String label;
+  final Future<Uint8List> Function() load;
+
+  @override
+  State<_DocumentImage> createState() => _DocumentImageState();
+}
+
+class _DocumentImageState extends State<_DocumentImage> {
+  late final _image = widget.load();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List>(
+        future: _image,
+        builder: (context, snapshot) {
+          final fallback = Text(widget.label);
+          final bytes = snapshot.data;
+          return bytes == null
+              ? fallback
+              : Image.memory(
+                  bytes,
+                  fit: BoxFit.contain,
+                  cacheWidth: 1440,
+                  semanticLabel: widget.label,
+                  errorBuilder: (_, __, ___) => fallback,
+                );
+        },
+      );
 }
 
 String? _text(Object? value) =>
@@ -672,7 +752,11 @@ Widget _message(BuildContext context, String text, {VoidCallback? retry}) {
         );
 }
 
-Widget _markdown(BuildContext context, String text) {
+Widget _markdown(
+  BuildContext context,
+  String text, {
+  ImgBuilder? imageBuilder,
+}) {
   final theme = AppFlowyTheme.of(context);
   final style = KnowledgeBaseStyle.of(context);
   return MarkdownBlock(
@@ -685,7 +769,10 @@ Widget _markdown(BuildContext context, String text) {
         PConfig(
           textStyle: style.body.copyWith(height: 28 / 16),
         ),
-        ImgConfig(builder: (_, attributes) => Text(attributes['alt'] ?? '')),
+        ImgConfig(
+          builder:
+              imageBuilder ?? (_, attributes) => Text(attributes['alt'] ?? ''),
+        ),
         LinkConfig(
           style: TextStyle(color: theme.textColorScheme.action),
           onTap: (value) async {

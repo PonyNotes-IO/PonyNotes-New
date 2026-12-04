@@ -1156,6 +1156,12 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             _loadDocuments();
           }),
           loadChunks: (page) => _document(id, page: page),
+          loadImage: (chunkId, reference) => _service.galleryImage(
+            widget.base,
+            id,
+            chunkId,
+            reference: reference,
+          ),
         ),
       KnowledgeBaseTab.gallery => KnowledgeBaseGallery(
           key: ValueKey(id),

@@ -186,6 +186,23 @@ void main() {
           };
           final action = request.url.pathSegments.last;
           final payload = jsonDecode(request.body) as Map<String, dynamic>;
+          if (action == 'gallery_image') {
+            expect(payload['workspace_id'], 'team');
+            expect(payload['document_id'], 'license');
+            expect(payload['image_id'], 'license-chunk');
+            expect(request.headers['Authorization'], 'Bearer token');
+            if (payload['reference'] == 'resource://missing') {
+              return http.Response('', 404);
+            }
+            expect(payload['reference'], 'resource://license-page');
+            return http.Response.bytes(
+              base64Decode(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4HWoDAAOrAX10h8h4AAAAAElFTkSuQmCC',
+              ),
+              200,
+              headers: {'content-type': 'image/png'},
+            );
+          }
           final ids = payload['document_ids'];
           if (action == 'documents') {
             documentRequests.add(ids);
@@ -207,7 +224,13 @@ void main() {
             'sources' => {'sources': []},
             'document' when payload['chunks_page'] == 1 => {
                 'chunks': [
-                  {'index': 0, 'content': 'Parsed license content.'},
+                  {
+                    'id': 'license-chunk',
+                    'index': 0,
+                    'content': 'Parsed license content.\n\n'
+                        '![License_page_1.jpg](resource://license-page)\n\n'
+                        '![Unavailable image](resource://missing)',
+                  },
                 ],
                 'total': 1,
               },
@@ -272,6 +295,33 @@ void main() {
       find.text('Parsed license content.', findRichText: true),
       findsOneWidget,
     );
+    final pageImage = find.byWidgetPredicate(
+      (widget) =>
+          widget is Image && widget.semanticLabel == 'License_page_1.jpg',
+    );
+    expect(pageImage, findsOneWidget);
+    await tester.runAsync(
+      () => precacheImage(
+        tester.widget<Image>(pageImage).image,
+        tester.element(pageImage),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<RawImage>(
+            find.descendant(of: pageImage, matching: find.byType(RawImage)),
+          )
+          .image,
+      isNotNull,
+    );
+    expect(find.text('License_page_1.jpg'), findsNothing);
+    expect(find.text('Unavailable image'), findsOneWidget);
+    await tester.ensureVisible(find.text('View chunks'));
+    await tester.tap(find.text('View chunks'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chunk 1'), findsOneWidget);
+    expect(pageImage, findsOneWidget);
 
     await tester.pump(const Duration(seconds: 3));
     expect(documentRequests, [
