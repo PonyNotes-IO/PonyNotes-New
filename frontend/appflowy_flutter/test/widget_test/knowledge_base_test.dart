@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_source_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_sources.dart';
@@ -158,6 +159,117 @@ void main() {
     },
     variant: brightness,
   );
+
+  testWidgets('finished parsing refreshes the list and selected document',
+      (tester) async {
+    var status = 'processing';
+    final documentRequests = <Object?>[];
+    final cubit = KnowledgeBaseCubit(
+      KnowledgeBaseService(
+        () async => ('https://notes.example', 'token'),
+        client: MockClient((request) async {
+          final entry = {
+            'id': 'license',
+            'title': 'License.pdf',
+            'type': 'file',
+            'status': status,
+          };
+          final action = request.url.pathSegments.last;
+          final payload = jsonDecode(request.body) as Map<String, dynamic>;
+          final ids = payload['document_ids'];
+          if (action == 'documents') {
+            documentRequests.add(ids);
+            if (documentRequests.length == 2) return http.Response('{}', 503);
+          }
+          final data = switch (action) {
+            'documents' => {
+                'documents': [
+                  if (ids == null)
+                    {
+                      'id': 'ready',
+                      'title': 'Guide.pdf',
+                      'type': 'file',
+                      'status': 'completed',
+                    },
+                  entry,
+                ],
+              },
+            'sources' => {'sources': []},
+            'document' when payload['chunks_page'] == 1 => {
+                'chunks': [
+                  {'index': 0, 'content': 'Parsed license content.'},
+                ],
+                'total': 1,
+              },
+            'document' => {
+                ...entry,
+                'has_chunks': status == 'completed',
+              },
+            _ => throw StateError(action),
+          };
+          return http.Response(
+            jsonEncode({'success': true, 'data': data}),
+            200,
+          );
+        }),
+      ),
+    );
+    addTearDown(cubit.close);
+    await tester.pumpWidget(
+      BlocProvider.value(
+        value: cubit,
+        child: AppFlowyTheme(
+          data: AppFlowyDefaultTheme().light(),
+          child: MaterialApp(
+            home: KnowledgeBaseContents(
+              base: KnowledgeBase.fromJson({
+                'workspace_id': 'team',
+                'name': 'Team library',
+                'visibility': 'shared',
+                'ready': true,
+              }),
+              onBack: () {},
+              onRefreshBases: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('License.pdf'));
+    await tester.pumpAndSettle();
+    expect(find.text('Processing'), findsOneWidget);
+    expect(find.text('Parsing'), findsOneWidget);
+
+    status = 'completed';
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Parsing'), findsOneWidget);
+    expect(find.text('Guide.pdf'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Processing'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'License.pdf'),
+        matching: find.text('PDF'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Parsed'), findsOneWidget);
+    expect(find.text('Guide.pdf'), findsOneWidget);
+    expect(
+      find.text('Parsed license content.', findRichText: true),
+      findsOneWidget,
+    );
+
+    await tester.pump(const Duration(seconds: 3));
+    expect(documentRequests, [
+      null,
+      ['license'],
+      ['license'],
+    ]);
+  });
 
   testWidgets(
       'whole knowledge bases support categories, favorites, access and preview',

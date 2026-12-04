@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:appflowy/features/ai_internal/application/knowledge_model_service.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_bindings.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
@@ -14,6 +16,8 @@ import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_ca
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -156,6 +160,7 @@ class KnowledgeBaseContents extends StatefulWidget {
 
 class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   Future<Map<String, dynamic>>? _files;
+  Timer? _documentsPoll;
   Future<Map<String, dynamic>>? _sources;
   Future<Map<String, dynamic>>? _wiki;
   Future<Map<String, dynamic>>? _preview;
@@ -192,6 +197,101 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   @override
+  void dispose() {
+    _documentsPoll?.cancel();
+    super.dispose();
+  }
+
+  void _loadDocuments() {
+    _documentsPoll?.cancel();
+    final request = _files = _request('documents');
+    request.then((data) {
+      if (!mounted || request != _files) return;
+      _documentsUpdated(
+        (data['documents'] as List? ?? const []).cast<Map<String, dynamic>>(),
+      );
+    }).ignore(); // The list's FutureBuilder displays request errors.
+  }
+
+  void _documentsUpdated(List<Map<String, dynamic>> entries) {
+    final id = _documentId;
+    if (id != null) {
+      final entry = entries.firstWhereOrNull((entry) => entry['id'] == id);
+      if (entry == null) {
+        setState(_clearSelection);
+      } else if (!mapEquals(entry, _selected)) {
+        final statusChanged = entry['status'] != _selected?['status'];
+        setState(() {
+          _selected = entry;
+          if (statusChanged && _preview != null) {
+            _preview = _document(id)..ignore();
+          }
+        });
+      }
+    }
+    final pending = {
+      for (final entry in entries)
+        if (const {'pending', 'queued', 'processing', 'finalizing'}
+            .contains(entry['status']))
+          entry['id'] as String,
+    };
+    if (pending.isEmpty) return;
+    _documentsPoll = Timer(
+      const Duration(seconds: 3),
+      () => _pollDocuments(entries, pending),
+    );
+  }
+
+  Future<void> _pollDocuments(
+    List<Map<String, dynamic>> entries,
+    Set<String> pending,
+  ) async {
+    final current = _files;
+    final updates = <String, Map<String, dynamic>>{};
+    try {
+      for (final ids in pending.slices(100)) {
+        final data = await _service.post('documents', {
+          ...widget.base.target,
+          'document_ids': ids,
+        });
+        if (!mounted || current != _files) return;
+        if (data['status'] == 'awaiting_sync') {
+          setState(_load);
+          return;
+        }
+        for (final entry
+            in (data['documents'] as List).cast<Map<String, dynamic>>()) {
+          final id = entry['id'] as String;
+          if (ids.contains(id)) updates[id] = entry;
+        }
+      }
+    } catch (error) {
+      if (!mounted || current != _files) return;
+      if (error is KnowledgeBaseException &&
+          const {401, 403, 404}.contains(error.status)) {
+        setState(_load);
+      } else {
+        _documentsUpdated(entries);
+      }
+      return;
+    }
+    final merged = <Map<String, dynamic>>[
+      for (final entry in entries)
+        if (!pending.contains(entry['id']) ||
+            mapEquals(entry, updates[entry['id']]))
+          entry
+        else if (updates[entry['id']] case final updated?)
+          updated,
+    ];
+    if (!listEquals(entries, merged)) {
+      setState(() {
+        _files = SynchronousFuture({'documents': merged});
+      });
+    }
+    _documentsUpdated(merged);
+  }
+
+  @override
   void didUpdateWidget(covariant KnowledgeBaseContents oldWidget) {
     super.didUpdateWidget(oldWidget);
     final changedBase = oldWidget.base.id != widget.base.id ||
@@ -208,7 +308,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   void _load() {
-    _files = _request('documents');
+    _loadDocuments();
     _sources = _request('sources');
     _clearSelection();
   }
@@ -234,7 +334,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     );
     if (imported == true && mounted) {
       setState(() {
-        _files = _request('documents');
+        _loadDocuments();
       });
     }
   }
@@ -303,7 +403,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       setState(() {
         _wiki = null;
         _loadFileView();
-        _files = _request('documents');
+        _loadDocuments();
       });
     } catch (error) {
       if (!mounted) return;
@@ -721,7 +821,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                                 service: _service,
                                 onChanged: () => setState(() {
                                   _sources = _request('sources');
-                                  _files = _request('documents');
+                                  _loadDocuments();
                                 }),
                                 onClose: () => _dataSourceBaseId.value = null,
                               )
@@ -755,9 +855,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                 entries: documents[_Section.files] ?? [],
                 snapshot: snapshot,
                 empty: kbText(context, '暂无可访问的文件', 'No accessible files'),
-                retry: () => setState(() {
-                  _files = _request('documents');
-                }),
+                retry: () => setState(_loadDocuments),
               ),
               for (final section in [
                 _Section.notes,
@@ -887,6 +985,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           kbText(context, '已完成', 'Ready'),
         'pending' || 'queued' => kbText(context, '等待中', 'Pending'),
         'processing' ||
+        'finalizing' ||
         'running' ||
         'syncing' =>
           kbText(context, '处理中', 'Processing'),
@@ -1000,6 +1099,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           onBack: _closeDetail,
           onRefresh: () => setState(() {
             _preview = _document(id);
+            _loadDocuments();
           }),
           loadChunks: (page) => _document(id, page: page),
         ),
