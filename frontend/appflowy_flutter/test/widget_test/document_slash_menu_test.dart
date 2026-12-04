@@ -36,6 +36,14 @@ void main() {
     expect(find.text('Basic Blocks'), findsOneWidget);
     expect(find.text('Media Blocks'), findsOneWidget);
 
+    final title = tester.widget<RichText>(
+      find.descendant(
+        of: find.text('Basic Blocks'),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(title.text.style?.decoration, TextDecoration.none);
+
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
     expect(

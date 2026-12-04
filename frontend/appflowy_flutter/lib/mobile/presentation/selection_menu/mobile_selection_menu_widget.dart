@@ -316,6 +316,7 @@ class _MobileSelectionMenuWidgetState extends State<MobileSelectionMenuWidget> {
                       child: Text(
                         groupTitle,
                         style: TextStyle(
+                          decoration: TextDecoration.none,
                           fontSize: 11,
                           color: widget
                               .selectionMenuStyle.selectionMenuItemTextColor
