@@ -4,6 +4,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -102,14 +103,14 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
                 onRefreshBases: () => _cubit.load(),
               )
             : Material(
-                color: KnowledgeBaseStyle.of(context).surface,
+                color: homeContentBackgroundColor(context),
                 child: Row(
                   children: [
                     SizedBox(
                       key: const ValueKey('knowledge-base-middle-pane'),
                       width: knowledgeBaseMiddlePaneWidth,
                       child: Material(
-                        color: KnowledgeBaseStyle.of(context).surface,
+                        color: homeContentBackgroundColor(context),
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
                           child: Column(

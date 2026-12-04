@@ -11,6 +11,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
 import 'package:appflowy/plugins/knowledge_graph/application/knowledge_graph_data.dart';
 import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_canvas.dart';
+import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
@@ -657,7 +658,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
 
   @override
   Widget build(BuildContext context) => Material(
-        color: KnowledgeBaseStyle.of(context).surface,
+        color: homeContentBackgroundColor(context),
         child: LayoutBuilder(
           builder: (context, constraints) => Row(
             children: [
@@ -667,7 +668,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                     ? constraints.maxWidth * 0.41
                     : knowledgeBaseMiddlePaneWidth,
                 child: Material(
-                  color: KnowledgeBaseStyle.of(context).surface,
+                  color: homeContentBackgroundColor(context),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

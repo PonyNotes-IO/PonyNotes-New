@@ -110,9 +110,7 @@ class _SidebarKnowledgeBaseButtonState
           label: kbText(context, '知识库', 'Knowledge bases'),
           expanded: expanded,
           style: appearance.label.copyWith(
-            color: appearance.isDark
-                ? appearance.sectionText
-                : const Color(0xFF888888),
+            color: sidebarTextStyle(context).color,
           ),
           onTap: () {
             setState(() => _expanded = !expanded);

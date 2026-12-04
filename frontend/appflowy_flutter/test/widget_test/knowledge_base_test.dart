@@ -94,6 +94,71 @@ void main() {
   });
   tearDownAll(() => getIt.unregister<PluginSandbox>());
 
+  final brightness = ValueVariant<Brightness>(Brightness.values.toSet());
+  testWidgets(
+    'knowledge base panes match the workspace page background',
+    (tester) async {
+      final isDark = brightness.currentValue == Brightness.dark;
+      final expected = isDark ? const Color(0xFF191919) : Colors.white;
+      final theme = AppFlowyDefaultTheme();
+      final cubit = KnowledgeBaseCubit(
+        KnowledgeBaseService(
+          () async => ('https://notes.example/', 'session-token'),
+          client: MockClient((request) async {
+            final data = switch (request.url.pathSegments.last) {
+              'bases' => {
+                  'bases': [
+                    {
+                      'workspace_id': 'team',
+                      'name': 'Team library',
+                      'visibility': 'shared',
+                      'ready': true,
+                    },
+                  ],
+                },
+              'documents' => {'documents': [], 'status': 'ready'},
+              'sources' => {'sources': [], 'status': 'ready'},
+              final action => throw StateError(action),
+            };
+            return http.Response(
+              jsonEncode({'success': true, 'data': data}),
+              200,
+            );
+          }),
+        ),
+      );
+      addTearDown(cubit.close);
+      await tester.pumpWidget(
+        BlocProvider.value(
+          value: cubit,
+          child: AppFlowyTheme(
+            data: isDark ? theme.dark() : theme.light(),
+            child: MaterialApp(
+              theme: ThemeData(brightness: brightness.currentValue),
+              home: const KnowledgeBaseView(
+                category: KnowledgeBaseCategory.shared,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      void expectPaneBackground(String text) {
+        final pane = tester.element(find.text(text));
+        expect(pane.findAncestorWidgetOfExactType<Material>()?.color, expected);
+      }
+
+      expectPaneBackground('Knowledge bases');
+      expectPaneBackground('Select a knowledge base to browse its files.');
+      await tester.tap(find.text('Team library'));
+      await tester.pumpAndSettle();
+      expectPaneBackground('No accessible files');
+      expectPaneBackground('Select an item to view its content.');
+    },
+    variant: brightness,
+  );
+
   testWidgets(
       'whole knowledge bases support categories, favorites, access and preview',
       (tester) async {
