@@ -44,7 +44,7 @@ void main() {
   for (final brightness in Brightness.values) {
     testWidgets('$brightness displays real progress and the result',
         (tester) async {
-      final job = Completer<int>();
+      final job = Completer<ObsidianImportSummary>();
       late ValueChanged<ObsidianImportProgress> report;
       final picker = await _openVault(
         tester,
@@ -61,39 +61,60 @@ void main() {
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.text('0%'), findsOneWidget);
       report(
-        (importedNotes: 0, totalNotes: 2, lastNote: null),
+        (processedNotes: 0, totalNotes: 2, lastNote: null),
       );
       await tester.pump();
       expect(find.text('0%'), findsOneWidget);
       report(
-        (importedNotes: 1, totalNotes: 2, lastNote: 'Plan.md'),
+        (processedNotes: 1, totalNotes: 2, lastNote: 'Plan.md'),
       );
       await tester.pumpAndSettle();
       expect(find.text('50%'), findsOneWidget);
       expect(
-        find.text('Imported 1/2 notes. Last imported: Plan.md'),
+        find.text('Processed 1/2 notes. Last imported: Plan.md'),
         findsOneWidget,
       );
       expect(find.text('Done'), findsNothing);
       expect(find.textContaining('private/'), findsNothing);
-      job.complete(2);
+      job.complete((imported: 2, skipped: 1, failed: 0, error: null));
       await tester.pumpAndSettle();
-      expect(find.text('100%'), findsOneWidget);
+      expect(find.bySemanticsLabel('Obsidian import progress'), findsNothing);
       expect(
-        find.text('Imported 2 notes into External Import → My vault.'),
+        find.textContaining('Location: External Import → My vault'),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('Imported: 2'), findsOneWidget);
+      expect(find.bySemanticsLabel('Skipped (duplicate): 1'), findsOneWidget);
+      expect(find.bySemanticsLabel('Failed: 0'), findsOneWidget);
+      expect(find.bySemanticsLabel('Attached files: 0'), findsOneWidget);
+      expect(
+        find.textContaining('Attachments were not copied.'),
         findsOneWidget,
       );
       await tester.tap(find.text('Import more'));
       await tester.pumpAndSettle();
       expect(find.text('Choose a vault folder'), findsOneWidget);
-      expect(find.text('100%'), findsNothing);
+      expect(find.bySemanticsLabel('Imported: 2'), findsNothing);
     });
   }
 
+  testWidgets('only duplicates shows no new notes', (tester) async {
+    final picker = await _openVault(
+      tester,
+      runImport: (_, __) async =>
+          (imported: 0, skipped: 5, failed: 0, error: null),
+    );
+    picker.result.complete('My vault');
+    await tester.pumpAndSettle();
+    expect(find.text('No new notes'), findsOneWidget);
+    expect(find.bySemanticsLabel('Skipped (duplicate): 5'), findsOneWidget);
+    expect(find.bySemanticsLabel('Obsidian import progress'), findsNothing);
+  });
+
   testWidgets('job completes after the progress window is closed',
       (tester) async {
-    final job = Completer<int>();
-    final results = <int?>[];
+    final job = Completer<ObsidianImportSummary>();
+    final results = <ObsidianImportSummary?>[];
     final picker = await _openVault(
       tester,
       runImport: (_, __) => job.future,
@@ -103,28 +124,31 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Close window'));
     job.complete(
-      2,
+      (imported: 2, skipped: 1, failed: 0, error: null),
     ); // Even if it completes while the route is still animating out.
     await tester.pumpAndSettle();
     expect(find.byType(ObsidianImportDialog), findsNothing);
-    expect(results, [2]);
+    expect(results.single?.imported, 2);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
       'interrupted import displays the error and can choose another vault',
       (tester) async {
-    final job = Completer<int>();
+    final job = Completer<ObsidianImportSummary>();
     final picker = await _openVault(
       tester,
       runImport: (_, __) => job.future,
     );
     picker.result.complete('My vault');
     await tester.pump();
-    job.completeError(StateError('Disk full'));
+    job.complete((imported: 2, skipped: 1, failed: 3, error: 'Disk full'));
     await tester.pumpAndSettle();
     expect(find.text('Import interrupted'), findsOneWidget);
     expect(find.textContaining('Disk full'), findsOneWidget);
+    expect(find.bySemanticsLabel('Imported: 2'), findsOneWidget);
+    expect(find.bySemanticsLabel('Skipped (duplicate): 1'), findsOneWidget);
+    expect(find.bySemanticsLabel('Failed: 3'), findsOneWidget);
     expect(find.text('100%'), findsNothing);
     await tester.tap(find.text('Choose another folder'));
     await tester.pumpAndSettle();
@@ -136,8 +160,11 @@ void main() {
 Future<_FolderPicker> _openVault(
   WidgetTester tester, {
   Brightness brightness = Brightness.dark,
-  Future<int> Function(String, ValueChanged<ObsidianImportProgress>)? runImport,
-  ValueChanged<int?>? onBackgroundResult,
+  Future<ObsidianImportSummary> Function(
+    String,
+    ValueChanged<ObsidianImportProgress>,
+  )? runImport,
+  ValueChanged<ObsidianImportSummary?>? onBackgroundResult,
 }) async {
   final picker = _FolderPicker();
   getIt.pushNewScope();
@@ -149,7 +176,7 @@ Future<_FolderPicker> _openVault(
       home: Scaffold(
         body: Builder(
           builder: (context) => TextButton(
-            onPressed: () => showDialog<int>(
+            onPressed: () => showDialog<void>(
               context: context,
               barrierDismissible: false,
               builder: (_) => runImport == null

@@ -572,16 +572,18 @@ class _ImportPageScreenState extends State<ImportPageScreen> {
 
   Future<void> _handleObsidianImport() async {
     final chinese = Localizations.localeOf(context).languageCode == 'zh';
-    await showDialog<int>(
+    await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => ObsidianImportDialog(
-        onBackgroundResult: (count) {
+        onBackgroundResult: (summary) {
+          final interrupted = summary == null || summary.error != null;
+          final count = summary?.imported ?? 0;
           showToastNotification(
-            type: count == null
+            type: interrupted
                 ? ToastificationType.error
                 : ToastificationType.success,
-            message: count == null
+            message: interrupted
                 ? chinese
                     ? 'Obsidian 导入中断。可在「外部导入」查看已写入的内容。'
                     : 'Obsidian import interrupted. Check External Import for any saved notes.'

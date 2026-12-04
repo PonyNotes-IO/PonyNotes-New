@@ -18,9 +18,11 @@ class ObsidianImportDialog extends StatefulWidget {
     super.key,
   });
 
-  final Future<int> Function(String path, ValueChanged<ObsidianImportProgress>)
-      runImport;
-  final ValueChanged<int?>? onBackgroundResult;
+  final Future<ObsidianImportSummary> Function(
+    String path,
+    ValueChanged<ObsidianImportProgress>,
+  ) runImport;
+  final ValueChanged<ObsidianImportSummary?>? onBackgroundResult;
 
   @override
   State<ObsidianImportDialog> createState() => _ObsidianImportDialogState();
@@ -31,10 +33,10 @@ class _ObsidianImportDialogState extends State<ObsidianImportDialog> {
   bool _background = false;
   String? _path;
   String? _error;
-  int? _count;
+  ObsidianImportSummary? _summary;
   ObsidianImportProgress? _progress;
 
-  bool get _running => _path != null && _count == null && _error == null;
+  bool get _running => _path != null && _summary == null && _error == null;
 
   Future<void> _import() async {
     setState(() {
@@ -53,22 +55,22 @@ class _ObsidianImportDialogState extends State<ObsidianImportDialog> {
 
     setState(() => _path = path);
     final onBackgroundResult = widget.onBackgroundResult;
-    int? count;
+    ObsidianImportSummary? summary;
     String? error;
     try {
-      count = await widget.runImport(path, (progress) {
+      summary = await widget.runImport(path, (progress) {
         if (mounted && !_background) setState(() => _progress = progress);
       });
     } catch (failure) {
       error = failure.toString();
     }
     if (!mounted || _background) {
-      onBackgroundResult?.call(count);
+      onBackgroundResult?.call(summary);
       return;
     }
     setState(() {
-      _count = count;
-      _error = error;
+      _summary = summary;
+      _error = summary?.error ?? error;
     });
   }
 
@@ -115,30 +117,30 @@ class _ObsidianImportDialogState extends State<ObsidianImportDialog> {
     }
 
     final progress = _progress;
-    final count = _count;
+    final summary = _summary;
+    final succeeded = summary != null && _error == null;
+    final allSkipped =
+        succeeded && summary.imported == 0 && summary.skipped > 0;
     final vault = p.basename(p.normalize(p.absolute(path)));
-    final status = count != null
-        ? _text(
-            '已将 $count 篇笔记导入「外部导入 → $vault」。',
-            'Imported $count notes into External Import → $vault.',
-          )
-        : _error ??
-            (progress == null
-                ? _text('正在读取仓库中的 Markdown 笔记…', 'Reading Markdown notes…')
-                : _text(
-                    '已导入 ${progress.importedNotes}/${progress.totalNotes} 篇。',
-                    'Imported ${progress.importedNotes}/${progress.totalNotes} notes.',
-                  ));
+    final status = _error ??
+        (progress == null
+            ? _text('正在读取仓库中的 Markdown 笔记…', 'Reading Markdown notes…')
+            : _text(
+                '已处理 ${progress.processedNotes}/${progress.totalNotes} 篇。',
+                'Processed ${progress.processedNotes}/${progress.totalNotes} notes.',
+              ));
     final lastNote = progress?.lastNote;
-    return PopScope<int>(
+    return PopScope<void>(
       onPopInvokedWithResult: (didPop, _) {
         if (didPop && _running) _background = true;
       },
       child: ImportProgressDialog(
         title: _running
             ? title
-            : count != null
-                ? _text('导入完成', 'Import complete')
+            : succeeded
+                ? allSkipped
+                    ? _text('没有新增笔记', 'No new notes')
+                    : _text('导入完成', 'Import complete')
                 : _text('导入中断', 'Import interrupted'),
         processing: _running,
         subtitle: Text(
@@ -147,44 +149,63 @@ class _ObsidianImportDialogState extends State<ObsidianImportDialog> {
                   '保留文件夹层级。关闭此窗口后，导入会在小马笔记中继续。',
                   'Keeps the folder hierarchy. Import continues in the app when you close this window.',
                 )
-              : vault,
-          maxLines: _running ? null : 1,
-          overflow: _running ? null : TextOverflow.ellipsis,
+              : allSkipped
+                  ? _text(
+                      '这个仓库的笔记都已导入，没有重复创建。',
+                      'These notes are already imported.',
+                    )
+                  : _text(
+                      '导入位置：外部导入 → $vault。附件未复制。',
+                      'Location: External Import → $vault. Attachments were not copied.',
+                    ),
         ),
         progressLabel: _text('Obsidian 导入进度', 'Obsidian import progress'),
-        percent: count != null
-            ? 100
-            : _running
-                ? progress == null
-                    ? 0
-                    : (progress.importedNotes * 100 ~/ progress.totalNotes)
-                        .clamp(0, 99)
-                : null,
-        status: TextSpan(
-          text: status,
-          style: _error == null ? null : TextStyle(color: colors.error),
-          children: [
-            if (_running && lastNote != null)
-              TextSpan(
-                text: _text(' 最近导入：$lastNote', ' Last imported: $lastNote'),
+        percent: _running
+            ? progress == null
+                ? 0
+                : (progress.processedNotes * 100 ~/ progress.totalNotes)
+                    .clamp(0, 99)
+            : null,
+        status: succeeded
+            ? null
+            : TextSpan(
+                text: status,
+                style: _error == null ? null : TextStyle(color: colors.error),
+                children: [
+                  if (_running && lastNote != null)
+                    TextSpan(
+                      text:
+                          _text(' 最近导入：$lastNote', ' Last imported: $lastNote'),
+                    ),
+                ],
               ),
-          ],
-        ),
+        details: summary == null
+            ? null
+            : Padding(
+                padding: EdgeInsets.only(top: succeeded ? 0 : 16),
+                child: ImportResultMetrics(
+                  metrics: [
+                    (_text('已导入', 'Imported'), summary.imported),
+                    (_text('跳过（重复）', 'Skipped (duplicate)'), summary.skipped),
+                    (_text('失败', 'Failed'), summary.failed),
+                    (_text('附件', 'Attached files'), 0),
+                  ],
+                ),
+              ),
         primary: (
-          label: count != null
-              ? _text('完成', 'Done')
-              : _text('关闭窗口', 'Close window'),
-          onPressed: () => Navigator.of(context).pop(count),
+          label:
+              succeeded ? _text('完成', 'Done') : _text('关闭窗口', 'Close window'),
+          onPressed: () => Navigator.of(context).pop(),
         ),
         secondary: _running
             ? null
             : (
-                label: count != null
+                label: succeeded
                     ? _text('导入更多', 'Import more')
                     : _text('选择其他文件夹', 'Choose another folder'),
                 onPressed: () => setState(() {
                       _path = null;
-                      _count = null;
+                      _summary = null;
                       _error = null;
                       _progress = null;
                     }),
@@ -194,7 +215,7 @@ class _ObsidianImportDialogState extends State<ObsidianImportDialog> {
   }
 }
 
-Future<int> _importSelectedVault(
+Future<ObsidianImportSummary> _importSelectedVault(
   String path,
   ValueChanged<ObsidianImportProgress> onProgress,
 ) async {
