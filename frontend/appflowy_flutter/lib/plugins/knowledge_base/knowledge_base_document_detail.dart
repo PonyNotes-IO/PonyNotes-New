@@ -17,6 +17,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     required this.onBack,
     required this.onRefresh,
     required this.loadChunks,
+    this.onEdit,
   });
 
   final Map<String, dynamic> entry;
@@ -24,6 +25,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
   final bool showProperties;
   final VoidCallback onBack;
   final VoidCallback onRefresh;
+  final VoidCallback? onEdit;
   final Future<Map<String, dynamic>> Function(int page) loadChunks;
 
   @override
@@ -136,6 +138,13 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
+          if (data?['can_edit'] == true && onEdit != null)
+            IconButton(
+              onPressed: onEdit,
+              tooltip: kbText(context, '在线编辑', 'Edit online'),
+              style: actionStyle,
+              icon: const Icon(Icons.edit_outlined, size: 18),
+            ),
           IconButton(
             onPressed: onBack,
             tooltip: kbText(context, '返回', 'Back'),

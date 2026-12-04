@@ -45,6 +45,7 @@ class KnowledgeBase {
         visibility = json['visibility'] as String,
         isFavorite = json['is_favorite'] == true,
         canManage = json['can_manage'] == true,
+        canWrite = (json['can_write'] ?? json['can_manage']) == true,
         ready = json['ready'] == true;
 
   final String id;
@@ -55,6 +56,7 @@ class KnowledgeBase {
   final String visibility;
   final bool isFavorite;
   final bool canManage;
+  final bool canWrite;
   final bool ready;
 
   bool get canDelete => canManage && id != workspaceId;
@@ -71,6 +73,49 @@ class KnowledgeBaseException implements Exception {
 
 String kbError(BuildContext context, Object? error) {
   final status = error is KnowledgeBaseException ? error.status : 503;
+  if (error is KnowledgeBaseException &&
+      const {
+        'note_import_options',
+        'import_notes',
+        'upload_file',
+        'manual_edit',
+        'save_manual',
+      }.contains(error.action)) {
+    final message = switch ((error.action, status)) {
+      ('upload_file', 409) => (
+          '相同文件已在知识库中。',
+          'This file is already in the knowledge base.'
+        ),
+      ('upload_file', 413) => ('文件超过 50 MB。', 'The file exceeds 50 MB.'),
+      ('upload_file', 415) => (
+          '暂不支持此文件格式。',
+          'This file format is unsupported.'
+        ),
+      ('upload_file', 400) => (
+          '无法上传此文件，请检查文件内容和名称。',
+          'Check the file contents and name.'
+        ),
+      ('import_notes', 400) => (
+          '此笔记没有可导入的正文。',
+          'This note has no text to import.'
+        ),
+      ('import_notes' || 'save_manual', 413) => (
+          '正文超过 20 万字符。',
+          'The content exceeds 200,000 characters.'
+        ),
+      ('save_manual', 409) => (
+          '文档已被更新。请复制当前内容，再重新打开编辑。',
+          'The document changed. Copy your edits and reopen it.'
+        ),
+      ('save_manual', 400) => ('请检查标题和正文。', 'Check the title and content.'),
+      (_, 404) => (
+          '知识库服务未提供此接口，或资料已被移除。',
+          'The server does not offer this action, or the item was removed.'
+        ),
+      _ => null,
+    };
+    if (message != null) return kbText(context, message.$1, message.$2);
+  }
   if (error is KnowledgeBaseException && error.action == 'workspace_sync') {
     return switch (status) {
       400 => kbText(
@@ -208,10 +253,44 @@ class KnowledgeBaseService {
     Map<String, dynamic> payload = const {},
   ]) async {
     final response = await _post(action, payload);
+    return _result(response);
+  }
+
+  Map<String, dynamic> _result(http.Response response) {
     final result =
         jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     if (result['success'] != true) throw const KnowledgeBaseException(503);
     return result['data'] as Map<String, dynamic>;
+  }
+
+  Future<void> uploadFile(
+    KnowledgeBase base, {
+    required String name,
+    required int size,
+    required Stream<List<int>> contents,
+    String? folder,
+  }) async {
+    const action = 'upload_file';
+    if (size > 50 * 1024 * 1024) {
+      throw const KnowledgeBaseException(413, action: action);
+    }
+    final (baseUrl, token) = await credentials();
+    if (_closed) throw const KnowledgeBaseException(401);
+    final request = http.MultipartRequest(
+      'POST',
+      _endpoint(baseUrl, '${base.workspaceId}/${base.id}/$action'),
+    )
+      ..headers['Authorization'] = 'Bearer $token'
+      ..fields['name'] = name
+      ..files
+          .add(http.MultipartFile('file', contents, size, filename: 'upload'));
+    if (folder != null) request.fields['relative_path'] = folder;
+    final response = await _client
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 120));
+    _checkResponse(response, action);
+    _result(response);
   }
 
   Future<Map<String, dynamic>> fileView(
@@ -256,9 +335,7 @@ class KnowledgeBaseService {
     if (_closed) throw const KnowledgeBaseException(401);
     final response = await _client
         .post(
-          Uri.parse(
-            '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/api/knowledge/$action',
-          ),
+          _endpoint(baseUrl, action),
           headers: {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $token',
@@ -266,11 +343,19 @@ class KnowledgeBaseService {
           body: jsonEncode(payload),
         )
         .timeout(const Duration(seconds: 120));
+    _checkResponse(response, action);
+    return response;
+  }
+
+  Uri _endpoint(String baseUrl, String path) => Uri.parse(
+        '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/api/knowledge/$path',
+      );
+
+  void _checkResponse(http.Response response, String action) {
     if (_closed) throw const KnowledgeBaseException(401);
     if (response.statusCode != 200) {
       throw KnowledgeBaseException(response.statusCode, action: action);
     }
-    return response;
   }
 
   Future<List<KnowledgeBase>> bases() async {

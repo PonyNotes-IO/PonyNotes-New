@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_source_editor.dart';
@@ -22,6 +23,7 @@ import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flowy_infra/file_picker/file_picker_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -60,6 +62,14 @@ class _CapturingTabs extends MockBloc<TabsEvent, TabsState>
 
 class _Workspace extends MockBloc<UserWorkspaceEvent, UserWorkspaceState>
     implements UserWorkspaceBloc {}
+
+class _KnowledgeFolderPicker extends FilePickerService {
+  _KnowledgeFolderPicker(this.folder);
+  final String folder;
+
+  @override
+  Future<String?> getDirectoryPath({String? title}) async => folder;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -822,17 +832,19 @@ void main() {
     ]) {
       expect(find.text(label), findsOneWidget);
     }
-    expect(
-      tester
-          .widget<PopupMenuItem<String>>(
-            find.ancestor(
-              of: find.text('上传文件'),
-              matching: find.byType(PopupMenuItem<String>),
-            ),
-          )
-          .enabled,
-      isFalse,
-    );
+    for (final label in ['选择笔记', '上传文件', '上传文件夹', '在线编辑']) {
+      expect(
+        tester
+            .widget<PopupMenuItem<String>>(
+              find.ancestor(
+                of: find.text(label),
+                matching: find.byType(PopupMenuItem<String>),
+              ),
+            )
+            .enabled,
+        isTrue,
+      );
+    }
     expect(find.byType(AlertDialog), findsNothing);
     expect(tabs.events, hasLength(1));
     expect(creations, isEmpty);
@@ -2089,6 +2101,226 @@ void main() {
     expect(find.byType(KnowledgeBaseWebImportDialog), findsNothing);
     expect(calls, hasLength(6));
     expect(tester.takeException(), isNull);
+  });
+
+  final additionBase = KnowledgeBase.fromJson({
+    'id': 'library',
+    'workspace_id': 'workspace',
+    'name': 'Knowledge',
+    'visibility': 'shared',
+    'can_write': true,
+    'ready': true,
+  });
+
+  http.Response ok(Map<String, dynamic> data) => http.Response(
+        jsonEncode({'success': true, 'data': data}),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+
+  testWidgets('note selection sends only the selected document IDs',
+      (tester) async {
+    final service = KnowledgeBaseService(
+      () async => ('https://notes.example', 'token'),
+      client: MockClient((request) async {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(payload['workspace_id'], 'workspace');
+        expect(payload['base_id'], 'library');
+        if (request.url.path.endsWith('/note_import_options')) {
+          return ok({
+            'notes': [
+              {'id': 'a', 'title': 'Alpha', 'path': 'Workspace / Alpha'},
+              {'id': 'b', 'title': 'Beta', 'path': 'Workspace / Beta'},
+            ],
+          });
+        }
+        expect(request.url.path, '/api/knowledge/import_notes');
+        expect(payload['note_ids'], ['b']);
+        return ok({
+          'results': [
+            {'id': 'b', 'outcome': 'created'},
+          ],
+        });
+      }),
+    );
+    addTearDown(service.close);
+    bool? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return TextButton(
+              onPressed: () async {
+                result = await showKnowledgeBaseAddition(
+                  context,
+                  additionBase,
+                  service,
+                  KnowledgeBaseAddition.notes,
+                );
+              },
+              child: const Text('Open'),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Workspace / Beta'));
+    await tester.pump();
+    await tester.tap(find.text('Import (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Submitted for indexing'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
+  });
+
+  testWidgets('folder upload sends each file with its relative folder path',
+      (tester) async {
+    final directory = Directory.systemTemp.createTempSync('kb-folder-test-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final nested = Directory('${directory.path}/sub')..createSync();
+    File('${nested.path}/a.md').writeAsStringSync('alpha file');
+    File('${nested.path}/b.md').writeAsStringSync('beta file');
+    getIt.registerSingleton<FilePickerService>(
+      _KnowledgeFolderPicker(directory.path),
+    );
+    addTearDown(() => getIt.unregister<FilePickerService>());
+    final uploads = <String>[];
+    final service = KnowledgeBaseService(
+      () async => ('https://notes.example', 'token'),
+      client: MockClient((request) async {
+        expect(
+          request.url.path,
+          '/api/knowledge/workspace/library/upload_file',
+        );
+        expect(request.headers['Authorization'], 'Bearer token');
+        uploads.add(request.body);
+        return ok({'document_id': 'uploaded'});
+      }),
+    );
+    addTearDown(service.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return TextButton(
+              onPressed: () => showKnowledgeBaseAddition(
+                context,
+                additionBase,
+                service,
+                KnowledgeBaseAddition.folder,
+              ),
+              child: const Text('Open'),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      for (var i = 0;
+          i < 30 && find.text('Upload (2)').evaluate().isEmpty;
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Upload (2)'));
+      for (var i = 0; i < 30 && uploads.length < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(uploads, hasLength(2));
+    expect(uploads[0], contains('alpha file'));
+    expect(uploads[1], contains('beta file'));
+    expect(
+      uploads.every(
+        (body) => body.contains(
+          '${directory.uri.pathSegments.reversed.skip(1).first}/sub',
+        ),
+      ),
+      isTrue,
+    );
+  });
+
+  testWidgets(
+      'manual editor creates a draft and publishes an existing revision',
+      (tester) async {
+    final saves = <Map<String, dynamic>>[];
+    final service = KnowledgeBaseService(
+      () async => ('https://notes.example', 'token'),
+      client: MockClient((request) async {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        if (request.url.path.endsWith('/manual_edit')) {
+          expect(payload['document_id'], 'existing');
+          return ok(
+            {'title': 'Draft', 'content': '**Previous**', 'revision': 'v1'},
+          );
+        }
+        expect(request.url.path, '/api/knowledge/save_manual');
+        saves.add(payload);
+        return ok({'document_id': 'existing'});
+      }),
+    );
+    addTearDown(service.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return Scaffold(
+              body: Column(
+                children: [
+                  for (final action in ['New', 'Edit'])
+                    TextButton(
+                      onPressed: () => showKnowledgeBaseAddition(
+                        context,
+                        additionBase,
+                        service,
+                        KnowledgeBaseAddition.editor,
+                        documentId: action == 'Edit' ? 'existing' : null,
+                      ),
+                      child: Text(action),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('New'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Title'),
+      'Draft',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Markdown'),
+      '**Previous**',
+    );
+    await tester.tap(find.text('Save draft'));
+    await tester.pumpAndSettle();
+    expect(saves.single['status'], 'draft');
+    expect(saves.single['document_id'], isNull);
+    expect(saves.single['request_id'], isA<String>());
+
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.text('**Previous**'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Markdown'),
+      '**Updated**',
+    );
+    await tester.tap(find.text('Publish'));
+    await tester.pumpAndSettle();
+    expect(saves.last, containsPair('content', '**Updated**'));
+    expect(saves.last, containsPair('status', 'publish'));
+    expect(saves.last, containsPair('revision', 'v1'));
   });
 
   test(

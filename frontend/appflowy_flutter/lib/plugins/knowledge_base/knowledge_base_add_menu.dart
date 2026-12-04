@@ -1,12 +1,42 @@
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_import_dialog.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_manual_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+export 'knowledge_base_import_dialog.dart' show KnowledgeBaseAddition;
+
+Future<bool?> showKnowledgeBaseAddition(
+  BuildContext context,
+  KnowledgeBase base,
+  KnowledgeBaseService service,
+  KnowledgeBaseAddition addition, {
+  String? documentId,
+}) =>
+    showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => addition == KnowledgeBaseAddition.editor
+          ? KnowledgeBaseManualEditor(
+              base: base,
+              service: service,
+              documentId: documentId,
+            )
+          : KnowledgeBaseImportDialog(
+              base: base,
+              service: service,
+              addition: addition,
+            ),
+    );
 
 class KnowledgeBaseAddMenu extends StatelessWidget {
   const KnowledgeBaseAddMenu({
     super.key,
     required this.canManage,
+    required this.canAddContent,
+    required this.onAddContent,
     required this.onImportWebPage,
     required this.onLinkDataSource,
     this.onOpenChanged,
@@ -14,6 +44,8 @@ class KnowledgeBaseAddMenu extends StatelessWidget {
   });
 
   final bool canManage;
+  final bool canAddContent;
+  final ValueChanged<KnowledgeBaseAddition> onAddContent;
   final VoidCallback onImportWebPage;
   final VoidCallback onLinkDataSource;
   final ValueChanged<bool>? onOpenChanged;
@@ -21,6 +53,9 @@ class KnowledgeBaseAddMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    VoidCallback? add(KnowledgeBaseAddition type) =>
+        canAddContent ? () => onAddContent(type) : null;
+
     final theme = AppFlowyTheme.of(context);
     final materialTheme = Theme.of(context);
     return PopupMenuButton<String>(
@@ -49,9 +84,27 @@ class KnowledgeBaseAddMenu extends StatelessWidget {
       onCanceled: () => onOpenChanged?.call(false),
       itemBuilder: (context) => [
         for (final (id, zh, en, icon, action) in [
-          ('notes', '选择笔记', 'Select notes', FlowySvgs.icon_document_s, null),
-          ('files', '上传文件', 'Upload files', FlowySvgs.file_upload_s, null),
-          ('folder', '上传文件夹', 'Upload folder', FlowySvgs.file_s, null),
+          (
+            'notes',
+            '选择笔记',
+            'Select notes',
+            FlowySvgs.icon_document_s,
+            add(KnowledgeBaseAddition.notes)
+          ),
+          (
+            'files',
+            '上传文件',
+            'Upload files',
+            FlowySvgs.file_upload_s,
+            add(KnowledgeBaseAddition.files)
+          ),
+          (
+            'folder',
+            '上传文件夹',
+            'Upload folder',
+            FlowySvgs.file_s,
+            kIsWeb ? null : add(KnowledgeBaseAddition.folder)
+          ),
           (
             'web',
             '导入网页',
@@ -64,7 +117,7 @@ class KnowledgeBaseAddMenu extends StatelessWidget {
             '在线编辑',
             'Edit online',
             FlowySvgs.toolbar_link_edit_m,
-            null
+            add(KnowledgeBaseAddition.editor),
           ),
           (
             'source',

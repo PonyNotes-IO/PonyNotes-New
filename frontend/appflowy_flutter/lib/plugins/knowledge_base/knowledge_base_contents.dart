@@ -184,6 +184,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   KnowledgeBaseService get _service =>
       context.read<KnowledgeBaseCubit>().service;
 
+  late final _documentChanges =
+      context.read<KnowledgeBaseCubit>().documentChanges;
+
   ValueNotifier<String?> get _dataSourceBaseId =>
       context.read<KnowledgeBaseCubit>().dataSourceBaseId;
 
@@ -193,13 +196,21 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   @override
   void initState() {
     super.initState();
+    _documentChanges.addListener(_onDocumentsChanged);
     _load();
   }
 
   @override
   void dispose() {
     _documentsPoll?.cancel();
+    _documentChanges.removeListener(_onDocumentsChanged);
     super.dispose();
+  }
+
+  void _onDocumentsChanged() {
+    if (_documentChanges.value?.$1 == widget.base.id) {
+      setState(_loadDocuments);
+    }
   }
 
   void _loadDocuments() {
@@ -333,10 +344,36 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       ),
     );
     if (imported == true && mounted) {
+      setState(_loadDocuments);
+    }
+  }
+
+  Future<void> _addContent(
+    KnowledgeBaseAddition addition, {
+    String? documentId,
+  }) async {
+    final base = widget.base;
+    final changed = await showKnowledgeBaseAddition(
+      context,
+      base,
+      _service,
+      addition,
+      documentId: documentId,
+    );
+    if (changed != true || !mounted) return;
+    if (base.id == widget.base.id &&
+        documentId != null &&
+        _documentId == documentId) {
       setState(() {
-        _loadDocuments();
+        _preview = _document(documentId);
+        _wiki = null;
+        _wikiPage = null;
+        _wikiPreview = null;
+        _graphSource = null;
+        _graph = const KnowledgeGraphData();
       });
     }
+    context.read<KnowledgeBaseCubit>().refreshDocuments(base.id);
   }
 
   void _open(Map<String, dynamic> entry, {bool source = false}) {
@@ -561,6 +598,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             width: 36,
             child: KnowledgeBaseAddMenu(
               canManage: widget.base.canManage,
+              canAddContent: widget.base.canWrite && widget.base.ready,
+              onAddContent: _addContent,
               iconColor: style.muted,
               onImportWebPage: _importWebPage,
               onLinkDataSource: () => _dataSourceBaseId.value = widget.base.id,
@@ -897,7 +936,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final expanded = !_collapsedSections.contains(section);
     final filtered = entries.where((entry) {
       final name = entry[section.isSource ? 'name' : 'title'] as String;
-      return name.toLowerCase().contains(_query);
+      final folder = entry['folder_path'] as String? ?? '';
+      return name.toLowerCase().contains(_query) ||
+          folder.toLowerCase().contains(_query);
     }).toList();
     final Widget? note;
     if (snapshot.connectionState != ConnectionState.done) {
@@ -984,6 +1025,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         'published' =>
           kbText(context, '已完成', 'Ready'),
         'pending' || 'queued' => kbText(context, '等待中', 'Pending'),
+        'draft' => kbText(context, '草稿', 'Draft'),
         'processing' ||
         'finalizing' ||
         'running' ||
@@ -1003,6 +1045,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final source = section.isSource;
     final selected = _selected?['id'] == entry['id'] && _isSource == source;
     final name = (source ? entry['name'] : entry['title']) as String;
+    final folder = entry['folder_path'] as String? ?? '';
     final status = _status(entry['status'] as String?);
     String? fileType;
     if (section == _Section.files) {
@@ -1022,7 +1065,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       _ => null,
     };
     return Tooltip(
-      message: name,
+      message: folder.isEmpty ? name : '$folder/$name',
       child: ListTile(
         dense: true,
         selected: selected,
@@ -1059,6 +1102,14 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             color: selected ? style.accent : style.primary,
           ),
         ),
+        subtitle: folder.isEmpty
+            ? null
+            : Text(
+                folder,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style.caption,
+              ),
         trailing: label.isEmpty
             ? null
             : ConstrainedBox(
@@ -1097,6 +1148,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           preview: _preview,
           showProperties: !_hiddenFileProperties.contains(id),
           onBack: _closeDetail,
+          onEdit: widget.base.canWrite
+              ? () => _addContent(KnowledgeBaseAddition.editor, documentId: id)
+              : null,
           onRefresh: () => setState(() {
             _preview = _document(id);
             _loadDocuments();

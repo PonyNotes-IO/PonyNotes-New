@@ -88,6 +88,18 @@ class _SidebarKnowledgeBaseButtonState
     if (mounted) _open(base);
   }
 
+  Future<void> _addContent(
+    KnowledgeBase base,
+    KnowledgeBaseAddition addition,
+  ) async {
+    final cubit = _cubit;
+    final changed =
+        await showKnowledgeBaseAddition(context, base, cubit.service, addition);
+    if (changed != true || !mounted || cubit.isClosed) return;
+    cubit.refreshDocuments(base.id);
+    _open(base);
+  }
+
   @override
   Widget build(BuildContext context) {
     final appearance = KnowledgeBaseStyle.of(context);
@@ -387,6 +399,8 @@ class _SidebarKnowledgeBaseButtonState
                       'knowledge-base-add-${category.name}-${base.id}',
                     ),
                     canManage: base.canManage,
+                    canAddContent: base.canWrite && base.ready,
+                    onAddContent: (addition) => _addContent(base, addition),
                     iconColor: appearance.muted,
                     onOpenChanged: menuChanged,
                     onImportWebPage: () => _importWebPage(base),
