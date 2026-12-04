@@ -584,6 +584,11 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
 
   Widget _userMessage(Map<String, dynamic> message, String text) {
     final theme = AppFlowyTheme.of(context);
+    final foreground = theme.textColorScheme.primary;
+    final background = Color.alphaBlend(
+      foreground.withValues(alpha: .06),
+      theme.surfaceColorScheme.primary,
+    );
     final mentions =
         (message['mentioned_items'] as List? ?? []).whereType<Map>();
     return FractionallySizedBox(
@@ -592,34 +597,59 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          if (text.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: theme.textColorScheme.primary.withValues(alpha: .06),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: _markdown(text, message: message),
-            ),
-          ..._messageAttachments(message),
           if (mentions.isNotEmpty)
             Wrap(
               alignment: WrapAlignment.end,
               spacing: 6,
+              runSpacing: 6,
               children: [
                 for (final item in mentions)
                   Chip(
-                    avatar: const Icon(Icons.alternate_email, size: 14),
+                    backgroundColor: background,
+                    side: BorderSide(color: foreground.withValues(alpha: .08)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    visualDensity: const VisualDensity(vertical: -3),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    labelPadding: const EdgeInsetsDirectional.only(start: 5),
+                    avatarBoxConstraints:
+                        const BoxConstraints.tightFor(width: 14, height: 14),
+                    avatar: Icon(
+                      switch (item['kind']) {
+                        'base' => Icons.menu_book_outlined,
+                        'file' => Icons.folder_outlined,
+                        'workspace' => Icons.workspaces_outline,
+                        _ => Icons.insert_drive_file_outlined,
+                      },
+                      color: foreground.withValues(alpha: .65),
+                      size: 14,
+                    ),
+                    labelStyle: TextStyle(fontSize: 12, color: foreground),
                     label: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 200),
                       child: Text(
                         '${item['name'] ?? ''}',
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ),
               ],
             ),
+          if (text.isNotEmpty) ...[
+            if (mentions.isNotEmpty) const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: background,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: _markdown(text, message: message),
+            ),
+          ],
+          ..._messageAttachments(message),
         ],
       ),
     );
@@ -1369,6 +1399,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
   Widget _markdown(String text, {Map<String, dynamic>? message}) {
     final theme = AppFlowyTheme.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final isUser = message?['role'] == 'user';
     final codeBackground = Color.alphaBlend(
       theme.textColorScheme.action.withValues(alpha: dark ? .16 : .08),
       theme.surfaceColorScheme.primary,
@@ -1385,7 +1416,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         ),
         PConfig(
           textStyle: TextStyle(
-            fontSize: 15,
+            fontSize: isUser ? 16 : 15,
             height: 1.6,
             color: theme.textColorScheme.primary,
           ),
@@ -1406,8 +1437,14 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         ),
       ],
     );
-    if (message?['role'] == 'user') {
-      return MarkdownBlock(data: data, config: config);
+    if (isUser) {
+      return MarkdownBlock(
+        data: data,
+        config: config,
+        generator: MarkdownGenerator(
+          linesMargin: const EdgeInsets.symmetric(vertical: 4),
+        ),
+      );
     }
     return MarkdownWidget(
       data: data,

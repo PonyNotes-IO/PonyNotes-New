@@ -1,0 +1,694 @@
+import 'dart:convert';
+
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:markdown_widget/markdown_widget.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+class KnowledgeBaseDocumentDetail extends StatelessWidget {
+  const KnowledgeBaseDocumentDetail({
+    super.key,
+    required this.entry,
+    required this.preview,
+    required this.showProperties,
+    required this.onBack,
+    required this.onRefresh,
+    required this.loadChunks,
+  });
+
+  final Map<String, dynamic> entry;
+  final Future<Map<String, dynamic>>? preview;
+  final bool showProperties;
+  final VoidCallback onBack;
+  final VoidCallback onRefresh;
+  final Future<Map<String, dynamic>> Function(int page) loadChunks;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 460;
+          final inset = compact ? 16.0 : 30.0;
+          return FutureBuilder<Map<String, dynamic>>(
+            future: preview,
+            builder: (context, snapshot) {
+              final ready = snapshot.connectionState == ConnectionState.done;
+              final data = ready ? snapshot.data : null;
+              return SingleChildScrollView(
+                padding:
+                    EdgeInsets.fromLTRB(inset, compact ? 20 : 30, inset, 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _heading(context, data, compact: compact),
+                    Padding(
+                      padding:
+                          EdgeInsets.symmetric(horizontal: compact ? 0 : 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!ready)
+                            const LinearProgressIndicator(minHeight: 2)
+                          else if (snapshot.hasError)
+                            _panel(
+                              context,
+                              _message(
+                                context,
+                                kbError(context, snapshot.error),
+                                retry: onRefresh,
+                              ),
+                            )
+                          else
+                            ..._sections(context, data ?? const {}),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      );
+
+  Widget _heading(
+    BuildContext context,
+    Map<String, dynamic>? data, {
+    required bool compact,
+  }) {
+    final style = KnowledgeBaseStyle.of(context);
+    final actionStyle = IconButton.styleFrom(
+      foregroundColor: style.secondary,
+      minimumSize: const Size.square(32),
+      padding: const EdgeInsets.all(6),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+    final title = _text(data?['title']) ?? entry['title'] as String;
+    final tags = (data?['tags'] as List? ?? const []).whereType<String>();
+    final type = _text(data?['type']) ?? entry['type'];
+    final icon = entry['is_note'] == true
+        ? Icons.note_outlined
+        : switch (type) {
+            'url' => Icons.language_outlined,
+            'folder' => Icons.folder_outlined,
+            _ => _fileType(data) == 'PDF'
+                ? Icons.picture_as_pdf_outlined
+                : Icons.description_outlined,
+          };
+    return Padding(
+      padding: EdgeInsets.only(bottom: compact ? 24 : 36),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: style.accent.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: SizedBox.square(
+              dimension: compact ? 36 : 44,
+              child: Icon(icon, color: style.accent, size: compact ? 22 : 28),
+            ),
+          ),
+          SizedBox(width: compact ? 8 : 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: SelectableText(
+                    title,
+                    style: style.title,
+                  ),
+                ),
+                if (tags.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [for (final tag in tags) _badge(context, tag)],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            onPressed: onBack,
+            tooltip: kbText(context, '返回', 'Back'),
+            style: actionStyle,
+            icon: const Icon(Icons.arrow_back_rounded, size: 18),
+          ),
+          IconButton(
+            onPressed: onRefresh,
+            tooltip: kbText(context, '刷新详情', 'Refresh details'),
+            style: actionStyle,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _sections(BuildContext context, Map<String, dynamic> data) {
+    final status = _text(data['status']) ?? _text(entry['status']);
+    final (statusLabel, statusColor) = _documentStatus(context, status);
+    final type = _text(data['type']) ?? entry['type'];
+    final created = DateTime.tryParse(_text(data['created_at']) ?? '');
+    final size = data['file_size'];
+    final upload = [
+      if (type == 'file' && size is int && size >= 0) _fileSize(size),
+      if (created != null)
+        DateFormat('yyyy-MM-dd HH:mm').format(created.toLocal()),
+    ].join('  ·  ');
+    final typeLabel = _fileType(data) ??
+        (entry['is_note'] == true
+            ? kbText(context, '笔记', 'Note')
+            : switch (type) {
+                'url' => kbText(context, '网页', 'Web page'),
+                'folder' => kbText(context, '文件夹', 'Folder'),
+                _ => kbText(context, '文档', 'Document'),
+              });
+    final metadata = data['custom_metadata'];
+    final summary = _text(data['summary']);
+    return [
+      if (showProperties)
+        _section(
+          context,
+          kbText(context, '基本信息', 'Overview'),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (statusLabel != null)
+                _fact(
+                  context,
+                  kbText(context, '状态', 'Status'),
+                  _badge(context, statusLabel, color: statusColor),
+                ),
+              if (upload.isNotEmpty)
+                _fact(
+                  context,
+                  type == 'file'
+                      ? kbText(context, '上传', 'Uploaded')
+                      : kbText(context, '添加时间', 'Added'),
+                  Text(upload),
+                ),
+              _fact(
+                context,
+                kbText(context, '类型', 'Type'),
+                _badge(context, typeLabel),
+              ),
+            ],
+          ),
+        ),
+      if (showProperties && data.containsKey('custom_metadata'))
+        _section(
+          context,
+          kbText(context, '自定义元数据', 'Custom metadata'),
+          metadata is Map && metadata.isNotEmpty
+              ? _panel(
+                  context,
+                  Column(
+                    children: [
+                      for (final field in metadata.entries)
+                        _fact(
+                          context,
+                          field.key.toString(),
+                          SelectableText(
+                            field.value is String
+                                ? field.value as String
+                                : jsonEncode(field.value),
+                          ),
+                        ),
+                    ],
+                  ),
+                )
+              : _message(
+                  context,
+                  kbText(context, '暂无自定义元数据。', 'No custom metadata yet.'),
+                ),
+        ),
+      if (data.containsKey('summary'))
+        _section(
+          context,
+          kbText(context, '摘要', 'Summary'),
+          _panel(
+            context,
+            summary != null
+                ? _markdown(context, summary)
+                : _message(
+                    context,
+                    switch (data['summary_status']) {
+                      'pending' ||
+                      'processing' =>
+                        kbText(context, '正在生成摘要…', 'Generating summary…'),
+                      'failed' => kbText(
+                          context,
+                          '摘要生成失败。',
+                          'Summary generation failed.',
+                        ),
+                      _ => kbText(context, '暂无摘要。', 'No summary yet.'),
+                    },
+                  ),
+          ),
+        ),
+      _DocumentContent(data: data, loadChunks: loadChunks),
+    ];
+  }
+
+  String? _fileType(Map<String, dynamic>? data) {
+    if ((_text(data?['type']) ?? entry['type']) != 'file' ||
+        entry['is_note'] == true) {
+      return null;
+    }
+    final title = entry['title'] as String;
+    return (_text(data?['file_type']) ??
+            _text(entry['file_type']) ??
+            RegExp(r'\.([a-zA-Z][a-zA-Z0-9]{0,7})$')
+                .firstMatch(title)
+                ?.group(1))
+        ?.toUpperCase();
+  }
+}
+
+class _DocumentContent extends StatefulWidget {
+  const _DocumentContent({required this.data, required this.loadChunks});
+
+  final Map<String, dynamic> data;
+  final Future<Map<String, dynamic>> Function(int page) loadChunks;
+
+  @override
+  State<_DocumentContent> createState() => _DocumentContentState();
+}
+
+class _DocumentContentState extends State<_DocumentContent> {
+  Future<Map<String, dynamic>>? _chunks;
+  int _page = 1;
+  bool _showChunks = false;
+
+  String? get _content => _text(widget.data['content']);
+  bool get _canLoadChunks => widget.data['has_chunks'] == true;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_content == null && _canLoadChunks) _chunks = widget.loadChunks(_page);
+  }
+
+  void _loadPage(int page) {
+    setState(() {
+      _page = page;
+      _chunks = widget.loadChunks(page);
+    });
+  }
+
+  void _selectMode(bool showChunks) {
+    setState(() {
+      _showChunks = showChunks;
+      if (showChunks) _chunks ??= widget.loadChunks(_page);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
+        future: _chunks,
+        builder: (context, snapshot) {
+          final total = snapshot.data?['total'];
+          return _section(
+            context,
+            kbText(context, '文件内容', 'Document content'),
+            _showChunks || _content == null
+                ? _chunkContent(context, snapshot)
+                : _panel(
+                    context,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _markdown(context, _content!),
+                        if (widget.data['truncated'] == true) ...[
+                          const SizedBox(height: 12),
+                          _message(
+                            context,
+                            kbText(
+                              context,
+                              '预览仅显示部分正文。',
+                              'This is a partial preview.',
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+            count: total is int && total > 0
+                ? _badge(
+                    context,
+                    kbText(context, '共 $total 个分块', '$total chunks'),
+                  )
+                : null,
+            actions: _canLoadChunks
+                ? [
+                    _modeButton(
+                      context,
+                      kbText(context, '预览', 'Preview'),
+                      false,
+                    ),
+                    _modeButton(
+                      context,
+                      kbText(context, '查看分块', 'View chunks'),
+                      true,
+                    ),
+                  ]
+                : const [],
+          );
+        },
+      );
+
+  Widget _modeButton(BuildContext context, String label, bool chunks) {
+    final selected = _showChunks == chunks;
+    final style = KnowledgeBaseStyle.of(context);
+    return Semantics(
+      selected: selected,
+      child: OutlinedButton(
+        onPressed: () => _selectMode(chunks),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: selected
+              ? (style.isDark ? const Color(0xFF29150F) : Colors.white)
+              : style.primary,
+          backgroundColor: selected ? style.accent : style.surface,
+          side: BorderSide(color: selected ? style.accent : style.border),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          minimumSize: const Size(0, 30),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          textStyle: style.label,
+        ),
+        child: Text(label),
+      ),
+    );
+  }
+
+  Widget _chunkContent(
+    BuildContext context,
+    AsyncSnapshot<Map<String, dynamic>> snapshot,
+  ) {
+    if (snapshot.connectionState == ConnectionState.waiting) {
+      return _panel(context, const LinearProgressIndicator(minHeight: 2));
+    }
+    if (snapshot.hasError) {
+      return _panel(
+        context,
+        _message(
+          context,
+          kbError(context, snapshot.error),
+          retry: () => _loadPage(_page),
+        ),
+      );
+    }
+    final chunks = (snapshot.data?['chunks'] as List? ?? const [])
+        .whereType<Map>()
+        .where((chunk) => _text(chunk['content']) != null)
+        .toList();
+    final total = snapshot.data?['total'];
+    final pageSize = snapshot.data?['page_size'];
+    final hasNext = total is int && pageSize is int && _page * pageSize < total;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (chunks.isEmpty)
+          _panel(
+            context,
+            _message(
+              context,
+              widget.data['status'] == 'awaiting_sync'
+                  ? kbText(context, '等待知识库同步', 'Awaiting sync')
+                  : _showChunks
+                      ? kbText(context, '暂无文本分块。', 'No text chunks yet.')
+                      : kbText(
+                          context,
+                          '暂无文本预览。',
+                          'No text preview available.',
+                        ),
+            ),
+          )
+        else if (_showChunks)
+          for (final chunk in chunks)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _panel(
+                context,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (chunk['index'] case final int index) ...[
+                      _badge(
+                        context,
+                        kbText(
+                          context,
+                          '分块 ${index + 1}',
+                          'Chunk ${index + 1}',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    _markdown(context, chunk['content'] as String),
+                  ],
+                ),
+              ),
+            )
+        else
+          _panel(
+            context,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final (i, chunk) in chunks.indexed) ...[
+                  if (i != 0) const SizedBox(height: 12),
+                  _markdown(context, chunk['content'] as String),
+                ],
+              ],
+            ),
+          ),
+        if (_page > 1 || hasNext)
+          Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              IconButton(
+                onPressed: _page > 1 ? () => _loadPage(_page - 1) : null,
+                tooltip: kbText(context, '上一页', 'Previous page'),
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Text(kbText(context, '第 $_page 页', 'Page $_page')),
+              IconButton(
+                onPressed: hasNext ? () => _loadPage(_page + 1) : null,
+                tooltip: kbText(context, '下一页', 'Next page'),
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+String? _text(Object? value) =>
+    value is String && value.trim().isNotEmpty ? value : null;
+
+String _fileSize(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  if (bytes < 1024 * 1024 * 1024) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+}
+
+(String?, Color?) _documentStatus(BuildContext context, String? status) =>
+    switch (status) {
+      'completed' || 'ready' => (
+          kbText(context, '解析已完成', 'Parsed'),
+          KnowledgeBaseStyle.of(context).accent,
+        ),
+      'pending' || 'queued' => (kbText(context, '等待解析', 'Queued'), null),
+      'processing' || 'finalizing' => (kbText(context, '解析中', 'Parsing'), null),
+      'awaiting_sync' => (kbText(context, '等待同步', 'Awaiting sync'), null),
+      'failed' => (
+          kbText(context, '解析失败', 'Parsing failed'),
+          Theme.of(context).colorScheme.error,
+        ),
+      'draft' => (kbText(context, '草稿', 'Draft'), null),
+      'cancelled' => (kbText(context, '已取消', 'Cancelled'), null),
+      'deleting' => (kbText(context, '删除中', 'Deleting'), null),
+      _ => (null, null),
+    };
+
+Widget _section(
+  BuildContext context,
+  String title,
+  Widget body, {
+  Widget? count,
+  List<Widget> actions = const [],
+}) {
+  final style = KnowledgeBaseStyle.of(context);
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 28),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Divider(
+          height: 1,
+          color: style.border,
+        ),
+        const SizedBox(height: 28),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 9,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: style.accent,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                      child: const SizedBox(width: 3, height: 16),
+                    ),
+                    const SizedBox(width: 8),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        title,
+                        style: style.body,
+                      ),
+                    ),
+                  ],
+                ),
+                if (count != null) count,
+              ],
+            ),
+            if (actions.isNotEmpty)
+              Wrap(spacing: 7, runSpacing: 3, children: actions),
+          ],
+        ),
+        const SizedBox(height: 16),
+        body,
+      ],
+    ),
+  );
+}
+
+Widget _panel(BuildContext context, Widget child) {
+  final style = KnowledgeBaseStyle.of(context);
+  return Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: style.surface,
+      border: Border.all(color: style.border),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: child,
+  );
+}
+
+Widget _badge(BuildContext context, String text, {Color? color}) {
+  final style = KnowledgeBaseStyle.of(context);
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: color?.withValues(alpha: 0.08) ?? style.fill,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      text,
+      style: style.label.copyWith(color: color ?? style.primary),
+    ),
+  );
+}
+
+Widget _fact(BuildContext context, String label, Widget value) {
+  final style = KnowledgeBaseStyle.of(context);
+  return ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 34),
+    child: Row(
+      children: [
+        Flexible(
+          flex: 2,
+          child: SizedBox(
+            width: 97,
+            child: Text(
+              label,
+              style: style.label,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          flex: 5,
+          child: DefaultTextStyle.merge(
+            style: style.label.copyWith(color: style.primary),
+            child: value,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Widget _message(BuildContext context, String text, {VoidCallback? retry}) {
+  final message = Text(
+    text,
+    style: KnowledgeBaseStyle.of(context).label,
+  );
+  return retry == null
+      ? message
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            message,
+            TextButton(
+              onPressed: retry,
+              child: Text(kbText(context, '重试', 'Retry')),
+            ),
+          ],
+        );
+}
+
+Widget _markdown(BuildContext context, String text) {
+  final theme = AppFlowyTheme.of(context);
+  final style = KnowledgeBaseStyle.of(context);
+  return MarkdownBlock(
+    data: text,
+    config: (style.isDark
+            ? MarkdownConfig.darkConfig
+            : MarkdownConfig.defaultConfig)
+        .copy(
+      configs: [
+        PConfig(
+          textStyle: style.body.copyWith(height: 28 / 16),
+        ),
+        ImgConfig(builder: (_, attributes) => Text(attributes['alt'] ?? '')),
+        LinkConfig(
+          style: TextStyle(color: theme.textColorScheme.action),
+          onTap: (value) async {
+            final uri = Uri.tryParse(value);
+            if (uri != null &&
+                uri.host.isNotEmpty &&
+                (uri.scheme == 'https' || uri.scheme == 'http')) {
+              await launchUrl(uri);
+            }
+          },
+        ),
+      ],
+    ),
+  );
+}

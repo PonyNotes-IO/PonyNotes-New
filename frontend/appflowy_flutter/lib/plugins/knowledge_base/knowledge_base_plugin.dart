@@ -1,10 +1,12 @@
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_page.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 class KnowledgeBasePluginBuilder extends PluginBuilder {
   @override
@@ -64,11 +66,18 @@ class _KnowledgeBaseWidgetBuilder extends PluginWidgetBuilder {
 
   @override
   Widget get leftBarItem => Builder(
-        builder: (context) => Text(
-          base?.name ??
-              category?.label(context) ??
-              kbText(context, '知识库', 'Knowledge bases'),
-        ),
+        builder: (context) {
+          final name = context.select((KnowledgeBaseCubit? cubit) {
+            final bases = cubit?.state.data;
+            if (bases == null) return base?.name;
+            return bases.where((item) => item.id == base?.id).firstOrNull?.name;
+          });
+          return Text(
+            name ??
+                category?.label(context) ??
+                kbText(context, '知识库', 'Knowledge bases'),
+          );
+        },
       );
 
   @override

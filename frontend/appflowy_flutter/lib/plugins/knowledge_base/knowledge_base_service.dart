@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:appflowy/shared/af_user_profile_extension.dart';
 import 'package:appflowy/user/application/user_service.dart';
@@ -38,6 +39,9 @@ class KnowledgeBase {
       : id = (json['id'] ?? json['workspace_id']) as String,
         workspaceId = json['workspace_id'] as String,
         name = json['name'] as String,
+        icon = (json['icon'] as Map<String, dynamic>?)?['name'] as String?,
+        iconColor =
+            (json['icon'] as Map<String, dynamic>?)?['color'] as String?,
         visibility = json['visibility'] as String,
         isFavorite = json['is_favorite'] == true,
         canManage = json['can_manage'] == true,
@@ -46,10 +50,14 @@ class KnowledgeBase {
   final String id;
   final String workspaceId;
   final String name;
+  final String? icon;
+  final String? iconColor;
   final String visibility;
   final bool isFavorite;
   final bool canManage;
   final bool ready;
+
+  bool get canDelete => canManage && id != workspaceId;
 
   Map<String, String> get target =>
       {'workspace_id': workspaceId, 'base_id': id};
@@ -123,6 +131,20 @@ String kbError(BuildContext context, Object? error) {
         '当前知识库服务尚不支持创建，请联系管理员更新。',
         'Creating knowledge bases requires a server update. Contact your administrator.',
       ),
+    404 when error is KnowledgeBaseException && error.action == 'gallery' =>
+      kbText(
+        context,
+        '当前知识库服务需要更新后才能使用画廊。',
+        'The gallery requires a server update.',
+      ),
+    404
+        when error is KnowledgeBaseException &&
+            (error.action == 'wiki' || error.action == 'wiki_page') =>
+      kbText(
+        context,
+        '查看此文件的 Wiki 或图谱需要更新知识库服务。',
+        'Viewing this file’s Wiki or graph requires a server update.',
+      ),
     404
         when error is KnowledgeBaseException &&
             (error.action == 'web_import_options' ||
@@ -132,10 +154,16 @@ String kbError(BuildContext context, Object? error) {
         '当前知识库服务尚不支持网页导入，请联系管理员更新。',
         'Importing web pages requires a server update. Contact your administrator.',
       ),
-    409 => kbText(
+    409 when error is KnowledgeBaseException && error.action == 'import_url' =>
+      kbText(
         context,
         '该网页已存在于知识库中。',
         'This web page already exists in the knowledge base.',
+      ),
+    409 => kbText(
+        context,
+        '操作冲突，请刷新后重试。',
+        'The knowledge base changed. Refresh and try again.',
       ),
     _ => kbText(
         context,
@@ -179,6 +207,51 @@ class KnowledgeBaseService {
     String action, [
     Map<String, dynamic> payload = const {},
   ]) async {
+    final response = await _post(action, payload);
+    final result =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    if (result['success'] != true) throw const KnowledgeBaseException(503);
+    return result['data'] as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> fileView(
+    String action,
+    KnowledgeBase base,
+    String documentId, [
+    Map<String, dynamic> options = const {},
+  ]) async {
+    final data = await post(action, {
+      ...base.target,
+      ...options,
+      'document_id': documentId,
+    });
+    if (data['status'] != 'awaiting_sync' &&
+        data['document_id'] != documentId) {
+      throw KnowledgeBaseException(404, action: action);
+    }
+    return data;
+  }
+
+  Future<Uint8List> galleryImage(
+    KnowledgeBase base,
+    String documentId,
+    String imageId,
+  ) async {
+    final response = await _post('gallery_image', {
+      ...base.target,
+      'document_id': documentId,
+      'image_id': imageId,
+    });
+    if (response.headers['content-type']?.startsWith('image/') != true) {
+      throw const KnowledgeBaseException(415, action: 'gallery_image');
+    }
+    return response.bodyBytes;
+  }
+
+  Future<http.Response> _post(
+    String action,
+    Map<String, dynamic> payload,
+  ) async {
     final (baseUrl, token) = await credentials();
     if (_closed) throw const KnowledgeBaseException(401);
     final response = await _client
@@ -197,10 +270,7 @@ class KnowledgeBaseService {
     if (response.statusCode != 200) {
       throw KnowledgeBaseException(response.statusCode, action: action);
     }
-    final result =
-        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-    if (result['success'] != true) throw const KnowledgeBaseException(503);
-    return result['data'] as Map<String, dynamic>;
+    return response;
   }
 
   Future<List<KnowledgeBase>> bases() async {
