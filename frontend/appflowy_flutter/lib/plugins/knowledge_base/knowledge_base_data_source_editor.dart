@@ -1,14 +1,22 @@
 import 'dart:async';
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
+
+part 'workspace_sync_editor.dart';
+part 'workspace_sync_scope.dart';
+part 'workspace_sync_policy.dart';
 
 class KnowledgeBaseDataSourceEditor extends StatefulWidget {
   const KnowledgeBaseDataSourceEditor({
     super.key,
     this.base,
     this.workspaceId,
+    this.workspaceLogo,
+    this.workspaceGuide,
     required this.service,
     required this.definition,
     required this.onBack,
@@ -18,6 +26,8 @@ class KnowledgeBaseDataSourceEditor extends StatefulWidget {
 
   final KnowledgeBase? base;
   final String? workspaceId;
+  final Widget? workspaceLogo;
+  final Uri? workspaceGuide;
   final KnowledgeBaseService service;
   final Map<String, dynamic> definition;
   final Map<String, dynamic>? source;
@@ -47,6 +57,7 @@ class _KnowledgeBaseDataSourceEditorState
   Map<String, dynamic>? _source;
   String _requestId = const Uuid().v4();
   String _schedule = '';
+  int _intervalMinutes = 360;
   String _mode = 'incremental';
   String _conflict = 'overwrite';
   bool _deletions = false;
@@ -56,6 +67,18 @@ class _KnowledgeBaseDataSourceEditorState
   String? _error;
   String? _notice;
   Timer? _poll;
+  final _visibleCredentials = <String>{};
+  bool? _workspaceConnectionPassed;
+  _WorkspaceSyncStep _workspaceStep = _WorkspaceSyncStep.credentials;
+
+  bool get _workspaceDialog => widget.workspaceLogo != null;
+
+  void _updateWorkspace(VoidCallback change) => setState(change);
+
+  void _resetWorkspaceTest() {
+    if (_workspaceConnectionPassed == false) _error = null;
+    _workspaceConnectionPassed = null;
+  }
 
   String get _type => widget.definition['type'] as String;
   bool get _forWorkspace => widget.workspaceId != null;
@@ -69,7 +92,8 @@ class _KnowledgeBaseDataSourceEditorState
   @override
   void initState() {
     super.initState();
-    _name.text = widget.definition['name'] as String;
+    if (!_workspaceDialog) _name.text = widget.definition['name'] as String;
+    if (widget.source != null) _workspaceStep = _WorkspaceSyncStep.scope;
     for (final field in _fields) {
       final key = field['key'] as String;
       _credentials[key] = TextEditingController(
@@ -126,6 +150,7 @@ class _KnowledgeBaseDataSourceEditorState
       ..clear()
       ..addAll((source['config']['resource_ids'] as List).cast<String>());
     _schedule = source['sync_schedule'] as String? ?? '';
+    _intervalMinutes = source['sync_interval_minutes'] as int? ?? 360;
     _mode = source['sync_mode'] as String? ?? 'incremental';
     _conflict = source['conflict_strategy'] as String? ?? 'overwrite';
     _deletions = source['sync_deletions'] == true;
@@ -143,7 +168,10 @@ class _KnowledgeBaseDataSourceEditorState
     _dirty = false;
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(
+    Future<void> Function() action, {
+    VoidCallback? onFailure,
+  }) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -153,7 +181,10 @@ class _KnowledgeBaseDataSourceEditorState
     try {
       await action();
     } catch (error) {
-      if (mounted) _error = kbError(context, error);
+      if (mounted) {
+        _error = kbError(context, error);
+        onFailure?.call();
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -165,6 +196,8 @@ class _KnowledgeBaseDataSourceEditorState
       };
 
   void _clearCredentialInputs() {
+    _visibleCredentials.clear();
+    _workspaceConnectionPassed = null;
     for (final entry in _credentials.entries) {
       if (_type != 'gitlab' || entry.key != 'base_url') entry.value.clear();
     }
@@ -212,17 +245,77 @@ class _KnowledgeBaseDataSourceEditorState
 
   Future<void> _test() async {
     if (!_form.currentState!.validate()) return;
+    await _run(
+      () async {
+        _workspaceConnectionPassed = null;
+        if (_source != null && !_replaceCredentials) {
+          await _call('validate');
+        } else {
+          await _call('test', _connection);
+        }
+        if (!mounted) return;
+        if (_workspaceDialog) {
+          _workspaceConnectionPassed = true;
+        } else {
+          _notice = text('连接测试成功。', 'Connection test succeeded.');
+        }
+      },
+      onFailure:
+          _workspaceDialog ? () => _workspaceConnectionPassed = false : null,
+    );
+  }
+
+  Future<void> _delete() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          text(
+            '删除数据源连接？',
+            'Delete this connection?',
+          ),
+        ),
+        content: Text(
+          text(
+            '删除后将停止此连接的后续同步。',
+            'This stops future syncs for this connection.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(text('取消', 'Cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(text('删除', 'Delete')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     await _run(() async {
-      if (_source != null && !_replaceCredentials) {
-        await _call('validate');
-      } else {
-        await _call('test', _connection);
+      await _call('delete');
+      if (mounted) {
+        widget.onChanged();
+        widget.onBack();
       }
-      if (mounted) _notice = text('连接测试成功。', 'Connection test succeeded.');
     });
   }
 
-  Future<void> _create() async {
+  Future<void> _saveCredentials({VoidCallback? onSaved}) async {
+    if (!_form.currentState!.validate()) return;
+    await _run(() async {
+      await _call('credentials', {'credentials': _credentialValues});
+      if (!mounted) return;
+      _clearCredentialInputs();
+      _replaceCredentials = false;
+      onSaved?.call();
+      _notice = text('凭据已更新。', 'Credentials updated.');
+    });
+  }
+
+  Future<void> _create({VoidCallback? onSaved}) async {
     if (!_form.currentState!.validate()) return;
     await _run(() async {
       final result = await _call('create', {
@@ -248,10 +341,12 @@ class _KnowledgeBaseDataSourceEditorState
                   'Connection saved and paused. Select and save its scope before syncing.',
                 );
       widget.onChanged();
+      onSaved?.call();
     });
   }
 
-  Future<void> _save() => _run(() async {
+  Future<void> _save({VoidCallback? onSaved, bool syncNow = false}) =>
+      _run(() async {
         if (_ids.isEmpty) {
           _error = text('请至少选择一个同步资源。', 'Select at least one resource.');
           return;
@@ -263,14 +358,26 @@ class _KnowledgeBaseDataSourceEditorState
             return parent == null || !_covered(parent);
           }).toList(),
           'sync_schedule': _schedule,
+          if (_workspaceDialog) 'sync_interval_minutes': _intervalMinutes,
           'sync_mode': _mode,
           'conflict_strategy': _conflict,
           'sync_deletions': _deletions,
         });
         if (!mounted) return;
-        _adopt(result['source'] as Map<String, dynamic>);
+        final saved = result['source'] as Map<String, dynamic>;
+        if (_workspaceDialog &&
+            saved['sync_interval_minutes'] != _intervalMinutes) {
+          _error = text(
+            '服务端尚未支持同步策略，请更新服务端后重试。',
+            'Update the server to save this sync policy.',
+          );
+          return;
+        }
+        _adopt(saved);
         _notice = text('同步配置已保存。', 'Sync settings saved.');
         widget.onChanged();
+        if (syncNow) await _call('note_sync');
+        if (mounted) onSaved?.call();
       });
 
   Future<void> _refresh() async {
@@ -312,21 +419,35 @@ class _KnowledgeBaseDataSourceEditorState
         widget.onChanged();
       });
 
-  Future<void> _loadResources([String parent = '']) => _run(() async {
-        final result = await _call('resources', {'parent_id': parent});
-        if (!mounted) return;
-        if (parent.isEmpty) {
-          _resources.clear();
-          _loaded.clear();
-          _expanded.clear();
-        }
-        for (final resource
-            in (result['resources'] as List).cast<Map<String, dynamic>>()) {
-          _resources[resource['external_id'] as String] = resource;
-        }
-        _loaded.add(parent);
-        if (parent.isNotEmpty) _expanded.add(parent);
-      });
+  Future<void> _loadResources([String parent = '']) =>
+      _run(() => _fetchResources(parent));
+
+  Future<void> _fetchResources(String parent) async {
+    final result = await _call('resources', {'parent_id': parent});
+    if (!mounted) return;
+    if (parent.isEmpty) _clearResources();
+    for (final resource
+        in (result['resources'] as List).cast<Map<String, dynamic>>()) {
+      _resources[resource['external_id'] as String] = resource;
+    }
+    _loaded.add(parent);
+    if (parent.isNotEmpty) {
+      _expanded.add(parent);
+    } else if (_workspaceDialog) {
+      _expanded.addAll(
+        _resources.values
+            .map((resource) => resource['parent_id'])
+            .whereType<String>()
+            .where(_resources.containsKey),
+      );
+    }
+  }
+
+  void _clearResources() {
+    _resources.clear();
+    _loaded.clear();
+    _expanded.clear();
+  }
 
   bool _covered(String id, [Set<String> visited = const {}]) {
     if (_ids.contains(id)) return true;
@@ -338,7 +459,12 @@ class _KnowledgeBaseDataSourceEditorState
   }
 
   void _select(String id, bool selected) => setState(() {
+        if (_workspaceDialog) _error = null;
         if (selected) {
+          if (_workspaceDialog && _ids.length >= 50 && !_ids.contains(id)) {
+            _error = _scopeLimitMessage;
+            return;
+          }
           if (_type == 'seafile' &&
               _ids.any(
                 (other) => other.split(':').first != id.split(':').first,
@@ -432,26 +558,42 @@ class _KnowledgeBaseDataSourceEditorState
     bool secret = false,
     bool multiline = false,
     bool readOnly = false,
-  }) =>
-      Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: TextFormField(
-          key: ValueKey('source-$key'),
-          controller: controller,
-          enabled: !_busy,
-          readOnly: readOnly,
-          obscureText: secret && !multiline,
-          enableSuggestions: !secret,
-          autocorrect: !secret,
-          minLines: 1,
-          maxLines: multiline ? 4 : 1,
-          decoration: _decoration(label),
-          validator: (value) => required && (value?.trim().isEmpty ?? true)
-              ? text('请填写此项', 'Required')
-              : null,
-          onChanged: (_) => _requestId = const Uuid().v4(),
-        ),
-      );
+    String? hint,
+  }) {
+    final visible = _workspaceDialog && _visibleCredentials.contains(key);
+    final input = TextFormField(
+      key: ValueKey('source-$key'),
+      controller: controller,
+      enabled: !_busy,
+      readOnly: readOnly,
+      obscureText: secret && !multiline && !visible,
+      enableSuggestions: !secret,
+      autocorrect: !secret,
+      minLines: 1,
+      maxLines: multiline ? 4 : 1,
+      style:
+          _workspaceDialog ? const TextStyle(fontSize: 14, height: 1.4) : null,
+      decoration: _workspaceDialog
+          ? _workspaceDecoration(
+              hint ?? text('请输入', 'Enter a value'),
+              secret && !multiline ? key : null,
+            )
+          : _decoration(label),
+      validator: (value) => required && (value?.trim().isEmpty ?? true)
+          ? text('请填写此项', 'Required')
+          : null,
+      onChanged: (_) {
+        _requestId = const Uuid().v4();
+        if (_workspaceConnectionPassed != null) setState(_resetWorkspaceTest);
+      },
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: _workspaceDialog
+          ? _workspaceField(label, required: required, input: input)
+          : input,
+    );
+  }
 
   Widget _credentialForm() => Column(
         children: [
@@ -459,7 +601,9 @@ class _KnowledgeBaseDataSourceEditorState
             _field(
               _credentials[field['key']]!,
               field['key'] as String,
-              Localizations.localeOf(context).languageCode == 'zh'
+              Localizations.localeOf(context).languageCode == 'zh' ||
+                      (_workspaceDialog &&
+                          !RegExp('[㐀-鿿]').hasMatch(field['label'] as String))
                   ? field['label'] as String
                   : field['key'] as String,
               required: field['required'] == true,
@@ -471,6 +615,107 @@ class _KnowledgeBaseDataSourceEditorState
             ),
         ],
       );
+
+  List<Widget> _gitlabScopeFields() => [
+        _field(
+          _project,
+          'project',
+          text('项目 ID 或路径', 'Project ID or path'),
+          required: true,
+        ),
+        _field(
+          _ref,
+          'ref',
+          text('分支或标签（留空使用默认分支）', 'Branch or tag (optional)'),
+        ),
+        _field(
+          _paths,
+          'paths',
+          text(
+            '目录路径（可选，每行一个，留空同步整个项目）',
+            'Directories (one per line; empty means entire project)',
+          ),
+          multiline: true,
+        ),
+        Text(
+          text(
+            _forWorkspace
+                ? '每个连接一个项目。地址如 https://gitlab.com，项目填写数字 ID 或 group/project。仅同步 Markdown、TXT 文档；建议指定文档目录，单次最多 100 篇。'
+                : '每个连接一个项目，填写数字 ID 或 group/project。目录会包含下级文件。',
+            _forWorkspace
+                ? 'One project per connection. Enter a GitLab URL and a numeric project ID or group/project. Only Markdown and TXT documents are imported, up to 100 per run. Prefer a documentation directory.'
+                : 'One project per connection. Enter a numeric project ID or group/project. Directories include descendant files.',
+          ),
+        ),
+      ];
+
+  List<Widget> _gitlabScopeSummary() => [
+        SelectableText(
+          '${text('项目', 'Project')}: ${_project.text}',
+        ),
+        Text(
+          '${text('分支 / 标签', 'Branch / tag')}: ${_ref.text.isEmpty ? text('默认分支', 'Default branch') : _ref.text}',
+        ),
+        SelectableText(
+          '${text('目录', 'Directories')}: ${_paths.text.isEmpty ? text('整个项目', 'Entire project') : _paths.text}',
+        ),
+        Text(
+          text(
+            _forWorkspace
+                ? '项目、分支和目录已随连接保存。更换范围请新建连接。仅将 Markdown、TXT 文档写入「私有」。'
+                : '项目、分支和目录已随连接保存。更换范围请新建连接。',
+            _forWorkspace
+                ? 'The project, branch and directories are saved with this connection. Create a new connection to change its scope. Only Markdown and TXT documents go to Private.'
+                : 'The project, branch and directories are saved with this connection. Create a new connection to change its scope.',
+          ),
+        ),
+      ];
+
+  List<Widget> _resourcePicker() => [
+        Text(
+          text(
+            _explicitPages
+                ? '逐页选择，最多 50 页。子页面需单独选择。'
+                : '选择目录会包含其下级内容；最多选择 50 项。',
+            _explicitPages
+                ? 'Select up to 50 pages individually, including subpages.'
+                : 'Selected folders include descendants. Select up to 50 items.',
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: _busy ? null : _loadResources,
+            child: Text(text('加载资源', 'Load resources')),
+          ),
+        ),
+        if (_loaded.contains('') && _resources.isEmpty)
+          Text(
+            text(
+              '没有可访问资源，请检查应用授权范围。',
+              'No accessible resources. Check the app permissions.',
+            ),
+          ),
+        for (final resource in _resources.values.where(
+          (r) =>
+              r['parent_id'] == null ||
+              r['parent_id'] == '' ||
+              !_resources.containsKey(r['parent_id']),
+        ))
+          _resource(resource, {}),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final id in _ids)
+              InputChip(
+                label: Text(
+                  _resources[id]?['name'] as String? ?? id,
+                ),
+                onDeleted: _busy ? null : () => _select(id, false),
+              ),
+          ],
+        ),
+      ];
 
   String _status(Object? value) => switch (value) {
         'paused' => text('已暂停', 'Paused'),
@@ -487,7 +732,11 @@ class _KnowledgeBaseDataSourceEditorState
       };
 
   @override
-  Widget build(BuildContext context) => Form(
+  Widget build(BuildContext context) => _workspaceDialog
+      ? Form(key: _form, child: _buildWorkspaceDialog())
+      : _buildKnowledgeBaseEditor();
+
+  Widget _buildKnowledgeBaseEditor() => Form(
         key: _form,
         child: Column(
           children: [
@@ -543,36 +792,7 @@ class _KnowledgeBaseDataSourceEditorState
                         required: true,
                       ),
                     if (_type == 'gitlab') ...[
-                      _field(
-                        _project,
-                        'project',
-                        text('项目 ID 或路径', 'Project ID or path'),
-                        required: true,
-                      ),
-                      _field(
-                        _ref,
-                        'ref',
-                        text('分支或标签（留空使用默认分支）', 'Branch or tag (optional)'),
-                      ),
-                      _field(
-                        _paths,
-                        'paths',
-                        text(
-                          '目录路径（可选，每行一个，留空同步整个项目）',
-                          'Directories (one per line; empty means entire project)',
-                        ),
-                        multiline: true,
-                      ),
-                      Text(
-                        text(
-                          _forWorkspace
-                              ? '每个连接一个项目。地址如 https://gitlab.com，项目填写数字 ID 或 group/project。仅同步 Markdown、TXT 文档；建议指定文档目录，单次最多 100 篇。'
-                              : '每个连接一个项目，填写数字 ID 或 group/project。目录会包含下级文件。',
-                          _forWorkspace
-                              ? 'One project per connection. Enter a GitLab URL and a numeric project ID or group/project. Only Markdown and TXT documents are imported, up to 100 per run. Prefer a documentation directory.'
-                              : 'One project per connection. Enter a numeric project ID or group/project. Directories include descendant files.',
-                        ),
-                      ),
+                      ..._gitlabScopeFields(),
                       const SizedBox(height: 16),
                     ],
                     Wrap(
@@ -629,22 +849,7 @@ class _KnowledgeBaseDataSourceEditorState
                       Align(
                         alignment: Alignment.centerLeft,
                         child: OutlinedButton(
-                          onPressed: _busy
-                              ? null
-                              : () async {
-                                  if (!_form.currentState!.validate()) return;
-                                  await _run(() async {
-                                    await _call(
-                                      'credentials',
-                                      {'credentials': _credentialValues},
-                                    );
-                                    if (!mounted) return;
-                                    _clearCredentialInputs();
-                                    _replaceCredentials = false;
-                                    _notice =
-                                        text('凭据已更新。', 'Credentials updated.');
-                                  });
-                                },
+                          onPressed: _busy ? null : _saveCredentials,
                           child: Text(text('保存新凭据', 'Save new credentials')),
                         ),
                       ),
@@ -655,71 +860,9 @@ class _KnowledgeBaseDataSourceEditorState
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     if (_type == 'gitlab') ...[
-                      SelectableText(
-                        '${text('项目', 'Project')}: ${_project.text}',
-                      ),
-                      Text(
-                        '${text('分支 / 标签', 'Branch / tag')}: ${_ref.text.isEmpty ? text('默认分支', 'Default branch') : _ref.text}',
-                      ),
-                      SelectableText(
-                        '${text('目录', 'Directories')}: ${_paths.text.isEmpty ? text('整个项目', 'Entire project') : _paths.text}',
-                      ),
-                      Text(
-                        text(
-                          _forWorkspace
-                              ? '项目、分支和目录已随连接保存。更换范围请新建连接。仅将 Markdown、TXT 文档写入「私有」。'
-                              : '项目、分支和目录已随连接保存。更换范围请新建连接。',
-                          _forWorkspace
-                              ? 'The project, branch and directories are saved with this connection. Create a new connection to change its scope. Only Markdown and TXT documents go to Private.'
-                              : 'The project, branch and directories are saved with this connection. Create a new connection to change its scope.',
-                        ),
-                      ),
-                    ] else ...[
-                      Text(
-                        text(
-                          _explicitPages
-                              ? '逐页选择，最多 50 页。子页面需单独选择。'
-                              : '选择目录会包含其下级内容；最多选择 50 项。',
-                          _explicitPages
-                              ? 'Select up to 50 pages individually, including subpages.'
-                              : 'Selected folders include descendants. Select up to 50 items.',
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: OutlinedButton(
-                          onPressed: _busy ? null : _loadResources,
-                          child: Text(text('加载资源', 'Load resources')),
-                        ),
-                      ),
-                      if (_loaded.contains('') && _resources.isEmpty)
-                        Text(
-                          text(
-                            '没有可访问资源，请检查应用授权范围。',
-                            'No accessible resources. Check the app permissions.',
-                          ),
-                        ),
-                      for (final resource in _resources.values.where(
-                        (r) =>
-                            r['parent_id'] == null ||
-                            r['parent_id'] == '' ||
-                            !_resources.containsKey(r['parent_id']),
-                      ))
-                        _resource(resource, {}),
-                      Wrap(
-                        spacing: 6,
-                        children: [
-                          for (final id in _ids)
-                            InputChip(
-                              label: Text(
-                                _resources[id]?['name'] as String? ?? id,
-                              ),
-                              onDeleted:
-                                  _busy ? null : () => _select(id, false),
-                            ),
-                        ],
-                      ),
-                    ],
+                      ..._gitlabScopeSummary(),
+                    ] else
+                      ..._resourcePicker(),
                     const SizedBox(height: 20),
                     if (_forWorkspace)
                       Text(
@@ -888,47 +1031,7 @@ class _KnowledgeBaseDataSourceEditorState
                     Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton(
-                        onPressed: _busy
-                            ? null
-                            : () async {
-                                final confirmed = await showDialog<bool>(
-                                  context: context,
-                                  builder: (context) => AlertDialog(
-                                    title: Text(
-                                      text(
-                                        '删除数据源连接？',
-                                        'Delete this connection?',
-                                      ),
-                                    ),
-                                    content: Text(
-                                      text(
-                                        '删除后将停止此连接的后续同步。',
-                                        'This stops future syncs for this connection.',
-                                      ),
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(context, false),
-                                        child: Text(text('取消', 'Cancel')),
-                                      ),
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(context, true),
-                                        child: Text(text('删除', 'Delete')),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                                if (confirmed != true || !mounted) return;
-                                await _run(() async {
-                                  await _call('delete');
-                                  if (mounted) {
-                                    widget.onChanged();
-                                    widget.onBack();
-                                  }
-                                });
-                              },
+                        onPressed: _busy ? null : _delete,
                         child: Text(text('删除连接', 'Delete connection')),
                       ),
                     ),
