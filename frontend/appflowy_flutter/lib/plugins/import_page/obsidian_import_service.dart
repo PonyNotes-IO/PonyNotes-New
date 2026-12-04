@@ -13,11 +13,17 @@ typedef ObsidianPageCreator = Future<String> Function(
   String? markdown,
 );
 
+typedef ObsidianImportProgress = ({
+  int importedNotes,
+  int totalNotes,
+  String? lastNote,
+});
+
 /// Each directory becomes a parent page; files retain their original parent.
 Future<int> importObsidianVault(
   Directory vault, {
   required String parentViewId,
-  void Function(int completed, int total)? onProgress,
+  ValueChanged<ObsidianImportProgress>? onProgress,
   ObsidianPageCreator? createPage,
 }) async {
   if (vault.path.trim().isEmpty) throw ArgumentError('请选择 Vault 文件夹');
@@ -48,14 +54,26 @@ Future<int> importObsidianVault(
       final depth = p.split(a).length.compareTo(p.split(b).length);
       return depth == 0 ? a.compareTo(b) : depth;
     });
-  final create = createPage ?? _createPage;
+  final create = createPage ??
+      (parent, name, markdown) =>
+          _createPage(parentViewId, parent, name, markdown);
   final ids = <String, String>{};
   var completed = 0;
   var currentPath = p.basename(p.normalize(vault.absolute.path));
   final total = paths.length + 1;
+  var importedNotes = 0;
+  String? lastNote;
+  void reportProgress() => onProgress?.call(
+        (
+          importedNotes: importedNotes,
+          totalNotes: files.length,
+          lastNote: lastNote,
+        ),
+      );
+  reportProgress();
   try {
     ids['.'] = await create(parentViewId, currentPath, null);
-    onProgress?.call(++completed, total);
+    completed++;
     for (final path in paths) {
       currentPath = path;
       final file = files[path];
@@ -67,7 +85,12 @@ Future<int> importObsidianVault(
         file == null ? p.basename(path) : p.basenameWithoutExtension(path),
         markdown,
       );
-      onProgress?.call(++completed, total);
+      completed++;
+      if (file != null) {
+        importedNotes++;
+        lastNote = path;
+        reportProgress();
+      }
     }
   } catch (error) {
     throw StateError(
@@ -79,6 +102,7 @@ Future<int> importObsidianVault(
 }
 
 Future<String> _createPage(
+  String importSpaceId,
   String parentId,
   String name,
   String? markdown,
@@ -86,6 +110,9 @@ Future<String> _createPage(
   final data = markdown == null || markdown.trim().isEmpty
       ? null
       : await compute(_markdownBytes, markdown);
+  // A background import must stop if its private destination leaves the active workspace.
+  final space = await ViewBackendService.getView(importSpaceId);
+  space.fold((_) {}, (error) => throw StateError(error.msg));
   final result = await ViewBackendService.createView(
     layoutType: ViewLayoutPB.Document,
     parentViewId: parentId,

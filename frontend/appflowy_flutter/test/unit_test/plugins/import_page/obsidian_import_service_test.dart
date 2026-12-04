@@ -25,7 +25,7 @@ void main() {
     await note('.trash/deleted.md', 'ignore');
     await note('attachments/manual.pdf', 'ignore');
     final pages = <String, ({String parent, String name, String? content})>{};
-    final progress = <(int, int)>[];
+    final progress = <ObsidianImportProgress>[];
     final count = await importObsidianVault(
       vault,
       parentViewId: 'external-space',
@@ -35,7 +35,7 @@ void main() {
         pages[id] = (parent: parent, name: name, content: content);
         return id;
       },
-      onProgress: (completed, total) => progress.add((completed, total)),
+      onProgress: progress.add,
     );
     String id(String name) =>
         pages.entries.singleWhere((entry) => entry.value.name == name).key;
@@ -54,7 +54,9 @@ void main() {
     );
     expect(pages.values.any((page) => page.name == 'attachments'), isFalse);
     expect(pages.values.any((page) => page.content == 'ignore'), isFalse);
-    expect(progress.last, (9, 9));
+    expect(progress.first.totalNotes, 5);
+    expect(progress.map((entry) => entry.importedNotes), [0, 1, 2, 3, 4, 5]);
+    expect(progress.last.lastNote, p.join('Projects', '2026', 'Plan.MD'));
 
     // A failed parent must never cause its children to be flattened at the root.
     final attempted = <String>[];

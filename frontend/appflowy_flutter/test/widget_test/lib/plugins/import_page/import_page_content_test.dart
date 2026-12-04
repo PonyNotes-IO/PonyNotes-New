@@ -6,7 +6,9 @@ import 'package:appflowy/plugins/import_page/import_page_widgets.dart';
 import 'package:appflowy/plugins/import_page/import_sync_section.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_source_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/workspace/application/settings/appearance/desktop_appearance.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flowy_infra/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -46,12 +48,12 @@ void main() {
   });
 
   for (final variant in [
-    (name: 'reference', size: const Size(820, 662), dark: false, scale: 1.0),
+    (name: 'reference', size: const Size(1160, 702), dark: false, scale: 1.0),
     (name: 'desktop', size: const Size(1360, 900), dark: false, scale: 1.0),
     (name: 'tablet', size: const Size(600, 700), dark: false, scale: 1.0),
     (name: 'phone', size: const Size(390, 844), dark: false, scale: 1.0),
     (name: 'compact', size: const Size(320, 640), dark: false, scale: 1.6),
-    (name: 'dark', size: const Size(820, 662), dark: true, scale: 1.0),
+    (name: 'dark', size: const Size(1160, 702), dark: true, scale: 1.0),
   ]) {
     testWidgets('import actions and sync work on ${variant.name}',
         (tester) async {
@@ -113,7 +115,12 @@ void main() {
         }),
       );
       addTearDown(service.close);
-      final theme = variant.dark ? ThemeData.dark() : ThemeData.light();
+      final theme = DesktopAppearance().getThemeData(
+        AppTheme.fallback,
+        variant.dark ? Brightness.dark : Brightness.light,
+        'ImportTestFont',
+        'Consolas',
+      );
       final previousShadows = debugDisableShadows;
       try {
         if (Platform.environment['PONYNOTES_IMPORT_SCREENSHOTS'] != null) {
@@ -135,12 +142,6 @@ void main() {
                 theme: theme.copyWith(
                   textTheme:
                       theme.textTheme.apply(fontFamily: 'ImportTestFont'),
-                  colorScheme: theme.colorScheme.copyWith(
-                    surface:
-                        variant.dark ? const Color(0xFF1E1E1E) : Colors.white,
-                    onSurface:
-                        variant.dark ? Colors.white : const Color(0xFF37352F),
-                  ),
                 ),
                 home: MediaQuery(
                   data: MediaQuery.of(context).copyWith(
@@ -169,9 +170,18 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        Future<void> screenshot(String state) async {
+        Future<void> screenshot(String state,
+            {List<String> icons = const []}) async {
           final output = Platform.environment['PONYNOTES_IMPORT_SCREENSHOTS'];
           if (output == null) return;
+          final imageContext = tester.element(find.byType(ImportPageContent));
+          await tester.runAsync(() => Future.wait([
+                for (final icon in icons)
+                  precacheImage(
+                    AssetImage('assets/images/icons/$icon.png'),
+                    imageContext,
+                  ),
+              ]));
           final previous = debugDisableShadows;
           final boundary = capture.currentContext!.findRenderObject()!
               as RenderRepaintBoundary;
@@ -193,7 +203,22 @@ void main() {
           }
         }
 
-        await screenshot('files');
+        final desktop = variant.size.width >= 1102;
+        final appCards = find.byType(ImportServiceCard);
+        final notion = appCards.at(0);
+        final obsidian = appCards.at(1);
+        if (desktop) {
+          expect(tester.getSize(notion), const Size(510, 100));
+          expect(tester.getSize(obsidian), const Size(510, 100));
+          expect(tester.getTopLeft(notion).dy, tester.getTopLeft(obsidian).dy);
+        } else {
+          expect(
+            tester.getTopLeft(obsidian).dy,
+            tester.getBottomLeft(notion).dy + 12,
+          );
+          expect(tester.getSize(notion).width, lessThanOrEqualTo(510));
+        }
+        await screenshot('files', icons: ['import_notion', 'obsidian']);
         if (variant.name == 'reference') {
           final csv =
               tester.getTopLeft(find.byKey(const ValueKey('import-file-csv')));
@@ -232,24 +257,41 @@ void main() {
         expect(find.text('连接外部应用'), findsOneWidget);
         expect(find.text('已连接'), findsOneWidget);
         expect(find.text('手动同步 · 未同步', findRichText: true), findsOneWidget);
-        await tester.runAsync(() async {
-          final imageContext = tester.element(find.byType(ImportSyncSection));
-          await Future.wait([
-            for (final provider in ['feishu', 'notion', 'yuque', 'gitlab'])
-              precacheImage(
-                AssetImage('assets/images/icons/sync_$provider.png'),
-                imageContext,
-              ),
-          ]);
-        });
         await tester.pumpAndSettle();
-        await screenshot('sync');
-        if (variant.name == 'reference') {
-          final feishu = find.byKey(const ValueKey('sync-feishu'));
+        final feishu = find.byKey(const ValueKey('sync-feishu'));
+        final syncNotion = find.byKey(const ValueKey('sync-notion'));
+        if (desktop) {
+          for (final provider in ['feishu', 'notion', 'yuque', 'gitlab']) {
+            expect(
+              tester.getSize(find.byKey(ValueKey('sync-$provider'))),
+              const Size(510, 136),
+            );
+          }
           expect(
-            tester.getTopLeft(feishu).dy,
-            tester.getTopLeft(find.byKey(const ValueKey('sync-notion'))).dy,
+              tester.getTopLeft(feishu).dy, tester.getTopLeft(syncNotion).dy);
+          final ink = tester.widget<InkWell>(
+            find.descendant(of: syncNotion, matching: find.byType(InkWell)),
           );
+          final colors = Theme.of(tester.element(syncNotion)).colorScheme;
+          expect(ink.hoverColor, colors.onSurface.withValues(alpha: 0.05));
+          expect(ink.focusColor, colors.onSurface.withValues(alpha: 0.15));
+        } else {
+          expect(
+            tester.getTopLeft(syncNotion).dy,
+            tester.getBottomLeft(feishu).dy + 12,
+          );
+        }
+        await screenshot('sync',
+            icons: ['sync_feishu', 'sync_notion', 'sync_yuque', 'sync_gitlab']);
+        if (variant.name == 'reference' || variant.dark) {
+          final mouse =
+              await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+          await mouse.addPointer(location: tester.getCenter(syncNotion));
+          await tester.pumpAndSettle();
+          await screenshot('sync-hover');
+          await mouse.removePointer();
+        }
+        if (variant.name == 'reference') {
           Finder action(String tooltip) => find.descendant(
                 of: feishu,
                 matching: find.byWidgetPredicate(

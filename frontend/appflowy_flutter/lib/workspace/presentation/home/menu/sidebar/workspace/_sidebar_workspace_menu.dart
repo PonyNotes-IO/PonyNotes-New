@@ -866,7 +866,7 @@ class _ImportNotionButton extends StatelessWidget {
       child: FlowyButton(
         key: importNotionButtonKey,
         onTap: () {
-          _showImportNotinoDialog(context);
+          _showImportNotionDialog(context);
         },
         margin: const EdgeInsets.symmetric(horizontal: 4.0),
         text: Row(
@@ -912,35 +912,23 @@ class _ImportNotionButton extends StatelessWidget {
     );
   }
 
-  Future<void> _showImportNotinoDialog(BuildContext context) async {
-    final result = await getIt<FilePickerService>().pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['zip'],
-    );
-
-    if (result == null || result.files.isEmpty) {
-      return;
-    }
-
-    final path = result.files.first.path;
-    if (path == null) {
-      return;
-    }
-
-    if (context.mounted) {
-      PopoverContainer.of(context).closeAll();
-      await showDialog(
-        context: context,
-        builder: (context) => NavigatorCustomDialog(
-          hideCancelButton: true,
-          confirm: () {},
-          child: NotionImporter(
-            filePath: path,
-          ),
-        ),
+  Future<void> _showImportNotionDialog(BuildContext context) async {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    var closePopover = true;
+    while (navigator.mounted) {
+      final result = await getIt<FilePickerService>().pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['zip'],
       );
-    } else {
-      Log.error('context is not mounted when showing import notion dialog');
+      if (result == null || result.files.isEmpty) return;
+      final path = result.files.first.path;
+      if (path == null || !navigator.mounted) return;
+      if (closePopover) {
+        if (!context.mounted) return;
+        PopoverContainer.of(context).closeAll();
+        closePopover = false;
+      }
+      if (await NotionImporter.show(navigator.context, path) != true) return;
     }
   }
 }

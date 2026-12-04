@@ -4,6 +4,8 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_source_edito
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:flutter/material.dart';
 
+import 'import_page_widgets.dart';
+
 enum _Provider {
   feishu(
     '飞书',
@@ -284,23 +286,11 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
               ],
             ),
           ),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            const gap = 14.0;
-            final width = constraints.maxWidth;
-            final cardWidth = width >= 624 ? (width - gap) / 2 : width;
-            return Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                for (final provider in _Provider.values)
-                  SizedBox(
-                    width: cardWidth,
-                    child: _buildCard(provider, actionable: actionable),
-                  ),
-              ],
-            );
-          },
+        ImportCardGrid(
+          cards: [
+            for (final provider in _Provider.values)
+              _buildCard(provider, actionable: actionable),
+          ],
         ),
       ],
     );
@@ -375,12 +365,11 @@ class _SyncCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(12);
     final content = Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 8, 12),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           _header(context),
           const SizedBox(height: 12),
@@ -388,52 +377,32 @@ class _SyncCard extends StatelessWidget {
             spacing: 10,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
-            children: _status(context),
-          ),
-          if (onOpen != null)
-            TextButton(
-              onPressed: onOpen,
-              child: Text(kbText(context, '打开同步笔记', 'Open synced note')),
-            ),
-        ],
-      ),
-    );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(color: colors.onSurface.withValues(alpha: 0.065)),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 96),
-          child: onConnect == null
-              ? content
-              : Tooltip(
-                  message: kbText(
-                    context,
-                    '连接${provider.zh}',
-                    'Connect ${provider.en}',
+            children: [
+              ..._status(context),
+              if (onOpen != null)
+                TextButton(
+                  onPressed: onOpen,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.onSurface,
                   ),
-                  child: InkWell(
-                    borderRadius: radius,
-                    onTap: onConnect,
-                    child: content,
-                  ),
+                  child: Text(kbText(context, '打开同步笔记', 'Open synced note')),
                 ),
-        ),
+            ],
+          ),
+        ],
       ),
     );
+    final card = ImportCard(minHeight: 136, onTap: onConnect, child: content);
+    return onConnect == null
+        ? card
+        : Tooltip(
+            message: kbText(
+              context,
+              '连接${provider.zh}',
+              'Connect ${provider.en}',
+            ),
+            child: card,
+          );
   }
 
   Widget _header(BuildContext context) {
@@ -445,11 +414,11 @@ class _SyncCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           child: Image.asset(
             'assets/images/icons/sync_${provider.name}.png',
-            width: 34,
-            height: 34,
+            width: 36,
+            height: 36,
           ),
         ),
-        const SizedBox(width: 14),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -457,7 +426,7 @@ class _SyncCard extends StatelessWidget {
               Text(
                 provider.label(context),
                 style: const TextStyle(
-                  fontSize: 14,
+                  fontSize: 15,
                   height: 1.35,
                   fontWeight: FontWeight.w500,
                 ),
@@ -470,18 +439,22 @@ class _SyncCard extends StatelessWidget {
                   provider.descriptionEn,
                 ),
                 style: TextStyle(
-                  fontSize: 10,
-                  height: 1.35,
+                  fontSize: 12,
+                  height: 1.4,
                   color: colors.onSurfaceVariant,
                 ),
               ),
             ],
           ),
         ),
+        if (onConnect != null) ...[
+          const SizedBox(width: 8),
+          Icon(Icons.chevron_right, size: 18, color: colors.onSurfaceVariant),
+        ],
       ],
     );
     if (connections.isEmpty) {
-      return Padding(padding: const EdgeInsets.only(top: 4), child: identity);
+      return identity;
     }
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
@@ -509,8 +482,8 @@ class _SyncCard extends StatelessWidget {
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 280 ||
-            MediaQuery.textScalerOf(context).scale(10) > 13) {
+        if (constraints.maxWidth < 340 ||
+            MediaQuery.textScalerOf(context).scale(12) > 16) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [identity, const SizedBox(height: 4), actions],
@@ -519,12 +492,7 @@ class _SyncCard extends StatelessWidget {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: identity,
-              ),
-            ),
+            Expanded(child: identity),
             actions,
           ],
         );
@@ -691,7 +659,7 @@ class _SyncPill extends StatelessWidget {
                 ],
               ),
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 height: 1.2,
                 color: tint ?? colors.onSurfaceVariant,
               ),
