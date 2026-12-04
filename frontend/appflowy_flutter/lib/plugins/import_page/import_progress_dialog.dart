@@ -118,7 +118,7 @@ class ImportProgressDialog extends StatelessWidget {
             const SizedBox(height: 4),
             DefaultTextStyle.merge(style: secondaryText, child: subtitle),
             const SizedBox(height: 22),
-            if (processing || percent != null) ...[
+            if (processing) ...[
               _ImportProgressBar(
                 label: progressLabel,
                 percent: percent,
@@ -178,70 +178,165 @@ class _ImportProgressBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final estimated = percent == null;
+    final target = percent;
+    const gradient = LinearGradient(
+      // The design uses CSS 243°, measured from up.
+      transform: GradientRotation(153 * math.pi / 180),
+      colors: [Color(0xFFFF3800), Color(0xFFFF009F)],
+    );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 26),
       decoration: BoxDecoration(
         border: Border.all(color: borderColor),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(
-          begin: estimated ? 3.0 : 0.0,
-          end: percent?.toDouble() ?? (reduceMotion ? 3.0 : 95.0),
-        ),
-        duration: reduceMotion
-            ? Duration.zero
-            : estimated
-                ? const Duration(seconds: 35)
-                : const Duration(milliseconds: 250),
-        curve: estimated ? Curves.easeOutCubic : Curves.easeOut,
-        builder: (context, displayed, _) {
-          final value = '${displayed.floor()}%';
-          return Semantics(
-            label: label,
-            value: value,
-            excludeSemantics: true,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    height: 8,
-                    alignment: AlignmentDirectional.centerStart,
-                    decoration: ShapeDecoration(
-                      shape: const StadiumBorder(),
-                      color: borderColor,
-                    ),
-                    child: FractionallySizedBox(
-                      widthFactor: displayed / 100,
-                      heightFactor: 1,
-                      child: const DecoratedBox(
-                        decoration: ShapeDecoration(
-                          shape: StadiumBorder(),
-                          gradient: LinearGradient(
-                            // The design uses CSS 243°, measured from up.
-                            transform: GradientRotation(153 * math.pi / 180),
-                            colors: [Color(0xFFFF3800), Color(0xFFFF009F)],
+      child: target == null
+          ? Semantics(
+              label: label,
+              excludeSemantics: true,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: const StadiumBorder(),
+                  color: borderColor,
+                ),
+                child: ShaderMask(
+                  blendMode: BlendMode.srcIn,
+                  shaderCallback: gradient.createShader,
+                  child: LinearProgressIndicator(
+                    minHeight: 8,
+                    borderRadius: BorderRadius.circular(4),
+                    color: Colors.white,
+                    backgroundColor: Colors.transparent,
+                    value: reduceMotion ? 0.2 : null,
+                  ),
+                ),
+              ),
+            )
+          : TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: target.toDouble()),
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 250),
+              curve: Curves.easeOut,
+              builder: (context, displayed, _) {
+                final value = '${displayed.floor()}%';
+                return Semantics(
+                  label: label,
+                  value: value,
+                  excludeSemantics: true,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          height: 8,
+                          alignment: AlignmentDirectional.centerStart,
+                          decoration: ShapeDecoration(
+                            shape: const StadiumBorder(),
+                            color: borderColor,
+                          ),
+                          child: FractionallySizedBox(
+                            widthFactor: displayed / 100,
+                            heightFactor: 1,
+                            child: const DecoratedBox(
+                              decoration: ShapeDecoration(
+                                shape: StadiumBorder(),
+                                gradient: gradient,
+                              ),
+                            ),
                           ),
                         ),
                       ),
+                      const SizedBox(width: 12),
+                      Text(
+                        value,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
+class ImportResultMetrics extends StatelessWidget {
+  const ImportResultMetrics({required this.metrics, super.key});
+
+  final List<(String, int)> metrics;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final borderColor = colors.onSurface.withValues(
+      alpha: theme.brightness == Brightness.dark ? 0.15 : 0.05,
+    );
+    final labelStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.extension<AFThemeExtension>()?.secondaryTextColor ??
+          colors.onSurfaceVariant,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const gap = 14.0;
+        final width = constraints.maxWidth;
+        final scaledWidth =
+            width / (MediaQuery.textScalerOf(context).scale(14) / 14);
+        final columns = (scaledWidth >= 520
+                ? 4
+                : scaledWidth >= 390
+                    ? 3
+                    : scaledWidth >= 170
+                        ? 2
+                        : 1)
+            .clamp(1, metrics.length);
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final (label, value) in metrics)
+              SizedBox(
+                width: (width - gap * (columns - 1)) / columns,
+                child: Semantics(
+                  container: true,
+                  label: '$label: $value',
+                  excludeSemantics: true,
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 118),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: borderColor),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          value.toString(),
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            color: theme.colorScheme.onSurface,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          label,
+                          style: labelStyle?.copyWith(fontSize: 12),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Text(
-                  value,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

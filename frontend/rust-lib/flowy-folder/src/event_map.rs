@@ -34,6 +34,7 @@ pub fn init(folder: Weak<FolderManager>) -> AFPlugin {
     .event(FolderEvent::ImportZipFile, import_zip_file_handler)
     .event(FolderEvent::StartZipImport, start_zip_import_handler)
     .event(FolderEvent::GetZipImportStatus, get_zip_import_status_handler)
+    .event(FolderEvent::ImportNotionArchive, import_notion_archive_handler)
     .event(FolderEvent::GetFolderSnapshots, get_folder_snapshots_handler)
     .event(FolderEvent::UpdateViewIcon, update_view_icon_handler)
     .event(FolderEvent::ReadFavorites, read_favorites_handler)
@@ -262,4 +263,7 @@ pub enum FolderEvent {
 
   #[event(input = "ImportZipTaskPB", output = "ImportZipStatusPB")]
   GetZipImportStatus = 64,
+
+  #[event(input = "ImportNotionArchivePB", output = "ImportSummaryPB")]
+  ImportNotionArchive = 65,
 }

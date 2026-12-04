@@ -126,6 +126,16 @@ pub struct ImportZipPB {
 }
 
 #[derive(Clone, Debug, Validate, ProtoBuf, Default)]
+pub struct ImportNotionArchivePB {
+  #[pb(index = 1)]
+  #[validate(custom(function = "required_not_empty_str"))]
+  pub file_path: String,
+  #[pb(index = 2)]
+  #[validate(custom(function = "required_not_empty_str"))]
+  pub task_id: String,
+}
+
+#[derive(Clone, Debug, Validate, ProtoBuf, Default)]
 pub struct ImportZipTaskPB {
   #[pb(index = 1)]
   #[validate(custom(function = "required_not_empty_str"))]

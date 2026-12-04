@@ -141,6 +141,10 @@ impl FolderUser for FolderUserImpl {
   fn get_active_user_workspace(&self) -> FlowyResult<UserWorkspace> {
     self.upgrade_user()?.get_active_user_workspace()
   }
+
+  fn application_root_dir(&self) -> FlowyResult<std::path::PathBuf> {
+    Ok(self.upgrade_user()?.get_application_root_dir().into())
+  }
 }
 
 #[derive(Clone)]

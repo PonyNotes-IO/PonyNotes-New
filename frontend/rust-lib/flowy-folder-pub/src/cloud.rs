@@ -98,6 +98,10 @@ pub trait FolderCloudService: Send + Sync + 'static {
 
   fn service_name(&self) -> String;
 
+  fn attachment_host(&self) -> String {
+    String::new()
+  }
+
   async fn publish_view(
     &self,
     workspace_id: &Uuid,

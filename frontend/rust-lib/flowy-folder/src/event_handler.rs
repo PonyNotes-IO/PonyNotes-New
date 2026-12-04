@@ -387,6 +387,20 @@ pub(crate) async fn start_zip_import_handler(
   data_result_ok(ImportZipTaskPB { task_id })
 }
 
+pub(crate) async fn import_notion_archive_handler(
+  data: AFPluginData<ImportNotionArchivePB>,
+  folder: AFPluginState<Weak<FolderManager>>,
+) -> DataResult<ImportSummaryPB, FlowyError> {
+  let folder = upgrade_folder(folder)?;
+  let data = data.try_into_inner()?;
+  let runtime = tokio::runtime::Handle::current();
+  // The Notion converter holds local CRDT transactions that are not Send.
+  let summary = tokio::task::spawn_blocking(move || runtime.block_on(folder.import_notion_archive(data)))
+    .await
+    .map_err(flowy_error::internal_error)??;
+  data_result_ok(summary)
+}
+
 pub(crate) async fn get_zip_import_status_handler(
   data: AFPluginData<ImportZipTaskPB>,
   folder: AFPluginState<Weak<FolderManager>>,

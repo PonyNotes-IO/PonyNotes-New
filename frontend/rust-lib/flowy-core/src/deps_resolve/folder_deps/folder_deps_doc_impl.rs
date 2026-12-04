@@ -122,6 +122,17 @@ impl DocumentFolderOperation {
 }
 #[async_trait]
 impl FolderOperationHandler for DocumentFolderOperation {
+  async fn queue_import_attachment(
+    &self,
+    workspace_id: &str,
+    parent_id: &str,
+    file: &str,
+  ) -> Result<(), FlowyError> {
+    let storage = self.storage_manager.upgrade().ok_or_else(FlowyError::ref_drop)?;
+    storage.storage_service.create_upload(workspace_id, parent_id, file).await?;
+    Ok(())
+  }
+
   fn name(&self) -> &str {
     "DocumentFolderOperationHandler"
   }

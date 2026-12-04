@@ -265,6 +265,10 @@ impl UserCloudServiceProvider for ServerProvider {
 
 #[async_trait]
 impl FolderCloudService for ServerProvider {
+  fn attachment_host(&self) -> String {
+    self.service_url()
+  }
+
   async fn get_folder_snapshots(
     &self,
     workspace_id: &str,

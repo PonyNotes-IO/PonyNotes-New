@@ -8,7 +8,12 @@ edition = "2024"
 [dependencies]
 collab = { workspace = true }
 collab-folder = { workspace = true }
+collab-importer.workspace = true
+collab-plugins.workspace = true
+tempfile = "3"
+zip.workspace = true
 collab-entity = { workspace = true }
+collab-document.workspace = true
 collab-integrate = { workspace = true }
 flowy-folder-pub = { workspace = true }
 flowy-search-pub = { workspace = true }

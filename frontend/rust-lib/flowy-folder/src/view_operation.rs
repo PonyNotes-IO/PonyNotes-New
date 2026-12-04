@@ -128,6 +128,22 @@ pub trait FolderOperationHandler: Send + Sync {
     path: String,
   ) -> Result<(), FlowyError>;
 
+  async fn queue_import_attachment(
+    &self,
+    _workspace_id: &str,
+    _parent_id: &str,
+    _file: &str,
+  ) -> Result<(), FlowyError> {
+    Err(FlowyError::not_support())
+  }
+
+  async fn index_imported_databases(
+    &self,
+    _view_ids_by_database_id: HashMap<String, Vec<String>>,
+  ) -> Result<(), FlowyError> {
+    Err(FlowyError::not_support())
+  }
+
   /// Called when the view is updated. The handler is the `old` registered handler.
   async fn did_update_view(&self, _old: &View, _new: &View) -> Result<(), FlowyError> {
     Ok(())

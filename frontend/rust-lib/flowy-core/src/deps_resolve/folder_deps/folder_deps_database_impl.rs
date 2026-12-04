@@ -31,6 +31,13 @@ impl DatabaseFolderOperation {
 
 #[async_trait]
 impl FolderOperationHandler for DatabaseFolderOperation {
+  async fn index_imported_databases(
+    &self,
+    view_ids_by_database_id: HashMap<String, Vec<String>>,
+  ) -> Result<(), FlowyError> {
+    self.database_manager()?.update_database_indexing(view_ids_by_database_id).await
+  }
+
   async fn open_view(&self, view_id: &Uuid) -> Result<(), FlowyError> {
     self.database_manager()?.open_database_view(view_id).await?;
     Ok(())
