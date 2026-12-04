@@ -1,5 +1,6 @@
 use crate::server_layer::ServerProvider;
 use client_api::collab_sync::{SinkConfig, SyncObject, SyncPlugin};
+use client_api::entity::import_dto::ImportTaskDetail;
 use client_api::entity::ai_dto::RepeatedRelatedQuestion;
 use client_api::entity::workspace_dto::PublishInfoView;
 use client_api::entity::PublishInfo;
@@ -470,11 +471,19 @@ impl FolderCloudService for ServerProvider {
       .await
   }
 
-  async fn import_zip(&self, workspace_id: &Uuid, file_path: &str) -> Result<(), FlowyError> {
+  async fn import_zip(&self, workspace_id: &Uuid, file_path: &str) -> Result<String, FlowyError> {
     self
       .get_server()?
       .folder_service()
       .import_zip(workspace_id, file_path)
+      .await
+  }
+
+  async fn get_import_status(&self, task_id: &str) -> Result<ImportTaskDetail, FlowyError> {
+    self
+      .get_server()?
+      .folder_service()
+      .get_import_status(task_id)
       .await
   }
 

@@ -32,6 +32,8 @@ pub fn init(folder: Weak<FolderManager>) -> AFPlugin {
     .event(FolderEvent::PermanentlyDeleteAllTrashItem, delete_my_trash_handler)
     .event(FolderEvent::ImportData, import_data_handler)
     .event(FolderEvent::ImportZipFile, import_zip_file_handler)
+    .event(FolderEvent::StartZipImport, start_zip_import_handler)
+    .event(FolderEvent::GetZipImportStatus, get_zip_import_status_handler)
     .event(FolderEvent::GetFolderSnapshots, get_folder_snapshots_handler)
     .event(FolderEvent::UpdateViewIcon, update_view_icon_handler)
     .event(FolderEvent::ReadFavorites, read_favorites_handler)
@@ -254,4 +256,10 @@ pub enum FolderEvent {
 
   #[event(input = "SaveSharedViewMetaPB")]
   SaveSharedViewMeta = 62,
+
+  #[event(input = "ImportZipPB", output = "ImportZipTaskPB")]
+  StartZipImport = 63,
+
+  #[event(input = "ImportZipTaskPB", output = "ImportZipStatusPB")]
+  GetZipImportStatus = 64,
 }

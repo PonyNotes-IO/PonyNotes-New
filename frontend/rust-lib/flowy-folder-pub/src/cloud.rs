@@ -1,3 +1,4 @@
+use client_api::entity::import_dto::ImportTaskDetail;
 use crate::entities::PublishPayload;
 pub use anyhow::Error;
 use client_api::entity::{
@@ -155,7 +156,9 @@ pub trait FolderCloudService: Send + Sync + 'static {
 
   async fn get_publish_namespace(&self, workspace_id: &Uuid) -> Result<String, FlowyError>;
 
-  async fn import_zip(&self, workspace_id: &Uuid, file_path: &str) -> Result<(), FlowyError>;
+  async fn import_zip(&self, workspace_id: &Uuid, file_path: &str) -> Result<String, FlowyError>;
+
+  async fn get_import_status(&self, task_id: &str) -> Result<ImportTaskDetail, FlowyError>;
 
   /// Share a page with a user (member or guest)
   async fn share_page_with_user(

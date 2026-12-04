@@ -19,6 +19,7 @@ use crate::view_operation::{
   FolderOperationHandler, FolderOperationHandlers, GatherEncodedCollab, ViewData, create_view,
 };
 use arc_swap::ArcSwapOption;
+use client_api::entity::import_dto::ImportTaskDetail;
 use client_api::entity::guest_dto::{
   RevokeSharedViewAccessRequest, ShareViewWithGuestRequest, SharedUser, SharedViewDetails,
 };
@@ -2661,10 +2662,13 @@ impl FolderManager {
     Ok((view, encoded_collab))
   }
 
-  pub(crate) async fn import_zip_file(&self, zip_file_path: &str) -> FlowyResult<()> {
+  pub(crate) async fn import_zip_file(&self, zip_file_path: &str) -> FlowyResult<String> {
     let workspace_id = self.user.workspace_id()?;
-    self.cloud_service()?.import_zip(&workspace_id, zip_file_path).await?;
-    Ok(())
+    self.cloud_service()?.import_zip(&workspace_id, zip_file_path).await
+  }
+
+  pub(crate) async fn get_import_status(&self, task_id: &str) -> FlowyResult<ImportTaskDetail> {
+    self.cloud_service()?.get_import_status(task_id).await
   }
 
   /// Import function to handle the import of data.

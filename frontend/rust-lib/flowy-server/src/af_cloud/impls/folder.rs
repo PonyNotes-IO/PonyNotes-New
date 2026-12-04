@@ -1,3 +1,4 @@
+use client_api::entity::import_dto::ImportTaskDetail;
 use client_api::entity::workspace_dto::{MovePageCrossSpaceParams, PublishInfoView};
 use client_api::entity::{
   CollabParams, PublishCollabItem, PublishCollabMetadata, QueryCollab, QueryCollabParams,
@@ -349,20 +350,24 @@ where
     Ok(namespace)
   }
 
-  async fn import_zip(&self, workspace_id: &Uuid, file_path: &str) -> Result<(), FlowyError> {
+  async fn import_zip(&self, workspace_id: &Uuid, file_path: &str) -> Result<String, FlowyError> {
     let file_path = PathBuf::from(file_path);
     let client = self.inner.try_get_client()?;
-    let url = client
+    let task = client
       .create_private_space_import(&file_path, workspace_id)
-      .await?
-      .presigned_url;
-    trace!(
-      "Importing zip file: {} to url: {}",
-      file_path.display(),
-      url
-    );
-    client.upload_import_file(&file_path, &url).await?;
-    Ok(())
+      .await?;
+    client
+      .upload_import_file(&file_path, &task.presigned_url)
+      .await?;
+    Ok(task.task_id)
+  }
+
+  async fn get_import_status(&self, task_id: &str) -> Result<ImportTaskDetail, FlowyError> {
+    let tasks = self.inner.try_get_client()?.get_import_list().await?;
+    tasks.tasks
+      .into_iter()
+      .find(|task| task.task_id == task_id)
+      .ok_or_else(FlowyError::record_not_found)
   }
 
   async fn share_page_with_user(

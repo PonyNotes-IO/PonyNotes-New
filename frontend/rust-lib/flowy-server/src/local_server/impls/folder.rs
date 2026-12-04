@@ -3,6 +3,7 @@
 use crate::EmbeddingWriter;
 use crate::af_cloud::define::LoggedUser;
 use crate::local_server::util::default_encode_collab_for_collab_type;
+use client_api::entity::import_dto::ImportTaskDetail;
 use client_api::entity::PublishInfo;
 use client_api::entity::workspace_dto::PublishInfoView;
 use collab::core::origin::CollabOrigin;
@@ -192,7 +193,11 @@ impl FolderCloudService for LocalServerFolderCloudServiceImpl {
     Err(FlowyError::local_version_not_support())
   }
 
-  async fn import_zip(&self, _workspace_id: &Uuid, _file_path: &str) -> Result<(), FlowyError> {
+  async fn import_zip(&self, _workspace_id: &Uuid, _file_path: &str) -> Result<String, FlowyError> {
+    Err(FlowyError::local_version_not_support())
+  }
+
+  async fn get_import_status(&self, _task_id: &str) -> Result<ImportTaskDetail, FlowyError> {
     Err(FlowyError::local_version_not_support())
   }
 

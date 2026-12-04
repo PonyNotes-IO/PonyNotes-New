@@ -377,6 +377,25 @@ pub(crate) async fn import_zip_file_handler(
   Ok(())
 }
 
+pub(crate) async fn start_zip_import_handler(
+  data: AFPluginData<ImportZipPB>,
+  folder: AFPluginState<Weak<FolderManager>>,
+) -> DataResult<ImportZipTaskPB, FlowyError> {
+  let folder = upgrade_folder(folder)?;
+  let data = data.try_into_inner()?;
+  let task_id = folder.import_zip_file(&data.file_path).await?;
+  data_result_ok(ImportZipTaskPB { task_id })
+}
+
+pub(crate) async fn get_zip_import_status_handler(
+  data: AFPluginData<ImportZipTaskPB>,
+  folder: AFPluginState<Weak<FolderManager>>,
+) -> DataResult<ImportZipStatusPB, FlowyError> {
+  let folder = upgrade_folder(folder)?;
+  let task_id = data.try_into_inner()?.task_id;
+  data_result_ok(folder.get_import_status(&task_id).await?.into())
+}
+
 #[tracing::instrument(level = "debug", skip(folder), err)]
 pub(crate) async fn get_folder_snapshots_handler(
   data: AFPluginData<WorkspaceIdPB>,

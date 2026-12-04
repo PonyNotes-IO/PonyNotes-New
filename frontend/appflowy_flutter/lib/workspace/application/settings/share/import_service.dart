@@ -39,4 +39,14 @@ class ImportBackendService {
     }
     return FlowyResult.success(null);
   }
+
+  static Future<FlowyResult<ImportZipTaskPB, FlowyError>> startZipImport(
+    String filePath,
+  ) =>
+      FolderEventStartZipImport(ImportZipPB(filePath: filePath)).send();
+
+  static Future<FlowyResult<ImportZipStatusPB, FlowyError>> getZipImportStatus(
+    ImportZipTaskPB task,
+  ) =>
+      FolderEventGetZipImportStatus(task).send();
 }
