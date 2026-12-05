@@ -542,28 +542,24 @@ class _ImportPageScreenState extends State<ImportPageScreen> {
 
   Future<void> _handleNotionImport() async {
     try {
-      final path = await showDialog<String>(
-        context: context,
-        builder: (_) => NotionImportDialog(
-          pickZipPath: () async {
-            final result = await getIt<FilePickerService>().pickFiles(
-              type: FileType.custom,
-              allowedExtensions: ['zip'],
-            );
-            if (result == null || result.files.isEmpty) return null;
-            return result.files.first.path;
-          },
-        ),
-      );
-      if (!mounted || path == null) return;
-      await showDialog<void>(
-        context: context,
-        builder: (_) => NavigatorCustomDialog(
-          hideCancelButton: true,
-          confirm: () {},
-          child: NotionImporter(filePath: path),
-        ),
-      );
+      while (true) {
+        if (!mounted) return;
+        final path = await showDialog<String>(
+          context: context,
+          builder: (_) => NotionImportDialog(
+            pickZipPath: () async {
+              final result = await getIt<FilePickerService>().pickFiles(
+                type: FileType.custom,
+                allowedExtensions: ['zip'],
+              );
+              if (result == null || result.files.isEmpty) return null;
+              return result.files.first.path;
+            },
+          ),
+        );
+        if (!mounted || path == null) return;
+        if (await NotionImporter.show(context, path) != true) return;
+      }
     } catch (error) {
       if (mounted) {
         showToastNotification(
@@ -575,16 +571,29 @@ class _ImportPageScreenState extends State<ImportPageScreen> {
   }
 
   Future<void> _handleObsidianImport() async {
-    final count = await showDialog<int>(
+    final chinese = Localizations.localeOf(context).languageCode == 'zh';
+    await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const ObsidianImportDialog(),
+      builder: (_) => ObsidianImportDialog(
+        onBackgroundResult: (summary) {
+          final interrupted = summary == null || summary.error != null;
+          final count = summary?.imported ?? 0;
+          showToastNotification(
+            type: interrupted
+                ? ToastificationType.error
+                : ToastificationType.success,
+            message: interrupted
+                ? chinese
+                    ? 'Obsidian 导入中断。可在「外部导入」查看已写入的内容。'
+                    : 'Obsidian import interrupted. Check External Import for any saved notes.'
+                : chinese
+                    ? '已将 $count 篇 Obsidian 笔记导入「外部导入」。'
+                    : 'Imported $count Obsidian notes into External Import.',
+          );
+        },
+      ),
     );
-    if (count != null && mounted) {
-      showToastNotification(
-        message: '已保留文件夹层级，导入 $count 篇 Obsidian 笔记到外部导入空间',
-      );
-    }
   }
 
   Future<void> _handleEnhancedHtmlImport() async {

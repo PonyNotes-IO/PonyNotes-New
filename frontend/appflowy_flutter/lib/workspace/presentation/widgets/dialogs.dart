@@ -480,6 +480,7 @@ ToastificationItem showToastNotification({
   String? description,
   ToastificationType type = ToastificationType.success,
   ToastificationCallbacks? callbacks,
+  Duration? autoCloseDuration = const Duration(milliseconds: 3000),
   double bottomPadding = 100,
   Alignment alignment = Alignment.bottomCenter,
   Offset offset = Offset.zero,
@@ -490,7 +491,7 @@ ToastificationItem showToastNotification({
   );
   return toastification.showCustom(
     alignment: alignment,
-    autoCloseDuration: const Duration(milliseconds: 3000),
+    autoCloseDuration: autoCloseDuration,
     callbacks: callbacks ?? const ToastificationCallbacks(),
     builder: (_, item) {
       return PlatformInfo.isMobile

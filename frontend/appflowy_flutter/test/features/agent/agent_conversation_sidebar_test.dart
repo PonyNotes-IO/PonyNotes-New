@@ -35,7 +35,6 @@ void main() {
             error: null,
             onOpen: (entry) => selected = entry.id,
             onCreate: created.add,
-            onRefresh: () {},
             footer: const SizedBox.shrink(),
           ),
         ),
@@ -92,7 +91,6 @@ void main() {
       ];
       var selected = 'first';
       var created = 0;
-      var refreshed = 0;
       String? copied;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
@@ -129,7 +127,6 @@ void main() {
                   error: null,
                   onOpen: (entry) => setState(() => selected = entry.id),
                   onCreate: (_) => created++,
-                  onRefresh: () => refreshed++,
                   footer: const SizedBox.shrink(),
                 ),
               ),
@@ -139,6 +136,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      expect(find.byIcon(Icons.refresh), findsNothing);
 
       final output =
           Platform.environment['PONYNOTES_AGENT_SIDEBAR_SCREENSHOTS'];
@@ -178,9 +176,7 @@ void main() {
       await tester.tap(find.byTooltip('新建对话'));
       await tester.pumpAndSettle();
       expect(find.text('每日读书笔记本'), findsOneWidget);
-      await tester.tap(find.byTooltip('刷新会话'));
       expect(created, 1);
-      expect(refreshed, 1);
       expect(tester.takeException(), isNull);
     });
   }
@@ -204,7 +200,6 @@ void main() {
                 error: null,
                 onOpen: (_) {},
                 onCreate: (_) {},
-                onRefresh: () {},
                 footer: const Text('全部产物'),
               );
             },
@@ -218,13 +213,10 @@ void main() {
     await tester.pump();
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.textContaining('还没有对话'), findsNothing);
-    for (final icon in [Icons.add, Icons.refresh]) {
-      expect(
-        tester
-            .widget<IconButton>(find.widgetWithIcon(IconButton, icon).first)
-            .onPressed,
-        isNull,
-      );
+    final addButtons = find.widgetWithIcon(IconButton, Icons.add);
+    expect(addButtons, findsNWidgets(2));
+    for (final button in tester.widgetList<IconButton>(addButtons)) {
+      expect(button.onPressed, isNull);
     }
     expect(find.text('全部产物'), findsOneWidget);
   });

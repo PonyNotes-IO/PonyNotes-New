@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-{{nonce}}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'">
+<style>
+  :root { color-scheme: light; font: 14px system-ui, sans-serif; }
+  body { margin: 0; background: {{canvas}}; overscroll-behavior: contain; }
+  #stage { min-width: 0; }
+  .docx-wrapper { background: transparent !important; padding: 12px 0 0 !important; align-items: center; }
+  .docx-wrapper > section.docx, #stage > .slide {
+    box-shadow: 0 2px 12px #0003 !important; margin: 0 auto 12px !important;
+  }
+  #stage > .slide:first-child { margin-top: 12px !important; }
+  nav {
+    position: sticky; top: 0; z-index: 2; display: flex; gap: 4px;
+    overflow-x: auto; padding: 4px 8px; background: #f1f3f5;
+  }
+  nav:empty { display: none; }
+  nav button {
+    flex: none; padding: 0 12px; min-height: 40px; border: 0;
+    background: transparent; color: #303640; font: inherit; cursor: pointer;
+  }
+  nav button[aria-current="true"] { background: #fff; box-shadow: inset 0 -2px #26664a; }
+  body.workbook { background: #fff; }
+  .sheet-scroll { overflow: auto; }
+  table.sheet { border-collapse: collapse; table-layout: fixed; width: max-content; }
+  table.sheet td { padding: 4px 8px; vertical-align: bottom; }
+  .empty, .limit { margin: 0; padding: 12px; background: #fff; color: #373e47; }
+</style>
+</head>
+<body>
+<nav id="sheets" aria-label="工作表"></nav>
+<main id="stage"></main>
+{{scripts}}
+<script nonce="{{nonce}}">
+  const stage = document.getElementById('stage');
+  const tabs = document.getElementById('sheets');
+  const chunks = [];
+  let fitSelector = '';
+
+  // Preview is read-only, including links supplied by the document.
+  document.addEventListener('click', event => {
+    if (event.target.closest('a')) event.preventDefault();
+  }, true);
+
+  function fitPages() {
+    const available = Math.max(1, document.documentElement.clientWidth - 24);
+    stage.querySelectorAll(fitSelector).forEach(page => {
+      page.style.zoom = Math.min(1, available / Math.max(1, page.offsetWidth));
+    });
+  }
+
+  function insertStatic(target, markup) {
+    const template = document.createElement('template');
+    template.innerHTML = markup;
+    template.content.querySelectorAll('script, iframe, object, embed, link, meta, base, form')
+      .forEach(node => node.remove());
+    target.replaceChildren(template.content);
+  }
+
+  function showWorkbook(result) {
+    document.body.classList.add('workbook');
+    const buttons = [];
+    const table = document.createElement('div');
+    table.className = 'sheet-scroll';
+    const notice = document.createElement('p');
+    notice.className = 'limit';
+    stage.replaceChildren(table, notice);
+    function open(index) {
+      const sheet = result.sheets[index];
+      insertStatic(table, sheet.html);
+      table.scrollLeft = 0;
+      window.scrollTo(0, 0);
+      notice.hidden = !sheet.truncated && !result.truncated;
+      notice.textContent = '仅显示部分行、列或工作表，完整内容请打开原文件。';
+      buttons.forEach((button, i) => button.setAttribute('aria-current', String(i === index)));
+    }
+    if (result.sheets.length > 1 || result.truncated) {
+      result.sheets.forEach((sheet, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = sheet.name;
+        button.addEventListener('click', () => open(index));
+        tabs.append(button);
+        buttons.push(button);
+      });
+    }
+    open(0);
+  }
+
+  window.ponyOffice = {
+    append(chunk) { chunks.push(chunk); return true; },
+    async render(extension) {
+      const data = Uint8Array.from(atob(chunks.join('')), ch => ch.charCodeAt(0));
+      chunks.length = 0;
+      switch (extension) {
+        case '.docx':
+          await window.docx.renderAsync(data, stage, stage, {
+            renderAltChunks: false, ignoreFonts: true, useBase64URL: true,
+          });
+          fitSelector = '.docx-wrapper > section';
+          break;
+        case '.xlsx': {
+          const result = await window.XlsxRender.render(data.buffer, {
+            maxRows: 120, maxCols: 40, maxSheets: 32,
+          });
+          if (!result.sheets.length) return false;
+          showWorkbook(result);
+          return true;
+        }
+        case '.pptx': {
+          const slides = await window.pptxToHtml(data.buffer);
+          insertStatic(stage, slides.join(''));
+          fitSelector = '#stage > .slide';
+          break;
+        }
+        default: return false;
+      }
+      if (!stage.querySelector(fitSelector)) return false;
+      fitPages();
+      window.addEventListener('resize', fitPages);
+      return true;
+    },
+  };
+</script>
+</body>
+</html>

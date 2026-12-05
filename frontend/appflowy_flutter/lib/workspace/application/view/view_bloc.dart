@@ -754,7 +754,7 @@ class ViewBloc extends Bloc<ViewEvent, ViewState> {
 
   /// 设置视图展开状态（使用缓存，性能优化）
   Future<void> _setViewIsExpanded(ViewPB view, bool isExpanded) async {
-    ExpandedViewsCache.instance.setExpanded(view.id, isExpanded);
+    await ExpandedViewsCache.instance.setExpanded(view.id, isExpanded);
   }
 
   /// 获取视图展开状态（使用缓存，同步快速访问）

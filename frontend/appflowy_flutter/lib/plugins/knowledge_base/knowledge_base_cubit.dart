@@ -7,7 +7,13 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
 
   final KnowledgeBaseService service;
   final dataSourceBaseId = ValueNotifier<String?>(null);
+  final documentChanges = ValueNotifier<(String, int)?>(null);
+  int _documentChange = 0;
   int _request = 0;
+
+  void refreshDocuments(String baseId) {
+    documentChanges.value = (baseId, ++_documentChange);
+  }
 
   Future<void> load({String? action, Map<String, dynamic>? payload}) async {
     final request = ++_request;
@@ -28,6 +34,7 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
   @override
   Future<void> close() {
     dataSourceBaseId.dispose();
+    documentChanges.dispose();
     service.close();
     return super.close();
   }

@@ -15,6 +15,7 @@ import 'package:appflowy/util/theme_extension.dart';
 import 'package:appflowy/workspace/application/favorite/favorite_bloc.dart';
 import 'package:appflowy/workspace/application/sidebar/folder/folder_bloc.dart';
 import 'package:appflowy/workspace/application/sidebar/space/space_bloc.dart';
+import 'package:appflowy/workspace/application/view/expanded_views_cache.dart';
 import 'package:appflowy/workspace/application/view/view_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/workspace/application/view/view_listener.dart';
@@ -339,8 +340,14 @@ class MobileSpaceSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider<FolderBloc>(
-      create: (context) =>
-          FolderBloc(type: spaceType)..add(const FolderEvent.initial()),
+      create: (context) => FolderBloc(
+        type: spaceType,
+        workspaceId: context
+            .read<UserWorkspaceBloc>()
+            .state
+            .currentWorkspace
+            ?.workspaceId,
+      )..add(const FolderEvent.initial()),
       child: BlocBuilder<FolderBloc, FolderState>(
         builder: (context, state) {
           final borderColor = Theme.of(context).isLightMode
@@ -395,7 +402,7 @@ class MobileSpaceSection extends StatelessWidget {
   }
 }
 
-class MobileSpaceSectionHeader extends StatefulWidget {
+class MobileSpaceSectionHeader extends StatelessWidget {
   const MobileSpaceSectionHeader({
     super.key,
     required this.title,
@@ -410,14 +417,6 @@ class MobileSpaceSectionHeader extends StatefulWidget {
   final bool isExpanded;
 
   @override
-  State<MobileSpaceSectionHeader> createState() =>
-      _MobileSpaceSectionHeaderState();
-}
-
-class _MobileSpaceSectionHeaderState extends State<MobileSpaceSectionHeader> {
-  double _turns = 0;
-
-  @override
   Widget build(BuildContext context) {
     return SizedBox(
       height: 48,
@@ -427,7 +426,7 @@ class _MobileSpaceSectionHeaderState extends State<MobileSpaceSectionHeader> {
           Expanded(
             child: FlowyButton(
               text: FlowyText.medium(
-                widget.title,
+                title,
                 lineHeight: 1.15,
                 fontSize: 16.0,
               ),
@@ -437,22 +436,17 @@ class _MobileSpaceSectionHeaderState extends State<MobileSpaceSectionHeader> {
               mainAxisAlignment: MainAxisAlignment.start,
               rightIcon: AnimatedRotation(
                 duration: const Duration(milliseconds: 200),
-                turns: _turns,
+                turns: isExpanded ? 0 : -0.25,
                 child: const FlowySvg(
                   FlowySvgs.m_spaces_expand_s,
                 ),
               ),
-              onTap: () {
-                setState(() {
-                  _turns = widget.isExpanded ? -0.25 : 0;
-                });
-                widget.onPressed();
-              },
+              onTap: onPressed,
             ),
           ),
           GestureDetector(
             behavior: HitTestBehavior.translucent,
-            onTap: widget.onAdded,
+            onTap: onAdded,
             child: Container(
               margin: const EdgeInsets.symmetric(
                 horizontal: HomeSpaceViewSizes.mHorizontalPadding,
@@ -484,8 +478,7 @@ class MobileSpaceItem extends StatefulWidget {
 }
 
 class _MobileSpaceItemState extends State<MobileSpaceItem> {
-  late bool _isExpanded;
-  double _turns = 0;
+  bool? _isExpanded;
   ViewListener? _spaceListener;
   int _documentListRevision = 0;
   int _consumedMoveRefreshRevision = 0;
@@ -493,7 +486,7 @@ class _MobileSpaceItemState extends State<MobileSpaceItem> {
   @override
   void initState() {
     super.initState();
-    _isExpanded = true;
+    _restoreExpansion();
     MobileSpaceListRefreshNotifier.instance.addListener(
       _consumeMoveRefresh,
     );
@@ -512,6 +505,8 @@ class _MobileSpaceItemState extends State<MobileSpaceItem> {
     if (oldWidget.space.id == widget.space.id) {
       return;
     }
+    _isExpanded = null;
+    _restoreExpansion();
     _spaceListener?.stop();
     _spaceListener = null;
     _consumedMoveRefreshRevision = 0;
@@ -575,12 +570,22 @@ class _MobileSpaceItemState extends State<MobileSpaceItem> {
     if (mounted) setState(() => _documentListRevision++);
   }
 
-  void _toggleExpand() {
-    setState(() {
-      _isExpanded = !_isExpanded;
-      _turns = _isExpanded ? 0 : -0.25;
-    });
-    context.read<SpaceBloc>().add(SpaceEvent.expand(widget.space, _isExpanded));
+  Future<void> _restoreExpansion() async {
+    final spaceId = widget.space.id;
+    final cache = ExpandedViewsCache.instance;
+    await cache.initialize();
+    if (!mounted || widget.space.id != spaceId || _isExpanded != null) return;
+
+    setState(() => _isExpanded = cache.isExpanded(spaceId, defaultValue: true));
+  }
+
+  void _toggleExpanded() {
+    final wasExpanded = _isExpanded;
+    if (wasExpanded == null) return;
+
+    final isExpanded = !wasExpanded;
+    setState(() => _isExpanded = isExpanded);
+    context.read<SpaceBloc>().add(SpaceEvent.expand(widget.space, isExpanded));
   }
 
   void _showCreatePageMenu() {
@@ -610,6 +615,7 @@ class _MobileSpaceItemState extends State<MobileSpaceItem> {
                   extra: extra,
                 ),
               );
+              if (mounted) setState(() => _isExpanded = true);
               spaceBloc.add(SpaceEvent.expand(widget.space, true));
             }
 
@@ -631,6 +637,8 @@ class _MobileSpaceItemState extends State<MobileSpaceItem> {
     final borderColor = Theme.of(context).isLightMode
         ? const Color(0xFFE9E9EC)
         : const Color(0x1AFFFFFF);
+    final isExpanded = _isExpanded;
+    final onToggle = isExpanded == null ? null : _toggleExpanded;
 
     return Column(
       children: [
@@ -650,7 +658,7 @@ class _MobileSpaceItemState extends State<MobileSpaceItem> {
               Expanded(
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
-                  onTap: _toggleExpand,
+                  onTap: onToggle,
                   child: FlowyText.medium(
                     widget.space.name,
                     fontSize: 15,
@@ -660,10 +668,10 @@ class _MobileSpaceItemState extends State<MobileSpaceItem> {
               ),
               AnimatedRotation(
                 duration: const Duration(milliseconds: 200),
-                turns: _turns,
+                turns: isExpanded == true ? 0 : -0.25,
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
-                  onTap: _toggleExpand,
+                  onTap: onToggle,
                   child: const FlowySvg(
                     FlowySvgs.m_spaces_expand_s,
                   ),
@@ -686,7 +694,7 @@ class _MobileSpaceItemState extends State<MobileSpaceItem> {
             ],
           ),
         ),
-        if (_isExpanded)
+        if (isExpanded == true)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20.0),
             child: BlocProvider(

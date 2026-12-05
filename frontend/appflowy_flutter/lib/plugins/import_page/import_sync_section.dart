@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_source_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter/services.dart';
+
+import 'import_page_widgets.dart';
 
 enum _Provider {
   feishu(
@@ -38,6 +42,31 @@ enum _Provider {
   final String descriptionEn;
 
   String label(BuildContext context) => kbText(context, zh, en);
+
+  String get guide => switch (this) {
+        feishu =>
+          'https://open.feishu.cn/document/home/introduction-to-custom-app-development/self-built-application-development-process',
+        notion =>
+          'https://www.notion.com/help/create-integrations-with-the-notion-api',
+        yuque => 'https://www.yuque.com/settings/tokens',
+        gitlab =>
+          'https://docs.gitlab.com/user/profile/personal_access_tokens/',
+      };
+
+  Widget logo(BuildContext context, double size) {
+    final suffix =
+        Theme.of(context).brightness == Brightness.dark ? '_dark' : '';
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Image.asset(
+        'assets/images/icons/sync_$name$suffix.png',
+        semanticLabel: zh,
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+      ),
+    );
+  }
 }
 
 String? _syncStatus(Map<String, dynamic> source) =>
@@ -64,6 +93,7 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
   Object? _error;
   bool _loading = false;
   bool _working = false;
+  final _failedChecks = <Object?>{};
   Timer? _poll;
 
   KnowledgeBaseService get _service => widget.service!;
@@ -75,11 +105,17 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
     super.initState();
     if (!_available) return;
     unawaited(_load());
-    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
+    _poll = Timer.periodic(const Duration(seconds: 5), (timer) {
       if (_current &&
           !_working &&
           _error == null &&
-          _connections?.any((item) => _syncStatus(item) == 'running') == true) {
+          _connections?.any(
+                (item) =>
+                    _syncStatus(item) == 'running' ||
+                    (timer.tick % 12 == 0 &&
+                        item['sync_interval_minutes'] != null),
+              ) ==
+              true) {
         unawaited(_load());
       }
     });
@@ -105,7 +141,24 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
       final result = await _call('list');
       if (!mounted) return;
       setState(() {
-        _connections = (result['sources'] as List).cast<Map<String, dynamic>>();
+        final previous = {
+          for (final item in _connections ?? <Map<String, dynamic>>[])
+            item['id']: item['note_sync']?['finished_at'],
+        };
+        _connections = [
+          for (final item
+              in (result['sources'] as List).cast<Map<String, dynamic>>())
+            if (_syncStatus(item) == 'running' && previous[item['id']] != null)
+              {
+                ...item,
+                'note_sync': {
+                  ...(item['note_sync'] as Map<String, dynamic>),
+                  'finished_at': previous[item['id']],
+                },
+              }
+            else
+              item,
+        ];
         _error = null;
       });
     } catch (error) {
@@ -168,27 +221,47 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
       );
       return;
     }
+    final provider = _Provider.values.byName(type);
     var changed = false;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => Dialog(
-        insetPadding: const EdgeInsets.all(16),
-        child: SizedBox(
-          width: 560,
-          height: 660,
-          child: KnowledgeBaseDataSourceEditor(
-            workspaceId: widget.workspaceId,
-            service: _service,
-            definition: definition,
-            source: source,
-            onBack: () => Navigator.pop(context),
-            onChanged: () => changed = true,
+      barrierColor: Colors.black.withValues(alpha: 0.60),
+      builder: (context) {
+        final theme = Theme.of(context);
+        final dark = theme.brightness == Brightness.dark;
+        return Dialog(
+          backgroundColor: dark ? theme.colorScheme.surface : Colors.white,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          insetPadding: const EdgeInsets.all(16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(26),
+            side: BorderSide(
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.10),
+            ),
           ),
-        ),
-      ),
+          child: SizedBox(
+            width: 686,
+            height: 686,
+            child: KnowledgeBaseDataSourceEditor(
+              workspaceId: widget.workspaceId,
+              workspaceLogo: provider.logo(context, 44),
+              workspaceGuide: Uri.parse(provider.guide),
+              service: _service,
+              definition: definition,
+              source: source,
+              onBack: () => Navigator.pop(context),
+              onChanged: () => changed = true,
+            ),
+          ),
+        );
+      },
     );
-    if (mounted && changed) await _load();
+    if (mounted && changed) {
+      if (source != null) setState(() => _failedChecks.remove(source['id']));
+      await _load();
+    }
   }
 
   Future<void> _manage(List<Map<String, dynamic>> options, String operation) =>
@@ -201,6 +274,21 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
         if (!mounted || !_current || source == null) return;
         if (operation == 'edit') {
           await _edit(source['type'] as String, source: source);
+          return;
+        }
+        if (operation == 'validate') {
+          try {
+            await _call('validate', sourceId: source['id']);
+          } catch (_) {
+            if (mounted) setState(() => _failedChecks.add(source['id']));
+            rethrow;
+          }
+          if (mounted) {
+            setState(() => _failedChecks.remove(source['id']));
+            if (_current) {
+              _notice(kbText(context, '连接测试成功。', 'Connection test succeeded.'));
+            }
+          }
           return;
         }
         if (operation == 'delete') {
@@ -237,8 +325,16 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
               if (item != source)
                 item
               else if (operation == 'note_sync')
-                {...source, 'note_sync': result},
+                {
+                  ...source,
+                  'note_sync': {
+                    if (source['note_sync']?['finished_at'] case final stamp?)
+                      'finished_at': stamp,
+                    ...result,
+                  },
+                },
           ];
+          if (operation == 'delete') _failedChecks.remove(source['id']);
         });
       });
 
@@ -284,23 +380,11 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
               ],
             ),
           ),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            const gap = 14.0;
-            final width = constraints.maxWidth;
-            final cardWidth = width >= 624 ? (width - gap) / 2 : width;
-            return Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                for (final provider in _Provider.values)
-                  SizedBox(
-                    width: cardWidth,
-                    child: _buildCard(provider, actionable: actionable),
-                  ),
-              ],
-            );
-          },
+        ImportCardGrid(
+          cards: [
+            for (final provider in _Provider.values)
+              _buildCard(provider, actionable: actionable),
+          ],
         ),
       ],
     );
@@ -321,6 +405,11 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
       connections: options,
       loading: _connections == null && _loading,
       unknown: _error != null,
+      failedChecks:
+          options.where((item) => _failedChecks.contains(item['id'])).length,
+      onTest: actionable && options.isNotEmpty
+          ? () => _manage(options, 'validate')
+          : null,
       onConnect: options.isEmpty && actionable
           ? () => _run(() => _edit(provider.name))
           : null,
@@ -356,6 +445,8 @@ class _SyncCard extends StatelessWidget {
     required this.connections,
     required this.loading,
     required this.unknown,
+    required this.failedChecks,
+    this.onTest,
     this.onConnect,
     this.onSync,
     this.onOpen,
@@ -367,6 +458,8 @@ class _SyncCard extends StatelessWidget {
   final List<Map<String, dynamic>> connections;
   final bool loading;
   final bool unknown;
+  final int failedChecks;
+  final VoidCallback? onTest;
   final VoidCallback? onConnect;
   final VoidCallback? onSync;
   final VoidCallback? onOpen;
@@ -375,12 +468,11 @@ class _SyncCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(12);
     final content = Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 8, 12),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           _header(context),
           const SizedBox(height: 12),
@@ -388,52 +480,75 @@ class _SyncCard extends StatelessWidget {
             spacing: 10,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
-            children: _status(context),
-          ),
-          if (onOpen != null)
-            TextButton(
-              onPressed: onOpen,
-              child: Text(kbText(context, '打开同步笔记', 'Open synced note')),
-            ),
-        ],
-      ),
-    );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(color: colors.onSurface.withValues(alpha: 0.065)),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 96),
-          child: onConnect == null
-              ? content
-              : Tooltip(
-                  message: kbText(
-                    context,
-                    '连接${provider.zh}',
-                    'Connect ${provider.en}',
+            children: [
+              ..._status(context),
+              if (onOpen != null)
+                TextButton(
+                  onPressed: onOpen,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.onSurface,
                   ),
-                  child: InkWell(
-                    borderRadius: radius,
-                    onTap: onConnect,
-                    child: content,
-                  ),
+                  child: Text(kbText(context, '打开同步笔记', 'Open synced note')),
                 ),
-        ),
+            ],
+          ),
+        ],
       ),
     );
+    final card = ImportCard(minHeight: 136, onTap: onConnect, child: content);
+    if (onDisconnect != null) {
+      void menu() => _showCardMenu(context);
+      return Semantics(
+        customSemanticsActions: {
+          CustomSemanticsAction(label: kbText(context, '断开连接', 'Disconnect')):
+              onDisconnect!,
+        },
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.contextMenu): menu,
+            const SingleActivator(LogicalKeyboardKey.f10, shift: true): menu,
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onSecondaryTapDown: (details) =>
+                _showCardMenu(context, details.globalPosition),
+            onLongPressStart: (details) =>
+                _showCardMenu(context, details.globalPosition),
+            child: card,
+          ),
+        ),
+      );
+    }
+    return onConnect == null
+        ? card
+        : Tooltip(
+            message: kbText(
+              context,
+              '连接${provider.zh}',
+              'Connect ${provider.en}',
+            ),
+            child: card,
+          );
+  }
+
+  Future<void> _showCardMenu(BuildContext context, [Offset? pointer]) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final card = context.findRenderObject()! as RenderBox;
+    final position =
+        pointer ?? card.localToGlobal(card.size.topRight(Offset.zero));
+    final anchor = overlay.globalToLocal(position);
+    final disconnect = await showMenu<bool>(
+      context: context,
+      position: RelativeRect.fromSize(anchor & Size.zero, overlay.size),
+      items: [
+        PopupMenuItem(
+          value: true,
+          child: Text(kbText(context, '断开连接', 'Disconnect')),
+        ),
+      ],
+    );
+    if (disconnect == true && context.mounted) onDisconnect?.call();
   }
 
   Widget _header(BuildContext context) {
@@ -441,15 +556,8 @@ class _SyncCard extends StatelessWidget {
     final identity = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: Image.asset(
-            'assets/images/icons/sync_${provider.name}.png',
-            width: 34,
-            height: 34,
-          ),
-        ),
-        const SizedBox(width: 14),
+        provider.logo(context, 36),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -457,7 +565,7 @@ class _SyncCard extends StatelessWidget {
               Text(
                 provider.label(context),
                 style: const TextStyle(
-                  fontSize: 14,
+                  fontSize: 15,
                   height: 1.35,
                   fontWeight: FontWeight.w500,
                 ),
@@ -470,25 +578,29 @@ class _SyncCard extends StatelessWidget {
                   provider.descriptionEn,
                 ),
                 style: TextStyle(
-                  fontSize: 10,
-                  height: 1.35,
+                  fontSize: 12,
+                  height: 1.4,
                   color: colors.onSurfaceVariant,
                 ),
               ),
             ],
           ),
         ),
+        if (onConnect != null) ...[
+          const SizedBox(width: 8),
+          Icon(Icons.chevron_right, size: 18, color: colors.onSurfaceVariant),
+        ],
       ],
     );
     if (connections.isEmpty) {
-      return Padding(padding: const EdgeInsets.only(top: 4), child: identity);
+      return identity;
     }
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         _action(
           context,
-          Icons.refresh,
+          Icons.sync,
           kbText(context, '立即同步', 'Sync now'),
           onSync,
         ),
@@ -500,17 +612,17 @@ class _SyncCard extends StatelessWidget {
         ),
         _action(
           context,
-          Icons.link_off,
-          kbText(context, '断开连接', 'Disconnect'),
-          onDisconnect,
+          Icons.link,
+          kbText(context, '测试联通性', 'Test connectivity'),
+          onTest,
           background: true,
         ),
       ],
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 280 ||
-            MediaQuery.textScalerOf(context).scale(10) > 13) {
+        if (constraints.maxWidth < 340 ||
+            MediaQuery.textScalerOf(context).scale(12) > 16) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [identity, const SizedBox(height: 4), actions],
@@ -519,12 +631,7 @@ class _SyncCard extends StatelessWidget {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: identity,
-              ),
-            ),
+            Expanded(child: identity),
             actions,
           ],
         );
@@ -539,20 +646,27 @@ class _SyncCard extends StatelessWidget {
     VoidCallback? action, {
     bool background = false,
   }) {
-    final color = Theme.of(context).colorScheme.onSurface;
-    return IconButton(
-      tooltip: label,
-      onPressed: action,
-      icon: Icon(icon, size: 16),
-      style: IconButton.styleFrom(
-        foregroundColor: color.withValues(alpha: 0.8),
-        backgroundColor: background ? color.withValues(alpha: 0.045) : null,
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSurface;
+    return Material(
+      color: background ? color.withValues(alpha: 0.045) : Colors.transparent,
+      borderRadius: BorderRadius.circular(6),
+      clipBehavior: Clip.antiAlias,
+      child: IconButton(
+        tooltip: label,
+        onPressed: action,
+        icon: Icon(icon),
+        iconSize: 17,
+        color: color.withValues(alpha: 0.8),
+        disabledColor: color.withValues(alpha: 0.3),
+        hoverColor: color.withValues(alpha: 0.08),
+        focusColor: color.withValues(alpha: 0.16),
+        highlightColor: color.withValues(alpha: 0.12),
+        splashColor: Colors.transparent,
+        splashRadius: 13,
         padding: EdgeInsets.zero,
-        fixedSize: const Size.square(26),
-        minimumSize: const Size.square(26),
+        constraints: const BoxConstraints.tightFor(width: 26, height: 26),
         visualDensity: VisualDensity.standard,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       ),
     );
   }
@@ -570,13 +684,16 @@ class _SyncCard extends StatelessWidget {
     }
     final dark = Theme.of(context).brightness == Brightness.dark;
     final green = dark ? const Color(0xFFA1DABD) : const Color(0xFF286249);
-    final connected = connections.length == 1
-        ? kbText(context, '已连接', 'Connected')
-        : kbText(
-            context,
-            '已连接 ${connections.length} 项',
-            '${connections.length} connections',
-          );
+    final singleFailed = connections.length == 1 && failedChecks > 0;
+    final connected = singleFailed
+        ? kbText(context, '连接失败', 'Connection failed')
+        : connections.length == 1
+            ? kbText(context, '已连接', 'Connected')
+            : kbText(
+                context,
+                '已连接 ${connections.length} 项',
+                '${connections.length} connections',
+              );
     final running = connections.any((item) => _syncStatus(item) == 'running');
     final source = connections.length == 1 ? connections.single : null;
     final status = source == null ? null : _syncStatus(source);
@@ -598,13 +715,33 @@ class _SyncCard extends StatelessWidget {
     return [
       _SyncPill(
         connected,
-        tint: green,
-        dot: dark ? green : const Color(0xFF56AA80),
-        fill: green.withValues(alpha: 0.18),
+        tint: singleFailed ? colors.error : green,
+        dot: singleFailed
+            ? colors.error
+            : dark
+                ? green
+                : const Color(0xFF56AA80),
+        fill: (singleFailed ? colors.error : green).withValues(alpha: 0.18),
       ),
+      if (!singleFailed && failedChecks > 0)
+        _SyncPill(
+          kbText(
+            context,
+            '$failedChecks 项连接测试失败',
+            '$failedChecks connection tests failed',
+          ),
+          tint: colors.error,
+        ),
       if (source != null)
         _SyncPill(
-          kbText(context, '手动同步', 'Manual sync'),
+          switch (source['sync_interval_minutes']) {
+            30 => kbText(context, '每 30 分钟', 'Every 30 minutes'),
+            60 => kbText(context, '每 1 小时', 'Every hour'),
+            360 => kbText(context, '每 6 小时', 'Every 6 hours'),
+            720 => kbText(context, '每 12 小时', 'Every 12 hours'),
+            1440 => kbText(context, '每天（24 小时）', 'Every 24 hours'),
+            _ => kbText(context, '手动同步', 'Manual sync'),
+          },
           suffix: label,
           suffixTint: tint,
         )
@@ -615,12 +752,23 @@ class _SyncCard extends StatelessWidget {
       if (source?['note_sync']?['unchanged'] case final int unchanged
           when unchanged > 0)
         _SyncPill(kbText(context, '$unchanged 篇无变化', '$unchanged unchanged')),
+      if (source?['note_sync']?['deleted'] case final int deleted
+          when deleted > 0)
+        _SyncPill(
+          kbText(context, '$deleted 篇移到回收站', '$deleted moved to Trash'),
+        ),
       if (source?['note_sync']?['failed'] case final int failed when failed > 0)
         _SyncPill(
           kbText(context, '$failed 篇未同步', '$failed not synced'),
           tint: colors.error,
         ),
-      if (stamp != null) _SyncPill(_lastSync(context, stamp), outlined: true),
+      if (source != null)
+        _SyncPill(
+          stamp == null
+              ? kbText(context, '最近同步：—', 'Last sync: —')
+              : _lastSync(context, stamp),
+          outlined: true,
+        ),
     ];
   }
 
@@ -691,7 +839,7 @@ class _SyncPill extends StatelessWidget {
                 ],
               ),
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 height: 1.2,
                 color: tint ?? colors.onSurfaceVariant,
               ),

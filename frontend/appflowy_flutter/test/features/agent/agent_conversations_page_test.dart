@@ -81,6 +81,7 @@ void main() {
         userId: 'one',
       );
       var created = 0;
+      String? forkedId;
       final registeredTools = <String>{};
       Completer<void>? refresh;
       final rows = <Map<String, dynamic>>[
@@ -94,6 +95,14 @@ void main() {
             request.url.path,
             startsWith('/api/ai/agent/conversations/workspace'),
           );
+          if (request.url.path.endsWith('/history/fork')) {
+            final data = jsonDecode(request.body) as Map<String, dynamic>;
+            expectSync(data['message_id'], 'a');
+            expectSync(data['title'], '最新的笔记是什么（分支）');
+            forkedId = data['id'] as String;
+            rows.insert(0, {'id': forkedId, 'title': data['title']});
+            return http.Response(jsonEncode({'id': forkedId}), 200);
+          }
           if (request.url.path.endsWith('/tools')) {
             if (request.method == 'POST') {
               final payload = jsonDecode(request.body) as Map;
@@ -150,11 +159,30 @@ void main() {
             jsonEncode({
               'messages': request.url.path.endsWith('/history')
                   ? [
-                      {'id': 'u', 'role': 'user', 'content': '最新的笔记是什么？'},
+                      {
+                        'id': 'u',
+                        'role': 'user',
+                        'content': '最新的笔记是什么？',
+                        'created_at': DateTime.now()
+                            .copyWith(hour: 11, minute: 52)
+                            .toIso8601String(),
+                      },
                       {
                         'id': 'a',
                         'role': 'assistant',
                         'content': '最近更新的是 **项目会议记录**。\n\n记录包含产品方案评审和接口联调两项待办。',
+                        if (variant.name == 'desktop')
+                          'agent_steps': [
+                            {
+                              'tool_calls': [
+                                {
+                                  'id': 'search',
+                                  'name': 'search_knowledge',
+                                  'result': {'success': true, 'output': '项目会议记录'},
+                                },
+                              ],
+                            },
+                          ],
                       },
                     ]
                   : [],
@@ -301,6 +329,8 @@ void main() {
       }
       expect(find.text('私有对话'), findsOneWidget);
       expect(find.text('我的AI会话'), findsNothing);
+      expect(find.text('全部产物'), findsNothing);
+      expect(find.text('旧对话（保留）'), findsNothing);
       await tester.tap(find.text('最新的笔记是什么'));
       await tester.pumpAndSettle();
       if (variant.name == 'compact') {
@@ -312,6 +342,39 @@ void main() {
       }
       expect(find.text('最新的笔记是什么？'), findsOneWidget);
       expect(find.byType(AgentWorkspace), findsOneWidget);
+      if (variant.name == 'desktop') {
+        expect(find.text('今天 11:52'), findsOneWidget);
+        expect(find.text('检索完成'), findsOneWidget);
+        final question = find.text('最新的笔记是什么？');
+        final copy = find.byTooltip('复制回复');
+        expect(tester.getTopRight(question).dx, greaterThan(tester.getTopRight(copy).dx));
+        expect(tester.getTopLeft(question).dy, lessThan(tester.getTopLeft(copy).dy));
+        expect(find.byTooltip('从此回复创建分支'), findsOneWidget);
+        expect(find.byTooltip('加入知识库'), findsOneWidget);
+        await screenshot('agent-reply-toolbar');
+        await tester.tap(find.text('检索完成'));
+        await tester.pumpAndSettle();
+        expect(find.text('检索知识库'), findsOneWidget);
+        await tester.tap(find.text('检索完成'));
+        await tester.pumpAndSettle();
+        final platform = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        String? copied;
+        platform.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        });
+        addTearDown(() => platform.setMockMethodCallHandler(SystemChannels.platform, null));
+        await tester.tap(copy);
+        await tester.pumpAndSettle();
+        expect(copied, contains('**项目会议记录**'));
+        await tester.tap(find.byTooltip('请求信息'));
+        await tester.pumpAndSettle();
+        expect(find.text('消息 ID  a'), findsOneWidget);
+        await tester.tap(find.text('关闭'));
+        await tester.pumpAndSettle();
+      }
       expect(welcomeTitle, findsNothing);
       final active =
           tester.widget<AgentWorkspace>(find.byType(AgentWorkspace)).controller;
@@ -370,27 +433,17 @@ void main() {
       expect(find.text('梳理笔记中的关键观点和结论'), findsOneWidget);
       expect(newConversationInput.controller!.text, '帮我总结最近的笔记，提炼重点');
       expect(store.entries.first.title, '新对话');
-      expect(
-        tester
-            .widget<AgentWorkspace>(find.byType(AgentWorkspace))
-            .controller
-            .mode,
-        'quick-answer',
-      );
-      expect(
-        tester
-            .widget<AgentWorkspace>(find.byType(AgentWorkspace))
-            .controller
-            .chatId,
-        store.entries.first.id,
-      );
-      if (variant.size.width < 820) {
-        await tester.tap(find.byTooltip('AI 历史会话'));
-        await tester.pumpAndSettle();
-      }
+      final newConversation =
+          tester.widget<AgentWorkspace>(find.byType(AgentWorkspace)).controller;
+      expect(newConversation.mode, 'quick-answer');
+      expect(newConversation.chatId, store.entries.first.id);
       refresh = Completer<void>();
-      await tester.tap(find.byTooltip('刷新会话'));
+      newConversation.running = true;
+      newConversation.changed();
+      newConversation.running = false;
+      newConversation.changed();
       await tester.pump();
+      expect(store.loading, isTrue);
       final automation = variant.name == 'desktop';
       AgentConversations.requestedPrompt.value = (
         text: '整理摘要',
@@ -456,6 +509,17 @@ void main() {
       expect(find.byType(AgentWorkspace), findsNothing);
       await store.load();
       expect(store.entries.any((row) => row.id == sharedId), false);
+      if (variant.name == 'desktop') {
+        await tester.tap(find.text('最新的笔记是什么'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('从此回复创建分支'));
+        await tester.pumpAndSettle();
+        expect(forkedId, isNotNull);
+        expect(
+          tester.widget<AgentWorkspace>(find.byType(AgentWorkspace)).controller.chatId,
+          forkedId,
+        );
+      }
       await AgentController.revokeAll();
       await tester.pumpAndSettle();
       expect(find.text('账号或工作区已切换，请重新打开问 AI'), findsOneWidget);

@@ -1725,6 +1725,14 @@
     },
     "creating": "Creating...",
     "slashMenu": {
+      "group": {
+        "suggestions": "Suggestions",
+        "basicBlocks": "Basic Blocks",
+        "mediaBlocks": "Media Blocks",
+        "database": "Database",
+        "advancedBlocks": "Advanced Blocks",
+        "inlineOptions": "Inline Options"
+      },
       "board": {
         "selectABoardToLinkTo": "Select a Board to link to",
         "createANewBoard": "Create a new Board"
@@ -2653,6 +2661,7 @@
       }
     },
     "syncState": {
+      "savedLocallyPending": "Saved on this device, waiting to sync",
       "syncing": "Syncing",
       "synced": "Synced",
       "noNetworkConnected": "No network connected"

@@ -22,6 +22,7 @@ import 'package:appflowy/workspace/application/sidebar/folder/folder_bloc.dart';
 import 'package:appflowy/workspace/application/sidebar/space/space_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/home_sizes.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_entry_style.dart';
+import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_reorderable_list.dart';
 import 'package:appflowy/workspace/presentation/home/menu/view/view_item.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
@@ -742,19 +743,14 @@ class _SidebarShareButtonState extends State<SidebarShareButton>
       );
     }
 
-    return Column(
-      children: _userSharedNotes.map((entry) {
-        final view = entry.view;
-        return ViewItem(
+    Widget buildItem(ViewPB view) => ViewItem(
           key: ValueKey('shared_${view.id}'),
           spaceType: FolderSpaceType.favorite,
           engagedInExpanding: false,
-          isFirstChild: view.id == _userSharedNotes.first.view.id,
           view: view,
           level: 0,
           leftPadding: HomeSpaceViewSizes.leftPadding,
           isFeedback: false,
-          isHovered: ValueNotifier(false),
           isHoverEnabled: true,
           isDraggable: false,
           enableRightClickContext: false,
@@ -775,7 +771,19 @@ class _SidebarShareButtonState extends State<SidebarShareButton>
           },
           style: sidebarViewItemStyle(context),
         );
-      }).toList(),
+
+    final userId = context.select(
+      (UserWorkspaceBloc bloc) => bloc.state.userProfile.id,
+    );
+    return SidebarReorderableList(
+      storageKey: 'sidebarOrder.$userId.$_workspaceId.shared',
+      items: {
+        for (final entry in _userSharedNotes)
+          entry.view.id: (
+            label: entry.view.nameOrDefault,
+            child: buildItem(entry.view),
+          ),
+      },
     );
   }
 }

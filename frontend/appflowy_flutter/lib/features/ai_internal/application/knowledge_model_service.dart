@@ -90,7 +90,7 @@ class KnowledgeModelService {
   }
 
   Future<List<KnowledgeModel>> list() async {
-    final data = await knowledge.post('models', {'workspace_id': workspaceId});
+    final models = await bindingModels();
     final [personal, shared] = await Future.wait([
       customService.customCatalog(workspaceId, personal: true),
       customService.customCatalog(workspaceId),
@@ -107,6 +107,14 @@ class KnowledgeModelService {
         item['id'] as String:
             KnowledgeModel(Map<String, dynamic>.from(item as Map)),
     };
+    return [
+      ...models,
+      ...custom.values,
+    ];
+  }
+
+  Future<List<KnowledgeModel>> bindingModels() async {
+    final data = await knowledge.post('models', {'workspace_id': workspaceId});
     canManage = data['can_manage'] == true;
     catalog = [
       for (final p in data['providers'] as List? ?? [])
@@ -115,7 +123,6 @@ class KnowledgeModelService {
     return [
       for (final item in data['models'] as List)
         KnowledgeModel(Map<String, dynamic>.from(item as Map)),
-      ...custom.values,
     ];
   }
 

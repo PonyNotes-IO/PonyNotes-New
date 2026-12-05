@@ -1,5 +1,6 @@
 use crate::server_layer::ServerProvider;
 use client_api::collab_sync::{SinkConfig, SyncObject, SyncPlugin};
+use client_api::entity::import_dto::ImportTaskDetail;
 use client_api::entity::ai_dto::RepeatedRelatedQuestion;
 use client_api::entity::workspace_dto::PublishInfoView;
 use client_api::entity::PublishInfo;
@@ -113,6 +114,19 @@ impl StorageCloudService for ServerProvider {
       .ok()?
       .file_storage()?
       .parse_object_url_v1(url)
+      .await
+  }
+
+  async fn check_object_exists(
+    &self,
+    workspace_id: &Uuid,
+    parent_dir: &str,
+    file_id: &str,
+  ) -> FlowyResult<()> {
+    let server = self.get_server()?;
+    let storage = server.file_storage().ok_or(FlowyError::internal())?;
+    storage
+      .check_object_exists(workspace_id, parent_dir, file_id)
       .await
   }
 
@@ -251,6 +265,10 @@ impl UserCloudServiceProvider for ServerProvider {
 
 #[async_trait]
 impl FolderCloudService for ServerProvider {
+  fn attachment_host(&self) -> String {
+    self.service_url()
+  }
+
   async fn get_folder_snapshots(
     &self,
     workspace_id: &str,
@@ -457,11 +475,19 @@ impl FolderCloudService for ServerProvider {
       .await
   }
 
-  async fn import_zip(&self, workspace_id: &Uuid, file_path: &str) -> Result<(), FlowyError> {
+  async fn import_zip(&self, workspace_id: &Uuid, file_path: &str) -> Result<String, FlowyError> {
     self
       .get_server()?
       .folder_service()
       .import_zip(workspace_id, file_path)
+      .await
+  }
+
+  async fn get_import_status(&self, task_id: &str) -> Result<ImportTaskDetail, FlowyError> {
+    self
+      .get_server()?
+      .folder_service()
+      .get_import_status(task_id)
       .await
   }
 

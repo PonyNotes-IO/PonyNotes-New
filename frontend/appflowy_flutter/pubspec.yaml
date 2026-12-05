@@ -4,7 +4,9 @@ description: Bring projects, wikis, and teams together with AI. AppFlowy is an
   your data. The best open source alternative to Notion.
 publish_to: "none"
 
-version: 1.2.13+63
+version: 1.2.14+64
+#
+#version: 1.2.17+66
 
 environment:
   flutter: ">=3.27.4"
@@ -471,6 +473,7 @@ flutter:
 
   # To add assets to your application, add an assets section, like this:
   assets:
+    - assets/office_preview/
     - assets/images/
     - assets/images/appearance/
     - assets/images/built_in_cover_images/

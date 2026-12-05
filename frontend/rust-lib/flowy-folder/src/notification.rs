@@ -48,6 +48,7 @@ pub enum FolderNotification {
   /// revoked `view_id`. The sidebar uses this to drop the view from the shared
   /// list and close its open tab, without affecting other users' lists.
   DidRemoveMySharedView = 42,
+  NotionImportProgress = 43,
 }
 
 #[tracing::instrument(level = "trace", skip_all)]

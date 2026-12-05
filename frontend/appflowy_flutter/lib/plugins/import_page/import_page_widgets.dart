@@ -36,14 +36,16 @@ class _ImportPageContentState extends State<ImportPageContent> {
           builder: (context, constraints) => SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(
               constraints.maxWidth < 600 ? 24 : 35,
-              _showSync ? 29 : 35,
-              constraints.maxWidth < 600 ? 24 : (_showSync ? 58 : 65),
+              35,
+              constraints.maxWidth < 600 ? 24 : 35,
               32,
             ),
             child: Align(
               alignment: Alignment.topLeft,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
+                constraints: const BoxConstraints(
+                  maxWidth: ImportCardGrid.twoColumnWidth,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -185,42 +187,55 @@ class _ImportPageContentState extends State<ImportPageContent> {
     );
   }
 
-  Widget _serviceCards(BuildContext context) {
-    final cards = [
-      ImportServiceCard(
-        title: 'Notion',
-        subtitle: _text(
-          context,
-          '导入完整 ZIP，保留父子页面层级',
-          'Import a full ZIP with nested pages',
-        ),
-        onTap: widget.onNotionImport,
-      ),
-      ImportServiceCard(
-        title: 'Obsidian',
-        subtitle: _text(
-          context,
-          '导入整个仓库，保留文件夹层级',
-          'Import a vault with its folder hierarchy',
-        ),
-        onTap: widget.onObsidianImport,
-      ),
-    ];
-    return LayoutBuilder(
-      builder: (context, constraints) => constraints.maxWidth >= 680
-          ? Row(
-              children: [
-                Expanded(child: cards[0]),
-                const SizedBox(width: 8),
-                Expanded(child: cards[1]),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [cards[0], const SizedBox(height: 8), cards[1]],
+  Widget _serviceCards(BuildContext context) => ImportCardGrid(
+        cards: [
+          ImportServiceCard(
+            title: 'Notion',
+            icon: Image.asset(
+              'assets/images/icons/import_notion.png',
+              color: Theme.of(context).colorScheme.onSurface,
             ),
-    );
-  }
+            subtitle: _text(
+              context,
+              '导入完整 ZIP，保留父子页面层级',
+              'Import a full ZIP with nested pages',
+            ),
+            onTap: widget.onNotionImport,
+          ),
+          ImportServiceCard(
+            title: 'Obsidian',
+            icon: Image.asset('assets/images/icons/obsidian.png'),
+            subtitle: _text(
+              context,
+              '导入整个仓库，保留文件夹层级',
+              'Import a vault with its folder hierarchy',
+            ),
+            onTap: widget.onObsidianImport,
+          ),
+        ],
+      );
+}
+
+class ImportCardGrid extends StatelessWidget {
+  const ImportCardGrid({super.key, required this.cards});
+
+  static const _cardWidth = 510.0;
+  static const _gap = 12.0;
+  static const twoColumnWidth = _cardWidth * 2 + _gap;
+
+  final List<Widget> cards;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: twoColumnWidth),
+        child: Wrap(
+          spacing: _gap,
+          runSpacing: _gap,
+          children: [
+            for (final card in cards) SizedBox(width: _cardWidth, child: card),
+          ],
+        ),
+      );
 }
 
 class ImportFileCard extends StatelessWidget {
@@ -236,7 +251,8 @@ class ImportFileCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => _ImportCard(
+  Widget build(BuildContext context) => ImportCard(
+        minHeight: 70,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
@@ -264,31 +280,43 @@ class ImportServiceCard extends StatelessWidget {
   const ImportServiceCard({
     super.key,
     required this.title,
+    required this.icon,
     required this.subtitle,
     required this.onTap,
-    this.actionLabel,
   });
 
   final String title;
+  final Widget icon;
   final String subtitle;
   final VoidCallback onTap;
-  final String? actionLabel;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return _ImportCard(
+    return ImportCard(
+      minHeight: 100,
       onTap: onTap,
-      child: LayoutBuilder(
-        builder: (context, constraints) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            constraints.maxWidth >= 340 ? 64 : 24,
-            16,
-            16,
-            16,
-          ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Center(
           child: Row(
             children: [
+              ExcludeSemantics(
+                child: SizedBox.square(
+                  dimension: 36,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.onSurface.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(5),
+                      child: icon,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -297,7 +325,7 @@ class ImportServiceCard extends StatelessWidget {
                     Text(
                       title,
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: 15,
                         height: 1.4,
                         fontWeight: FontWeight.w500,
                       ),
@@ -306,9 +334,9 @@ class ImportServiceCard extends StatelessWidget {
                     Text(
                       subtitle,
                       style: TextStyle(
-                        fontSize: 10,
-                        height: 1.5,
-                        color: colors.onSurface.withValues(alpha: 0.5),
+                        fontSize: 12,
+                        height: 1.4,
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -318,7 +346,7 @@ class ImportServiceCard extends StatelessWidget {
               ExcludeSemantics(
                 child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(5),
                     border: Border.all(
@@ -326,8 +354,8 @@ class ImportServiceCard extends StatelessWidget {
                     ),
                   ),
                   child: Text(
-                    actionLabel ?? _text(context, '导入', 'Import'),
-                    style: const TextStyle(fontSize: 11, height: 1.4),
+                    _text(context, '导入', 'Import'),
+                    style: const TextStyle(fontSize: 12, height: 1.4),
                   ),
                 ),
               ),
@@ -339,47 +367,46 @@ class ImportServiceCard extends StatelessWidget {
   }
 }
 
-class _ImportCard extends StatelessWidget {
-  const _ImportCard({required this.onTap, required this.child});
+class ImportCard extends StatelessWidget {
+  const ImportCard({
+    super.key,
+    required this.minHeight,
+    required this.child,
+    this.onTap,
+  });
 
-  final VoidCallback onTap;
+  final double minHeight;
+  final VoidCallback? onTap;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(11);
-    return DecoratedBox(
-      decoration: BoxDecoration(
+    final radius = BorderRadius.circular(12);
+    final content = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: minHeight),
+      child: child,
+    );
+    return Material(
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
         borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.035),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        side: BorderSide(color: colors.onSurface.withValues(alpha: 0.10)),
       ),
-      child: Material(
-        color: colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(color: colors.onSurface.withValues(alpha: 0.055)),
-        ),
-        child: Semantics(
-          button: true,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: radius,
-            hoverColor: colors.onSurface.withValues(alpha: 0.025),
-            focusColor: colors.primary.withValues(alpha: 0.1),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 70),
-              child: child,
+      child: onTap == null
+          ? content
+          : Semantics(
+              button: true,
+              child: InkWell(
+                onTap: onTap,
+                borderRadius: radius,
+                hoverColor: colors.onSurface.withValues(alpha: 0.05),
+                focusColor: colors.onSurface.withValues(alpha: 0.15),
+                highlightColor: colors.onSurface.withValues(alpha: 0.08),
+                splashColor: colors.onSurface.withValues(alpha: 0.10),
+                child: content,
+              ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }

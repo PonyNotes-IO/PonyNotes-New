@@ -2,11 +2,16 @@ import 'dart:async';
 
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_plugin.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
+import 'package:appflowy/workspace/presentation/home/home_sizes.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_entry_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flowy_infra_ui/widget/mouse_hover_builder.dart';
@@ -24,10 +29,13 @@ class SidebarKnowledgeBaseButton extends StatefulWidget {
 
 class _SidebarKnowledgeBaseButtonState
     extends State<SidebarKnowledgeBaseButton> {
-  bool _expanded = false;
-  final _expandedCategories = <KnowledgeBaseCategory>{};
-  KnowledgeBaseCategory? _selectedCategory;
-  String? _addingToBaseId;
+  static const _entryInset = 9.0;
+  static const _entryIconSize = 16.0;
+  static const _entryIconGap = 4.0;
+
+  bool? _expanded;
+  final _expandedCategories = {KnowledgeBaseCategory.private};
+  (KnowledgeBaseCategory, String)? _openMenu;
 
   KnowledgeBaseCubit get _cubit => context.read<KnowledgeBaseCubit>();
 
@@ -65,39 +73,71 @@ class _SidebarKnowledgeBaseButtonState
     if (mounted) _open(base);
   }
 
+  Future<void> _importWebPage(KnowledgeBase base) async {
+    final cubit = _cubit;
+    final imported = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => KnowledgeBaseWebImportDialog(
+        base: base,
+        service: cubit.service,
+      ),
+    );
+    if (imported != true || !mounted || cubit.isClosed) return;
+    await cubit.load();
+    if (mounted) _open(base);
+  }
+
+  Future<void> _addContent(
+    KnowledgeBase base,
+    KnowledgeBaseAddition addition,
+  ) async {
+    final cubit = _cubit;
+    final changed =
+        await showKnowledgeBaseAddition(context, base, cubit.service, addition);
+    if (changed != true || !mounted || cubit.isClosed) return;
+    cubit.refreshDocuments(base.id);
+    _open(base);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final style = sidebarEntryTextStyle(context);
+    final appearance = KnowledgeBaseStyle.of(context);
+    final activePlugin = context.select((TabsBloc bloc) {
+      final plugin = bloc.state.currentPageManager.plugin;
+      return plugin is KnowledgeBasePlugin ? plugin : null;
+    });
+    final expanded = _expanded ?? (activePlugin != null);
+    final activeBaseId = activePlugin?.base?.id ??
+        (activePlugin != null && activePlugin.category == null
+            ? context.select(
+                (UserWorkspaceBloc? bloc) =>
+                    bloc?.state.currentWorkspace?.workspaceId,
+              )
+            : null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AFGhostIconTextButton.primary(
-          text: kbText(context, '知识库', 'Knowledge bases'),
-          showExpandArrow: true,
-          isExpanded: _expanded,
-          mainAxisAlignment: MainAxisAlignment.start,
-          padding: sidebarEntryPadding,
-          textStyle: style,
-          borderRadius: AppFlowyTheme.of(context).borderRadius.s,
-          iconTextGap: sidebarEntryIconTextGap,
-          iconBuilder: (_, __, ___) =>
-              Icon(Icons.menu_book_outlined, size: 18, color: style.color),
+        _sectionHeader(
+          label: kbText(context, '知识库', 'Knowledge bases'),
+          expanded: expanded,
+          style: appearance.label.copyWith(
+            color: sidebarTextStyle(context).color,
+          ),
           onTap: () {
-            setState(() {
-              _expanded = !_expanded;
-              _selectedCategory = null;
-            });
-            if (_expanded) unawaited(_cubit.load());
-            _open(null);
+            setState(() => _expanded = !expanded);
+            if (expanded) return;
+            unawaited(_cubit.load());
+            if (activePlugin == null) _open(null);
           },
         ),
-        if (_expanded)
+        if (expanded)
           BlocBuilder<KnowledgeBaseCubit, AsyncSnapshot<List<KnowledgeBase>>>(
             builder: (context, state) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final category in KnowledgeBaseCategory.values)
-                  _category(category, state),
+                  _category(category, state, activeBaseId),
               ],
             ),
           ),
@@ -105,97 +145,123 @@ class _SidebarKnowledgeBaseButtonState
     );
   }
 
+  Widget _sectionHeader({
+    Key? key,
+    required String label,
+    required bool expanded,
+    required TextStyle style,
+    required VoidCallback onTap,
+    double? height,
+  }) {
+    final theme = AppFlowyTheme.of(context);
+    final appearance = KnowledgeBaseStyle.of(context);
+    final verticalPadding = height == null ? 7.0 : 0.0;
+    final header = Semantics(
+      expanded: expanded,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: AFGhostIconTextButton.primary(
+          key: key,
+          text: label,
+          textStyle: style,
+          mainAxisAlignment: MainAxisAlignment.start,
+          padding: EdgeInsetsDirectional.fromSTEB(
+            height == null
+                ? sidebarEntryPaddingNoIcon.left + theme.spacing.m
+                : 13,
+            verticalPadding,
+            6,
+            verticalPadding,
+          ),
+          iconTextGap: 0,
+          borderRadius: theme.borderRadius.s,
+          showExpandArrow: true,
+          isExpanded: expanded,
+          iconBuilder: (_, __, ___) => const SizedBox.shrink(),
+          expandArrowBuilder: (_, __, ___) => Icon(
+            expanded ? Icons.keyboard_arrow_down : Icons.chevron_right,
+            size: 14,
+            color: appearance.muted,
+          ),
+          onTap: onTap,
+        ),
+      ),
+    );
+    return SizedBox(height: height, child: header);
+  }
+
   Widget _category(
     KnowledgeBaseCategory category,
     AsyncSnapshot<List<KnowledgeBase>> state,
+    String? activeBaseId,
   ) {
-    final style = sidebarEntryTextStyle(context).copyWith(fontSize: 13);
+    final appearance = KnowledgeBaseStyle.of(context);
     final expanded = _expandedCategories.contains(category);
-    final selected = _selectedCategory == category;
-    return Padding(
-      padding: const EdgeInsets.only(left: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: selected
-                  ? AppFlowyTheme.of(context).fillColorScheme.contentHover
-                  : null,
-              borderRadius: BorderRadius.circular(
-                AppFlowyTheme.of(context).borderRadius.s,
-              ),
-            ),
-            child: MouseHoverBuilder(
-              builder: (context, isHovered) => Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      expanded: expanded,
-                      child: AFGhostIconTextButton.primary(
-                        key: ValueKey(
-                          'knowledge-base-category-${category.name}',
-                        ),
-                        text: category.label(context),
-                        showExpandArrow: true,
-                        isExpanded: expanded,
-                        mainAxisAlignment: MainAxisAlignment.start,
-                        padding: sidebarEntryPadding,
-                        textStyle: style,
-                        borderRadius: AppFlowyTheme.of(context).borderRadius.s,
-                        iconTextGap: sidebarEntryIconTextGap,
-                        iconBuilder: (_, __, ___) =>
-                            Icon(category.icon, size: 16, color: style.color),
-                        onTap: () {
-                          setState(() {
-                            _selectedCategory = category;
-                            if (expanded) {
-                              _expandedCategories.remove(category);
-                            } else {
-                              _expandedCategories.add(category);
-                            }
-                          });
-                          _open(category);
-                        },
-                      ),
-                    ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MouseHoverBuilder(
+          builder: (context, isHovered) => Row(
+            children: [
+              Expanded(
+                child: _sectionHeader(
+                  key: ValueKey('knowledge-base-category-${category.name}'),
+                  label: category.label(context),
+                  style: sidebarEntryTextStyle(context).copyWith(
+                    color: appearance.primary,
                   ),
-                  if (isHovered && category != KnowledgeBaseCategory.favorites)
-                    IconButton(
-                      key: ValueKey('knowledge-base-create-${category.name}'),
-                      tooltip: kbText(
-                        context,
-                        '创建${category.label(context)}',
-                        'Create ${category == KnowledgeBaseCategory.private ? 'private' : 'shared'} knowledge base',
-                      ),
-                      constraints: const BoxConstraints.tightFor(
-                        width: 28,
-                        height: 28,
-                      ),
-                      style: IconButton.styleFrom(
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      padding: EdgeInsets.zero,
-                      icon: Icon(Icons.add, size: 16, color: style.color),
-                      onPressed: () => _create(category),
-                    ),
-                ],
+                  height: HomeSpaceViewSizes.viewHeight,
+                  expanded: expanded,
+                  onTap: () {
+                    setState(() {
+                      if (expanded) {
+                        _expandedCategories.remove(category);
+                      } else {
+                        _expandedCategories.add(category);
+                      }
+                    });
+                    _open(category);
+                  },
+                ),
               ),
-            ),
+              if (isHovered && category != KnowledgeBaseCategory.favorites)
+                IconButton(
+                  key: ValueKey('knowledge-base-create-${category.name}'),
+                  tooltip: kbText(
+                    context,
+                    '创建${category.label(context)}',
+                    'Create ${category == KnowledgeBaseCategory.private ? 'private' : 'shared'} knowledge base',
+                  ),
+                  constraints: const BoxConstraints.tightFor(
+                    width: 28,
+                    height: 28,
+                  ),
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: Icon(Icons.add, size: 16, color: appearance.muted),
+                  onPressed: () => _create(category),
+                )
+              else if (category != KnowledgeBaseCategory.favorites)
+                const SizedBox(width: 28),
+            ],
           ),
-          if (expanded)
-            Padding(
-              padding: const EdgeInsets.only(left: 16),
-              child: _bases(category, state),
-            ),
-        ],
-      ),
+        ),
+        if (expanded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 2),
+            child: _bases(category, state, activeBaseId),
+          ),
+      ],
     );
   }
 
   Widget _bases(
     KnowledgeBaseCategory category,
     AsyncSnapshot<List<KnowledgeBase>> state,
+    String? activeBaseId,
   ) {
     if (state.connectionState == ConnectionState.waiting) {
       return const Padding(
@@ -222,15 +288,17 @@ class _SidebarKnowledgeBaseButtonState
       );
     }
     final bases = (state.data ?? []).where(category.includes).toList();
-    final style = sidebarEntryTextStyle(context).copyWith(fontSize: 13);
     if (bases.isEmpty) {
       return Padding(
-        padding: sidebarEntryPadding,
+        padding: const EdgeInsetsDirectional.fromSTEB(
+          _entryInset + _entryIconSize + _entryIconGap,
+          6,
+          8,
+          6,
+        ),
         child: Text(
           kbText(context, '暂无知识库', 'No knowledge bases'),
-          style: style.copyWith(
-            color: AppFlowyTheme.of(context).textColorScheme.tertiary,
-          ),
+          style: KnowledgeBaseStyle.of(context).label,
         ),
       );
     }
@@ -238,91 +306,113 @@ class _SidebarKnowledgeBaseButtonState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final base in bases)
-          MouseHoverBuilder(
-            builder: (context, isHovered) => Row(
-              children: [
-                Expanded(
-                  child: Tooltip(
-                    message: base.name,
-                    child: AFGhostIconTextButton.primary(
-                      key: ValueKey(
-                        'knowledge-base-${category.name}-${base.id}',
+          _baseRow(category, base, selected: base.id == activeBaseId),
+      ],
+    );
+  }
+
+  Widget _baseRow(
+    KnowledgeBaseCategory category,
+    KnowledgeBase base, {
+    required bool selected,
+  }) {
+    final theme = AppFlowyTheme.of(context);
+    final appearance = KnowledgeBaseStyle.of(context);
+    final sidebarStyle = sidebarViewItemStyle(context);
+    final style = sidebarEntryTextStyle(context).copyWith(
+      color:
+          selected && appearance.isDark ? sidebarStyle.selectedTextColor : null,
+    );
+    final id = (category, base.id);
+    return MouseHoverBuilder(
+      builder: (context, isHovered) {
+        final showActions = selected || isHovered || _openMenu == id;
+        void menuChanged(bool open) =>
+            setState(() => _openMenu = open ? id : null);
+
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: selected
+                ? sidebarStyle.selectedBackgroundColor
+                : isHovered
+                    ? sidebarStyle.hoverColor
+                    : null,
+            borderRadius: BorderRadius.circular(theme.borderRadius.s),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: HomeSpaceViewSizes.viewHeight,
+                  child: Semantics(
+                    selected: selected,
+                    child: Tooltip(
+                      message: base.name,
+                      child: AFGhostIconTextButton(
+                        key: ValueKey(
+                          'knowledge-base-${category.name}-${base.id}',
+                        ),
+                        text: base.name,
+                        mainAxisAlignment: MainAxisAlignment.start,
+                        padding: const EdgeInsetsDirectional.only(
+                          start: _entryInset,
+                          end: 4,
+                        ),
+                        textStyle: style,
+                        borderRadius: theme.borderRadius.s,
+                        iconTextGap: _entryIconGap,
+                        iconBuilder: (_, __, ___) => KnowledgeBaseIcon(
+                          base: base,
+                          fallback: Icons.auto_stories_outlined,
+                          size: _entryIconSize,
+                          color: style.color,
+                        ),
+                        onTap: () => _open(base),
                       ),
-                      text: base.name,
-                      mainAxisAlignment: MainAxisAlignment.start,
-                      padding: sidebarEntryPadding,
-                      textStyle: style,
-                      borderRadius: AppFlowyTheme.of(context).borderRadius.s,
-                      iconTextGap: sidebarEntryIconTextGap,
-                      iconBuilder: (_, __, ___) => Icon(
-                        Icons.menu_book_outlined,
-                        size: 16,
-                        color: style.color,
-                      ),
-                      onTap: () => _open(base),
                     ),
                   ),
                 ),
-                if (isHovered || _addingToBaseId == base.id)
-                  SizedBox.square(
-                    dimension: 28,
-                    child: PopupMenuButton<String>(
-                      key: ValueKey(
-                        'knowledge-base-add-${category.name}-${base.id}',
-                      ),
-                      tooltip: kbText(context, '添加资料', 'Add content'),
-                      padding: EdgeInsets.zero,
-                      position: PopupMenuPosition.under,
-                      icon: Icon(Icons.add, size: 16, color: style.color),
-                      onOpened: () => setState(() => _addingToBaseId = base.id),
-                      onCanceled: () => setState(() => _addingToBaseId = null),
-                      onSelected: (action) async {
-                        setState(() => _addingToBaseId = null);
-                        if (action == 'Link data source') {
-                          _open(base, dataSources: true);
-                          return;
-                        }
-                        if (action != 'Import web page') return;
-                        final cubit = _cubit;
-                        final imported = await showDialog<bool>(
-                          context: context,
-                          barrierDismissible: false,
-                          builder: (_) => KnowledgeBaseWebImportDialog(
-                            base: base,
-                            service: cubit.service,
-                          ),
-                        );
-                        if (imported != true || !mounted || cubit.isClosed) {
-                          return;
-                        }
-                        await cubit.load();
-                        if (mounted) _open(base);
-                      },
-                      itemBuilder: (context) => [
-                        for (final (zh, en) in const [
-                          ('选择笔记', 'Select notes'),
-                          ('上传文件', 'Upload files'),
-                          ('上传文件夹', 'Upload folder'),
-                          ('导入网页', 'Import web page'),
-                          ('在线编辑', 'Edit online'),
-                          ('链接数据源', 'Link data source'),
-                        ])
-                          PopupMenuItem(
-                            value: en,
-                            enabled: en != 'Link data source' || base.canManage,
-                            height: 32,
-                            child: Text(
-                              kbText(context, zh, en),
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ),
-                      ],
+              ),
+              if (showActions) ...[
+                SizedBox.square(
+                  dimension: 26,
+                  child: KnowledgeBaseActions(
+                    key: ValueKey(
+                      'knowledge-base-more-${category.name}-${base.id}',
                     ),
+                    base: base,
+                    iconColor: appearance.muted,
+                    onOpenChanged: menuChanged,
+                    onDuplicated: (copy) {
+                      if (!mounted) return;
+                      setState(() {
+                        _expandedCategories.add(KnowledgeBaseCategory.private);
+                      });
+                      _open(copy);
+                    },
                   ),
-              ],
-            ),
+                ),
+                SizedBox.square(
+                  dimension: 28,
+                  child: KnowledgeBaseAddMenu(
+                    key: ValueKey(
+                      'knowledge-base-add-${category.name}-${base.id}',
+                    ),
+                    canManage: base.canManage,
+                    canAddContent: base.canWrite && base.ready,
+                    onAddContent: (addition) => _addContent(base, addition),
+                    iconColor: appearance.muted,
+                    onOpenChanged: menuChanged,
+                    onImportWebPage: () => _importWebPage(base),
+                    onLinkDataSource: () => _open(base, dataSources: true),
+                  ),
+                ),
+              ] else
+                const SizedBox(width: 54),
+            ],
           ),
-      ],
+        );
+      },
     );
   }
 }

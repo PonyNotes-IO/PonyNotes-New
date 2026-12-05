@@ -19,6 +19,7 @@ use crate::view_operation::{
   FolderOperationHandler, FolderOperationHandlers, GatherEncodedCollab, ViewData, create_view,
 };
 use arc_swap::ArcSwapOption;
+use client_api::entity::import_dto::ImportTaskDetail;
 use client_api::entity::guest_dto::{
   RevokeSharedViewAccessRequest, ShareViewWithGuestRequest, SharedUser, SharedViewDetails,
 };
@@ -201,6 +202,7 @@ pub trait FolderUser: Send + Sync {
   fn sqlite_connection(&self, uid: i64) -> Result<DBConnection, FlowyError>;
   fn is_folder_exist_on_disk(&self, uid: i64, workspace_id: &Uuid) -> FlowyResult<bool>;
   fn get_active_user_workspace(&self) -> FlowyResult<UserWorkspace>;
+  fn application_root_dir(&self) -> FlowyResult<std::path::PathBuf>;
 }
 
 pub struct FolderManager {
@@ -213,6 +215,7 @@ pub struct FolderManager {
   pub(crate) extra_handlers:
     Arc<parking_lot::RwLock<Vec<Arc<dyn FolderOperationHandler + Send + Sync>>>>,
   pub cloud_service: Weak<dyn FolderCloudService>,
+  pub(crate) notion_import_lock: tokio::sync::Mutex<()>,
   pub(crate) store_preferences: Arc<KVStorePreferences>,
   pub(crate) folder_ready_notifier: tokio::sync::watch::Sender<bool>,
   /// 私有空间视图登记表（与 ServerProvider 共享）。folder 是这份信息的唯一来源，
@@ -263,6 +266,7 @@ impl FolderManager {
       user,
       mutex_folder: Default::default(),
       private_views,
+      notion_import_lock: Default::default(),
       collab_builder,
       operation_handlers: Default::default(),
       extra_handlers: Arc::new(parking_lot::RwLock::new(Vec::new())),
@@ -2661,10 +2665,13 @@ impl FolderManager {
     Ok((view, encoded_collab))
   }
 
-  pub(crate) async fn import_zip_file(&self, zip_file_path: &str) -> FlowyResult<()> {
+  pub(crate) async fn import_zip_file(&self, zip_file_path: &str) -> FlowyResult<String> {
     let workspace_id = self.user.workspace_id()?;
-    self.cloud_service()?.import_zip(&workspace_id, zip_file_path).await?;
-    Ok(())
+    self.cloud_service()?.import_zip(&workspace_id, zip_file_path).await
+  }
+
+  pub(crate) async fn get_import_status(&self, task_id: &str) -> FlowyResult<ImportTaskDetail> {
+    self.cloud_service()?.get_import_status(task_id).await
   }
 
   /// Import function to handle the import of data.
@@ -2813,7 +2820,7 @@ impl FolderManager {
     self.get_handler(&view_layout)
   }
 
-  fn get_folder_collab_params(
+  pub(crate) fn get_folder_collab_params(
     &self,
     object_id: Uuid,
     collab_type: CollabType,

@@ -132,8 +132,8 @@ class _NotionImportDialogState extends State<NotionImportDialog> {
           ? null
           : Text(_error!, style: TextStyle(color: colors.error)),
       instructions: _text(
-        '在 Notion 中导出为「Markdown 与 CSV」，并勾选「包含子页面」。\n导入需要连接云端。',
-        'In Notion, export as Markdown & CSV with Include subpages enabled.\nImport requires a cloud connection.',
+        '在 Notion 中导出为「Markdown 与 CSV」，并勾选「包含子页面」。',
+        'In Notion, export as Markdown & CSV with Include subpages enabled.',
       ),
       cancelLabel: _text('取消', 'Cancel'),
       onCancel: () => Navigator.of(context).pop(),

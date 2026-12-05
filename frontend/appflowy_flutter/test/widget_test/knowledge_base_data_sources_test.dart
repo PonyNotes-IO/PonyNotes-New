@@ -406,10 +406,15 @@ void main() {
               'types': [gitlab],
             };
           case 'test':
-            expect(
-              data['credentials'],
-              {'base_url': 'https://gitlab.com', 'access_token': 'secret'},
-            );
+            expect(data['credentials'], {
+              'base_url': 'https://gitlab.com',
+              'access_token':
+                  data['source_id'] == null ? 'secret' : 'replacement',
+            });
+            result = {'connected': true};
+          case 'validate':
+            expect(data['source_id'], 'gitlab-source');
+            expect(data.containsKey('credentials'), isFalse);
             result = {'connected': true};
           case 'create':
             saved = {
@@ -425,6 +430,12 @@ void main() {
                 },
               },
             };
+            result = {'source': saved};
+          case 'save':
+            expect(data['source_id'], 'gitlab-source');
+            expect(data['resource_ids'], ['42']);
+            expect(data['sync_interval_minutes'], 360);
+            saved!['sync_interval_minutes'] = data['sync_interval_minutes'];
             result = {'source': saved};
           case 'credentials':
             expect(data['credentials'], {
@@ -477,26 +488,44 @@ void main() {
       await tester.enterText(field, value);
     }
 
+    await enter('name', 'GitLab');
     await enter('access_token', 'secret');
+    await tap('下一步');
     await enter('project', '42');
     await enter('ref', 'main');
     await enter('paths', 'docs\nguides');
     await tap('测试连接');
-    await tap('保存连接');
-    expect(find.text('项目: 42'), findsOneWidget);
-    expect(find.text('分支 / 标签: main'), findsOneWidget);
-    expect(find.text('目录: docs\nguides'), findsOneWidget);
-    expect(find.text('加载资源'), findsNothing);
-    expect(find.text('保存同步配置'), findsNothing);
-    expect(find.text('刷新状态与日志'), findsNothing);
-    await tap('返回数据源');
+    await tap('下一步');
+    expect(find.text('每 6 小时'), findsOneWidget);
+    expect(calls.where((c) => c['operation'] == 'create'), isEmpty);
+    await tap('创建并立即同步');
+    expect(find.byType(Dialog), findsNothing);
     final edit = find.descendant(of: card, matching: find.byTooltip('编辑连接'));
     await tester.ensureVisible(edit);
     await tester.tap(edit);
     await tester.pumpAndSettle();
     expect(find.text('项目: 42'), findsOneWidget);
     expect(find.text('目录: docs\nguides'), findsOneWidget);
-    await tap('更新凭据');
+    await tap('测试连接');
+    expect(calls.last['operation'], 'validate');
+    await tap('下一步');
+    expect(find.text('每 6 小时'), findsOneWidget);
+    await tap('测试连接');
+    expect(calls.last['operation'], 'validate');
+    await tap('上一步');
+    final credentialsStep = find.byKey(const ValueKey('workspace-step-2'));
+    final scopeStep = find.byKey(const ValueKey('workspace-step-3'));
+    await tester.tap(credentialsStep);
+    await tester.pumpAndSettle();
+    expect(find.text('配置凭证'), findsNWidgets(2));
+    expect(find.text('项目: 42'), findsNothing);
+    await enter('access_token', 'unsaved');
+    await tester.tap(scopeStep);
+    await tester.pumpAndSettle();
+    expect(find.text('项目: 42'), findsOneWidget);
+    expect(calls.where((c) => c['operation'] == 'credentials'), isEmpty);
+    await tester.tap(credentialsStep);
+    await tester.pumpAndSettle();
     expect(
       tester
           .widget<TextField>(
@@ -508,20 +537,207 @@ void main() {
           .readOnly,
       isTrue,
     );
+    final tokenField = find.byKey(const ValueKey('source-access_token'));
+    expect(tester.widget<TextFormField>(tokenField).controller!.text, isEmpty);
     await enter('access_token', 'replacement');
+    await tap('测试连接');
+    expect(calls.last['operation'], 'test');
     await tap('保存新凭据');
+    expect(calls.last['operation'], 'credentials');
+    expect(find.text('凭据已更新。'), findsOneWidget);
+    expect(find.text('项目: 42'), findsOneWidget);
     await tap('返回数据源');
     final sync = find.descendant(of: card, matching: find.byTooltip('立即同步'));
     await tester.ensureVisible(sync);
     await tester.tap(sync);
     await tester.pumpAndSettle();
     expect(
-      calls.where((c) => c['operation'] == 'note_sync').single['source_id'],
-      'gitlab-source',
+      calls
+          .where((c) => c['operation'] == 'note_sync')
+          .map((c) => c['source_id']),
+      ['gitlab-source', 'gitlab-source'],
     );
     await tap('打开同步笔记');
     expect(opened, ['private-gitlab-note']);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+      'Notion workspace wizard tests credentials and saves only the selected pages',
+      (tester) async {
+    final calls = <String>[];
+    Map<String, dynamic>? source;
+    var failResources = true;
+    final service = KnowledgeBaseService(
+      () async => ('https://notes.example', 'user-token'),
+      client: MockClient((request) async {
+        expect(request.url.path, '/api/knowledge/workspace_sync');
+        final data = jsonDecode(request.body) as Map<String, dynamic>;
+        final operation = data['operation'] as String;
+        calls.add(operation);
+        final Map<String, dynamic> response;
+        switch (operation) {
+          case 'list':
+            response = {
+              'sources': [if (source != null) source],
+            };
+          case 'types':
+            response = {
+              'types': [definition],
+            };
+          case 'test':
+            if (data['credentials']['api_key'] == 'invalid-token') {
+              return http.Response('', 400);
+            }
+            expect(data['credentials'], {'api_key': 'notion-token'});
+            response = {'connected': true};
+          case 'create':
+            expect(data['credentials'], {'api_key': 'notion-token'});
+            if (operation == 'create') {
+              expect(data['name'], '项目笔记');
+              source = {
+                'id': 'notion-source',
+                'name': data['name'],
+                'type': 'notion',
+                'config': {'resource_ids': <String>[]},
+              };
+            }
+            response = {'source': source, 'connected': true};
+          case 'credentials':
+            expect(data['source_id'], 'notion-source');
+            expect(data['credentials'], {'api_key': 'new-notion-token'});
+            response = {'updated': true};
+          case 'resources':
+            expect(data['source_id'], 'notion-source');
+            expect(data.containsKey('credentials'), isFalse);
+            if (failResources) {
+              failResources = false;
+              return http.Response('', 503);
+            }
+            response = {
+              'resources': [
+                {'external_id': 'page', 'name': '项目首页', 'type': 'page'},
+                {'external_id': 'db', 'name': '数据库', 'type': 'database'},
+              ],
+            };
+          case 'save':
+            expect(data['source_id'], 'notion-source');
+            expect(data['resource_ids'], ['page']);
+            expect(data['sync_interval_minutes'], 30);
+            expect(data['sync_mode'], 'full');
+            expect(data['conflict_strategy'], 'skip');
+            expect(data['sync_deletions'], true);
+            source!['config'] = {'resource_ids': data['resource_ids']};
+            source!['sync_interval_minutes'] = 30;
+            response = {'source': source};
+          case 'note_sync':
+            expect(data['source_id'], 'notion-source');
+            response = {'status': 'running'};
+          default:
+            fail('Unexpected Notion operation: $operation');
+        }
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({'success': true, 'data': response})),
+          200,
+        );
+      }),
+    );
+    addTearDown(service.close);
+    await tester.pumpWidget(
+      app(
+        SingleChildScrollView(
+          child: ImportSyncSection(workspaceId: 'workspace', service: service),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byKey(const ValueKey('sync-notion')));
+    await tester.enterText(find.byKey(const ValueKey('source-name')), '项目笔记');
+    await tester.enterText(
+      find.byKey(const ValueKey('source-api_key')),
+      'notion-token',
+    );
+    await tap(find.text('测试连接'));
+    expect(find.text('已连接'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('source-api_key')),
+      'invalid-token',
+    );
+    await tester.pump();
+    expect(find.text('已连接'), findsNothing);
+    await tap(find.text('测试连接'));
+    expect(find.text('请检查数据源凭据和同步范围。'), findsOneWidget);
+    expect(find.text('连接失败'), findsOneWidget);
+    expect(find.text('已连接'), findsNothing);
+    await tester.enterText(
+      find.byKey(const ValueKey('source-api_key')),
+      'notion-token',
+    );
+    await tester.pump();
+    expect(find.text('连接失败'), findsNothing);
+    expect(find.text('请检查数据源凭据和同步范围。'), findsNothing);
+    await tap(find.text('测试连接'));
+    expect(find.text('已连接'), findsOneWidget);
+    await tap(find.text('下一步'));
+    expect(find.byKey(const ValueKey('source-api_key')), findsNothing);
+    await tap(find.text('下一步'));
+    expect(find.text('请至少选择一个同步资源。'), findsOneWidget);
+    await tap(find.text('加载资源'));
+    final boxes = find.byType(Checkbox);
+    expect(tester.widget<Checkbox>(boxes.last).onChanged, isNull);
+    await tap(boxes.first);
+    await tap(find.text('上一步'));
+    expect(find.text('继续使用已保存的凭证。'), findsOneWidget);
+    expect(find.byKey(const ValueKey('source-api_key')), findsNothing);
+    await tap(find.text('下一步'));
+    expect(find.text('已选1项'), findsOneWidget);
+    await tap(find.text('上一步'));
+    await tap(find.text('更新凭据'));
+    await tester.enterText(
+      find.byKey(const ValueKey('source-api_key')),
+      'new-notion-token',
+    );
+    await tap(find.text('下一步'));
+    expect(find.text('已选0项'), findsOneWidget);
+    await tap(boxes.first);
+    await tap(find.text('下一步'));
+    expect(find.text('每 6 小时'), findsOneWidget);
+    await tap(find.text('上一步'));
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
+    await tap(find.text('下一步'));
+    await tap(find.text('每 6 小时'));
+    await tap(find.text('每 30 分钟'));
+    await tap(find.text('全量同步'));
+    await tap(find.text('跳过已存在'));
+    await tap(find.byType(CheckboxListTile));
+    await tap(find.text('创建并立即同步'));
+    expect(find.byType(Dialog), findsNothing);
+    expect(
+      calls,
+      [
+        'list',
+        'types',
+        'test',
+        'test',
+        'test',
+        'create',
+        'resources',
+        'resources',
+        'credentials',
+        'resources',
+        'save',
+        'note_sync',
+        'list',
+      ],
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

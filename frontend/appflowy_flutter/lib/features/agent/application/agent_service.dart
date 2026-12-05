@@ -222,6 +222,15 @@ class AgentService {
     return '${account.baseUrl}|${account.userId}|$workspace';
   }
 
+  Future<AgentCloudAccount> accountFor(String workspace, String? identity) async {
+    final account = await _account();
+    if (identity != null &&
+        identity != '${account.baseUrl}|${account.userId}|$workspace') {
+      throw StateError('账号或工作区已切换');
+    }
+    return account;
+  }
+
   Future<http.Request> _request(
     String method,
     String workspace,
@@ -230,11 +239,7 @@ class AgentService {
     Map<String, dynamic>? body,
     String? expectedIdentity,
   ]) async {
-    final account = await _account();
-    if (expectedIdentity != null &&
-        expectedIdentity != '${account.baseUrl}|${account.userId}|$workspace') {
-      throw StateError('账号或工作区已切换');
-    }
+    final account = await accountFor(workspace, expectedIdentity);
     final request =
         http.Request(method, _uri(account, workspace, document, suffix));
     request.followRedirects = false;
@@ -328,6 +333,16 @@ class AgentService {
     final request = await _request('DELETE', workspace, id, '', null, identity);
     await _sendJson(request);
   }
+
+  Future<Map<String, dynamic>> forkConversation(
+    String workspace,
+    String conversation,
+    String identity,
+    Map<String, dynamic> body,
+  ) async =>
+      _sendJson(
+        await _request('POST', workspace, conversation, '/fork', body, identity),
+      );
 
   Future<Map<String, dynamic>> _sendJson(
     http.Request request, {

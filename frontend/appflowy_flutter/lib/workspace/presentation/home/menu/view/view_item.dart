@@ -497,11 +497,11 @@ class _InnerViewItemState extends State<InnerViewItem> {
       );
     }
 
-    // if the view is expanded and has child views, render its child views
+    Iterable<Widget> children = const [];
     if (widget.isExpanded &&
         widget.shouldRenderChildren &&
         widget.childViews.isNotEmpty) {
-      final children = widget.childViews.asMap().entries.map((entry) {
+      children = widget.childViews.asMap().entries.map((entry) {
         final index = entry.key;
         final childView = entry.value;
         return ViewItem(
@@ -535,12 +535,7 @@ class _InnerViewItemState extends State<InnerViewItem> {
             context.read<ViewBloc>().insertDuplicatedView(duplicatedView);
           },
         );
-      }).toList();
-
-      child = Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [child, ...children],
-      );
+      });
     }
 
     // wrap the child with DraggableItem if isDraggable is true
@@ -594,7 +589,9 @@ class _InnerViewItemState extends State<InnerViewItem> {
       );
     }
 
-    return child;
+    return widget.shouldRenderChildren && widget.childViews.isNotEmpty
+        ? Column(mainAxisSize: MainAxisSize.min, children: [child, ...children])
+        : child;
   }
 }
 

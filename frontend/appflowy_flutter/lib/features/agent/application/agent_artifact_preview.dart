@@ -11,8 +11,17 @@ import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
 const artifactHtmlExtensions = {'.html', '.htm', '.xhtml'};
+const artifactPageExtensions = {...artifactHtmlExtensions, '.svg'};
+const artifactImageExtensions = {
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.bmp',
+  '.wbmp',
+};
 const artifactTextExtensions = {
-  ...artifactHtmlExtensions,
   '.txt',
   '.md',
   '.markdown',
@@ -33,6 +42,34 @@ const artifactTextExtensions = {
   '.sh',
   '.sql',
   '.toml',
+  '.ini',
+  '.cfg',
+  '.conf',
+  '.ndjson',
+  '.jsonc',
+  '.mjs',
+  '.cjs',
+  '.jsx',
+  '.tsx',
+  '.vue',
+  '.go',
+  '.java',
+  '.kt',
+  '.swift',
+  '.c',
+  '.h',
+  '.cpp',
+  '.hpp',
+  '.cs',
+  '.rb',
+  '.ps1',
+  '.diff',
+  '.patch',
+  '.rst',
+  '.tex',
+  '.ics',
+  '.srt',
+  '.vtt',
 };
 const artifactOfficeExtensions = {'.docx', '.xlsx', '.pptx'};
 
@@ -40,22 +77,166 @@ const _textLimit = 256 * 1024;
 const _officeLimit = 16 * 1024 * 1024;
 const _escape = HtmlEscape();
 
-Future<(String, bool)> _readText(File file) async {
+Future<(String, bool)> _readText(File file, {int limit = _textLimit}) async {
   final bytes = BytesBuilder(copy: false);
-  await for (final chunk in file.openRead(0, _textLimit + 1)) {
+  await for (final chunk in file.openRead(0, limit + 1)) {
     bytes.add(chunk);
   }
   final buffer = bytes.takeBytes();
-  final truncated = buffer.length > _textLimit;
-  final text = _decodeText(
-    truncated ? Uint8List.sublistView(buffer, 0, _textLimit) : buffer,
-  );
+  final truncated = buffer.length > limit;
+  final text =
+      _decodeText(truncated ? Uint8List.sublistView(buffer, 0, limit) : buffer);
   return (text, truncated);
 }
 
-Future<String> readArtifactText(File file) async {
+Future<String> readArtifactText(File file, {bool formatJson = false}) async {
   final (text, truncated) = await _readText(file);
-  return truncated ? '$text\n\n… 仅预览前 256 KB，完整内容请打开文件。' : text;
+  if (truncated) return '$text\n\n… 仅预览前 256 KB，完整内容请打开文件。';
+  if (formatJson) return compute(_formatJson, text);
+  return text;
+}
+
+String _formatJson(String text) {
+  if (text.length > 32 * 1024) return text;
+  // Keep number spellings and duplicate keys intact; format tokens, not values.
+  final tokens = RegExp(r'"(?:[^"\\]|\\.)*"|[{}\[\],:]|[^\s{}\[\],:"]+')
+      .allMatches(text)
+      .map((match) => match.group(0)!)
+      .toList();
+  final output = StringBuffer();
+  var depth = 0;
+  void line() => output
+    ..write('\n')
+    ..write('  ' * depth);
+  for (final (i, token) in tokens.indexed) {
+    final previous = i == 0 ? '' : tokens[i - 1];
+    switch (token) {
+      case '{' || '[':
+        output.write(token);
+        if (++depth > 24) return text;
+        if (i + 1 < tokens.length &&
+            tokens[i + 1] != (token == '{' ? '}' : ']')) {
+          line();
+        }
+      case '}' || ']':
+        if (--depth < 0) return text;
+        if (previous != (token == '}' ? '{' : '[')) line();
+        output.write(token);
+      case ',':
+        output.write(',');
+        line();
+      case ':':
+        output.write(': ');
+      default:
+        output.write(token);
+    }
+    if (output.length > _textLimit) return text;
+  }
+  try {
+    jsonDecode(text);
+    return output.toString();
+  } on FormatException {
+    return text;
+  }
+}
+
+Future<String?> readArtifactPage(File file, String extension) async {
+  final (source, truncated) = await _readText(file, limit: 512 * 1024);
+  if (truncated) return null;
+  final page = await compute(_buildArtifactPage, (source, extension));
+  // WebView2 NavigateToString caps the UTF-16 payload at 2 MB.
+  return page != null && page.length <= 900 * 1024 ? page : null;
+}
+
+String? _buildArtifactPage((String, String) input) {
+  final (source, extension) = input;
+  final document = html.parse(source);
+  final body = document.body;
+  if (body == null) return null;
+  if (extension == '.svg') {
+    final svg = body.children.singleOrNull;
+    if (svg == null || svg.localName != 'svg') return null;
+    body.nodes.clear();
+    body.append(_svgImage(svg));
+  } else {
+    for (final node in document.querySelectorAll(
+      'script, link, meta, base, iframe, frame, object, embed, portal, '
+      'form, input, button, select, textarea, video, audio, source, '
+      'track, canvas, template',
+    )) {
+      node.remove();
+    }
+    for (final svg in body.querySelectorAll('svg')) {
+      svg.replaceWith(_svgImage(svg));
+    }
+  }
+  for (final node in document.querySelectorAll('*')) {
+    node.attributes.removeWhere((name, value) {
+      if (name is! String) return true;
+      if (name == 'src') {
+        return node.localName != 'img' ||
+            (!isEmbeddedArtifactImage(value) &&
+                !value.startsWith(_svgImagePrefix));
+      }
+      return !const {
+            'class',
+            'id',
+            'style',
+            'title',
+            'alt',
+            'width',
+            'height',
+            'align',
+            'colspan',
+            'rowspan',
+            'start',
+            'reversed',
+            'lang',
+            'dir',
+            'role',
+            'hidden',
+            'open',
+            'scope',
+            'datetime',
+          }.contains(name) &&
+          !name.startsWith('aria-') &&
+          !name.startsWith('data-');
+    });
+  }
+  if (body.innerHtml.trim().isEmpty) return null;
+  final svgStyle = extension == '.svg'
+      ? 'body { margin: 16px; min-height: calc(100vh - 32px); '
+          'display: grid; place-items: center; } '
+          'img { max-height: calc(100vh - 32px); object-fit: contain; }'
+      : '';
+  // The policy is parsed before any author markup and also covers CSS URLs.
+  return '<!doctype html><html${_attributes(document.documentElement!)}><head>'
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
+      'style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'">'
+      '<meta charset="utf-8">'
+      '<meta name="viewport" content="width=device-width, initial-scale=1">'
+      '<meta name="format-detection" content="telephone=no">'
+      '<style>html { background: white; color: #1b1b1b; }'
+      'img { max-width: 100%; height: auto; }$svgStyle</style>'
+      '${document.head!.innerHtml}</head>${body.outerHtml}</html>';
+}
+
+String _attributes(dom.Element element) => element.attributes.entries
+    .map((entry) => ' ${entry.key}="${_escape.convert(entry.value)}"')
+    .join();
+
+const _svgImagePrefix = 'data:image/svg+xml;base64,';
+
+dom.Element _svgImage(dom.Element svg) {
+  svg.attributes['xmlns'] = 'http://www.w3.org/2000/svg';
+  // Loading SVG as an image keeps its scripts and external resources inert.
+  return dom.Element.tag('img')
+    ..attributes.addAll({
+      for (final name in ['id', 'class', 'style', 'width', 'height'])
+        if (svg.attributes[name] case final String value) name: value,
+      'alt': svg.querySelector('title')?.text ?? 'SVG 图像',
+      'src': '$_svgImagePrefix${base64Encode(utf8.encode(svg.outerHtml))}',
+    });
 }
 
 String _decodeText(Uint8List bytes) {
@@ -84,6 +265,66 @@ Future<String> readArtifactRich(File file, String extension) async {
     throw const FormatException('文件较大，请使用外部应用打开');
   }
   return compute(extractOfficeArtifact, (await file.readAsBytes(), extension));
+}
+
+/// Applies the same size policy before handing a package to an Office engine.
+Future<String?> readFormattedOffice(File file, String extension) async {
+  if (await file.length() > _officeLimit) {
+    throw const FormatException('文件较大，请使用外部应用打开');
+  }
+  return compute(prepareFormattedOffice, (await file.readAsBytes(), extension));
+}
+
+String? prepareFormattedOffice((Uint8List, String) input) {
+  final directory = ZipDirectory()..read(InputMemoryStream(input.$1));
+  final mainPart = switch (input.$2) {
+    '.docx' => 'word/document.xml',
+    '.xlsx' => 'xl/workbook.xml',
+    '.pptx' => 'ppt/presentation.xml',
+    _ => throw ArgumentError.value(input.$2),
+  };
+  final headers = directory.fileHeaders;
+  if (!headers.any((header) => header.filename == mainPart) ||
+      !headers.any((header) => header.filename == '[Content_Types].xml')) {
+    return null;
+  }
+  if (headers.length > 2048) {
+    throw const FormatException('文件较复杂，请使用外部应用打开');
+  }
+  var remaining = 32 * 1024 * 1024;
+  final names = <String>{};
+  for (final header in headers) {
+    final part = header.file;
+    if (part == null ||
+        part.filename != header.filename ||
+        p.posix.normalize(part.filename) !=
+            part.filename.replaceFirst(RegExp(r'/$'), '') ||
+        part.filename.contains(r'\') ||
+        part.filename.startsWith('/') ||
+        part.filename == '..' ||
+        part.filename.startsWith('../') ||
+        !names.add(part.filename)) {
+      throw const FormatException('Office 文件结构无效，请打开原文件');
+    }
+    final method = switch (part.compressionMethod) {
+      CompressionType.none => 0,
+      CompressionType.deflate => 8,
+      CompressionType.bzip2 => 12,
+    };
+    final limit = remaining < _officeLimit ? remaining : _officeLimit;
+    if (part.uncompressedSize > limit ||
+        header.compressionMethod != method ||
+        part.uncompressedSize != header.uncompressedSize ||
+        part.compressedSize != header.compressedSize) {
+      throw const FormatException('文件较复杂或已损坏，请使用外部应用打开');
+    }
+    final length = _readOfficePart(part, limit).length;
+    if (length != part.uncompressedSize) {
+      throw const FormatException('Office 文件结构无效，请打开原文件');
+    }
+    remaining -= length;
+  }
+  return base64Encode(input.$1);
 }
 
 /// Only static HTML reaches the widget renderer; it has no browser or script runtime.
@@ -124,6 +365,9 @@ String sanitizeArtifactHtml(String source) {
           styleBudget -= declarations.length;
         }
       } on FormatException {
+        continue;
+      } on UnimplementedError {
+        // The Flutter fallback only understands a subset of CSS selectors.
         continue;
       }
     }
