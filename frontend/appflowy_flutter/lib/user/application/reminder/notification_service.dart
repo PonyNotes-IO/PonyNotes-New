@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 import 'package:appflowy/startup/android_privacy_consent.dart';
+import 'package:flowy_infra/platform_extension.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -12,8 +13,14 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:appflowy/util/int64_extension.dart';
 
 import 'reminder_extension.dart';
+import 'ohos_notification_bridge.dart';
 
 import '../../../util/log_utils.dart';
+
+/// universal_platform 会把鸿蒙的 defaultTargetPlatform 误判为 Android，
+/// 这里统一排除鸿蒙，避免执行 Android 专属通知逻辑导致 LateInitializationError。
+bool get _isAndroidPlatform =>
+    !PlatformInfo.isOhos && UniversalPlatform.isAndroid;
 
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
@@ -29,8 +36,16 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
 
+  /// 鸿蒙当前没有 flutter_local_notifications 的原生实现，插件内部实例不会初始化，
+  /// 任何调用都会抛 LateInitializationError，这里统一短路。
+  bool get _notificationsUnavailable => PlatformInfo.isOhos;
+
   Future<void> _initialize() async {
     if (_initialized) return;
+    if (_notificationsUnavailable) {
+      _initialized = true;
+      return;
+    }
 
     try {
       // 初始化timezone数据
@@ -123,7 +138,7 @@ class NotificationService {
   }
 
   Future<void> _setAndroidReminderRestoreEnabled(bool enabled) async {
-    if (!UniversalPlatform.isAndroid) return;
+    if (!_isAndroidPlatform) return;
     try {
       await AndroidPrivacyConsent.setReminderRestoreEnabled(enabled);
     } catch (e) {
@@ -134,7 +149,7 @@ class NotificationService {
   }
 
   Future<void> _syncAndroidReminderRestoreReceiver() async {
-    if (!UniversalPlatform.isAndroid) return;
+    if (!_isAndroidPlatform) return;
     try {
       final pending = await _notificationsPlugin.pendingNotificationRequests();
       final hasPendingReminder = pending.any((request) {
@@ -155,6 +170,22 @@ class NotificationService {
     required DateTime scheduledTime,
     required Map<String, String> payload,
   }) async {
+    if (_notificationsUnavailable) {
+      // 鸿蒙暂不支持系统级定时通知，仅对临近时间点做即时展示。
+      final delay = scheduledTime.difference(DateTime.now());
+      if (delay > const Duration(seconds: 5)) {
+        LogUtils.warning(
+          'HarmonyOS 暂不支持定时通知，跳过: $id, scheduledTime=$scheduledTime',
+        );
+        return;
+      }
+      await OhosNotificationBridge.show(
+        id: _notificationId(id),
+        title: title,
+        body: body,
+      );
+      return;
+    }
     try {
       await _initialize();
 
@@ -233,6 +264,10 @@ class NotificationService {
 
   // 取消通知
   Future<void> cancelNotification(int notificationId) async {
+    if (_notificationsUnavailable) {
+      await OhosNotificationBridge.cancel(notificationId);
+      return;
+    }
     try {
       await _initialize();
       await _notificationsPlugin.cancel(notificationId);
@@ -245,6 +280,10 @@ class NotificationService {
 
   // 取消所有通知
   Future<void> cancelAllNotifications() async {
+    if (_notificationsUnavailable) {
+      await OhosNotificationBridge.cancelAll();
+      return;
+    }
     try {
       await _initialize();
       await _notificationsPlugin.cancelAll();
@@ -286,6 +325,7 @@ class NotificationService {
 
   // 打开系统设置页面，引导用户开启通知权限
   Future<void> openNotificationSettings() async {
+    if (_notificationsUnavailable) return;
     try {
       String url;
 
@@ -295,7 +335,7 @@ class NotificationService {
       } else if (UniversalPlatform.isMacOS) {
         // macOS 系统通知设置
         url = 'x-apple.systempreferences:com.apple.preference.notifications';
-      } else if (UniversalPlatform.isAndroid) {
+      } else if (_isAndroidPlatform) {
         // Android 系统通知设置
         url = 'app-settings:notification_id';
       } else {
@@ -343,6 +383,7 @@ class NotificationService {
   Future<void> synchronizeReminderNotifications(
     Iterable<ReminderPB> reminders,
   ) async {
+    if (_notificationsUnavailable) return;
     final expected = <String, ReminderPB>{
       for (final reminder in reminders)
         if (isSchedulableReminder(reminder)) reminder.id: reminder,
@@ -441,12 +482,15 @@ class NotificationService {
 
   // 检查通知权限并引导用户开启
   Future<bool> checkAndRequestPermission() async {
+    if (_notificationsUnavailable) {
+      return OhosNotificationBridge.requestEnable();
+    }
     try {
       await _initialize();
 
       bool hasPermission = false;
 
-      if (UniversalPlatform.isAndroid) {
+      if (_isAndroidPlatform) {
         final androidImpl =
             _notificationsPlugin.resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();

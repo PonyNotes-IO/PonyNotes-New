@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:appflowy_backend/log.dart';
-import 'package:universal_platform/universal_platform.dart';
 import 'package:flowy_infra/platform_extension.dart';
 
 import '../../util/log_utils.dart';
@@ -16,7 +15,8 @@ class InitMediaKitTask extends LaunchTask {
   Future<void> initialize(LaunchContext context) async {
     await super.initialize(context);
     try {
-      if(UniversalPlatform.isAndroid) return;
+      // 鸿蒙无 media_kit 原生实现，与 Android 一样跳过初始化。
+      if (PlatformInfo.isAndroid || PlatformInfo.isOhos) return;
       Log.info('Initializing MediaKit...');
       MediaKit.ensureInitialized();
       Log.info('MediaKit initialized successfully');

@@ -302,7 +302,7 @@ class _UnifiedViewTopRightActionsContentState
   }
 
   bool get _shouldShowFullWindowButton {
-    final isMobile = UniversalPlatform.isAndroid || UniversalPlatform.isIOS;
+    final isMobile = PlatformInfo.isMobile;
     return widget.showFullWindowButton &&
         (!isMobile ||
             widget.view.layout != ViewLayoutPB.Whiteboard ||

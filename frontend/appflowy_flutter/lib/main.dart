@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:appflowy_backend/log.dart';
@@ -60,6 +61,7 @@ Future<void> main(List<String> args) async {
   // 鼠标选工具偏移、绘图轨迹错位、画布整体漂移。改用标准 WidgetsFlutterBinding 彻底修复。
   // 代价：App 全局缩放(Cmd +/-)暂停用（相关调用已在 hotkeys/windows 中安全屏蔽，按键不再生效也不崩溃）。
   WidgetsFlutterBinding.ensureInitialized();
+  _installGlobalErrorHandlers();
   if (kDebugMode && Platform.isMacOS) {
     KeyboardStateFixTask.installMacOSDebugKeyDataHandler();
   }
@@ -165,6 +167,43 @@ void _showStartupError(String message) {
       ),
     ),
   ));
+}
+
+/// 全局错误捕获：release 下没有控制台输出，未捕获异常会静默导致黑屏。
+/// 这里把 Flutter 构建异常和未捕获异步异常统一写入 Rust 日志文件、
+/// hilog 以及本地崩溃日志文件，便于事后拉取定位。
+void _installGlobalErrorHandlers() {
+  FlutterError.onError = (FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+    _reportError('FlutterError', details.exception, details.stack);
+  };
+
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    _reportError('UncaughtAsync', error, stack);
+    return true;
+  };
+}
+
+void _reportError(String tag, Object error, StackTrace? stack) {
+  final text = '[$tag] $error\n${stack ?? ''}';
+  // 1) 走 Rust 日志系统（Log.error 在 release 下也始终写文件）
+  try {
+    Log.error('[$tag] $error', error, stack);
+  } catch (_) {}
+  // 2) hilog（developer.log 在 release 下仍会进入系统日志）
+  try {
+    developer.log(text, name: 'PonyNotesCrash', level: 1200);
+  } catch (_) {}
+  // 3) 兜底写本地文件，便于通过 hdc file recv 直接拉取
+  try {
+    final file = File('${Directory.systemTemp.path}/ponynotes_crash.log');
+    file.writeAsStringSync(
+      '${DateTime.now().toIso8601String()} $text\n',
+      mode: FileMode.append,
+      flush: true,
+    );
+    developer.log('crash log: ${file.path}', name: 'PonyNotesCrash');
+  } catch (_) {}
 }
 
 String? getInitialDeepLink() => _initialDeepLink;

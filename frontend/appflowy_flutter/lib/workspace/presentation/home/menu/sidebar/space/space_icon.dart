@@ -106,7 +106,7 @@ class SpaceIcon extends StatelessWidget {
     Color color = Colors.transparent;
     if (spaceIconColor != null && spaceIconColor.isNotEmpty) {
       try {
-        color = Color(int.parse(spaceIconColor));
+        color = _parseSpaceIconColor(spaceIconColor);
       } catch (e) {
         Log.error(
           'Failed to parse space icon color: $e, value: $spaceIconColor',
@@ -115,6 +115,27 @@ class SpaceIcon extends StatelessWidget {
     }
 
     return (icon, color);
+  }
+
+  /// 兼容两种颜色存储格式：
+  /// - 历史格式：十进制 ARGB 整数，如 4293214242
+  /// - 常见十六进制：`#RRGGBB`、`#AARRGGBB`、`0xAARRGGBB`
+  /// 仅当带 `#` 或 `0x` 前缀时才按十六进制解析，避免与十进制整数产生歧义。
+  Color _parseSpaceIconColor(String raw) {
+    final value = raw.trim();
+    final lower = value.toLowerCase();
+    final isHex = value.startsWith('#') || lower.startsWith('0x');
+    if (!isHex) {
+      return Color(int.parse(value));
+    }
+    var hex = value.startsWith('#') ? value.substring(1) : value.substring(2);
+    if (hex.length == 6) {
+      hex = 'FF$hex'; // 未带透明度时补全为不透明
+    }
+    if (hex.length != 8) {
+      throw const FormatException('Unsupported color format');
+    }
+    return Color(int.parse(hex, radix: 16));
   }
 }
 

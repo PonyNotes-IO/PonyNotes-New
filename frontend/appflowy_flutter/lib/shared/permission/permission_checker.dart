@@ -8,6 +8,7 @@ import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/mobile/presentation/widgets/show_flowy_mobile_confirm_dialog.dart';
 import 'package:appflowy/startup/tasks/device_info_task.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flowy_infra/platform_extension.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -49,7 +50,7 @@ class PermissionChecker {
     } else if (status.isDenied) {
       // https://github.com/Baseflow/flutter-permission-handler/issues/1262#issuecomment-2006340937
       Permission permission = Permission.photos;
-      if (UniversalPlatform.isAndroid &&
+      if (PlatformInfo.isAndroid &&
           ApplicationInfo.androidSDKVersion <= 32) {
         permission = Permission.storage;
       }
@@ -105,7 +106,7 @@ class PermissionChecker {
   static Future<bool> checkCalendarPermission(BuildContext context) async {
     try {
       // 检查是否在支持的平台上
-      if (!UniversalPlatform.isAndroid && !UniversalPlatform.isIOS) {
+      if (!PlatformInfo.isAndroid && !UniversalPlatform.isIOS) {
         // 日历权限检查仅在Android和iOS平台上支持（调试信息已删除）
         return false;
       }

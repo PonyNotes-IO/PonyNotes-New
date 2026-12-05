@@ -12,6 +12,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/copy_and_paste/clipboard_service.dart';
 import 'package:appflowy/plugins/whiteboard/application/local_asset_server.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:flowy_infra/platform_extension.dart';
 import 'package:appflowy/startup/tasks/webview2_task.dart';
 import 'package:http/http.dart' as http;
 
@@ -2617,6 +2618,21 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
     if (_whiteboardUrl == null) {
       return const Center(
         child: CircularProgressIndicator(),
+      );
+    }
+
+    // 鸿蒙没有 flutter_inappwebview 的平台实现，创建 InAppWebView 会因
+    // InAppWebViewPlatform.instance 为空触发断言崩溃，这里直接降级提示。
+    if (PlatformInfo.isOhos) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            '鸿蒙系统暂不支持白板功能',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ),
       );
     }
 

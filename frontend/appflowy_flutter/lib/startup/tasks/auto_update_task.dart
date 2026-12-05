@@ -29,8 +29,11 @@ class AutoUpdateTask extends LaunchTask {
   Future<void> initialize(LaunchContext context) async {
     await super.initialize(context);
 
-    // the auto updater is not supported on mobile
-    if (PlatformInfo.isMobile) {
+    // auto_updater 仅在桌面端有原生实现。移动端（含鸿蒙手机/平板/PC）必须跳过，
+    // 否则会触发 dev.leanflutter.plugins/auto_updater_event 的 MissingPluginException。
+    // 注意：不能只用 PlatformInfo.isMobile 判断，因为鸿蒙设备类型由启动任务异步采集，
+    // release 下可能尚未就绪而误判为桌面端。
+    if (PlatformInfo.isOhos || !PlatformInfo.isDesktop) {
       return;
     }
 

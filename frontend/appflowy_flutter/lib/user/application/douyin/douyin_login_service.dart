@@ -82,7 +82,7 @@ class DouYinLoginService {
       authorResultState(codeCompleter);
 
       // 4. Call DouYin login API
-      if (UniversalPlatform.isAndroid) {
+      if (PlatformInfo.isAndroid) {
         await AndroidPrivacyConsent.setAssociationFlowEnabled(
           'douyinLogin',
           true,
@@ -226,12 +226,12 @@ class DouYinLoginService {
 
   /// Checks if DouYin is installed (mobile only)
   Future<bool> isDouYinInstalled() async {
-    if (!UniversalPlatform.isAndroid && !UniversalPlatform.isIOS) {
+    if (!PlatformInfo.isAndroid && !UniversalPlatform.isIOS) {
       return false;
     }
 
     try {
-      if (UniversalPlatform.isAndroid) {
+      if (PlatformInfo.isAndroid) {
         const douyinPackageName = 'com.ss.android.ugc.aweme';
         final isInstalled =
             await InstalledApps.isAppInstalled(douyinPackageName) ?? false;

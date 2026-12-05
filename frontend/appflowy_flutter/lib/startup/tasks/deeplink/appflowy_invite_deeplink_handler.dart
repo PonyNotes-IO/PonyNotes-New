@@ -4,6 +4,7 @@ import 'package:appflowy/startup/tasks/deeplink/deeplink_handler.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
 import 'package:appflowy_result/appflowy_result.dart';
+import 'package:flowy_infra/platform_extension.dart';
 import 'package:http/http.dart' as http;
 import 'package:appflowy/env/cloud_env.dart';
 import 'package:appflowy/startup/startup.dart' show getIt;
@@ -85,7 +86,7 @@ class AppflowyInviteDeepLinkHandler extends DeepLinkHandler<void> {
   }) async {
     onStateChange(this, DeepLinkState.loading);
     // Android 端使用 showWhenReady 等待 overlay 就绪，避免黑屏
-    if (UniversalPlatform.isAndroid) {
+    if (PlatformInfo.isAndroid) {
       await DeepLinkLoadingOverlay.showWhenReady(message: '正在加入协作空间...');
     } else {
       DeepLinkLoadingOverlay.show(message: '正在加入协作空间...');
@@ -161,7 +162,7 @@ class AppflowyInviteDeepLinkHandler extends DeepLinkHandler<void> {
         DeepLinkLoadingOverlay.hide();
 
         // Android 端使用 addPostFrameCallback 确保 UI 完全就绪后再显示对话框
-        if (UniversalPlatform.isAndroid) {
+        if (PlatformInfo.isAndroid) {
           WidgetsBinding.instance.addPostFrameCallback((_) async {
             // 短暂延迟，确保App完全初始化
             await Future.delayed(const Duration(milliseconds: 300));
@@ -245,7 +246,7 @@ class AppflowyInviteDeepLinkHandler extends DeepLinkHandler<void> {
         DeepLinkLoadingOverlay.hide();
 
         // Android 端使用 addPostFrameCallback 确保 UI 完全就绪后再显示错误对话框
-        if (UniversalPlatform.isAndroid) {
+        if (PlatformInfo.isAndroid) {
           WidgetsBinding.instance.addPostFrameCallback((_) async {
             // 短暂延迟，确保App完全初始化
             await Future.delayed(const Duration(milliseconds: 300));

@@ -10,6 +10,19 @@ import 'package:flutter/widgets.dart' show WidgetsBinding;
 /// - desktop：2in1 / PC，走桌面 UI（DesktopHomeScreen）
 enum OhosDeviceForm { phone, tablet, desktop }
 
+/// 应用运行的操作系统类别。统一判断入口，避免各业务处散落 isXXX。
+/// 鸿蒙（含华为 HarmonyOS）单独归为 [AppOsType.harmonyos]。
+enum AppOsType {
+  android,
+  ios,
+  harmonyos,
+  macos,
+  windows,
+  linux,
+  web,
+  unknown,
+}
+
 class PlatformInfo {
   PlatformInfo._();
 
@@ -25,6 +38,36 @@ class PlatformInfo {
       return false;
     }
     return io.Platform.operatingSystem == 'ohos';
+  }
+
+  /// 是否为华为鸿蒙系统，语义化别名，等价于 [isOhos]。
+  /// 手机、平板、PC/2in1 三种形态均返回 true，具体形态再用 isOhosPhone 等区分。
+  static bool get isHarmonyOS => isOhos;
+
+  /// 统一的系统类型判断。鸿蒙优先于 Android/iOS 判断，避免误判。
+  static AppOsType get osType {
+    if (kIsWeb) {
+      return AppOsType.web;
+    }
+    if (isOhos) {
+      return AppOsType.harmonyos;
+    }
+    if (io.Platform.isAndroid) {
+      return AppOsType.android;
+    }
+    if (io.Platform.isIOS) {
+      return AppOsType.ios;
+    }
+    if (io.Platform.isMacOS) {
+      return AppOsType.macos;
+    }
+    if (io.Platform.isWindows) {
+      return AppOsType.windows;
+    }
+    if (io.Platform.isLinux) {
+      return AppOsType.linux;
+    }
+    return AppOsType.unknown;
   }
 
   /// 鸿蒙设备形态，由 ApplicationInfoTask 从 device_info 的 deviceType 采集后写入。
@@ -79,6 +122,23 @@ class PlatformInfo {
   static bool get isOhosPhone => isOhos && _ohosForm == OhosDeviceForm.phone;
   static bool get isOhosTablet => isOhos && _ohosForm == OhosDeviceForm.tablet;
   static bool get isOhosDesktop => isOhos && _ohosForm == OhosDeviceForm.desktop;
+
+  /// Android 平台判定。鸿蒙会被 universal_platform 误判为 Android，
+  /// 这里显式排除，仅原生 Android 返回 true。
+  static bool get isAndroid {
+    if (kIsWeb) {
+      return false;
+    }
+    return !isOhos && io.Platform.isAndroid;
+  }
+
+  /// iOS 平台判定，语义与 [isAndroid] 保持一致。
+  static bool get isIOS {
+    if (kIsWeb) {
+      return false;
+    }
+    return !isOhos && io.Platform.isIOS;
+  }
 
   static bool get isMacOS {
     if (kIsWeb) {

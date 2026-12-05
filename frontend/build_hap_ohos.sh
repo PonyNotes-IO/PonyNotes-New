@@ -51,20 +51,29 @@ echo "=== 清理 oh_modules ==="
 rm -rf ohos/entry/oh_modules
 echo "已清理 entry/oh_modules"
 
-# === 5. 构建 HAP（注入 JS hook 绕过 safe-delete）===
+# === 5. 切换签名（debug 用调试证书可装真机，release 用发布证书用于上架/内测）===
+echo ""
+echo "=== 切换签名到 $MODE ==="
+"$APP_DIR/ohos/switch_signing.sh" "$MODE" 2>&1 | tail -2
+
+# === 6. 构建 HAP（注入 JS hook 绕过 safe-delete）===
 echo ""
 echo "=== flutter build hap $MODE ==="
 NODE_OPTIONS="--require $HOOK_FILE" fvm flutter build hap "$CARGO_FLAG" 2>&1 | tail -30
 
-# === 6. 检查产物 ===
-HAP=$(find ohos/entry/build -name "*.hap" -type f 2>/dev/null | head -1)
+# === 6. 检查产物（优先取已签名的 ponynote.hap）===
+OUT_DIR="ohos/entry/build/default/outputs/default"
+HAP=""
+if [ -f "$OUT_DIR/ponynote.hap" ]; then
+  HAP="$OUT_DIR/ponynote.hap"
+else
+  HAP=$(find "$OUT_DIR" -name "*.hap" -type f ! -name "*unsigned*" 2>/dev/null | head -1)
+fi
 if [ -n "$HAP" ]; then
   echo ""
   echo "✅ 构建成功！"
   echo "HAP: $HAP"
   ls -lh "$HAP"
-  echo ""
-  echo "如需签名，在 DevEco Studio > File > Project Structure > Signing Configs 配置"
 else
   echo ""
   echo "❌ 构建失败，看上方日志"

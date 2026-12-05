@@ -15,6 +15,9 @@
 /package.json
 /package-lock.json
 
+# 含签名密码，仅本地存在；新环境从 build-profile.template.json5 复制
+/build-profile.json5
+
 **/src/main/resources/rawfile/flutter_assets/
 **/libs/**/libapp.so
 **/libs/**/libflutter.so

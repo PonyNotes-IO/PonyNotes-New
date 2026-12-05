@@ -73,7 +73,7 @@ class WeChatLoginService {
   Future<FlowyResult<String, String>> _getCodeFromMobileSDK() async {
     try {
       // Android 走自写桥接 (绕过腾讯 SDK 6.8.34 的 PendingIntent bug)
-      if (UniversalPlatform.isAndroid) {
+      if (PlatformInfo.isAndroid) {
         return await _getCodeFromAndroidBridge();
       }
       // iOS 使用原生微信授权桥接。
@@ -305,11 +305,11 @@ class WeChatLoginService {
 
   /// Checks if WeChat is installed (mobile only)
   Future<bool> isWeChatInstalled() async {
-    if (!UniversalPlatform.isAndroid && !UniversalPlatform.isIOS) {
+    if (!PlatformInfo.isAndroid && !UniversalPlatform.isIOS) {
       return false;
     }
     try {
-      if (UniversalPlatform.isAndroid) {
+      if (PlatformInfo.isAndroid) {
         final isInstalled = await _channel.invokeMethod<bool>('isInstalled');
         Log.info(
           '🟢[WeChatLoginService] WeChat installed (android bridge): $isInstalled',

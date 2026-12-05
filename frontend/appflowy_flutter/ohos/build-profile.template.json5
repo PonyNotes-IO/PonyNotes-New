@@ -1,0 +1,92 @@
+// 鸿蒙工程构建配置模板（可提交到仓库，不含任何真实密码）。
+//
+// 使用方式：复制为 build-profile.json5 后按本地实际签名材料填写。
+//   cp build-profile.template.json5 build-profile.json5
+//
+// 说明：
+// - build-profile.json5 已被 .gitignore 排除，请勿提交。
+// - 重要：本版 hvigor 的 storePassword / keyPassword 必须是 DevEco Studio
+//   加密后的密文（以 000000 开头、长度 >= 32），不支持明文短密码。
+//   请用 DevEco: File > Project Structure > Signing Configs 配置一次，
+//   由 DevEco 自动回填加密后的密码。
+// - 发布签名材料（.p12 / .cer / .p7b）放在 ./cert 目录下（cert 已被忽略）。
+// - 调试签名建议由 DevEco Studio 自动生成：
+//     File > Project Structure > Signing Configs > 勾选 Automatically generate signature
+//   生成后 DevEco 会回填本文件的 debug 配置。
+{
+  "app": {
+    "signingConfigs": [
+      {
+        // 发布签名：用于华为 AppGallery Connect 上架 / 内测分发
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "./cert/REPLACE_ME.cer",
+          "keyAlias": "REPLACE_ME",
+          "keyPassword": "REPLACE_ME",
+          "profile": "./cert/REPLACE_ME.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "./cert/REPLACE_ME.p12",
+          "storePassword": "REPLACE_ME"
+        }
+      },
+      {
+        // 调试签名：真机调试安装（flutter run）使用
+        "name": "debug",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "REPLACE_WITH_DEVECO_DEBUG_CER",
+          "keyAlias": "debugKey",
+          "keyPassword": "REPLACE_ME",
+          "profile": "REPLACE_WITH_DEVECO_DEBUG_P7B",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "REPLACE_WITH_DEVECO_DEBUG_P12",
+          "storePassword": "REPLACE_ME"
+        }
+      }
+    ],
+    "products": [
+      {
+        "name": "default",
+        // 默认指向发布签名；本地真机调试时执行 ohos/switch_signing.sh debug 切到调试签名
+        "signingConfig": "default",
+        "compatibleSdkVersion": "5.0.5(17)",
+        "targetSdkVersion": "26.0.0",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "useNormalizedOHMUrl": true
+          }
+        },
+        "output": {
+          "artifactName": "ponynote"
+        }
+      }
+    ],
+    "buildModeSet": [
+      {
+        "name": "debug"
+      },
+      {
+        "name": "profile"
+      },
+      {
+        "name": "release"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    }
+  ]
+}

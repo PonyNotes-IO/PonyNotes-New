@@ -1,6 +1,7 @@
 
 import { FlutterAbility, FlutterEngine, FlutterAbilityLaunchConfigs } from '@ohos/flutter_ohos';
 import { GeneratedPluginRegistrant } from '../plugins/GeneratedPluginRegistrant';
+import NotificationBridge from '../plugins/NotificationBridge';
 import { AbilityConstant, Want } from '@kit.AbilityKit';
 
 /**
@@ -23,6 +24,9 @@ export default class EntryAbility extends FlutterAbility {
   configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
     GeneratedPluginRegistrant.registerWith(flutterEngine)
+    // 注册鸿蒙本地通知桥接（flutter_local_notifications 无 ohos 实现）
+    NotificationBridge.setContext(this.context);
+    flutterEngine.getPlugins()?.add(new NotificationBridge());
   }
 
   // 从真实 want 构造 safeWant，保证 want 与 parameters 非空
