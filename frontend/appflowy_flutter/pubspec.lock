@@ -3098,12 +3098,13 @@ packages:
     source: hosted
     version: "1.2.1"
   webview_flutter:
-    dependency: transitive
+    dependency: "direct main"
     description:
-      name: webview_flutter
-      sha256: a3da219916aba44947d3a5478b1927876a09781174b5a2b67fa5be0555154bf9
-      url: "https://pub.flutter-io.cn"
-    source: hosted
+      path: "packages/webview_flutter/webview_flutter"
+      ref: "br_webview_flutter-v4.13.1_ohos"
+      resolved-ref: "3467191089ef4abc76132fff65b8e3354c2c21dd"
+      url: "https://gitcode.com/openharmony-sig/flutter_packages.git"
+    source: git
     version: "4.13.1"
   webview_flutter_android:
     dependency: transitive
@@ -3113,6 +3114,15 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "4.12.0"
+  webview_flutter_ohos:
+    dependency: "direct overridden"
+    description:
+      path: "packages/webview_flutter/webview_flutter_ohos"
+      ref: "br_webview_flutter-v4.13.1_ohos"
+      resolved-ref: "3467191089ef4abc76132fff65b8e3354c2c21dd"
+      url: "https://gitcode.com/openharmony-sig/flutter_packages.git"
+    source: git
+    version: "4.7.0"
   webview_flutter_platform_interface:
     dependency: transitive
     description:

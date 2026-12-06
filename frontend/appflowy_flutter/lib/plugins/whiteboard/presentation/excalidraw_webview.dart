@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:webview_flutter/webview_flutter.dart' as wv;
 import 'package:appflowy/plugins/document/presentation/editor_plugins/copy_and_paste/clipboard_service.dart';
 import 'package:appflowy/plugins/whiteboard/application/local_asset_server.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
@@ -53,8 +54,52 @@ String _imageMimeTypeForExtension(String ext) {
 // 全局InAppWebView实例计数器，确保每个InAppWebView的PlatformView ID全局唯一
 int _globalInAppWebViewInstanceCounter = 0;
 
+/// JS -> Flutter 业务 handler 的统一注册入口。
+///
+/// 白板有两条原生通道：
+/// - flutter_inappwebview：addJavaScriptHandler（支持返回值）
+/// - 鸿蒙 webview_flutter：JavaScriptChannel（单向）+ invokeFlutter Promise 回填
+///
+/// 业务 handler 只写一份，由 sink 决定注册到哪种通道。
+abstract class _JsHandlerSink {
+  void add({
+    required String handlerName,
+    required dynamic Function(List<dynamic> args) callback,
+  });
+}
+
+class _InAppJsHandlerSink implements _JsHandlerSink {
+  _InAppJsHandlerSink(this.controller);
+
+  final InAppWebViewController controller;
+
+  @override
+  void add({
+    required String handlerName,
+    required dynamic Function(List<dynamic> args) callback,
+  }) {
+    controller.addJavaScriptHandler(
+      handlerName: handlerName,
+      callback: callback,
+    );
+  }
+}
+
+class _MapJsHandlerSink implements _JsHandlerSink {
+  final handlers = <String, dynamic Function(List<dynamic> args)>{};
+
+  @override
+  void add({
+    required String handlerName,
+    required dynamic Function(List<dynamic> args) callback,
+  }) {
+    handlers[handlerName] = callback;
+  }
+}
+
 /// Excalidraw WebView 组件
 /// 使用 flutter_inappwebview 实现跨平台支持（包括 Windows）
+/// 鸿蒙使用 webview_flutter_ohos 实现
 /// 集成 Excalidraw 编辑器和 excalidraw-libraries 图形库
 class ExcalidrawWebView extends StatefulWidget {
   const ExcalidrawWebView({
@@ -108,6 +153,10 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
 
   // 内部状态（保持原有实现）
   InAppWebViewController? _controller;
+  // 鸿蒙没有 flutter_inappwebview 的平台实现，白板改用 webview_flutter_ohos。
+  // 两个 controller 互斥：PlatformInfo.isOhos 时只创建 _ohosController。
+  wv.WebViewController? _ohosController;
+  Future<void>? _ohosControllerReady;
   bool _isLoading = true;
   bool _isInitializing = false; // ✅ 新增：用于跟踪初始化状态
   bool _isDisposed = false;
@@ -147,13 +196,31 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
     'onExportError',
   ];
 
+  /// 当前平台是否有可用的 WebView controller。
+  bool get _hasController =>
+      PlatformInfo.isOhos ? _ohosController != null : _controller != null;
+
+  /// 统一的「执行 JS 并返回结果」函数，屏蔽 flutter_inappwebview 与
+  /// webview_flutter 的差异；controller 尚未创建时返回 null。
+  Future<Object?> Function(String source)? get _evaluateJavascript {
+    if (PlatformInfo.isOhos) {
+      final controller = _ohosController;
+      if (controller == null) return null;
+      return controller.runJavaScriptReturningResult;
+    }
+    final controller = _controller;
+    if (controller == null) return null;
+    return (source) => controller.evaluateJavascript(source: source);
+  }
+
   /// 在销毁 WebView 前冲刷 JS -> Flutter 的 elements/files 防抖队列。
   /// 返回 false 表示页面尚未完成初始化或 JS 未确认执行，调用方仍可继续走
   /// adapter 的 forceSync 兜底，但不能把它当作 WebView 数据已送达的保证。
   Future<bool> flushPendingStorageSyncs() async {
-    if (_isDisposed || !mounted || _controller == null) return false;
-    final value = await evaluateAsyncJavascript(
-      _controller!,
+    final evaluate = _evaluateJavascript;
+    if (_isDisposed || !mounted || evaluate == null) return false;
+    final value = await evaluateAsyncJavascriptWith(
+      evaluate,
       asyncBody:
           'return await (window.__ponynotesFlushStorageSyncs ? window.__ponynotesFlushStorageSyncs() : false);',
       timeout: const Duration(seconds: 2),
@@ -483,6 +550,9 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
         '🌐 [WBCollab] Created with global instance ID: $_inAppWebViewInstanceId, viewId: ${widget.viewId}');
 
     _initializeSettings();
+    if (PlatformInfo.isOhos) {
+      _initOhosWebView();
+    }
     _loadExcalidrawHTML();
   }
 
@@ -541,7 +611,17 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
     while (mounted && attempt < maxAttempts) {
       attempt++;
       try {
-        if (_controller != null &&
+        if (PlatformInfo.isOhos) {
+          final ohosController = _ohosController;
+          if (ohosController != null &&
+              !_isDisposed &&
+              _webViewCreated &&
+              _pageLoaded &&
+              !_isLoading) {
+            await ohosController.runJavaScript(source);
+            return;
+          }
+        } else if (_controller != null &&
             !_isDisposed &&
             _webViewCreated &&
             _pageLoaded &&
@@ -629,6 +709,160 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
     );
   }
 
+  /// 鸿蒙走 webview_flutter_ohos：controller 必须尽早创建，因为 JS 桥接通道
+  /// 需要在页面开始执行前注册，否则 flutter_bridge.js 的 initData 会丢失。
+  void _initOhosWebView() {
+    final controller = wv.WebViewController();
+    _ohosController = controller;
+    _ohosControllerReady = _configureOhosWebView(controller);
+  }
+
+  Future<void> _configureOhosWebView(wv.WebViewController controller) async {
+    try {
+      await controller.setJavaScriptMode(wv.JavaScriptMode.unrestricted);
+      await _setupOhosJavaScriptHandlers(controller);
+      await controller.setNavigationDelegate(
+        wv.NavigationDelegate(
+          onNavigationRequest: (request) {
+            final url = request.url;
+            if (url.startsWith('http://localhost:') ||
+                url.startsWith('http://127.0.0.1:')) {
+              return wv.NavigationDecision.navigate;
+            }
+            Log.debug('[ExcalidrawWebView] Blocking navigation to: $url');
+            return wv.NavigationDecision.prevent;
+          },
+          onPageStarted: (url) {
+            if (!mounted || _isDisposed) return;
+            setState(() {
+              _isLoading = true;
+              _loadingError = null;
+              _pageLoaded = false;
+            });
+            Log.debug('🔄 [ExcalidrawWebView] Loading started: $url');
+          },
+          onPageFinished: (url) {
+            unawaited(_handleOhosPageFinished(url));
+          },
+          onWebResourceError: (error) {
+            // 字体、图片等子资源失败不能覆盖整个白板；仅处理主页面失败。
+            if (error.isForMainFrame == false) return;
+            final message = error.description;
+            final failedUrl = error.url ?? '';
+            Log.error(
+              '❌ [ExcalidrawWebView] 鸿蒙加载错误: $message '
+              '(code: ${error.errorCode}, url: $failedUrl)',
+            );
+            if (failedUrl.startsWith('http://127.0.0.1:') ||
+                failedUrl.startsWith('http://localhost:')) {
+              unawaited(_recoverLocalAssetServer(message));
+              return;
+            }
+            if (!mounted) return;
+            setState(() {
+              _isLoading = false;
+              _loadingError = message;
+            });
+            widget.onError?.call('WebView加载错误: $message');
+          },
+          onHttpError: (error) {
+            final statusCode = error.response?.statusCode;
+            if (!mounted) return;
+            setState(() {
+              _isLoading = false;
+              _loadingError = 'HTTP错误 $statusCode';
+            });
+            Log.error('[ExcalidrawWebView] 鸿蒙 HTTP error: $statusCode');
+          },
+        ),
+      );
+      await controller.setOnConsoleMessage(
+        (message) => _logConsoleMessage(message.message),
+      );
+      if (!_isDisposed) {
+        _webViewCreated = true;
+      }
+    } catch (e, stack) {
+      Log.error('[ExcalidrawWebView] 鸿蒙 WebView 初始化失败: $e\n$stack');
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadingError = '鸿蒙 WebView 初始化失败: $e';
+        });
+      }
+      widget.onError?.call('鸿蒙 WebView 初始化失败: $e');
+    }
+  }
+
+  Future<void> _handleOhosPageFinished(String url) async {
+    if (!mounted || _isDisposed || _ohosController == null) return;
+    setState(() {
+      _isLoading = false;
+      _pageLoaded = true;
+      _localServerRecoveryAttempts = 0;
+    });
+
+    // webview_flutter 没有 document-start 注入能力；页面首屏主题已由
+    // index.html 根据 hostTheme 参数初始化，这里补齐剪贴板/主题桥接和
+    // 滚动禁用脚本，再走与 flutter_inappwebview 相同的初始化流程。
+    await _injectOhosDocumentScripts();
+
+    if (_initializationCompleter != null &&
+        !_initializationCompleter!.isCompleted) {
+      Log.info('[ExcalidrawWebView] ⏳ Waiting for data initialization...');
+      _isInitializing = true;
+      if (mounted) setState(() {});
+      try {
+        await _initializationCompleter!.future.timeout(
+          const Duration(seconds: 10),
+          onTimeout: () {
+            Log.warn(
+                '[ExcalidrawWebView] ⏰ initData timeout, proceeding anyway');
+          },
+        );
+        Log.info('[ExcalidrawWebView] ✅ Data initialization complete');
+      } catch (e) {
+        Log.warn(
+            '[ExcalidrawWebView] ⚠️ initData error: $e, proceeding anyway');
+      }
+      _isInitializing = false;
+      if (mounted) setState(() {});
+    }
+
+    await _initializeExcalidraw();
+    final pendingTheme = _pendingHostTheme ??
+        (_currentSystemBrightness() == Brightness.dark ? 'dark' : 'light');
+    await _syncHostThemeWhenReady(pendingTheme);
+    _notifyInitialReadyOnce();
+    Log.debug('✅ [ExcalidrawWebView] 鸿蒙页面加载完成: $url');
+  }
+
+  Future<void> _injectOhosDocumentScripts() async {
+    final controller = _ohosController;
+    if (controller == null) return;
+    try {
+      await controller.runJavaScript(whiteboardClipboardBridgeScript);
+      await controller.runJavaScript(
+        _hostThemeBootstrapScript(
+          _currentSystemBrightness() == Brightness.dark ? 'dark' : 'light',
+        ),
+      );
+      await controller.runJavaScript('''
+        document.documentElement.style.overscrollBehavior = 'none';
+        document.documentElement.style.overscrollBehaviorX = 'none';
+        document.documentElement.style.overscrollBehaviorY = 'none';
+        if (document.body) {
+          document.body.style.overscrollBehavior = 'none';
+          document.body.style.overscrollBehaviorX = 'none';
+          document.body.style.overscrollBehaviorY = 'none';
+        }
+        window.scrollTo(0, 0);
+      ''');
+    } catch (e) {
+      Log.warn('[ExcalidrawWebView] 注入鸿蒙页面脚本失败: $e');
+    }
+  }
+
   void _scheduleStableWebViewResize(Size nextSize) {
     if (_isDisposed || nextSize.width <= 0 || nextSize.height <= 0) {
       return;
@@ -693,7 +927,25 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
 
       // 如果 controller 已创建，直接加载 URL。引擎重启或热重启后旧 controller
       // 可能仍被 Dart 持有，但其 platform channel 已不存在；此时必须重建原生视图。
-      if (_controller != null && mounted) {
+      if (PlatformInfo.isOhos) {
+        final ready = _ohosControllerReady;
+        if (ready != null) await ready;
+        final ohosController = _ohosController;
+        if (ohosController != null && mounted && !_isDisposed) {
+          try {
+            await ohosController.loadRequest(Uri.parse(_whiteboardUrl!));
+          } catch (e) {
+            Log.error('❌ [ExcalidrawWebView] 鸿蒙 WebView 加载失败: $e');
+            if (mounted) {
+              setState(() {
+                _isLoading = false;
+                _loadingError = '加载Excalidraw失败: $e';
+              });
+            }
+            widget.onError?.call('加载Excalidraw失败: $e');
+          }
+        }
+      } else if (_controller != null && mounted) {
         try {
           await _controller!.loadUrl(
             urlRequest: URLRequest(url: WebUri(_whiteboardUrl!)),
@@ -762,11 +1014,11 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
     }
   }
 
-  void _setupJavaScriptHandlers(InAppWebViewController controller) {
+  void _registerJavaScriptHandlers(_JsHandlerSink sink) {
     // ✅ 新增：初始化完成器
     _initializationCompleter = Completer<void>();
 
-    controller.addJavaScriptHandler(
+    sink.add(
       handlerName: "readWhiteboardClipboard",
       callback: (args) async {
         if (_isDisposed) return null;
@@ -802,7 +1054,7 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
       },
     );
 
-    controller.addJavaScriptHandler(
+    sink.add(
       handlerName: 'writeWhiteboardClipboard',
       callback: (args) async {
         if (_isDisposed || args.isEmpty || args.first is! Map) return;
@@ -834,7 +1086,7 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
     // bridge 拦截 image 类型 <input> 的 click，转调此 handler 取字节，再在
     // WebView 侧 canvas 降采样到 <4MB 后回填 input.files，交由 Excalidraw
     // 原生插图管线建元素（该管线在 <4MB 时已被证实可靠）。
-    controller.addJavaScriptHandler(
+    sink.add(
       handlerName: "pickWhiteboardImage",
       callback: (args) async {
         if (_isDisposed) return null;
@@ -872,7 +1124,7 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
       },
     );
 
-    controller.addJavaScriptHandler(
+    sink.add(
         handlerName: "initData",
         callback: (args) async {
           if (_isDisposed) return null;
@@ -924,7 +1176,13 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
             // 无需再发起 downloadCloudImages 网络往返 —— 切换视图/重开客户端秒开。
             // 注意：仅 enrich 返回值（_initPayload），不写入 localStorage
             // （base64 体积大，避免撑爆 localStorage 配额，与 Excalidraw 原生策略一致）。
-            final enrichedData = await _enrichFilesWithCache(normalizedData);
+            //
+            // 鸿蒙例外：webview_flutter 的返回值只能通过 runJavaScript 回填，
+            // 大体积 base64 会变成超长脚本。这里跳过 enrich，交给 JS 恢复流程
+            // 通过 downloadCloudImages 按需拉取，避免首屏脚本过大导致加载失败。
+            final enrichedData = PlatformInfo.isOhos
+                ? normalizedData
+                : await _enrichFilesWithCache(normalizedData);
 
             // ✅ 关键修复：将加载的数据作为返回值传给 JavaScript
             // flutter_bridge.js 会将此数据保存到 _initPayload 变量中
@@ -939,7 +1197,7 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
             return null;
           }
         });
-    controller.addJavaScriptHandler(
+    sink.add(
         handlerName: "localStorageOnSet",
         callback: (args) {
           if (_isDisposed) return;
@@ -1020,7 +1278,7 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
             }
           }
         });
-    controller.addJavaScriptHandler(
+    sink.add(
         handlerName: 'whiteboardImageSceneSnapshot',
         callback: (args) {
           if (_isDisposed || args.isEmpty || args.first is! Map) {
@@ -1045,19 +1303,19 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
           });
           return true;
         });
-    controller.addJavaScriptHandler(
+    sink.add(
         handlerName: "localStorageOnRemove",
         callback: (args) {
           // debug log removed
         });
-    controller.addJavaScriptHandler(
+    sink.add(
         handlerName: "localStorageOnClear",
         callback: (args) {
           // debug log removed
         });
     // ✅ 关键修复：添加云端图片下载handler
     // 当 JS 端发现文件只有云 URL（没有 base64 dataURL）时，请求 Flutter 下载
-    controller.addJavaScriptHandler(
+    sink.add(
       handlerName: "downloadCloudImages",
       callback: (args) async {
         if (_isDisposed) return [];
@@ -1152,7 +1410,7 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
         }
       },
     );
-    controller.addJavaScriptHandler(
+    sink.add(
       handlerName: "onExport",
       callback: (args) async {
         if (_isDisposed) return;
@@ -1172,7 +1430,7 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
         }
       },
     );
-    controller.addJavaScriptHandler(
+    sink.add(
       handlerName: "onExportError",
       callback: (args) async {
         if (_isDisposed) return;
@@ -1191,8 +1449,93 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
     );
   }
 
+  /// flutter_inappwebview：把统一 handler 表注册到原生通道。
+  void _setupJavaScriptHandlers(InAppWebViewController controller) {
+    _registerJavaScriptHandlers(_InAppJsHandlerSink(controller));
+  }
+
+  /// 构建同一份 handler 表，供鸿蒙 JavaScriptChannel 分发。
+  Map<String, dynamic Function(List<dynamic> args)> _buildHandlerMap() {
+    final sink = _MapJsHandlerSink();
+    _registerJavaScriptHandlers(sink);
+    return sink.handlers;
+  }
+
+  Future<void> _setupOhosJavaScriptHandlers(
+    wv.WebViewController controller,
+  ) async {
+    final handlers = _buildHandlerMap();
+    await controller.addJavaScriptChannel(
+      'OhosBridge',
+      onMessageReceived: (message) {
+        unawaited(
+          _handleOhosBridgeMessage(controller, handlers, message.message),
+        );
+      },
+    );
+  }
+
+  /// 处理 JS 侧 invokeFlutter 的请求，并把执行结果回填给对应 Promise。
+  Future<void> _handleOhosBridgeMessage(
+    wv.WebViewController controller,
+    Map<String, dynamic Function(List<dynamic> args)> handlers,
+    String message,
+  ) async {
+    if (_isDisposed) return;
+
+    Map<String, dynamic>? envelope;
+    try {
+      final decoded = jsonDecode(message);
+      if (decoded is Map) {
+        envelope = Map<String, dynamic>.from(decoded);
+      }
+    } catch (e) {
+      Log.warn('[ExcalidrawWebView] 鸿蒙桥接消息解析失败: $e');
+      return;
+    }
+    if (envelope == null) return;
+
+    final requestId = envelope['id']?.toString();
+    final name = envelope['name']?.toString();
+    if (requestId == null || name == null) return;
+
+    final rawArgs = envelope['args'];
+    final args =
+        rawArgs is List ? List<dynamic>.from(rawArgs) : const <dynamic>[];
+
+    Object? result;
+    final handler = handlers[name];
+    if (handler == null) {
+      Log.warn('[ExcalidrawWebView] 鸿蒙桥接缺少 handler: $name');
+    } else {
+      try {
+        result = await Future<dynamic>.value(handler(args));
+      } catch (e, stack) {
+        Log.error(
+          '[ExcalidrawWebView] 鸿蒙桥接 handler($name) 失败: $e\n$stack',
+        );
+        result = null;
+      }
+    }
+
+    if (_isDisposed) return;
+    String resultLiteral;
+    try {
+      resultLiteral = jsonEncode(result);
+    } catch (_) {
+      resultLiteral = 'null';
+    }
+    try {
+      await controller.runJavaScript(
+        'window.__ponynotesResolveBridge(${jsonEncode(requestId)}, $resultLiteral);',
+      );
+    } catch (e) {
+      Log.warn('[ExcalidrawWebView] 鸿蒙桥接回填失败($name): $e');
+    }
+  }
+
   Future<void> _initializeExcalidraw() async {
-    if (!mounted || _controller == null || !_webViewCreated) return;
+    if (!mounted || !_hasController || !_webViewCreated) return;
     try {
       // debug logs removed
 
@@ -1473,7 +1816,7 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
   /// MouseRegion.onExit 触发，通过 JS 临时禁用工具栏 pointer-events
   /// 强制浏览器清除 :hover 状态，下一帧恢复以确保鼠标重新进入时能正常 hover。
   Future<void> _clearToolbarHover() async {
-    if (_isDisposed || !mounted || _controller == null) return;
+    if (_isDisposed || !mounted || !_hasController) return;
     await _safeEvalJs(
       '''
         (function() {
@@ -2260,7 +2603,11 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
 
   @override
   void dispose() {
-    WhiteboardToolBridge.unregister(widget.viewId, _controller);
+    // 鸿蒙 evaluator 的 controller 为 null，用 null 匹配并移除。
+    WhiteboardToolBridge.unregister(
+      widget.viewId,
+      PlatformInfo.isOhos ? null : _controller,
+    );
     // ⚠️ 不要停止本地HTTP服务器！
     // LocalAssetServer是单例，被所有白板视图共享
     // 如果在这里stop()，会导致其他白板视图的服务器也被停止
@@ -2273,6 +2620,9 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
     _webViewResizeSettleTimer?.cancel();
     _webViewResizeSettleTimer = null;
     _pendingWebViewSize = null;
+    // 鸿蒙的 WebViewController 没有显式 dispose，随 WebViewWidget 一起释放。
+    _ohosController = null;
+    _ohosControllerReady = null;
     final controller = _controller;
     _controller = null;
     if (controller != null) {
@@ -2433,20 +2783,23 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
       );
       // 必须等待 JS 侧异步恢复完成。此前这里只启动 Promise 就立即返回，
       // 用户在初始数据迟到期间插入的图片可能随后被旧场景 updateScene 覆盖。
-      await evaluateAsyncJavascript(
-        _controller!,
-        asyncBody: '''
-          if (window.loadExcalidrawData) {
-            await window.loadExcalidrawData(${jsonEncode(data)}, {
-              preserveLocalSceneForBlankData: $preserveLocalSceneForBlankData
-            });
-          }
-          return true;
-        ''',
-        timeout: const Duration(seconds: 10),
-        isCancelled: () => _isDisposed || !mounted,
-        debugLabel: ' loadData view=${widget.viewId}',
-      );
+      final evaluate = _evaluateJavascript;
+      if (evaluate != null) {
+        await evaluateAsyncJavascriptWith(
+          evaluate,
+          asyncBody: '''
+            if (window.loadExcalidrawData) {
+              await window.loadExcalidrawData(${jsonEncode(data)}, {
+                preserveLocalSceneForBlankData: $preserveLocalSceneForBlankData
+              });
+            }
+            return true;
+          ''',
+          timeout: const Duration(seconds: 10),
+          isCancelled: () => _isDisposed || !mounted,
+          debugLabel: ' loadData view=${widget.viewId}',
+        );
+      }
 
       // 加载数据后重新初始化UI，确保工具栏等元素正确显示
       await reinitializeUI();
@@ -2471,7 +2824,7 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
   /// 推送数据（公共方法，供外部调用）
   /// 用于实时、增量的同步变更（不刷新页面）
   Future<void> pushData(String key, dynamic value) async {
-    if (!mounted || _controller == null) return;
+    if (!mounted || !_hasController) return;
 
     try {
       if (key == WhiteboardCollabAdapter.whiteboardElementsDeltaKey) {
@@ -2514,7 +2867,7 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
     List<dynamic> changed, {
     dynamic fallbackElements,
   }) async {
-    if (!mounted || _controller == null || changed.isEmpty) return;
+    if (!mounted || !_hasController || changed.isEmpty) return;
 
     try {
       if (!_perElementSyncEnabled) {
@@ -2573,6 +2926,60 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
     return null;
   }
 
+  /// WebView 控制台日志过滤：只输出关键日志，避免刷屏。
+  void _logConsoleMessage(String message) {
+    if (!(message.contains('[PonyNotes]') ||
+        message.contains('Error') ||
+        message.contains('error') ||
+        message.contains('Failed') ||
+        message.contains('❌') ||
+        message.contains('✅'))) {
+      return;
+    }
+    // 主题链路需要在手机日志中可见，用 info 区分“系统事件已触发”和
+    // “WebView 已实际应用”两个阶段。
+    if (message.contains('host theme applied') ||
+        message.contains('Host system appearance changed') ||
+        message.contains('iOS image decoded') ||
+        message.contains('iOS image decode fallback') ||
+        message.contains('iOS image viewport') ||
+        message.contains('image decoded') ||
+        message.contains('image decode fallback') ||
+        message.contains('image viewport') ||
+        message.contains('iOS inserted image cache rebuilt') ||
+        // 插图失败诊断：这些是 Excalidraw / bridge 在插图环节抛出的错误，
+        // 历史上被 console.error 吞掉、日志不可见，导致「大图重编码 >4MB
+        // 被 fileTooBig 丢弃」长期静默。纳入白名单确保失败即可见。
+        message.contains('whiteboard image insert') ||
+        message.contains('whiteboard image picker') ||
+        message.contains('File is too big') ||
+        message.contains('fileTooBig') ||
+        message.contains('imageInsertError') ||
+        message.contains('New element size or position is too large') ||
+        message.contains('iOS zero-size image repaired') ||
+        message.contains('zero-size image repaired') ||
+        message.contains('iOS image decode refresh installed')) {
+      Log.info('[WebView Console] $message');
+    } else {
+      Log.debug('[WebView Console] $message');
+    }
+  }
+
+  /// 鸿蒙 WebViewWidget：controller 在 initState 中创建，页面由
+  /// _loadExcalidrawHTML 通过 loadRequest 加载。
+  Widget _buildOhosWebViewWidget() {
+    final controller = _ohosController;
+    if (controller == null) {
+      return const SizedBox.shrink();
+    }
+    return wv.WebViewWidget(
+      key: ValueKey(
+        'ohoswebview_${widget.viewId}_global_$_inAppWebViewInstanceId',
+      ),
+      controller: controller,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loadingError != null) {
@@ -2621,21 +3028,6 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
       );
     }
 
-    // 鸿蒙没有 flutter_inappwebview 的平台实现，创建 InAppWebView 会因
-    // InAppWebViewPlatform.instance 为空触发断言崩溃，这里直接降级提示。
-    if (PlatformInfo.isOhos) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            '鸿蒙系统暂不支持白板功能',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-        ),
-      );
-    }
-
     // ✅ 关键修复：使用 LayoutBuilder 获取父容器的精确尺寸约束
     // 作为子控件时，必须确保 InAppWebView 获得明确的、固定的尺寸
     // 避免 macOS WKWebView 的 NSScrollView 因尺寸变化产生缩放漂移
@@ -2660,7 +3052,9 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
                   child: SizedBox(
                     width: webViewSize.width,
                     height: webViewSize.height,
-                    child: InAppWebView(
+                    child: PlatformInfo.isOhos
+                        ? _buildOhosWebViewWidget()
+                        : InAppWebView(
                       // ✅ 关键修复：InAppWebView（PlatformView）必须有全局唯一的key
                       // 原因：InAppWebView底层使用PlatformView与原生代码通信
                       // 问题：如果没有唯一key，Flutter可能会错误地复用或重复创建PlatformView
@@ -2840,50 +3234,7 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
                       },
 
                       onConsoleMessage: (controller, consoleMessage) {
-                        // 打印 WebView 控制台消息（用于调试）
-                        // 只打印关键日志，避免刷屏
-                        final message = consoleMessage.message;
-                        // 只打印包含特定关键词的日志
-                        if (message.contains('[PonyNotes]') ||
-                            message.contains('Error') ||
-                            message.contains('error') ||
-                            message.contains('Failed') ||
-                            message.contains('❌') ||
-                            message.contains('✅')) {
-                          // 主题链路需要在手机日志中可见，用 info 区分“系统事件
-                          // 已触发”和“WebView 已实际应用”两个阶段。
-                          if (message.contains('host theme applied') ||
-                              message
-                                  .contains('Host system appearance changed') ||
-                              message.contains('iOS image decoded') ||
-                              message.contains('iOS image decode fallback') ||
-                              message.contains('iOS image viewport') ||
-                              message.contains('image decoded') ||
-                              message.contains('image decode fallback') ||
-                              message.contains('image viewport') ||
-                              message.contains(
-                                  'iOS inserted image cache rebuilt') ||
-                              // 插图失败诊断：这些是 Excalidraw / bridge 在插图
-                              // 环节抛出的错误，历史上被 console.error 吞掉、日志
-                              // 不可见，导致「大图重编码 >4MB 被 fileTooBig 丢弃」
-                              // 长期静默。纳入白名单确保失败即可见。
-                              message.contains('whiteboard image insert') ||
-                              message.contains('whiteboard image picker') ||
-                              message.contains('File is too big') ||
-                              message.contains('fileTooBig') ||
-                              message.contains('imageInsertError') ||
-                              message.contains(
-                                  'New element size or position is too large') ||
-                              message
-                                  .contains('iOS zero-size image repaired') ||
-                              message.contains('zero-size image repaired') ||
-                              message.contains(
-                                  'iOS image decode refresh installed')) {
-                            Log.info('[WebView Console] $message');
-                          } else {
-                            Log.debug('[WebView Console] $message');
-                          }
-                        }
+                        _logConsoleMessage(consoleMessage.message);
                       },
                     ),
                   ),

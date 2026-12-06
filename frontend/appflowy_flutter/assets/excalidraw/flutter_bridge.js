@@ -11,6 +11,84 @@
 (async function () {
     console.log('[PonyNotes] 🔐 Initializing localStorage isolation...');
 
+    // ------------------------------------------------------------------
+    // 原生桥接统一入口
+    //
+    // macOS/iOS/Android/Windows 由 flutter_inappwebview 提供
+    // window.flutter_inappwebview.callHandler，支持同步/异步返回值。
+    // 鸿蒙没有该插件，改用 webview_flutter_ohos 的 JavaScriptChannel：
+    // ArkWeb 会把通道注入为 window.OhosBridge.postMessage。
+    //
+    // JavaScriptChannel 是单向的，因此这里补一层 requestId + Promise：
+    //   JS invokeFlutter(name, arg)
+    //     -> postMessage({id, name, args})
+    //     -> Dart 执行 handler 后 runJavaScript 调用
+    //        window.__ponynotesResolveBridge(id, result)
+    //     -> JS Promise resolve(result)
+    //
+    // 非鸿蒙平台完全走原有 callHandler 分支，行为不变。
+    // ------------------------------------------------------------------
+    (function installNativeBridge() {
+        if (typeof window.invokeFlutter === 'function') return;
+
+        var pending = {};
+        var seq = 0;
+
+        function hasInAppWebView() {
+            return !!(window.flutter_inappwebview &&
+                typeof window.flutter_inappwebview.callHandler === 'function');
+        }
+
+        function hasOhosBridge() {
+            return !!(window.OhosBridge &&
+                typeof window.OhosBridge.postMessage === 'function');
+        }
+
+        window.__ponynotesHasNativeBridge = function () {
+            return hasInAppWebView() || hasOhosBridge();
+        };
+
+        window.__ponynotesResolveBridge = function (requestId, payload) {
+            var entry = pending[requestId];
+            if (!entry) return;
+            delete pending[requestId];
+            try {
+                entry.resolve(payload);
+            } catch (e) {
+                console.warn('[PonyNotes] resolve bridge failed: ' +
+                    (e && e.message || e));
+            }
+        };
+
+        window.invokeFlutter = function (name, arg) {
+            if (hasInAppWebView()) {
+                // 保持与 callHandler 完全一致的参数形态：未传 arg 时不追加参数。
+                return typeof arg === 'undefined'
+                    ? Promise.resolve(window.flutter_inappwebview.callHandler(name))
+                    : Promise.resolve(window.flutter_inappwebview.callHandler(name, arg));
+            }
+            if (hasOhosBridge()) {
+                return new Promise(function (resolve, reject) {
+                    var requestId = 'pn_' + (++seq) + '_' + Date.now();
+                    pending[requestId] = { resolve: resolve };
+                    try {
+                        window.OhosBridge.postMessage(JSON.stringify({
+                            id: requestId,
+                            name: name,
+                            args: typeof arg === 'undefined' ? [] : [arg],
+                        }));
+                    } catch (e) {
+                        delete pending[requestId];
+                        reject(e);
+                    }
+                });
+            }
+            return Promise.reject(new Error('native bridge unavailable: ' + name));
+        };
+
+        console.log('[PonyNotes] native bridge installed, ohos=' + hasOhosBridge());
+    })();
+
     // 【插图修复 2026-09-01】白板插图改由 Flutter 原生选图 + WebView 侧降采样。
     // 根因：Excalidraw 插图会把图缩到 ≤1440px 后**重编码**，照片按无损 PNG
     // 重编码后体积常 >4MB，命中内部 fileTooBig 抛错；该错误被 insertImages 的
@@ -30,9 +108,9 @@
                 HTMLInputElement.prototype.__ponynotesImagePickerPatched) {
                 return;
             }
-            // 仅当宿主提供了原生选图 handler 时才接管；否则保持原生 <input> 行为。
-            if (!window.flutter_inappwebview ||
-                typeof window.flutter_inappwebview.callHandler !== 'function') {
+            // 仅当宿主提供了原生桥接时才接管；否则保持原生 <input> 行为。
+            if (typeof window.__ponynotesHasNativeBridge !== 'function' ||
+                !window.__ponynotesHasNativeBridge()) {
                 return;
             }
             const originalClick = HTMLInputElement.prototype.click;
@@ -68,8 +146,8 @@
             const nativePicker = window.showOpenFilePicker;
             if (typeof nativePicker !== 'function' ||
                 nativePicker.__ponynotesImagePickerPatched ||
-                !window.flutter_inappwebview ||
-                typeof window.flutter_inappwebview.callHandler !== 'function') {
+                typeof window.__ponynotesHasNativeBridge !== 'function' ||
+                !window.__ponynotesHasNativeBridge()) {
                 return;
             }
             const patchedPicker = function (options) {
@@ -126,7 +204,7 @@
     async function _ponynotesPickImageInto(input, originalClick, fallbackToNative = true) {
         let picked;
         try {
-            picked = await window.flutter_inappwebview.callHandler('pickWhiteboardImage');
+            picked = await window.invokeFlutter('pickWhiteboardImage');
         } catch (e) {
             console.warn('[PonyNotes] whiteboard image insert: native picker handler failed: ' +
                 (e && e.message || e));
@@ -892,7 +970,7 @@
         let retryDelay = 0;
         const request = (async () => {
             try {
-                await window.flutter_inappwebview.callHandler(
+                await window.invokeFlutter(
                     'whiteboardImageSceneSnapshot',
                     { elements: payload.elements, files: payload.files },
                 );
@@ -1166,7 +1244,7 @@
             return Promise.resolve();
         }
         try {
-            return Promise.resolve(window.flutter_inappwebview.callHandler(
+            return Promise.resolve(window.invokeFlutter(
                 'localStorageOnSet',
                 { key, value },
             )).then((result) => {
@@ -1339,7 +1417,7 @@
                 originalLocalStorage.removeItem(key);
             }
             if (init) {
-                window.flutter_inappwebview.callHandler('localStorageOnRemove', { key: key });
+                window.invokeFlutter('localStorageOnRemove', { key: key });
             }
         },
 
@@ -1350,7 +1428,7 @@
                 clearCurrentWhiteboardStorage();
             }
             if (init) {
-                window.flutter_inappwebview.callHandler('localStorageOnClear');
+                window.invokeFlutter('localStorageOnClear');
             }
         },
 
@@ -1391,7 +1469,7 @@
     // ✅ 关键修复：initData 现在返回加载的数据
     // 将数据保存到 _initPayload，用于后续恢复（不依赖 localStorage）
     try {
-        _initPayload = await window.flutter_inappwebview.callHandler('initData');
+        _initPayload = await window.invokeFlutter('initData');
         console.log('[PonyNotes] ✅ initData completed, payload:',
             _initPayload ? Object.keys(_initPayload) : 'null');
     } catch (e) {
@@ -2117,7 +2195,13 @@
         }
 
         const isWindows = /Windows/i.test(window.navigator?.userAgent || '');
-        if (!isWindows || !window.flutter_inappwebview?.callHandler) {
+        const isOhos = !!(window.OhosBridge &&
+            typeof window.OhosBridge.postMessage === 'function');
+        if (!isWindows && !isOhos) {
+            return;
+        }
+        if (typeof window.__ponynotesHasNativeBridge !== 'function' ||
+            !window.__ponynotesHasNativeBridge()) {
             return;
         }
 
@@ -2128,7 +2212,7 @@
 
             try {
                 window.__ponynotesClipboardReadActive = true;
-                const payload = await window.flutter_inappwebview.callHandler(
+                const payload = await window.invokeFlutter(
                     'readWhiteboardClipboard',
                 );
                 const item = buildClipboardReadItem(payload);
@@ -2302,7 +2386,7 @@
                 try {
                     const pngBlob = await createHighQualityPngBlob(sceneData);
                     const dataUrl = await blobToDataUrl(pngBlob);
-                    window.flutter_inappwebview?.callHandler('onExport', {
+                    window.invokeFlutter('onExport', {
                         format: 'png',
                         data: dataUrl,
                     });
@@ -2329,7 +2413,7 @@
                                 reader.readAsDataURL(blob);
                             });
 
-                            window.flutter_inappwebview?.callHandler('onExport', {
+                            window.invokeFlutter('onExport', {
                                 format: 'png',
                                 data: dataUrl,
                             });
@@ -2353,7 +2437,7 @@
 
                         if (canvas) {
                             const dataUrl = canvas.toDataURL('image/png', 0.95);
-                            window.flutter_inappwebview?.callHandler('onExport', {
+                            window.invokeFlutter('onExport', {
                                 format: 'png',
                                 data: dataUrl,
                             });
@@ -2390,7 +2474,7 @@
                             }
 
                             if (dataUrl) {
-                                window.flutter_inappwebview?.callHandler('onExport', {
+                                window.invokeFlutter('onExport', {
                                     format: 'png',
                                     data: dataUrl,
                                 });
@@ -2410,7 +2494,7 @@
                     console.log('[PonyNotes] Canvas尺寸:', canvas.width, 'x', canvas.height);
 
                     const dataUrl = canvas.toDataURL('image/png', 0.95);
-                    window.flutter_inappwebview?.callHandler('onExport', {
+                    window.invokeFlutter('onExport', {
                         format: 'png',
                         data: dataUrl,
                     });
@@ -2428,7 +2512,7 @@
                 // 检查是否有全局的exportToSvg函数
                 try {
                     const svgString = await createHighQualitySvgString(sceneData);
-                    window.flutter_inappwebview?.callHandler('onExport', {
+                    window.invokeFlutter('onExport', {
                         format: 'svg',
                         data: svgString,
                     });
@@ -2476,7 +2560,7 @@
 
                     console.log('[PonyNotes] SVG 字符串长度:', svgString.length);
 
-                    window.flutter_inappwebview?.callHandler('onExport', {
+                    window.invokeFlutter('onExport', {
                         format: 'svg',
                         data: svgString,
                     });
@@ -2513,7 +2597,7 @@
 
                             if (svgString) {
                                 console.log('[PonyNotes] SVG 导出成功（使用exportToImage）, 长度:', svgString.length);
-                                window.flutter_inappwebview?.callHandler('onExport', {
+                                window.invokeFlutter('onExport', {
                                     format: 'svg',
                                     data: svgString,
                                 });
@@ -2543,7 +2627,7 @@
 </svg>`;
 
                     console.log('[PonyNotes] SVG生成成功（PNG嵌入方式）, 长度:', svgString.length);
-                    window.flutter_inappwebview?.callHandler('onExport', {
+                    window.invokeFlutter('onExport', {
                         format: 'svg',
                         data: svgString,
                     });
@@ -2556,7 +2640,7 @@
             if (format === 'ponynotes' || format === 'excalidraw' || format === 'json') {
                 const data = getSceneData(api);
                 console.log('[PonyNotes] 导出场景数据, elements:', data.elements?.length);
-                window.flutter_inappwebview?.callHandler('onExport', {
+                window.invokeFlutter('onExport', {
                     format: 'ponynotes',
                     data,
                 });
@@ -2569,7 +2653,7 @@
             // 协作白板会在直接导出失败后回退原生导出面板。回退尝试不应
             // 先弹出失败提示，否则后续导出成功时用户仍会看到瞬时误报。
             if (options?.notifyError !== false) {
-                window.flutter_inappwebview?.callHandler('onExportError', {
+                window.invokeFlutter('onExportError', {
                     message: e?.message || String(e),
                 });
             }
@@ -2779,7 +2863,7 @@
             if (generation !== _restoreGeneration) return;
             console.log('[PonyNotes] 📸 Fetching ' + toFetch.length + ' cloud files...');
             try {
-                const results = await window.flutter_inappwebview.callHandler('downloadCloudImages', toFetch);
+                const results = await window.invokeFlutter('downloadCloudImages', toFetch);
                 if (results && Array.isArray(results) && results.length > 0) {
                     if (generation !== _restoreGeneration) return;
                     const downloaded = results.map(r => ({

@@ -128,7 +128,7 @@ void main() {
     final bridgeSource =
         File('assets/excalidraw/flutter_bridge.js').readAsStringSync();
 
-    expect(webViewSource, contains('await evaluateAsyncJavascript('));
+    expect(webViewSource, contains('await evaluateAsyncJavascriptWith('));
     expect(webViewSource, contains('await window.loadExcalidrawData'));
     expect(
       bridgeSource,
@@ -375,8 +375,7 @@ void main() {
 
     expect(bridgeSource, contains('queueIOSImageSceneSync(elements, files);'));
     expect(bridgeSource, contains("'whiteboardImageSceneSnapshot'"));
-    expect(bridgeSource,
-        contains('await window.flutter_inappwebview.callHandler'));
+    expect(bridgeSource, contains('await window.invokeFlutter('));
     expect(bridgeSource, contains('iOS image scene delivered'));
     expect(bridgeSource, contains('_iosImageSceneSyncInFlight'));
     expect(bridgeSource, contains('_iosImageSceneSyncInFlightPromise'));
@@ -771,7 +770,7 @@ void main() {
     expect(exportStart, greaterThanOrEqualTo(0));
     expect(restoreStart, greaterThan(exportStart));
     final exportSource = source.substring(exportStart, restoreStart);
-    expect(exportSource, contains("callHandler('onExportError'"));
+    expect(exportSource, contains("invokeFlutter('onExportError'"));
     expect(exportSource, contains('message: e?.message || String(e)'));
     expect(exportSource, contains('options?.notifyError !== false'));
     expect(exportSource, contains('throw e;'));

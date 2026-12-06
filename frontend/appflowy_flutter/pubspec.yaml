@@ -200,6 +200,7 @@ dependencies:
   ffi: ^2.1.0
   # webview_flutter: ^4.10.0  # 已替换为 flutter_inappwebview (支持 Windows)
   flutter_inappwebview: ^6.0.0
+  webview_flutter: ^4.13.1
   in_app_purchase: ^3.2.3
   sign_in_with_apple: ^6.1.0
   decimal: ^2.3.0
@@ -244,6 +245,19 @@ dependency_overrides:
   # pdfrx 2.1.5 的原生桥接与 pdfrx_engine 0.1.13 配套。0.1.14 起新增的
   # 原生动态字体初始化不在该桥接版本中，macOS 会在首次解析 PDF 时卡住。
   pdfrx_engine: 0.1.13
+
+  # ===== webview_flutter 鸿蒙适配（OpenHarmony-SIG）=====
+  # 仅鸿蒙平台使用；Windows 等平台白板仍用 flutter_inappwebview。
+  webview_flutter:
+    git:
+      url: https://gitcode.com/openharmony-sig/flutter_packages.git
+      path: packages/webview_flutter/webview_flutter
+      ref: br_webview_flutter-v4.13.1_ohos
+  webview_flutter_ohos:
+    git:
+      url: https://gitcode.com/openharmony-sig/flutter_packages.git
+      path: packages/webview_flutter/webview_flutter_ohos
+      ref: br_webview_flutter-v4.13.1_ohos
 
   # ===== CPF-Flutter 鸿蒙适配官方插件（vendor/cpf，来自 atomgit.com/CPF-Flutter/flutter_packages）=====
   # 这些包在 pub.dev 版本无 ohos 实现，统一换成本地 vendor 的鸿蒙适配版。

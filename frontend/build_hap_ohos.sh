@@ -23,10 +23,14 @@ HOOK_FILE="$FRONTEND_DIR/scripts/rmdir_hook.js"
 
 MODE="${1:-debug}"
 CARGO_FLAG=""
+BUILD_TARGET="hap"
+SIGN_MODE="$MODE"
 case "$MODE" in
-  debug)   CARGO_FLAG="--debug" ;;
-  release) CARGO_FLAG="--release" ;;
-  *) echo "用法: $0 [debug|release]"; exit 1 ;;
+  debug)   CARGO_FLAG="--debug";   BUILD_TARGET="hap" ;;
+  release) CARGO_FLAG="--release"; BUILD_TARGET="hap" ;;
+  # app: 生成 App Pack（.app），AGC 上传/测试分发需要这个，而不是 .hap
+  app)     CARGO_FLAG="--release"; BUILD_TARGET="app"; SIGN_MODE="release" ;;
+  *) echo "用法: $0 [debug|release|app]"; exit 1 ;;
 esac
 
 # === 1. 确认 hook 文件存在 ===
@@ -53,29 +57,41 @@ echo "已清理 entry/oh_modules"
 
 # === 5. 切换签名（debug 用调试证书可装真机，release 用发布证书用于上架/内测）===
 echo ""
-echo "=== 切换签名到 $MODE ==="
-"$APP_DIR/ohos/switch_signing.sh" "$MODE" 2>&1 | tail -2
+echo "=== 切换签名到 $SIGN_MODE ==="
+"$APP_DIR/ohos/switch_signing.sh" "$SIGN_MODE" 2>&1 | tail -2
 
-# === 6. 构建 HAP（注入 JS hook 绕过 safe-delete）===
+# === 6. 构建（hap 或 app；注入 JS hook 绕过 safe-delete）===
 echo ""
-echo "=== flutter build hap $MODE ==="
-NODE_OPTIONS="--require $HOOK_FILE" fvm flutter build hap "$CARGO_FLAG" 2>&1 | tail -30
+echo "=== flutter build $BUILD_TARGET $MODE ==="
+BUILD_START=$(date +%s)
+NODE_OPTIONS="--require $HOOK_FILE" fvm flutter build "$BUILD_TARGET" "$CARGO_FLAG" 2>&1 | tail -30
 
-# === 6. 检查产物（优先取已签名的 ponynote.hap）===
-OUT_DIR="ohos/entry/build/default/outputs/default"
-HAP=""
-if [ -f "$OUT_DIR/ponynote.hap" ]; then
-  HAP="$OUT_DIR/ponynote.hap"
+# === 7. 检查产物（必须本次构建生成，避免误取旧文件）===
+if [ "$BUILD_TARGET" = "app" ]; then
+  ARTIFACT_NAME="APP 包（AGC 上传用）"
+  OUTPUT="ohos/build/outputs/default/ponynote.app"
+  [ -f "$OUTPUT" ] || OUTPUT="ohos/build/ohos/app/ponynote.app"
 else
-  HAP=$(find "$OUT_DIR" -name "*.hap" -type f ! -name "*unsigned*" 2>/dev/null | head -1)
+  ARTIFACT_NAME="HAP（真机安装用）"
+  OUTPUT="ohos/entry/build/default/outputs/default/ponynote.hap"
+  if [ ! -f "$OUTPUT" ]; then
+    OUTPUT=$(find "ohos/entry/build/default/outputs/default" -name "*.hap" -type f ! -name "*unsigned*" 2>/dev/null | head -1)
+  fi
 fi
-if [ -n "$HAP" ]; then
+
+# 校验产物是本次构建生成（BSD/GNU stat 兼容）
+MTIME=0
+if [ -n "$OUTPUT" ] && [ -f "$OUTPUT" ]; then
+  MTIME=$(stat -f %m "$OUTPUT" 2>/dev/null || stat -c %Y "$OUTPUT" 2>/dev/null || echo 0)
+fi
+
+if [ -n "$OUTPUT" ] && [ "$MTIME" -ge "$BUILD_START" ]; then
   echo ""
   echo "✅ 构建成功！"
-  echo "HAP: $HAP"
-  ls -lh "$HAP"
+  echo "$ARTIFACT_NAME: $OUTPUT"
+  ls -lh "$OUTPUT"
 else
   echo ""
-  echo "❌ 构建失败，看上方日志"
+  echo "❌ 构建失败（未生成新的 $BUILD_TARGET 产物），看上方日志"
   exit 1
 fi

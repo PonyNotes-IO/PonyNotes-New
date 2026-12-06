@@ -57,6 +57,30 @@ Future<Object?> evaluateAsyncJavascript(
   Duration interval = const Duration(milliseconds: 50),
   bool Function()? isCancelled,
   String debugLabel = '',
+}) {
+  return evaluateAsyncJavascriptWith(
+    (source) => controller.evaluateJavascript(source: source),
+    asyncBody: asyncBody,
+    timeout: timeout,
+    interval: interval,
+    isCancelled: isCancelled,
+    debugLabel: debugLabel,
+  );
+}
+
+/// 与 [evaluateAsyncJavascript] 相同的异步信箱机制，但把「执行 JS」抽象成
+/// 一个函数，供不走 flutter_inappwebview 的平台（鸿蒙 webview_flutter）复用。
+///
+/// 鸿蒙的 `WebViewController.runJavaScriptReturningResult` 返回值形态与
+/// Android 类似：可能是原始字符串，也可能是带引号的 JSON 字符串。这里对轮询
+/// 结果做容错解码，避免因为平台差异把正常的 Promise 结果当成失败。
+Future<Object?> evaluateAsyncJavascriptWith(
+  Future<Object?> Function(String source) evaluate, {
+  required String asyncBody,
+  Duration timeout = const Duration(seconds: 10),
+  Duration interval = const Duration(milliseconds: 50),
+  bool Function()? isCancelled,
+  String debugLabel = '',
 }) async {
   final token = _nextToken();
   final tokenLiteral = jsonEncode(token);
@@ -64,8 +88,7 @@ Future<Object?> evaluateAsyncJavascript(
   // 启动：注意这段本身是同步的，evaluateJavascript 立即返回，
   // Promise 在页面里继续跑。
   try {
-    await controller.evaluateJavascript(
-      source: '''
+    await evaluate('''
 (function () {
   window.__xmAsyncBox = window.__xmAsyncBox || {};
   var k = $tokenLiteral;
@@ -79,8 +102,7 @@ Future<Object?> evaluateAsyncJavascript(
     }
   })();
 })();
-''',
-    );
+''');
   } catch (e) {
     Log.warn('[AsyncEval] 启动失败$debugLabel: $e');
     return null;
@@ -90,7 +112,7 @@ Future<Object?> evaluateAsyncJavascript(
   while (DateTime.now().isBefore(deadline)) {
     if (isCancelled?.call() ?? false) {
       // 已取消：顺手清掉信箱，避免页面上残留条目。
-      unawaited(_clearBox(controller, tokenLiteral));
+      unawaited(_clearBoxWith(evaluate, tokenLiteral));
       Log.info('[AsyncEval] 已取消$debugLabel');
       return null;
     }
@@ -99,24 +121,16 @@ Future<Object?> evaluateAsyncJavascript(
 
     Object? raw;
     try {
-      raw = await controller.evaluateJavascript(
-        source: 'JSON.stringify(window.__xmAsyncBox[$tokenLiteral] || null)',
+      raw = await evaluate(
+        'JSON.stringify(window.__xmAsyncBox[$tokenLiteral] || null)',
       );
     } catch (e) {
       Log.warn('[AsyncEval] 轮询失败$debugLabel: $e');
       return null;
     }
 
-    if (raw is! String || raw.isEmpty || raw == 'null') {
-      continue;
-    }
-
-    Map<String, dynamic> box;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) continue;
-      box = decoded;
-    } catch (_) {
+    final box = _decodeBox(raw);
+    if (box == null) {
       continue;
     }
 
@@ -124,7 +138,7 @@ Future<Object?> evaluateAsyncJavascript(
       continue;
     }
 
-    unawaited(_clearBox(controller, tokenLiteral));
+    unawaited(_clearBoxWith(evaluate, tokenLiteral));
 
     if (box['ok'] == true) {
       return box['value'];
@@ -133,19 +147,42 @@ Future<Object?> evaluateAsyncJavascript(
     return null;
   }
 
-  unawaited(_clearBox(controller, tokenLiteral));
+  unawaited(_clearBoxWith(evaluate, tokenLiteral));
   Log.warn('[AsyncEval] 超时(${timeout.inMilliseconds}ms)$debugLabel');
   return null;
 }
 
-Future<void> _clearBox(
-  InAppWebViewController controller,
+/// 平台返回值的容错解码。
+///
+/// - macOS WKWebView：`evaluateJavascript` 直接返回 JS 值，通常是已解码的 Map。
+/// - Android / 鸿蒙 ArkWeb：通常返回 JSON 字符串；字符串值可能再包一层引号。
+///
+/// 最多解两层，避免把普通的非 JSON 字符串误判为失败。
+Map<String, dynamic>? _decodeBox(Object? raw) {
+  var value = raw;
+  for (var i = 0; i < 2 && value is String; i++) {
+    final text = value.trim();
+    if (text.isEmpty || text == 'null') {
+      return null;
+    }
+    try {
+      value = jsonDecode(text);
+    } catch (_) {
+      return null;
+    }
+  }
+  if (value is Map) {
+    return Map<String, dynamic>.from(value);
+  }
+  return null;
+}
+
+Future<void> _clearBoxWith(
+  Future<Object?> Function(String source) evaluate,
   String tokenLiteral,
 ) async {
   try {
-    await controller.evaluateJavascript(
-      source: 'try{delete window.__xmAsyncBox[$tokenLiteral]}catch(e){}',
-    );
+    await evaluate('try{delete window.__xmAsyncBox[$tokenLiteral]}catch(e){}');
   } catch (_) {
     // 页面可能已销毁，清理失败无所谓 —— 信箱随页面一起消失。
   }

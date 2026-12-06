@@ -2,8 +2,20 @@
 const String whiteboardClipboardBridgeScript = r'''
 (function () {
   if (window.__ponynotesClipboardBridgeInstalled) return;
+  function invoke(name, payload) {
+    if (typeof window.invokeFlutter === 'function') {
+      return window.invokeFlutter(name, payload);
+    }
+    return window.flutter_inappwebview.callHandler(name, payload);
+  }
+  function hasBridge() {
+    if (typeof window.__ponynotesHasNativeBridge === 'function') {
+      return window.__ponynotesHasNativeBridge();
+    }
+    return !!(window.flutter_inappwebview && window.flutter_inappwebview.callHandler);
+  }
   function install() {
-    if (!window.flutter_inappwebview || !window.flutter_inappwebview.callHandler) return false;
+    if (!hasBridge()) return false;
     var clipboard = navigator.clipboard;
     if (!clipboard) {
       clipboard = {};
@@ -45,12 +57,10 @@ const String whiteboardClipboardBridgeScript = r'''
         if (originalWrite) return originalWrite(items);
         return;
       }
-      return window.flutter_inappwebview.callHandler('writeWhiteboardClipboard', payload);
+      return invoke('writeWhiteboardClipboard', payload);
     };
     var nativeWriteText = function (text) {
-      return window.flutter_inappwebview.callHandler(
-        'writeWhiteboardClipboard', { plainText: String(text) },
-      );
+      return invoke('writeWhiteboardClipboard', { plainText: String(text) });
     };
     try {
       Object.defineProperty(clipboard, 'write', { configurable: true, writable: true, value: nativeWrite });

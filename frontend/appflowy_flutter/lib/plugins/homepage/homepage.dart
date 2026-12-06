@@ -14,6 +14,7 @@ import 'package:universal_platform/universal_platform.dart';
 import 'package:appflowy/plugins/homepage/widgets/todo_plan_section.dart';
 import 'package:appflowy/plugins/standalone_ai_chat/presentation/widgets/ai_input_area.dart';
 import 'package:appflowy/plugins/standalone_ai_chat/models/chat_image.dart';
+import 'package:appflowy/workspace/application/view/ai_chat_view_service.dart';
 import 'package:appflowy/core/network/ai_model_service.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy_backend/log.dart';

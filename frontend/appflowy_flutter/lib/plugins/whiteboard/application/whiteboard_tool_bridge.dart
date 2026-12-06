@@ -3,22 +3,48 @@ import 'dart:convert';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../presentation/webview_async_eval.dart';
 
+/// 一条 JS 执行通道。鸿蒙没有 flutter_inappwebview，因此不能只保存
+/// InAppWebViewController，需要把「执行 JS」抽象成函数。
+class _EditorEntry {
+  _EditorEntry(this.controller, this.evaluate);
+
+  final InAppWebViewController? controller;
+  final Future<Object?> Function(String source) evaluate;
+}
+
 /// Registered by the live editor; edits use the same Excalidraw API and save
 /// path as human actions instead of overwriting an independent scene snapshot.
 class WhiteboardToolBridge {
-  static final _editors = <String, InAppWebViewController>{};
+  static final _editors = <String, _EditorEntry>{};
   static final _flushers = <String, Future<void> Function()>{};
+
   static void register(
     String view,
     InAppWebViewController controller, {
     Future<void> Function()? flush,
   }) {
-    _editors[view] = controller;
+    _editors[view] = _EditorEntry(
+      controller,
+      (source) => controller.evaluateJavascript(source: source),
+    );
+    if (flush != null) _flushers[view] = flush;
+  }
+
+  /// 适用于没有 InAppWebViewController 的平台（鸿蒙 webview_flutter）。
+  static void registerEvaluator(
+    String view,
+    Future<Object?> Function(String source) evaluate, {
+    Future<void> Function()? flush,
+  }) {
+    _editors[view] = _EditorEntry(null, evaluate);
     if (flush != null) _flushers[view] = flush;
   }
 
   static void unregister(String view, InAppWebViewController? controller) {
-    if (_editors[view] == controller) {
+    final entry = _editors[view];
+    if (entry == null) return;
+    // 鸿蒙 evaluator 的 controller 为 null，调用方同样传 null 即可匹配。
+    if (entry.controller == controller) {
       _editors.remove(view);
       _flushers.remove(view);
     }
@@ -30,10 +56,10 @@ class WhiteboardToolBridge {
     String view,
     Map<String, dynamic> request,
   ) async {
-    final controller = _editors[view];
-    if (controller == null) throw StateError('请先打开白板以使用实时编辑与导出');
-    final result = await evaluateAsyncJavascript(
-      controller,
+    final entry = _editors[view];
+    if (entry == null) throw StateError('请先打开白板以使用实时编辑与导出');
+    final result = await evaluateAsyncJavascriptWith(
+      entry.evaluate,
       asyncBody: '''
 const request = ${jsonEncode(request)};
 const api = (typeof window.__xmGetExcalidrawAPI === 'function' && window.__xmGetExcalidrawAPI()) || window.excalidrawAPI || window._excalidrawAPI || window.__EXCALIDRAW_API__;
