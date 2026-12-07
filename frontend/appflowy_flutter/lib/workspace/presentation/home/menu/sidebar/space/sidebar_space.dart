@@ -5,7 +5,6 @@ import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_knowledge_graph_button.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/startup/startup.dart';
-import 'package:appflowy/workspace/application/menu/sidebar_sections_bloc.dart';
 import 'package:appflowy/workspace/application/sidebar/space/space_bloc.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
@@ -83,8 +82,7 @@ class SidebarSpace extends StatelessWidget {
             const VSpace(sidebarPrimaryEntryGap),
             const SidebarFavoriteButton(),
 
-            // public or private (只在协作工作空间显示)
-            BlocBuilder<SidebarSectionsBloc, SidebarSectionsState>(
+            BlocBuilder<SpaceBloc, SpaceState>(
               builder: (context, state) {
                 // 是否协作工作区
                 final isCollaborativeWorkspace =
@@ -95,25 +93,17 @@ class SidebarSpace extends StatelessWidget {
                 final publicSpaces = spaceBloc.publicSpaces;
 
                 return Column(
-                  children: isCollaborativeWorkspace
-                      ? [
-                          // 私有空间和根目录笔记
-                          PrivateSectionFolder(
-                            spaces: privateSpaces,
-                            privateViews: state.section.privateViews,
-                          ),
-                          const VSpace(sidebarPrimaryEntryGap),
-                          // 协作区 / 公共空间（仅 Space）
-                          PublicSectionFolder(
-                            views: publicSpaces,
-                          ),
-                        ]
-                      : [
-                          // 非协作工作区：个人空间仅使用公共空间中的 Space
-                          PersonalSectionFolder(
-                            views: publicSpaces,
-                          ),
-                        ],
+                  children: [
+                    if (isCollaborativeWorkspace ||
+                        privateSpaces.isNotEmpty) ...[
+                      PrivateSectionFolder(spaces: privateSpaces),
+                      const VSpace(sidebarPrimaryEntryGap),
+                    ],
+                    if (isCollaborativeWorkspace)
+                      PublicSectionFolder(views: publicSpaces)
+                    else
+                      PersonalSectionFolder(views: publicSpaces),
+                  ],
                 );
               },
             ),

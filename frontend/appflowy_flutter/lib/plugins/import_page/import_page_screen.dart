@@ -14,6 +14,8 @@ import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'import_page_widgets.dart';
 import 'import_sync_section.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/workspace/_sidebar_import_notion.dart';
+import 'package:appflowy/workspace/presentation/home/menu/sidebar/workspace/sidebar_workspace.dart';
+import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart' show WorkspaceTypePB;
 import 'package:appflowy/plugins/import_page/import_service.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy/workspace/application/settings/share/import_service.dart';
@@ -52,14 +54,27 @@ class _ImportPageScreenState extends State<ImportPageScreen> {
       onObsidianImport: _handleObsidianImport,
       syncContent: Builder(
         builder: (context) {
-          final workspaceId = context.select(
-            (UserWorkspaceBloc? bloc) => bloc?.state.currentWorkspace?.workspaceId,
+          final workspace = context.select(
+            (UserWorkspaceBloc? bloc) => bloc?.state.currentWorkspace,
           );
+          final workspaceId = workspace?.workspaceType != WorkspaceTypePB.LocalW
+              ? workspace?.workspaceId
+              : null;
           final service = context.read<KnowledgeBaseCubit?>()?.service;
           return ImportSyncSection(
             key: ValueKey((workspaceId, service)),
             workspaceId: workspaceId,
             service: service,
+            workspaceSelector: workspace == null
+                ? null
+                : SizedBox(
+                    width: 190,
+                    child: SidebarSwitchWorkspaceButton(
+                      userProfile: context.read<UserWorkspaceBloc>().state.userProfile,
+                      currentWorkspace: workspace,
+                      isHover: true,
+                    ),
+                  ),
           );
         },
       ),

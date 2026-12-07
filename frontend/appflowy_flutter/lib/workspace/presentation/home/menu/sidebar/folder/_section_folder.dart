@@ -310,6 +310,7 @@ class _SectionFolderState extends State<SectionFolder> {
     ValueNotifier<bool> isHovered,
   ) {
     if (!state.isExpanded ||
+        widget.spaceType == FolderSpaceType.private ||
         !_supportsTreeDrag(widget.spaceType) ||
         widget.views.isNotEmpty) {
       return const SizedBox.shrink();

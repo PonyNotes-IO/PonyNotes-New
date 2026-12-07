@@ -28,6 +28,14 @@ pub(crate) fn subscribe_folder_view_changed(
   user: Weak<dyn FolderUser>,
 ) {
   tokio::spawn(async move {
+    let root = workspace_id.to_string();
+    let mut root_views = HashSet::new();
+    if let Some(lock) = weak_mutex_folder.upgrade() {
+      let folder = lock.read().await;
+      root_views.extend(folder.get_views_belong_to(&root).into_iter()
+        .filter(|view| view.parent_view_id == root)
+        .map(|view| view.id.clone()));
+    }
     loop {
       // 【2026-08-17 修复：Lagged 会让监听器永久退出】
       // rx 是容量 100 的 broadcast。原写法 `while let Ok(value) = rx.recv().await`
@@ -65,6 +73,9 @@ pub(crate) fn subscribe_folder_view_changed(
         trace!("Did receive view change: {:?}", value);
         match value {
           ViewChange::DidCreateView { view } => {
+            if view.parent_view_id == root {
+              root_views.insert(view.id.clone());
+            }
             notify_child_views_changed(
               view_pb_without_child_views(view.clone()),
               ChildViewChangeReason::Create,
@@ -77,6 +88,7 @@ pub(crate) fn subscribe_folder_view_changed(
           },
           ViewChange::DidDeleteView { views } => {
             for view in views {
+              root_views.remove(&view.id);
               sync_trace!("[Folder] delete view: {:?}", view);
 
               notify_child_views_changed(
@@ -96,6 +108,12 @@ pub(crate) fn subscribe_folder_view_changed(
             let folder = lock.read().await;
             if let Ok(parent_view_id) = Uuid::from_str(&view.parent_view_id) {
               notify_parent_view_did_change(workspace_id, &folder, vec![parent_view_id]);
+              if parent_view_id == workspace_id {
+                root_views.insert(view.id.clone());
+              } else if root_views.remove(&view.id) {
+                // A remote move only names the new parent.
+                notify_did_update_section_views(&workspace_id, &folder);
+              }
             }
           },
         };
@@ -242,7 +260,7 @@ pub(crate) fn notify_parent_view_did_change(
       let parent_view_id = parent_view_id.to_string();
       let parent_view = folder.get_view(&parent_view_id)?;
       let mut child_views = folder.get_views_belong_to(&parent_view_id);
-      child_views.retain(|view| !trash_ids.contains(&view.id));
+      child_views.retain(|view| view.parent_view_id == parent_view_id && !trash_ids.contains(&view.id));
       event!(Level::DEBUG, child_views_count = child_views.len());
 
       // Post the notification

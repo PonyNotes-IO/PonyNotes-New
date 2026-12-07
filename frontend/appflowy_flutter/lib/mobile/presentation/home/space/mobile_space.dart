@@ -201,7 +201,7 @@ class _MobileSpaceState extends State<MobileSpace> {
 
         return Column(
           children: [
-            if (isCollaborativeWorkspace) ...[
+            if (isCollaborativeWorkspace || privateSpaces.isNotEmpty) ...[
               // 私有空间（仅 Space）
               MobileSpaceSection(
                 title: LocaleKeys.space_privateSpace.tr(),
@@ -215,6 +215,8 @@ class _MobileSpaceState extends State<MobileSpace> {
                 favoriteBloc: widget.favoriteBloc,
               ),
               const VSpace(4.0),
+            ],
+            if (isCollaborativeWorkspace) ...[
               // 协作区 / 公共空间（仅 Space）
               MobileSpaceSection(
                 title: LocaleKeys.sideBar_workspace.tr(),

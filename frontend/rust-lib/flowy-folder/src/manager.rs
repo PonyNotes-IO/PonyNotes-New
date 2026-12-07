@@ -3519,9 +3519,12 @@ pub(crate) fn get_workspace_private_view_pbs(workspace_id: &Uuid, folder: &Folde
     .map(|view| view.id)
     .collect::<Vec<String>>();
 
-  let mut views = folder.get_views_belong_to(&workspace_id.to_string());
+  let root = workspace_id.to_string();
+  let mut views = folder.get_views_belong_to(&root);
   // filter the views that are in the trash and not in the private view ids
-  views.retain(|view| !trash_ids.contains(&view.id) && private_view_ids.contains(&view.id));
+  views.retain(|view| {
+    view.parent_view_id == root && !trash_ids.contains(&view.id) && private_view_ids.contains(&view.id)
+  });
 
   views
     .into_iter()
@@ -3529,7 +3532,7 @@ pub(crate) fn get_workspace_private_view_pbs(workspace_id: &Uuid, folder: &Folde
       // Get child views
       let mut child_views: Vec<Arc<View>> =
         folder.get_views_belong_to(&view.id).into_iter().collect();
-      child_views.retain(|view| !trash_ids.contains(&view.id));
+      child_views.retain(|child| child.parent_view_id == view.id && !trash_ids.contains(&child.id));
       view_pb_with_child_views(view, child_views)
     })
     .collect()
@@ -3607,6 +3610,24 @@ mod duplicate_relation_tests {
     assert!(!should_sync_collab_to_cloud(&ViewLayoutPB::Whiteboard));
     assert!(should_sync_collab_to_cloud(&ViewLayoutPB::Document));
     assert!(should_sync_collab_to_cloud(&ViewLayoutPB::Grid));
+  }
+
+  #[test]
+  fn stale_root_reference_does_not_show_a_nested_private_note_twice() {
+    let uid = 1;
+    let workspace = uuid::Uuid::new_v4();
+    let root = workspace.to_string();
+    let mut folder = folder_with_movable_view(uid, &root);
+    folder.add_private_view_ids(vec!["old-parent".to_owned(), "moved".to_owned()]);
+    {
+      let (collab, body) = (&mut folder.collab, &folder.body);
+      let mut txn = collab.transact_mut();
+      body.views.associate_parent_child_with_txn(&mut txn, &root, "moved", None);
+    }
+    let views = super::get_workspace_private_view_pbs(&workspace, &folder);
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].id, "old-parent");
+    assert_eq!(views[0].child_views[0].id, "moved");
   }
 
   #[test]

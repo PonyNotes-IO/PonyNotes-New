@@ -5,7 +5,6 @@ import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_knowledge_graph_button.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/startup/startup.dart';
-import 'package:appflowy/workspace/application/menu/sidebar_sections_bloc.dart';
 import 'package:appflowy/workspace/application/sidebar/folder/folder_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/workspace/presentation/home/menu/menu_shared_state.dart';
@@ -63,22 +62,7 @@ class SidebarFolder extends StatelessWidget {
             // favorite
             const VSpace(sidebarPrimaryEntryGap),
             const SidebarFavoriteButton(),
-            // BlocBuilder<SidebarSectionsBloc, SidebarSectionsState>(
-            //   builder: (context, state) {
-            //     // 在非协作工作空间模式下显示个人空间（重命名为我的空间）
-            //     final isCollaborativeWorkspace =
-            //         context.read<UserWorkspaceBloc>().state.isCollabWorkspaceOn;
-            //
-            //     if (!isCollaborativeWorkspace) {
-            //       return PersonalSectionFolder(
-            //         views: state.section.publicViews,
-            //       );
-            //     }
-            //     return const SizedBox.shrink();
-            //   },
-            // ),
-            // public or private (只在协作工作空间显示)
-            BlocBuilder<SidebarSectionsBloc, SidebarSectionsState>(
+            BlocBuilder<SpaceBloc, SpaceState>(
               builder: (context, state) {
                 // 是否协作工作区
                 final isCollaborativeWorkspace =
@@ -90,25 +74,17 @@ class SidebarFolder extends StatelessWidget {
                 final publicSpaces = spaceBloc.publicSpaces;
 
                 return Column(
-                  children: isCollaborativeWorkspace
-                      ? [
-                          // 私有空间和根目录笔记
-                          PrivateSectionFolder(
-                            spaces: privateSpaces,
-                            privateViews: state.section.privateViews,
-                          ),
-                          // 协作区 / 公共空间（仅 Space）
-                          const VSpace(sidebarPrimaryEntryGap),
-                          PublicSectionFolder(
-                            views: publicSpaces,
-                          ),
-                        ]
-                      : [
-                          // 非协作工作区：个人空间仅使用公共空间中的 Space
-                          PersonalSectionFolder(
-                            views: publicSpaces,
-                          ),
-                        ],
+                  children: [
+                    if (isCollaborativeWorkspace ||
+                        privateSpaces.isNotEmpty) ...[
+                      PrivateSectionFolder(spaces: privateSpaces),
+                      const VSpace(sidebarPrimaryEntryGap),
+                    ],
+                    if (isCollaborativeWorkspace)
+                      PublicSectionFolder(views: publicSpaces)
+                    else
+                      PersonalSectionFolder(views: publicSpaces),
+                  ],
                 );
               },
             ),
@@ -136,9 +112,8 @@ class PrivateSectionFolder extends SectionFolder {
   PrivateSectionFolder({
     super.key,
     required List<ViewPB> spaces,
-    required List<ViewPB> privateViews,
   }) : super(
-          views: [...spaces, ...privateViews.where((view) => !view.isSpace)],
+          views: spaces.where((view) => view.isSpace).toList(),
           title: LocaleKeys.space_privateSpace.tr(),
           spaceType: FolderSpaceType.private,
           expandButtonTooltip: LocaleKeys.sideBar_clickToHidePrivate.tr(),
