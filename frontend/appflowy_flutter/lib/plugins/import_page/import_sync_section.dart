@@ -77,12 +77,10 @@ class ImportSyncSection extends StatefulWidget {
     super.key,
     required this.workspaceId,
     required this.service,
-    this.workspaceSelector,
   });
 
   final String? workspaceId;
   final KnowledgeBaseService? service;
-  final Widget? workspaceSelector;
 
   @override
   State<ImportSyncSection> createState() => _ImportSyncSectionState();
@@ -355,34 +353,13 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 16,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              kbText(context, '连接外部应用', 'Connect external apps'),
-              style: const TextStyle(
-                fontSize: 14,
-                height: 1.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            if (widget.workspaceSelector case final selector?)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    kbText(context, '同步到', 'Sync to'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  selector,
-                ],
-              ),
-          ],
+        Text(
+          kbText(context, '连接外部应用', 'Connect external apps'),
+          style: const TextStyle(
+            fontSize: 14,
+            height: 1.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
         const SizedBox(height: 12),
         if (!_available)
@@ -427,6 +404,9 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
         .toList();
     final idle =
         options.where((item) => _syncStatus(item) != 'running').toList();
+    final testable = options
+        .where((item) => item['credentials_configured'] == true)
+        .toList();
     return _SyncCard(
       key: ValueKey('sync-${provider.name}'),
       provider: provider,
@@ -438,8 +418,8 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
       testing: _testingProvider == provider,
       checkError:
           options.length == 1 ? _checkErrors[options.single['id']] : null,
-      onTest: actionable && options.isNotEmpty
-          ? () => _manage(options, 'validate')
+      onTest: actionable && testable.isNotEmpty
+          ? () => _manage(testable, 'validate')
           : null,
       onConnect: options.isEmpty && actionable
           ? () => _run(() => _edit(provider.name))

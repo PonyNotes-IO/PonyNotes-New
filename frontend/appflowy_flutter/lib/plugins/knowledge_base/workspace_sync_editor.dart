@@ -17,6 +17,8 @@ extension on _KnowledgeBaseDataSourceEditorState {
   Color get _fieldError =>
       _dark ? const Color(0xFFFF9B95) : const Color(0xFFB42318);
   bool get _editing => widget.source != null;
+  bool get _workspaceNeedsCredentials =>
+      !_hasSavedCredentials || _replaceCredentials;
   bool get _pickingScope =>
       _type != 'gitlab' && _workspaceStep == _WorkspaceSyncStep.scope;
   bool get _compact => MediaQuery.sizeOf(context).width < 480;
@@ -234,9 +236,11 @@ extension on _KnowledgeBaseDataSourceEditorState {
 
   void _openWorkspaceEditStep(_WorkspaceSyncStep step) {
     _updateWorkspace(() {
-      if (_replaceCredentials) _clearCredentialInputs();
+      if (_workspaceStep == _WorkspaceSyncStep.credentials) {
+        _clearCredentialInputs();
+      }
       _go(step);
-      _replaceCredentials = step == _WorkspaceSyncStep.credentials;
+      _replaceCredentials = false;
     });
   }
 
@@ -415,21 +419,25 @@ extension on _KnowledgeBaseDataSourceEditorState {
             SizedBox(height: _compact ? 16 : 25),
             _workspaceSectionTitle(text('凭证', 'Credentials')),
             SizedBox(height: _compact ? 12 : 26),
-            if (_source == null || _replaceCredentials)
+            if (_workspaceNeedsCredentials)
               _credentialForm()
             else ...[
-              Text(text('继续使用已保存的凭证。', 'Use the saved credentials.')),
-              const SizedBox(height: 8),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: _workspaceButton(
-                  text('更新凭据', 'Replace credentials'),
-                  () => _updateWorkspace(() {
-                    _replaceCredentials = true;
-                    _resetWorkspaceTest();
-                  }),
+              for (final field in _fields)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: _workspaceField(
+                    _credentialLabel(field),
+                    required: false,
+                    input: InputDecorator(
+                      decoration: _workspaceDecoration('', null),
+                      child: Text(
+                        _type == 'gitlab' && field['key'] == 'base_url'
+                            ? _credentials['base_url']!.text
+                            : '********',
+                      ),
+                    ),
+                  ),
                 ),
-              ),
             ],
           ],
         _WorkspaceSyncStep.scope => [
@@ -447,7 +455,7 @@ extension on _KnowledgeBaseDataSourceEditorState {
     switch (_workspaceStep) {
       case _WorkspaceSyncStep.credentials:
         if (!_form.currentState!.validate()) return;
-        if (_source != null && _replaceCredentials) {
+        if (_source != null && _workspaceNeedsCredentials) {
           await _saveCredentials(
             onSaved: () {
               _clearResources();
@@ -495,11 +503,9 @@ extension on _KnowledgeBaseDataSourceEditorState {
     final step = _workspaceStep;
     final editingCredentials =
         _editing && step == _WorkspaceSyncStep.credentials;
-    final canTest = _editing ||
-        (_type == 'gitlab'
-            ? step == _WorkspaceSyncStep.scope
-            : step == _WorkspaceSyncStep.credentials);
-    final test = canTest ? _workspaceTestConnection() : null;
+    final test = step == _WorkspaceSyncStep.credentials
+        ? _workspaceTestConnection()
+        : null;
     final back = step == _WorkspaceSyncStep.policy ||
             (!_editing && step == _WorkspaceSyncStep.scope)
         ? _workspaceButton(
@@ -511,20 +517,32 @@ extension on _KnowledgeBaseDataSourceEditorState {
           )
         : null;
     final actions = [
+      if (step == _WorkspaceSyncStep.credentials && !_workspaceNeedsCredentials)
+        _workspaceButton(
+          text('更新凭据', 'Replace credentials'),
+          () => _updateWorkspace(() {
+            _replaceCredentials = true;
+            _resetWorkspaceTest();
+          }),
+          width: 85,
+        )
+      else
+        _workspaceButton(
+          editingCredentials
+              ? text('返回范围', 'Back to scope')
+              : _editing
+                  ? text('返回数据源', 'Back to data sources')
+                  : text('取消', 'Cancel'),
+          editingCredentials
+              ? () => _openWorkspaceEditStep(_WorkspaceSyncStep.scope)
+              : widget.onBack,
+          width: 85,
+        ),
       _workspaceButton(
         editingCredentials
-            ? text('返回范围', 'Back to scope')
-            : _editing
-                ? text('返回数据源', 'Back to data sources')
-                : text('取消', 'Cancel'),
-        editingCredentials
-            ? () => _openWorkspaceEditStep(_WorkspaceSyncStep.scope)
-            : widget.onBack,
-        width: 85,
-      ),
-      _workspaceButton(
-        editingCredentials
-            ? text('保存新凭据', 'Save new credentials')
+            ? _workspaceNeedsCredentials
+                ? text('保存新凭据', 'Save new credentials')
+                : text('返回范围', 'Back to scope')
             : step == _WorkspaceSyncStep.policy
                 ? _editing
                     ? text('保存', 'Save')
@@ -545,11 +563,7 @@ extension on _KnowledgeBaseDataSourceEditorState {
     final start = Wrap(
       spacing: 8,
       runSpacing: 6,
-      children: [
-        if (_editing && test != null) test,
-        if (back != null) back,
-        if (!_editing && test != null) test,
-      ],
+      children: [if (back != null) back, if (test != null) test],
     );
     return LayoutBuilder(
       builder: (context, constraints) {

@@ -75,6 +75,7 @@ void main() {
             'type': 'feishu',
             'name': 'feishu',
             'status': 'paused',
+            'credentials_configured': true,
             'note_sync': noteStatus,
             'config': {
               'resource_ids': ['test-id'],
@@ -146,6 +147,7 @@ void main() {
                   'id': 'notion-source',
                   'name': payload['name'],
                   'type': 'notion',
+                  'credentials_configured': true,
                   'config': {'resource_ids': <String>[]},
                 },
               };
@@ -260,10 +262,6 @@ void main() {
                     syncContent: ImportSyncSection(
                       workspaceId: 'workspace',
                       service: service,
-                      workspaceSelector: const SizedBox(
-                        width: 130,
-                        child: Text('项目工作空间'),
-                      ),
                     ),
                   ),
                 ),
@@ -367,8 +365,7 @@ void main() {
         await tester.ensureVisible(find.widgetWithText(TextButton, '同步'));
         await tester.tap(find.widgetWithText(TextButton, '同步'));
         await tester.pumpAndSettle();
-        expect(find.text('同步到'), findsOneWidget);
-        expect(find.text('项目工作空间'), findsOneWidget);
+        expect(find.text('同步到'), findsNothing);
         expect(find.text('CSV'), findsNothing);
         expect(find.text('连接外部应用'), findsOneWidget);
         expect(find.text('已连接'), findsOneWidget);
@@ -674,14 +671,7 @@ void main() {
           final close = find.widgetWithText(OutlinedButton, '返回数据源');
           Finder step(int number) =>
               find.byKey(ValueKey('workspace-step-$number'));
-          expect(
-            tester.getCenter(testConnection).dy,
-            tester.getCenter(close).dy,
-          );
-          expect(
-            tester.getTopLeft(testConnection).dx,
-            tester.getTopLeft(step(1)).dx,
-          );
+          expect(testConnection, findsNothing);
           expect(find.text('feishu'), findsNothing);
           expect(find.text('更新凭据'), findsNothing);
           expect(find.text('删除连接'), findsNothing);
@@ -702,7 +692,7 @@ void main() {
           await tester.tap(step(4));
           await tester.pumpAndSettle();
           expect(find.text('每 6 小时'), findsOneWidget);
-          expect(testConnection, findsOneWidget);
+          expect(testConnection, findsNothing);
           await screenshot('sync-policy', icons: ['sync_feishu']);
           await tester.tap(find.text('每 6 小时'));
           await tester.pumpAndSettle();
@@ -714,14 +704,19 @@ void main() {
           await tester.tap(step(2));
           await tester.pumpAndSettle();
           expect(find.text('配置凭证'), findsNWidgets(2));
+          expect(find.text('********'), findsNWidgets(2));
           expect(
             find.byKey(const ValueKey('source-app_secret')),
-            findsOneWidget,
+            findsNothing,
           );
           final backToScope = find.widgetWithText(OutlinedButton, '返回范围');
           expect(
             tester.getCenter(testConnection).dy,
             tester.getCenter(backToScope).dy,
+          );
+          expect(
+            tester.getTopLeft(testConnection).dx,
+            tester.getTopLeft(step(1)).dx,
           );
           await screenshot('edit-credentials-footer', icons: ['sync_feishu']);
           await tester.tap(step(3));
