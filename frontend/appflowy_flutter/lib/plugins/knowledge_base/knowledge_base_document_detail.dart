@@ -17,6 +17,8 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     required this.showProperties,
     required this.onBack,
     required this.onRefresh,
+    required this.generatingSummary,
+    required this.onGenerateSummary,
     required this.loadChunks,
     required this.loadImage,
     this.onEdit,
@@ -27,6 +29,8 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
   final bool showProperties;
   final VoidCallback onBack;
   final VoidCallback onRefresh;
+  final bool generatingSummary;
+  final VoidCallback? onGenerateSummary;
   final VoidCallback? onEdit;
   final Future<Map<String, dynamic>> Function(int page) loadChunks;
   final Future<Uint8List> Function(String chunkId, String reference) loadImage;
@@ -186,6 +190,13 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
               });
     final metadata = data['custom_metadata'];
     final summary = _text(data['summary']);
+    final summaryBusy = generatingSummary ||
+        const {'pending', 'processing'}.contains(data['summary_status']);
+    final summaryMessage = summaryBusy
+        ? kbText(context, '正在生成摘要…', 'Generating summary…')
+        : data['summary_status'] == 'failed'
+            ? kbText(context, '摘要生成失败。', 'Summary generation failed.')
+            : null;
     return [
       if (showProperties)
         _section(
@@ -249,23 +260,34 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
           kbText(context, '摘要', 'Summary'),
           _panel(
             context,
-            summary != null
-                ? _markdown(context, summary)
-                : _message(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (summaryMessage != null) _message(context, summaryMessage),
+                if (summary != null)
+                  _markdown(context, summary)
+                else if (summaryMessage == null)
+                  _message(
                     context,
-                    switch (data['summary_status']) {
-                      'pending' ||
-                      'processing' =>
-                        kbText(context, '正在生成摘要…', 'Generating summary…'),
-                      'failed' => kbText(
-                          context,
-                          '摘要生成失败。',
-                          'Summary generation failed.',
-                        ),
-                      _ => kbText(context, '暂无摘要。', 'No summary yet.'),
-                    },
+                    kbText(context, '暂无摘要。', 'No summary yet.'),
                   ),
+              ],
+            ),
           ),
+          actions: [
+            if (onGenerateSummary != null &&
+                data['can_generate_summary'] == true)
+              TextButton(
+                onPressed: summaryBusy ? null : onGenerateSummary,
+                child: Text(
+                  data['summary_status'] == 'failed'
+                      ? kbText(context, '重试生成摘要', 'Retry summary')
+                      : summary == null
+                          ? kbText(context, '生成摘要', 'Generate summary')
+                          : kbText(context, '重新生成摘要', 'Regenerate summary'),
+                ),
+              ),
+          ],
         ),
       _DocumentContent(
         data: data,

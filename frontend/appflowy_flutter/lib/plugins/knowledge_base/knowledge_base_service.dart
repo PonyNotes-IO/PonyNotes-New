@@ -205,6 +205,14 @@ String kbError(BuildContext context, Object? error) {
         '该网页已存在于知识库中。',
         'This web page already exists in the knowledge base.',
       ),
+    422
+        when error is KnowledgeBaseException &&
+            error.action == 'regenerate_summary' =>
+      kbText(
+        context,
+        '请先在知识库模型绑定中配置对话模型。',
+        'Bind a chat model to this knowledge base first.',
+      ),
     409 => kbText(
         context,
         '操作冲突，请刷新后重试。',
