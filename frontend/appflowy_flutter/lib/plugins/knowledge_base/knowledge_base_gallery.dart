@@ -1,143 +1,311 @@
 import 'dart:typed_data';
 
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart'
+    show KnowledgeBaseSearchField;
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
-import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
 class KnowledgeBaseGallery extends StatefulWidget {
   const KnowledgeBaseGallery({
     super.key,
     required this.base,
-    required this.documentId,
+    required this.firstPage,
     required this.service,
     required this.onOpenDocument,
   });
 
   final KnowledgeBase base;
-  final String documentId;
+  final Future<Map<String, dynamic>> firstPage;
   final KnowledgeBaseService service;
-  final VoidCallback onOpenDocument;
+  final ValueChanged<String> onOpenDocument;
 
   @override
   State<KnowledgeBaseGallery> createState() => _KnowledgeBaseGalleryState();
 }
 
 class _KnowledgeBaseGalleryState extends State<KnowledgeBaseGallery> {
-  final _pages = <Map<String, dynamic>>[{}];
-  late Future<Map<String, dynamic>> _gallery = _load();
-
-  Future<Map<String, dynamic>> _load() => widget.service.fileView(
-        'gallery',
-        widget.base,
-        widget.documentId,
-        _pages.last,
-      );
+  final _images = <String, Map<String, dynamic>>{};
+  final _documents = <String, String>{};
+  Map<String, dynamic>? _next;
+  Object? _error;
+  bool _syncing = false;
+  bool _loading = true;
+  String _query = '';
+  String? _document;
+  int _captionFilter = 0;
+  bool _sortByName = false;
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
-        future: _gallery,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+  void initState() {
+    super.initState();
+    _load(widget.firstPage);
+  }
+
+  Future<void> _load([Future<Map<String, dynamic>>? firstPage]) async {
+    try {
+      // ponytail: index captions locally for whole-library filters. Move filtering
+      // to the gallery API if metadata paging dominates large-library loads.
+      do {
+        final data = await (firstPage ??
+            widget.service.post('gallery', {
+              ...widget.base.target,
+              ...?_next,
+            }));
+        if (!mounted) return;
+        firstPage = null;
+        final images =
+            (data['images'] as List? ?? []).cast<Map<String, dynamic>>();
+        setState(() {
+          for (final image in images) {
+            _images[image['id'] as String] = image;
+            _documents[image['document_id'] as String] =
+                image['title'] as String;
           }
-          final data = snapshot.data;
-          final images =
-              (data?['images'] as List? ?? []).cast<Map<String, dynamic>>();
-          final next = data?['next'] as Map<String, dynamic>?;
-          final empty = snapshot.hasError
-              ? kbError(context, snapshot.error)
-              : data?['status'] == 'awaiting_sync'
-                  ? kbText(context, '等待知识库同步', 'Awaiting sync')
-                  : next != null || _pages.length > 1
-                      ? kbText(context, '本页暂无可预览的图片', 'No images on this page')
-                      : kbText(
-                          context,
-                          '此文件暂无已解析的图片',
-                          'No extracted images for this file yet',
-                        );
-          return Column(
+          _next = data['next'] as Map<String, dynamic>?;
+          _loading = _next != null;
+          _syncing = data['status'] == 'awaiting_sync';
+        });
+      } while (_next != null);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        if (error is KnowledgeBaseException &&
+            const {401, 403, 404}.contains(error.status)) {
+          _images.clear();
+          _documents.clear();
+          _document = null;
+          _next = null;
+        }
+        _error = error;
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = KnowledgeBaseStyle.of(context);
+    final images = _images.values.where((image) {
+      final title = image['title'] as String;
+      final caption = image['caption'] as String;
+      return (_document == null || image['document_id'] == _document) &&
+          (_captionFilter == 0 ||
+              caption.trim().isNotEmpty == (_captionFilter == 1)) &&
+          (caption.toLowerCase().contains(_query) ||
+              title.toLowerCase().contains(_query));
+    }).toList();
+    if (_sortByName) {
+      images.sort(
+        (a, b) => (a['title'] as String).compareTo(b['title'] as String),
+      );
+    }
+    final count = images.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
             children: [
-              Expanded(
-                child: images.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.collections_outlined, size: 32),
-                              const SizedBox(height: 12),
-                              Text(empty, textAlign: TextAlign.center),
-                              if (snapshot.hasError)
-                                TextButton(
-                                  onPressed: () => setState(() {
-                                    _gallery = _load();
-                                  }),
-                                  child: Text(kbText(context, '重试', 'Retry')),
-                                ),
-                            ],
-                          ),
-                        ),
-                      )
-                    : GridView.builder(
-                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                        gridDelegate:
-                            const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 232,
-                          mainAxisExtent: 174,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                        ),
-                        itemCount: images.length,
-                        itemBuilder: (context, index) {
-                          final image = images[index];
-                          return _GalleryTile(
-                            key: ValueKey(image['id']),
-                            image: image,
-                            load: () => widget.service.galleryImage(
-                              widget.base,
-                              widget.documentId,
-                              image['id'] as String,
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: kbText(context, '全部图片', 'All images'),
+                      style: style.body,
+                    ),
+                    TextSpan(
+                      text: _loading
+                          ? kbText(
+                              context,
+                              '   已加载 $count 张',
+                              '   $count loaded',
+                            )
+                          : kbText(
+                              context,
+                              '   共 $count 张',
+                              '   $count images',
                             ),
-                            onOpenDocument: widget.onOpenDocument,
-                          );
-                        },
-                      ),
+                      style: style.label,
+                    ),
+                  ],
+                ),
               ),
-              if (_pages.length > 1 || next != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton(
-                        tooltip: kbText(context, '上一页', 'Previous page'),
-                        icon: const Icon(Icons.chevron_left),
-                        onPressed: _pages.length == 1
-                            ? null
-                            : () => setState(() {
-                                  _pages.removeLast();
-                                  _gallery = _load();
-                                }),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  SizedBox(
+                    width: 216,
+                    child: KnowledgeBaseSearchField(
+                      hint: kbText(
+                        context,
+                        '搜索图片描述或文件名',
+                        'Search captions or files',
                       ),
-                      Text('${_pages.length}'),
-                      IconButton(
-                        tooltip: kbText(context, '下一页', 'Next page'),
-                        icon: const Icon(Icons.chevron_right),
-                        onPressed: next == null
-                            ? null
-                            : () => setState(() {
-                                  _pages.add(next);
-                                  _gallery = _load();
-                                }),
-                      ),
-                    ],
+                      onChanged: (text) =>
+                          setState(() => _query = text.trim().toLowerCase()),
+                    ),
+                  ),
+                  _menu<String>(
+                    Icons.description_outlined,
+                    _documents[_document] ??
+                        kbText(context, '按文档', 'By document'),
+                    {
+                      '': kbText(context, '全部文档', 'All documents'),
+                      ..._documents,
+                    },
+                    _document ?? '',
+                    (value) => setState(
+                      () => _document = value.isEmpty ? null : value,
+                    ),
+                  ),
+                  _menu<int>(
+                    Icons.filter_alt_outlined,
+                    kbText(context, '筛选', 'Filter'),
+                    {
+                      0: kbText(context, '全部图片', 'All images'),
+                      1: kbText(context, '有描述', 'With caption'),
+                      2: kbText(context, '无描述', 'Without caption'),
+                    },
+                    _captionFilter,
+                    (value) => setState(() => _captionFilter = value),
+                  ),
+                  _menu<bool>(
+                    Icons.sort,
+                    _sortByName
+                        ? kbText(context, '排序 · 文件名', 'Sort · File name')
+                        : kbText(context, '默认排序', 'Default order'),
+                    {
+                      false: kbText(context, '默认排序', 'Default order'),
+                      true: kbText(context, '文件名', 'File name'),
+                    },
+                    _sortByName,
+                    (value) => setState(() => _sortByName = value),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Divider(height: 1, color: style.border),
+        if (_loading) const LinearProgressIndicator(minHeight: 2),
+        if (_error != null)
+          Center(
+            child: TextButton.icon(
+              icon: const Icon(Icons.refresh),
+              label: Text(
+                '${kbError(context, _error)}  ${kbText(context, '重试', 'Retry')}',
+              ),
+              onPressed: () {
+                setState(() {
+                  _error = null;
+                  _loading = true;
+                });
+                _load();
+              },
+            ),
+          ),
+        Expanded(
+          child: images.isEmpty
+              ? Center(
+                  child: _loading || _error != null
+                      ? const SizedBox.shrink()
+                      : Text(
+                          _syncing
+                              ? kbText(context, '等待知识库同步', 'Awaiting sync')
+                              : _images.isEmpty
+                                  ? kbText(
+                                      context,
+                                      '此知识库暂无已解析的图片',
+                                      'No extracted images in this library yet',
+                                    )
+                                  : kbText(
+                                      context,
+                                      '没有匹配的图片',
+                                      'No matching images',
+                                    ),
+                        ),
+                )
+              : LayoutBuilder(
+                  builder: (context, constraints) => MasonryGridView.count(
+                    padding: const EdgeInsets.all(16),
+                    crossAxisCount: ((constraints.maxWidth - 16) / 200)
+                        .round()
+                        .clamp(1, 20),
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                    itemCount: images.length,
+                    itemBuilder: (context, index) {
+                      final image = images[index];
+                      final document = image['document_id'] as String;
+                      final id = image['id'] as String;
+                      return _GalleryTile(
+                        key: ValueKey((document, id)),
+                        image: image,
+                        load: () => widget.service
+                            .galleryImage(widget.base, document, id),
+                        onOpenDocument: () => widget.onOpenDocument(document),
+                      );
+                    },
                   ),
                 ),
-            ],
-          );
-        },
-      );
+        ),
+      ],
+    );
+  }
+
+  Widget _menu<T>(
+    IconData icon,
+    String label,
+    Map<T, String> choices,
+    T selected,
+    ValueChanged<T> onSelected,
+  ) {
+    final style = KnowledgeBaseStyle.of(context);
+    return PopupMenuButton<T>(
+      tooltip: label,
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        for (final entry in choices.entries)
+          CheckedPopupMenuItem<T>(
+            value: entry.key,
+            checked: entry.key == selected,
+            child: Text(entry.value),
+          ),
+      ],
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 170),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+        decoration: BoxDecoration(
+          border: Border.all(color: style.border),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: style.secondary),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style.label,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _GalleryTile extends StatefulWidget {
@@ -232,12 +400,12 @@ class _GalleryTileState extends State<_GalleryTile> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = AppFlowyTheme.of(context);
+    final style = KnowledgeBaseStyle.of(context);
     return Material(
-      color: theme.surfaceColorScheme.layer01,
+      color: style.surface,
       shape: RoundedRectangleBorder(
-        side: BorderSide(color: Theme.of(context).dividerColor),
-        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: style.border),
+        borderRadius: BorderRadius.circular(14),
       ),
       clipBehavior: Clip.antiAlias,
       child: FutureBuilder<Uint8List>(
@@ -248,7 +416,9 @@ class _GalleryTileState extends State<_GalleryTile> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
+              ConstrainedBox(
+                constraints:
+                    const BoxConstraints(minHeight: 96, maxHeight: 400),
                 child: InkWell(
                   onTap: busy
                       ? null
@@ -263,7 +433,7 @@ class _GalleryTileState extends State<_GalleryTile> {
                           ? _unavailable(context, snapshot.error)
                           : Image.memory(
                               bytes,
-                              fit: BoxFit.cover,
+                              fit: BoxFit.contain,
                               cacheWidth: 480,
                               semanticLabel:
                                   _caption.isEmpty ? _title : _caption,
@@ -276,10 +446,44 @@ class _GalleryTileState extends State<_GalleryTile> {
                 onTap: widget.onOpenDocument,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-                  child: Text(
-                    _title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _caption.trim().isEmpty
+                            ? kbText(
+                                context,
+                                '暂无图片描述',
+                                'No image description',
+                              )
+                            : _caption,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: style.label.copyWith(color: style.primary),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.insert_drive_file_outlined,
+                            color: style.muted,
+                            size: 14,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Tooltip(
+                              message: _title,
+                              child: Text(
+                                _title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: style.caption,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ),

@@ -184,11 +184,13 @@ String kbError(BuildContext context, Object? error) {
       ),
     404
         when error is KnowledgeBaseException &&
-            (error.action == 'wiki' || error.action == 'wiki_page') =>
+            (error.action == 'wiki' ||
+                error.action == 'wiki_page' ||
+                error.action == 'wiki_graph') =>
       kbText(
         context,
-        '查看此文件的 Wiki 或图谱需要更新知识库服务。',
-        'Viewing this file’s Wiki or graph requires a server update.',
+        '当前知识库服务需要更新后才能查看 Wiki 或图谱。',
+        'Viewing Wiki or graph content requires a server update.',
       ),
     404
         when error is KnowledgeBaseException &&
