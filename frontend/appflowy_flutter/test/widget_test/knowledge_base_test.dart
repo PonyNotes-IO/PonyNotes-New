@@ -173,6 +173,9 @@ void main() {
   testWidgets('finished parsing refreshes the list and selected document',
       (tester) async {
     var status = 'processing';
+    var summaryStatus = 'failed';
+    final summaryResponse = Completer<http.Response>();
+    var summaryRequests = 0;
     final documentRequests = <Object?>[];
     final cubit = KnowledgeBaseCubit(
       KnowledgeBaseService(
@@ -183,9 +186,16 @@ void main() {
             'title': 'License.pdf',
             'type': 'file',
             'status': status,
+            'summary_status': summaryStatus,
           };
           final action = request.url.pathSegments.last;
           final payload = jsonDecode(request.body) as Map<String, dynamic>;
+          if (action == 'regenerate_summary') {
+            summaryRequests++;
+            expect(payload['base_id'], 'team');
+            expect(payload['document_id'], 'license');
+            return summaryResponse.future;
+          }
           if (action == 'gallery_image') {
             expect(payload['workspace_id'], 'team');
             expect(payload['document_id'], 'license');
@@ -237,6 +247,9 @@ void main() {
             'document' => {
                 ...entry,
                 'has_chunks': status == 'completed',
+                'can_generate_summary': status == 'completed',
+                'summary':
+                    summaryStatus == 'completed' ? 'License summary.' : null,
               },
             _ => throw StateError(action),
           };
@@ -259,6 +272,7 @@ void main() {
                 'workspace_id': 'team',
                 'name': 'Team library',
                 'visibility': 'shared',
+                'can_write': true,
                 'ready': true,
               }),
               onBack: () {},
@@ -329,6 +343,30 @@ void main() {
       ['license'],
       ['license'],
     ]);
+    await tester.ensureVisible(find.text('Retry summary'));
+    await tester.tap(find.text('Retry summary'));
+    await tester.pump();
+    final retryButton = find.widgetWithText(TextButton, 'Retry summary');
+    expect(tester.widget<TextButton>(retryButton).onPressed, isNull);
+    expect(find.text('Generating summary…'), findsOneWidget);
+    summaryStatus = 'pending';
+    summaryResponse.complete(
+      http.Response(
+        jsonEncode({
+          'success': true,
+          'data': {'document_id': 'license'},
+        }),
+        200,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Generating summary…'), findsOneWidget);
+    summaryStatus = 'completed';
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('License summary.', findRichText: true), findsOneWidget);
+    expect(find.text('Regenerate summary'), findsOneWidget);
+    expect(summaryRequests, 1);
   });
 
   testWidgets(

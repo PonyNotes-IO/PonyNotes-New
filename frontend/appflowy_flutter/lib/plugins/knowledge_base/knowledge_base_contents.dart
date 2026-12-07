@@ -169,6 +169,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   Map<String, dynamic>? _wikiPage;
   bool _isSource = false;
   bool _enablingWiki = false;
+  final _summaryRequests = <(String, String, String)>{};
   final _fileTabs = <String, KnowledgeBaseTab>{};
   final _hiddenFileProperties = <String>{};
   bool _showSearch = false;
@@ -231,7 +232,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       if (entry == null) {
         setState(_clearSelection);
       } else if (!mapEquals(entry, _selected)) {
-        final statusChanged = entry['status'] != _selected?['status'];
+        final statusChanged = entry['status'] != _selected?['status'] ||
+            entry['summary_status'] != _selected?['summary_status'];
         setState(() {
           _selected = entry;
           if (statusChanged && _preview != null) {
@@ -243,7 +245,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final pending = {
       for (final entry in entries)
         if (const {'pending', 'queued', 'processing', 'finalizing'}
-            .contains(entry['status']))
+                .contains(entry['status']) ||
+            const {'pending', 'processing'}.contains(entry['summary_status']))
           entry['id'] as String,
     };
     if (pending.isEmpty) return;
@@ -406,6 +409,35 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         'document_id': id,
         if (page != null) 'chunks_page': page,
       });
+
+  Future<void> _generateSummary(String id) async {
+    final base = widget.base;
+    final key = (base.workspaceId, base.id, id);
+    if (!_summaryRequests.add(key)) return;
+    setState(() {});
+    try {
+      await _service.fileView('regenerate_summary', base, id);
+      if (!mounted ||
+          base.id != widget.base.id ||
+          base.workspaceId != widget.base.workspaceId) {
+        return;
+      }
+      setState(() {
+        _loadDocuments();
+        if (_documentId == id) _preview = _document(id)..ignore();
+      });
+    } catch (error) {
+      if (!mounted ||
+          key != (widget.base.workspaceId, widget.base.id, _documentId)) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(kbError(context, error))),
+      );
+    } finally {
+      if (mounted) setState(() => _summaryRequests.remove(key));
+    }
+  }
 
   void _loadWiki({bool refresh = false}) {
     final id = _documentId;
@@ -1148,6 +1180,10 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           preview: _preview,
           showProperties: !_hiddenFileProperties.contains(id),
           onBack: _closeDetail,
+          generatingSummary: _summaryRequests
+              .contains((widget.base.workspaceId, widget.base.id, id)),
+          onGenerateSummary:
+              widget.base.canWrite ? () => _generateSummary(id) : null,
           onEdit: widget.base.canWrite
               ? () => _addContent(KnowledgeBaseAddition.editor, documentId: id)
               : null,
