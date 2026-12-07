@@ -460,7 +460,10 @@ extension on _KnowledgeBaseDataSourceEditorState {
         } else {
           _updateWorkspace(() => _go(_WorkspaceSyncStep.scope));
         }
-        if (mounted && !_editing && _pickingScope && !_loaded.contains('')) {
+        if (mounted &&
+            (!_editing || _explicitPages) &&
+            _pickingScope &&
+            !_loaded.contains('')) {
           await _loadResources();
         }
       case _WorkspaceSyncStep.scope:

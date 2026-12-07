@@ -105,6 +105,11 @@ class _KnowledgeBaseDataSourceEditorState
       );
     }
     if (widget.source != null) _adopt(widget.source!);
+    if (widget.source != null && _workspaceDialog && _explicitPages) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_loadResources());
+      });
+    }
     if (!_forWorkspace) {
       _poll = Timer.periodic(const Duration(seconds: 5), (_) {
         if (!_busy && _syncing) unawaited(_run(_refresh));

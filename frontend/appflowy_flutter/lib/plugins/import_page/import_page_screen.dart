@@ -10,7 +10,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
-import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'import_page_widgets.dart';
 import 'import_sync_section.dart';
@@ -61,22 +60,6 @@ class _ImportPageScreenState extends State<ImportPageScreen> {
             key: ValueKey((workspaceId, service)),
             workspaceId: workspaceId,
             service: service,
-            onOpenSyncedPage: (id) async {
-              final tabs = context.read<TabsBloc>();
-              final result = await ViewBackendService.getView(id);
-              if (!context.mounted) return;
-              result.fold(
-                tabs.openPlugin,
-                (_) => showToastNotification(
-                  message: kbText(
-                    context,
-                    '暂时无法打开同步笔记，请稍后重试。',
-                    'Could not open the synced note. Try again shortly.',
-                  ),
-                  type: ToastificationType.error,
-                ),
-              );
-            },
           );
         },
       ),

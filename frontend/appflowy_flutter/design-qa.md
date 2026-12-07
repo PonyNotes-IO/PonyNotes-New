@@ -453,3 +453,64 @@ final result: passed
 - 用橙色主题和鼠标实测。深色任务卡悬停前后内部像素从 RGB(37,37,37) 到 RGB(47,47,48)，没有橙色覆盖；已对照用户的悬停截图。
 - 1104 px 下任务卡与虚线新建卡同行等宽等高，390 px 下单列；检查了深色悬停和浅色桌面、窄屏截图。运行状态保留文字，只用小圆点提示颜色。
 - 本地验证了新建、开关、更多菜单和运行记录入口。截图位于工作区 outputs/automation-grid-20261130/。本轮不涉及调度逻辑或部署。
+
+## Notion 导入进度（2026-12-03）
+
+final result: passed
+
+- 参考图二：`C:/Users/qq479/AppData/Local/Temp/codex-clipboard-782eeefa-8ea4-4f9e-81fd-7232c5dfa0bb.png`（1293 × 879）。实际 Flutter 导入页和弹窗以 1280 × 868、像素密度 1 渲染，窄窗以 320 × 640、1.35 倍文字渲染。截图取相同的 51% 处理中状态，使用 66/128 的测试数据。
+- `../../../outputs/notion-numeric-progress/comparison.png` 对比全窗，设计图裁去外框后两侧均缩至 640 × 434；`comparison-detail.png` 按弹窗宽 640 对比内部留白与控件；`progress-themes.png` 并列浅色、深色与窄窗。范围仅为弹窗，保留客户端原有居中位置，不移动背景页面。
+- 第一轮的弹窗阴影太重、进度区偏紧；去掉阴影、减淡浅色边框并加高进度区后重新比对。最终保留白色数字、粉橙色填充、浅色轨道和描边关闭按钮；主题字体清楚，窄窗长名省略但计数和按钮仍可见。不新增图片，不显示批注红线或未经业务确认的重复跳过承诺。
+- 验证了百分比由轮询数据驱动、成功后才显示 100%、深浅色和窄窗关闭、查询失败后不重复上传；Windows 原生桥接构建、后台 Worker 编译和 PostgreSQL 进度写入检查通过。视觉渲染使用状态桩；Windows 完整 Cloud 检查缺少原生 OpenSSL，尚未将新客户端和服务端接到同一环境上传真实 ZIP 联调。
+
+## Obsidian 导入进度（2026-12-03）
+
+final result: passed
+
+- Notion 与 Obsidian 共用进度弹窗。以同一 51% 状态并排检查圆角、进度区、标题、计数和关闭按钮，见 `../../../outputs/obsidian-numeric-progress/notion-obsidian.png`。`dark-compact.png` 展示 1280 × 868 深色和 320 × 640、1.35 倍文字的窄窗；长文件名换行后省略，百分比和关闭按钮均可见。
+- Obsidian 仍选择本地仓库文件夹，按已写入的 Markdown 笔记计数，不把文件夹算作笔记。弹窗关闭后任务继续在客户端运行；完成或中断时提示结果。测试覆盖真实临时目录扫描及层级、进度与完成、关闭后继续和错误后重新选择；未通过安装版实测写入工作区。
+
+## Notion 导入进度与结果弹窗（2026-12-03）
+
+final result: passed
+
+- 视觉来源：图四（进度）`C:/Users/qq479/AppData/Local/Temp/codex-clipboard-a61088a2-c217-44df-9fde-d9a18a380f73.png`（1107 × 798），图三（结果）`C:/Users/qq479/AppData/Local/Temp/codex-clipboard-c32c85c7-0a02-4ce3-bb05-6e27e8d66475.png`（1086 × 777）。只对照弹窗和遮罩，背景的导航、导入设置、窗口装饰不改。
+- 渲染证据在 `../../../outputs/import-dialog-design-20261203/`。裁掉参考图的标注和外层画布后，按 1082 × 736（进度）和 1082 × 733（结果）与同逻辑尺寸、DPR 1 的 Windows Flutter 浅色渲染并排比较。两份 `*-full-comparison.png` 核对遮罩和弹窗位置；两份 `*-detail-comparison.png` 以原像素并排核对圆角、约 600 px 的弹窗宽度、字体层级、描边、梯度轨道、统计卡和按钮。仅重排产品原生文字和控件；弹窗参考没有需要替换的图像素材。深色与 320 × 640 / 1.35 倍字体截图分别为 `dark-*.png` 和 `compact-*.png`。
+- 首轮发现 desktop 截图继承测试默认的移动按钮热区、弹窗位置偏低，320 px 放大字体时单栏结果把按钮推到首屏外。重新按实际 Windows 主题取图，应用参考的桌面上移位置，窄窗以双列显示四项数据。最终对照确认两个状态均可关闭，视觉差异仅为平台字体、几像素按钮间距及实际业务文案。
+- 进度按服务端已处理量显示。上传和等待第一笔进度时，同一条渐变轨道从 0% 开始，不再切换到滚动加载。结果不再显示 100% 进度条；存在统计时读取真实的已导入、失败和附件数。现有接口没有重复跳过统计，显示 “—”，也不承诺去重或未确认的元数据保留。设计图上的 51% 与进度条长度不一致，实现按百分比画轨道。
+- `flutter-tests.log`：27 项导入回归和渲染检查通过，覆盖 ZIP 选择/取消、状态轮询、关闭、失败重查、导入更多及 Obsidian 共用弹窗；`render-tests.log` 为最终配色的 6 个重取画面，按钮命中检查通过。相关 Dart 文件静态分析无问题。渲染使用测试状态，未连真实云端上传或重新打包。
+- 数值条修复复核：`numeric-progress-comparison.png` 并排展示同一弹窗在无服务端进度（0%）和收到进度（51%）的深色实渲染；`numeric-progress-tests.log` 的 19 项用例通过，含上传中、上传后尚无进度、51%、保存、结果切换及 Obsidian 共享弹窗。
+
+
+## Notion 逐篇解析与当前文档（2026-12-03）
+
+final result: passed
+
+- 原始目标：`C:/Users/qq479/AppData/Local/Temp/codex-clipboard-f4563537-465f-48ea-9b53-aacc28939857.png`。对照图 `../../../outputs/import-dialog-design-20261203/live-progress-design-comparison.png` 将参考弹窗裁剪并缩至 600 px 宽，与实际 Flutter 浅色弹窗（1082 × 736 视口，DPR 1）并排。核对进度填充、百分比标记、文案、留白和按钮；红框为设计批注，不进入界面。图示的数字与进度比例不一致，实际渲染使用 66/128 对应 51%。同时查看了深色导入中及准备阶段。
+- 此轮取代前一轮的等待态：总数未知时用「正在准备导入…」，不显示常驻 0%。收到首篇开始的进度后显示真实百分比和「已处理66/128篇，当前：文档名」；粉橙渐变平滑前进，保存完毕前不到 100%。解析完成不等于已写入，因此处理中使用「已处理」，最终结果使用「已导入」。
+- Worker 按原有树顺序逐篇转换，解析前写入真实当前名称和已经转换的篇数；最终统一保存，保留层级和附件链路。老工作区导入入口继续走原有流。
+- 21 项 Flutter 测试和渲染检查通过；Worker 与客户端 Rust 桥接编译检查通过；新旧进度快照兼容用例单独通过。未部署云服务或重编桌面安装包，未执行依赖云服务的 ZIP 集成测试；截图使用测试快照。
+
+## Notion 导入进度与统计接线（2026-12-03）
+
+- 实际 Windows 调试版曾加载只读任务状态的旧 `dart_ffi.dll`。重新编译 Rust 桥接并重建 Windows 调试客户端；核对运行目录内的新 DLL 支持解码进度和统计，Flutter 资源也包含新版弹窗。更改导入协议后要重编 DLL，不能只热更新 Flutter。
+- 上传和等待时进度条滚动，不显示假百分比；云端提供页数后切换到实际进度。完成后显示已导入、失败、附件三个真实计数；未收到统计时说明原因并指向当前工作区「私有」，不再显示横线占位。Notion 当前没有重复跳过计数。
+- 22 项客户端导入回归和 5 个渲染用例通过，相关 Dart 分析无问题。`../../../outputs/notion-import-functional-20261203/progress-and-summary.png` 使用测试数据。未部署测试服、未用真实 ZIP 验证云端回传；实际统计需要测试服的 Cloud API 和导入 Worker 都支持该协议。
+
+## Notion 导入四卡汇总与重复跳过（2026-12-03）
+
+final result: passed
+
+- 参考：图三（进度）与图四（结果）来自本轮用户附件。实现截图 `../../../outputs/notion-import-summary-20261203/` 的 `light-progress.png`、`light-result.png`（1082 × 733/736，DPR 1）、`dark-progress.png`、`dark-result.png`、`compact-progress.png`、`compact-result.png`（320 × 640，1.35 倍文字），均已打开检查。取图程序为同目录 `capture_widget_test.dart`，使用 37/128 与四张 345 的测试数据。
+- 结果弹窗按图四改为四张统计卡（已导入／跳过（重复）／失败／附件），宽窗四列、390~520px 三列、170~390px 两列、窄屏单列；窄窗两列时「跳过（重复）」标签会折行，卡片等宽无溢出。进度文案按用户要求与图三逐字一致：「已导入37/128篇，当前：…」，保存阶段为「已导入99/99篇，正在保存页面和附件…」。
+- 「跳过（重复）」为真实计数，不是占位：Worker 在私有空间导入时把 Notion 页面 ID 写入 `view.extra` 的 `notion_id`，同一工作区再次导入同一导出时按该 ID 跳过，并在结果里返回数量；页面只新增子页时只导入新页，全部重复时不创建空空间。读取已导入 ID 时会先应用协作流里尚未落库的 folder 更新，否则刚导完立刻再导入会读到旧快照。
+- Cloud：`ImportSummary` 增加 `skipped`，`complete_import_task_with_summary` 同步；`trace` 记录已导入/重复/新增数量。`tests/workspace/import_test.rs` 的私有空间用例断言 `skipped == 0` 与进度字段。
+- 验证：客户端 21 项导入页测试通过（含四卡、进度文案、无统计兜底），相关 Dart 分析无问题；`flowy-folder` 带 `dart` 特性编译通过并重新生成含 `skipped` 的 `import.pb.dart`。Cloud 在测试服 47.94.42.183 以 release 构建通过（`appflowy_cloud`、`appflowy_worker`），镜像 `ponynotes/cloud:notion-import-dedupe-20261203` 已切换并 healthy，`smoke.py` 全通过。
+- 端到端（测试服真实 HTTP，脚本 `../../../outputs/notion-import-summary-20261203/notion_import_e2e.py`）：同一导出导入三次，结果为 `导入 4 / 跳过 0`、`导入 0 / 跳过 4`、`导入 2 / 跳过 4`（第三次仅新增 1 页 + 1 子页），进度 `prepared == imported`、`total == imported + skipped`。临时账号与工作区已清理。
+
+### 为什么实际 App 只显示滚动条（同轮修复）
+
+- 截图里的滚动条不是界面逻辑问题：桌面 App 加载的 `build/windows/x64/runner/Debug/dart_ffi.dll` 是 12-03 17:10 的旧产物，里面没有 `NotionImportProgressPB` 的 `current_page`，所以 Dart 侧 `hasProgress()` 恒为 false，只能退回不确定进度的滚动条。服务端当时已正常返回 `progress`（测试服实测 `prepared/total/last_page/current_page/saving` 齐全）。
+- 修复：`cargo make --profile development-windows-x86 appflowy-core-dev`（配 `CARGO_NET_OFFLINE=true`，否则走本机 7897 代理拉索引会失败）重编 Rust 核心，并手动把 `windows/flutter/dart_ffi/dart_ffi.dll` 同步到 `build/windows/x64/runner/Debug/`——构建脚本只更新前者。
+- 新增两条守门测试：`notion_import_rust_bridge_test.dart` 用 Rust 导出的真实字节 `fixtures/import_status_progress.pb` 验证 Dart 能解出 `prepared=37/total=128/current_page`；`notion_import_progress_decoding_test.dart` 验证 pb 往返、四卡计数以及运行目录 DLL 确实带 `current_page`/`last_page`。Rust 侧 `entities::import` 增加转换与序列化往返共 3 条测试。
+- `file_upload_request_test.dart` 的一条用例在本机 loopback HTTP 上失败（`Connection closed before full header was received`），属于上一个 PDF 上传进度提交遗留，与本次改动无关，未修改。

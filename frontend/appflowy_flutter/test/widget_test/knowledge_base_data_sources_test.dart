@@ -380,7 +380,6 @@ void main() {
       },
     ];
     final calls = <Map<String, dynamic>>[];
-    final opened = <String>[];
     Map<String, dynamic>? saved;
     final service = KnowledgeBaseService(
       () async => ('https://notes.example', 'user-token'),
@@ -465,7 +464,6 @@ void main() {
           child: ImportSyncSection(
             workspaceId: 'workspace',
             service: service,
-            onOpenSyncedPage: opened.add,
           ),
         ),
       ),
@@ -557,8 +555,7 @@ void main() {
           .map((c) => c['source_id']),
       ['gitlab-source', 'gitlab-source'],
     );
-    await tap('打开同步笔记');
-    expect(opened, ['private-gitlab-note']);
+    expect(find.text('打开同步笔记'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -633,6 +630,16 @@ void main() {
             response = {'source': source};
           case 'note_sync':
             expect(data['source_id'], 'notion-source');
+            source!['note_sync'] = {
+              'status': 'partial',
+              'failed': 1,
+              'issues': [
+                {'title': '项目首页', 'reason': 'local_edit'},
+              ],
+            };
+            source!['config'] = {
+              'resource_ids': ['page', 'unlisted-id'],
+            };
             response = {'status': 'running'};
           default:
             fail('Unexpected Notion operation: $operation');
@@ -738,6 +745,24 @@ void main() {
         'list',
       ],
     );
+    await tap(find.text('1 项未完成 · 查看详情'));
+    expect(
+      find.text('项目首页\n小马笔记中的内容已修改，为保留改动，未覆盖这篇笔记。', findRichText: true),
+      findsOneWidget,
+    );
+    await tap(find.text('关闭'));
+
+    await tap(find.byTooltip('编辑连接'));
+    expect(calls.sublist(calls.length - 2), ['types', 'resources']);
+    expect(find.text('项目首页'), findsOneWidget);
+    expect(
+      tester.widget<Checkbox>(find.byKey(const ValueKey('scope-page'))).value,
+      isTrue,
+    );
+    expect(find.text('已选2项'), findsOneWidget);
+    expect(find.text('未找到页面 1'), findsOneWidget);
+    expect(find.text('unlisted-id'), findsNothing);
+    await tap(find.text('返回数据源'));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
