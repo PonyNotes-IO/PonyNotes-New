@@ -246,6 +246,15 @@ String kbError(BuildContext context, Object? error) {
         '请先在知识库模型绑定中配置对话模型。',
         'Bind a chat model to this knowledge base first.',
       ),
+    404
+        when error is KnowledgeBaseException &&
+            const {'download_document', 'add_document_tag'}
+                .contains(error.action) =>
+      kbText(
+        context,
+        '当前服务未提供此操作，或文档已移除。',
+        'The server does not offer this action or the document was removed.',
+      ),
     409 => kbText(
         context,
         '操作冲突，请刷新后重试。',
@@ -350,6 +359,21 @@ class KnowledgeBaseService {
       throw KnowledgeBaseException(404, action: action);
     }
     return data;
+  }
+
+  Future<Uint8List> downloadDocument(
+    KnowledgeBase base,
+    String documentId,
+  ) async {
+    final response = await _post('download_document', {
+      ...base.target,
+      'document_id': documentId,
+    });
+    if (response.headers['content-type']?.split(';').first !=
+        'application/octet-stream') {
+      throw const KnowledgeBaseException(415, action: 'download_document');
+    }
+    return response.bodyBytes;
   }
 
   Future<Uint8List> galleryImage(

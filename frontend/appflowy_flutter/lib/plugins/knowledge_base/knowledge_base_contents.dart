@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:appflowy/features/ai_internal/application/knowledge_model_service.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_bindings.dart';
@@ -17,6 +19,7 @@ import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_graph.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:collection/collection.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -67,6 +70,8 @@ enum KnowledgeBaseTab {
         gallery => kbText(context, '画廊', 'Gallery'),
       };
 }
+
+enum _FileAction { properties, refresh, back }
 
 enum _LibraryAction { search, refresh, visibility, models, sources, back }
 
@@ -167,6 +172,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   Future<Map<String, dynamic>>? _graph;
   String? _graphCenter;
   Future<Map<String, dynamic>>? _preview;
+  final _downloads = <(String, String, String)>{};
   Future<Map<String, dynamic>>? _wikiPreview;
   Map<String, dynamic>? _selected;
   Map<String, dynamic>? _wikiPage;
@@ -791,7 +797,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                     child: Material(
                       color: style.fill,
                       borderRadius: radius,
-                      child: PopupMenuButton<bool>(
+                      child: PopupMenuButton<_FileAction>(
                         tooltip: kbText(context, '文件设置', 'File settings'),
                         enabled: documentId != null,
                         padding: EdgeInsets.zero,
@@ -803,12 +809,20 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                               ? style.muted
                               : style.secondary,
                         ),
-                        onSelected: (showProperties) {
+                        onSelected: (action) {
                           if (documentId == null || documentId != _documentId) {
                             return;
                           }
+                          if (action == _FileAction.back) {
+                            _closeDetail();
+                            return;
+                          }
+                          if (action == _FileAction.refresh) {
+                            _refreshDetail(documentId);
+                            return;
+                          }
                           setState(() {
-                            if (showProperties) {
+                            if (_hiddenFileProperties.contains(documentId)) {
                               _hiddenFileProperties.remove(documentId);
                             } else {
                               _hiddenFileProperties.add(documentId);
@@ -820,7 +834,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                               !_hiddenFileProperties.contains(documentId);
                           return [
                             CheckedPopupMenuItem(
-                              value: !visible,
+                              value: _FileAction.properties,
                               checked: visible,
                               child: Text(
                                 kbText(
@@ -829,6 +843,20 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                                   'Show file properties',
                                 ),
                               ),
+                            ),
+                            PopupMenuItem(
+                              value: _FileAction.refresh,
+                              child: Text(
+                                kbText(
+                                  context,
+                                  '刷新详情',
+                                  'Refresh details',
+                                ),
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: _FileAction.back,
+                              child: Text(kbText(context, '返回', 'Back')),
                             ),
                           ];
                         },
@@ -1607,6 +1635,119 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     );
   }
 
+  void _refreshDetail(String id) => setState(() {
+        _preview = _document(id);
+        _loadDocuments();
+      });
+
+  Future<void> _addDocumentTag(String id) async {
+    final base = widget.base;
+    var input = '';
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(kbText(dialog, '添加标签', 'Add tag')),
+        content: TextField(
+          autofocus: true,
+          maxLength: 64,
+          decoration:
+              InputDecoration(labelText: kbText(dialog, '标签名称', 'Tag name')),
+          onChanged: (value) => input = value.trim(),
+          onSubmitted: (value) {
+            if (value.trim().isNotEmpty) Navigator.pop(dialog, value.trim());
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(kbText(dialog, '取消', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (input.isNotEmpty) Navigator.pop(dialog, input);
+            },
+            child: Text(kbText(dialog, '添加', 'Add')),
+          ),
+        ],
+      ),
+    );
+    if (name == null || !mounted || widget.base != base || _documentId != id)
+      return;
+    try {
+      await _service.fileView('add_document_tag', base, id, {'name': name});
+      if (mounted && _documentId == id && widget.base.id == base.id)
+        _refreshDetail(id);
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(kbError(context, error))));
+    }
+  }
+
+  Future<void> _downloadDocument(String id, Map<String, dynamic> data) async {
+    final base = widget.base;
+    final key = (base.workspaceId, base.id, id);
+    if (!_downloads.add(key)) return;
+    setState(() {});
+    try {
+      final manual = data['type'] == 'manual' || _selected?['is_note'] == true;
+      final bytes = manual &&
+              data['can_download'] == null &&
+              data['content'] is String &&
+              data['truncated'] == false
+          ? Uint8List.fromList(utf8.encode(data['content'] as String))
+          : await _service.downloadDocument(base, id);
+      if (!mounted ||
+          key != (widget.base.workspaceId, widget.base.id, _documentId)) return;
+      var name = ((data['file_name'] as String?)?.trim().isNotEmpty == true
+              ? data['file_name'] as String
+              : (data['title'] ?? _selected?['title'] ?? 'document').toString())
+          .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_')
+          .trim()
+          .replaceAll(RegExp(r'[. ]+$'), '');
+      if (name.isEmpty) name = 'document';
+      if (RegExp(
+        r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)',
+        caseSensitive: false,
+      ).hasMatch(name)) name = '_$name';
+      final ext =
+          manual ? 'md' : (data['file_type'] as String? ?? '').toLowerCase();
+      if (RegExp(r'^[a-z0-9]{1,8}$').hasMatch(ext) &&
+          !name.toLowerCase().endsWith('.$ext')) name = '$name.$ext';
+      final desktop = !kIsWeb &&
+          (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: kbText(context, '另存为', 'Save as'),
+        fileName: name,
+        bytes: desktop ? null : bytes,
+      );
+      if (path == null) return;
+      if (desktop) await File(path).writeAsBytes(bytes, flush: true);
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(kbText(context, '文件已保存', 'File saved'))),
+        );
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is KnowledgeBaseException
+                  ? kbError(context, error)
+                  : kbText(
+                      context,
+                      '下载失败，请重试。',
+                      'Download failed. Please try again.',
+                    ),
+            ),
+          ),
+        );
+    } finally {
+      _downloads.remove(key);
+      if (mounted) setState(() {});
+    }
+  }
+
   void _closeDetail() => setState(_clearSelection);
 
   Widget _fileView() {
@@ -1637,7 +1778,11 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       entry: entry,
       preview: _preview,
       showProperties: !_hiddenFileProperties.contains(id),
-      onBack: _closeDetail,
+      onAddTag: widget.base.canWrite ? () => _addDocumentTag(id) : null,
+      onDownload:
+          widget.base.canWrite ? (data) => _downloadDocument(id, data) : null,
+      downloading:
+          _downloads.contains((widget.base.workspaceId, widget.base.id, id)),
       generatingSummary: _summaryRequests
           .contains((widget.base.workspaceId, widget.base.id, id)),
       onGenerateSummary:
@@ -1645,10 +1790,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       onEdit: widget.base.canWrite
           ? () => _addContent(KnowledgeBaseAddition.editor, documentId: id)
           : null,
-      onRefresh: () => setState(() {
-        _preview = _document(id);
-        _loadDocuments();
-      }),
+      onRefresh: () => _refreshDetail(id),
       loadChunks: (page) => _document(id, page: page),
       loadImage: (chunkId, reference) => _service.galleryImage(
         widget.base,

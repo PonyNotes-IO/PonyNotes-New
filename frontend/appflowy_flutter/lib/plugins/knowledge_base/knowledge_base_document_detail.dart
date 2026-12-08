@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:dotted_border/dotted_border.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:markdown_widget/markdown_widget.dart';
@@ -15,7 +16,9 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     required this.entry,
     required this.preview,
     required this.showProperties,
-    required this.onBack,
+    required this.onAddTag,
+    required this.onDownload,
+    required this.downloading,
     required this.onRefresh,
     required this.generatingSummary,
     required this.onGenerateSummary,
@@ -27,7 +30,9 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
   final Map<String, dynamic> entry;
   final Future<Map<String, dynamic>>? preview;
   final bool showProperties;
-  final VoidCallback onBack;
+  final VoidCallback? onAddTag;
+  final ValueChanged<Map<String, dynamic>>? onDownload;
+  final bool downloading;
   final VoidCallback onRefresh;
   final bool generatingSummary;
   final VoidCallback? onGenerateSummary;
@@ -88,40 +93,66 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     required bool compact,
   }) {
     final style = KnowledgeBaseStyle.of(context);
-    final actionStyle = IconButton.styleFrom(
-      foregroundColor: style.secondary,
-      minimumSize: const Size.square(32),
-      padding: const EdgeInsets.all(6),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    );
     final title = _text(data?['title']) ?? entry['title'] as String;
     final tags = (data?['tags'] as List? ?? const []).whereType<String>();
     final type = _text(data?['type']) ?? entry['type'];
-    final icon = entry['is_note'] == true
-        ? Icons.note_outlined
-        : switch (type) {
-            'url' => Icons.language_outlined,
-            'folder' => Icons.folder_outlined,
-            _ => _fileType(data) == 'PDF'
-                ? Icons.picture_as_pdf_outlined
-                : Icons.description_outlined,
-          };
+    final extension = _fileType(data);
+    final note = entry['is_note'] == true || type == 'manual';
+    final canDownload = onDownload != null &&
+        data != null &&
+        (data['can_download'] == true ||
+            (data['can_download'] == null && (type == 'file' || note)));
+    final tint = extension == 'PDF'
+        ? (style.isDark ? const Color(0xFFED989B) : const Color(0xFFC46D70))
+        : style.secondary;
     return Padding(
-      padding: EdgeInsets.only(bottom: compact ? 24 : 36),
+      padding: EdgeInsets.only(bottom: compact ? 20 : 26),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: style.accent.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: SizedBox.square(
-              dimension: compact ? 36 : 44,
-              child: Icon(icon, color: style.accent, size: compact ? 22 : 28),
+          ExcludeSemantics(
+            child: SizedBox(
+              width: 40,
+              height: 50,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Icon(
+                    type == 'url'
+                        ? Icons.language
+                        : Icons.insert_drive_file_outlined,
+                    size: 42,
+                    color: tint.withValues(alpha: 0.55),
+                  ),
+                  if (type != 'url')
+                    Positioned(
+                      bottom: 4,
+                      left: 4,
+                      right: 4,
+                      child: Container(
+                        height: 15,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: tint,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            extension ?? (note ? 'MD' : 'DOC'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
-          SizedBox(width: compact ? 8 : 12),
+          SizedBox(width: compact ? 8 : 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -130,15 +161,41 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                   header: true,
                   child: SelectableText(
                     title,
-                    style: style.title,
+                    style: style.title.copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
-                if (tags.isNotEmpty) ...[
+                if (tags.isNotEmpty || onAddTag != null) ...[
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
-                    children: [for (final tag in tags) _badge(context, tag)],
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final tag in tags) _badge(context, tag),
+                      if (onAddTag != null)
+                        DottedBorder(
+                          borderType: BorderType.RRect,
+                          radius: const Radius.circular(6),
+                          color: style.muted.withValues(alpha: 0.55),
+                          dashPattern: const [4, 3],
+                          padding: EdgeInsets.zero,
+                          child: TextButton.icon(
+                            onPressed: data == null ? null : onAddTag,
+                            style: TextButton.styleFrom(
+                              foregroundColor: style.secondary,
+                              minimumSize: const Size(0, 25),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 7),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(Icons.add, size: 14),
+                            label: Text(
+                              kbText(context, '添加标签', 'Add tag'),
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ],
@@ -149,21 +206,28 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
             IconButton(
               onPressed: onEdit,
               tooltip: kbText(context, '在线编辑', 'Edit online'),
-              style: actionStyle,
               icon: const Icon(Icons.edit_outlined, size: 18),
             ),
-          IconButton(
-            onPressed: onBack,
-            tooltip: kbText(context, '返回', 'Back'),
-            style: actionStyle,
-            icon: const Icon(Icons.arrow_back_rounded, size: 18),
-          ),
-          IconButton(
-            onPressed: onRefresh,
-            tooltip: kbText(context, '刷新详情', 'Refresh details'),
-            style: actionStyle,
-            icon: const Icon(Icons.refresh_rounded, size: 18),
-          ),
+          if (canDownload)
+            OutlinedButton.icon(
+              onPressed: downloading ? null : () => onDownload!(data),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: style.accent,
+                minimumSize: const Size(0, 36),
+                side: BorderSide(color: style.border),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              icon: downloading
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.file_download_outlined, size: 18),
+              label: Text(kbText(context, '下载', 'Download')),
+            ),
         ],
       ),
     );
