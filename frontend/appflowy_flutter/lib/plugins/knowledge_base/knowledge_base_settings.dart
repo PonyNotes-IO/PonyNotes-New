@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'knowledge_base_data_sources.dart';
+import 'knowledge_base_activity.dart';
 import 'knowledge_base_model_panel.dart';
 import 'knowledge_base_service.dart';
 import 'knowledge_base_style.dart';
@@ -108,14 +109,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   final _invalid = <String, String>{};
   final _controllers = <String, TextEditingController>{};
   final _catalogs = <String, Future<List<Map<String, dynamic>>>>{};
-  final _events = <Map<String, dynamic>>[];
-  bool _loading = true,
-      _saving = false,
-      _locked = true,
-      _changed = false,
-      _activityBusy = false;
-  int? _cursor;
-  Object? _error, _activityError;
+  bool _loading = true, _saving = false, _locked = true, _changed = false;
+  Object? _error;
 
   @override
   void initState() {
@@ -157,7 +152,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   }
 
   Future<void> _save() async {
-    if (_saving || _changes.isEmpty || _invalid.isNotEmpty) return;
+    if (!_canSave) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -175,33 +170,16 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     }
   }
 
-  Future<void> _activity({bool refresh = false}) async {
-    if (_activityBusy) return;
-    setState(() {
-      _activityBusy = true;
-      _activityError = null;
-    });
-    try {
-      final res = await _request(
-        'base_activity',
-        {if (!refresh && _cursor != null) 'after_id': _cursor},
-      );
-      if (!mounted) return;
-      setState(() {
-        if (refresh) _events.clear();
-        _events.addAll((res['events'] as List).cast<Map<String, dynamic>>());
-        _cursor = res['next_cursor'] as int? ?? 0;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _activityError = e);
-    } finally {
-      if (mounted) setState(() => _activityBusy = false);
-    }
-  }
-
   String t(String zh, String en) => kbText(context, zh, en);
   dynamic value(String path, [dynamic fallback]) =>
       _changes[path] ?? _original?[path] ?? fallback;
+  bool get _canSave =>
+      !_saving &&
+      _changes.isNotEmpty &&
+      _invalid.isEmpty &&
+      !(value('asr_config.enabled') == true &&
+          value('asr_config.model_id', '') == '' &&
+          _changes.containsKey('asr_config.enabled'));
   void _set(String path, dynamic next) => setState(() {
         _invalid.remove(path);
         if (jsonEncode(next) == jsonEncode(_original?[path])) {
@@ -212,7 +190,6 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       });
   void _select(_Panel panel) {
     setState(() => _panel = panel);
-    if (panel == _Panel.activity && _cursor == null) _activity();
   }
 
   Widget _label(String s) => Padding(
@@ -224,6 +201,14 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       );
   Widget _hint(String s) =>
       Text(s, style: KnowledgeBaseStyle.of(context).caption);
+  Widget _fieldLabel(String label, String help) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          _hint(help),
+        ],
+      );
   InputDecoration get _decoration => InputDecoration(
         isDense: true,
         filled: true,
@@ -242,6 +227,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     int? min,
     int? max,
     bool json = false,
+    String? help,
     dynamic fallback,
   }) {
     final current = value(path, fallback);
@@ -253,52 +239,69 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             : current?.toString() ?? '',
       ),
     );
+    final field = TextField(
+      key: ValueKey(path),
+      controller: controller,
+      minLines: lines,
+      maxLines: lines,
+      maxLength: limit,
+      textAlign:
+          help != null && min != null ? TextAlign.center : TextAlign.start,
+      decoration: _decoration.copyWith(errorText: _invalid[path]),
+      keyboardType: min != null ? TextInputType.number : null,
+      onChanged: (s) {
+        dynamic parsed = s;
+        try {
+          if (json) {
+            parsed = jsonDecode(s);
+            if (fallback is List && parsed is! List ||
+                fallback is Map && parsed is! Map) {
+              throw const FormatException();
+            }
+          } else if (min != null) {
+            parsed = int.tryParse(s);
+            if (parsed == null ||
+                parsed < min ||
+                (max != null && parsed > max)) {
+              throw const FormatException();
+            }
+          } else if (path == 'name' && s.trim().isEmpty) {
+            throw const FormatException();
+          }
+          _set(path, parsed);
+        } on FormatException {
+          setState(
+            () => _invalid[path] = json
+                ? t('请输入有效的 JSON', 'Enter valid JSON')
+                : min != null
+                    ? t(
+                        '请输入 $min–$max 的整数',
+                        'Enter an integer from $min to $max',
+                      )
+                    : t('名称不能为空', 'Enter a name'),
+          );
+        }
+      },
+    );
+    if (help != null && min != null) {
+      return Row(
+        children: [
+          Expanded(child: _fieldLabel(label, help)),
+          const SizedBox(width: 12),
+          SizedBox(width: 112, child: field),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _label(label),
-        TextField(
-          key: ValueKey(path),
-          controller: controller,
-          minLines: lines,
-          maxLines: lines,
-          maxLength: limit,
-          decoration: _decoration.copyWith(errorText: _invalid[path]),
-          keyboardType: min != null ? TextInputType.number : null,
-          onChanged: (s) {
-            dynamic parsed = s;
-            try {
-              if (json) {
-                parsed = jsonDecode(s);
-                if (fallback is List && parsed is! List ||
-                    fallback is Map && parsed is! Map) {
-                  throw const FormatException();
-                }
-              } else if (min != null) {
-                parsed = int.tryParse(s);
-                if (parsed == null ||
-                    parsed < min ||
-                    (max != null && parsed > max)) {
-                  throw const FormatException();
-                }
-              } else if (path == 'name' && s.trim().isEmpty) {
-                throw const FormatException();
-              }
-              _set(path, parsed);
-            } on FormatException {
-              setState(
-                () => _invalid[path] = json
-                    ? t('请输入有效的 JSON', 'Enter valid JSON')
-                    : min != null
-                        ? t(
-                            '请输入 $min–$max 的整数',
-                            'Enter an integer from $min to $max',
-                          )
-                        : t('名称不能为空', 'Enter a name'),
-              );
-            }
-          },
-        ),
+        if (help == null)
+          _label(label)
+        else ...[
+          _fieldLabel(label, help),
+          const SizedBox(height: 12),
+        ],
+        field,
       ],
     );
   }
@@ -330,6 +333,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     String fallback = '',
     bool disabled = false,
     ValueChanged<String>? extra,
+    String? help,
   }) {
     final selected = value(path, fallback) as String;
     final items = {
@@ -340,7 +344,12 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _label(label),
+        if (help == null)
+          _label(label)
+        else ...[
+          _fieldLabel(label, help),
+          const SizedBox(height: 12),
+        ],
         DropdownButtonFormField<String>(
           key: ValueKey('$path/$selected'),
           isExpanded: true,
@@ -398,6 +407,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     String label,
     String kind, {
     bool disabled = false,
+    String? help,
+    String? emptyLabel,
   }) =>
       _catalog(
         'models',
@@ -405,17 +416,16 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           path,
           label,
           {
-            if (kind != 'Embedding') '': t('使用默认配置', 'Use default'),
+            if (kind != 'Embedding')
+              '': emptyLabel ?? t('使用默认配置', 'Use default'),
             for (final m in list.where((m) => m['type'] == kind))
               m['id'] as String: m['name'] as String,
           },
           disabled: disabled,
+          help: help,
           extra: (id) {
             if (path == 'vlm_config.model_id') {
               _set('vlm_config.enabled', id.isNotEmpty);
-            }
-            if (path == 'asr_config.model_id') {
-              _set('asr_config.enabled', id.isNotEmpty);
             }
           },
         ),
@@ -677,14 +687,67 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     );
   }
 
+  Widget _advancedToggle(
+    String path,
+    String title,
+    String help, {
+    bool fallback = false,
+  }) =>
+      SwitchListTile(
+        key: ValueKey(path),
+        contentPadding: EdgeInsets.zero,
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: _hint(help),
+        activeTrackColor: KnowledgeBaseStyle.of(context).accent,
+        activeThumbColor: Colors.white,
+        value: value(path, fallback) == true,
+        onChanged: (on) {
+          if (!on && path.endsWith('.enabled')) {
+            final group = path.substring(0, path.lastIndexOf('.') + 1);
+            for (final key
+                in _invalid.keys.where((k) => k.startsWith(group)).toList()) {
+              // A hidden invalid number must not block saving the disabled feature.
+              _controllers[key]?.text = value(key, 3).toString();
+              _invalid.remove(key);
+            }
+          }
+          _set(path, on);
+        },
+      );
+
+  Widget _advancedCard(List<Widget> fields) => Card(
+        margin: const EdgeInsets.only(top: 8),
+        color: KnowledgeBaseStyle.of(context).surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: KnowledgeBaseStyle.of(context).border),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, field) in fields.indexed) ...[
+                if (index > 0) const Divider(height: 32),
+                field,
+              ],
+            ],
+          ),
+        ),
+      );
+
   List<Widget> _fields() {
     switch (_panel) {
       case _Panel.basic:
         return _basic();
       case _Panel.models:
         return [
-          _hint(t(
-              '为知识库选择合适的 AI 模型', 'Choose AI models for this knowledge base.')),
+          _hint(
+            t(
+              '为知识库选择合适的 AI 模型',
+              'Choose AI models for this knowledge base.',
+            ),
+          ),
           KnowledgeBaseModelPanel(
             base: widget.base,
             service: widget.service,
@@ -910,14 +973,105 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           ),
         ];
       case _Panel.audio:
+        final enabled = value('asr_config.enabled') == true;
+        final style = KnowledgeBaseStyle.of(context);
         return [
-          _switch('asr_config.enabled', t('启用语音转写', 'Enable transcription')),
-          _model(
-            'asr_config.model_id',
-            t('语音识别模型', 'Speech recognition model'),
-            'ASR',
+          _hint(
+            t(
+              '配置语音识别（ASR），启用后可上传音频文件并整段转写为文本（常见格式：mp3、wav、m4a、flac、ogg 等）。暂不支持视频上传。',
+              'Transcribe uploaded audio files such as MP3, WAV, M4A, FLAC and OGG. Video uploads are currently unsupported.',
+            ),
           ),
-          _input('asr_config.language', t('转写语言', 'Transcription language')),
+          const SizedBox(height: 24),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            activeThumbColor: Colors.white,
+            activeTrackColor: style.accent,
+            title: Text(t('启用音频语音识别', 'Enable audio transcription')),
+            subtitle: _hint(
+              t(
+                '启用后可上传音频到知识库，系统自动将语音转写为文本并参与解析与检索',
+                'Uploaded audio is transcribed for parsing and search.',
+              ),
+            ),
+            value: enabled,
+            onChanged: (v) => _set('asr_config.enabled', v),
+          ),
+          if (enabled) ...[
+            const Divider(height: 40),
+            _catalog('models', (models) {
+              final selected = value('asr_config.model_id', '') as String;
+              final options = {
+                for (final m in models.where((m) => m['type'] == 'ASR'))
+                  m['id'] as String: m['name'] as String,
+              };
+              final label = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text.rich(
+                    TextSpan(
+                      text: t('ASR 模型', 'ASR model'),
+                      children: [
+                        TextSpan(
+                          text: ' *',
+                          style: TextStyle(color: style.accent),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  _hint(
+                    t(
+                      '用于音频中语音转文本的识别模型（如 OpenAI Whisper）',
+                      'Speech-to-text model for audio, such as OpenAI Whisper.',
+                    ),
+                  ),
+                ],
+              );
+              final field = DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: selected.isEmpty ? null : selected,
+                decoration: _decoration,
+                hint: Text(
+                  options.isEmpty
+                      ? t('暂无可用 ASR 模型', 'No ASR models available')
+                      : t('请选择ASR 模型', 'Select an ASR model'),
+                ),
+                items: [
+                  if (selected.isNotEmpty && !options.containsKey(selected))
+                    DropdownMenuItem(
+                      value: selected,
+                      enabled: false,
+                      child: Text(selected),
+                    ),
+                  for (final e in options.entries)
+                    DropdownMenuItem(
+                      value: e.key,
+                      child: Text(e.value, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: options.isEmpty
+                    ? null
+                    : (id) {
+                        if (id != null) _set('asr_config.model_id', id);
+                      },
+              );
+              return LayoutBuilder(
+                builder: (_, box) => box.maxWidth < 540
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [label, const SizedBox(height: 8), field],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(flex: 5, child: label),
+                          const SizedBox(width: 16),
+                          Expanded(flex: 4, child: field),
+                        ],
+                      ),
+              );
+            }),
+          ],
         ];
       case _Panel.graph:
         return [
@@ -972,73 +1126,148 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           }),
         ];
       case _Panel.advanced:
+        final summaryFallback = t(
+          '留空时使用知识库摘要模型。',
+          'Leave empty to use the knowledge base summary model.',
+        );
         return [
-          if (value('type') != 'faq')
-            _input(
-              'wiki_config.max_pages_per_ingest',
-              t(
-                '单次入库最多生成页数（0 使用默认值）',
-                'Maximum pages per ingest (0 for default)',
-              ),
-              min: 0,
-              max: 1000,
-              fallback: 0,
+          _hint(
+            t(
+              '配置问题生成等高级功能',
+              'Configure question generation and other advanced features.',
             ),
-          _switch(
+          ),
+          const SizedBox(height: 24),
+          _advancedToggle(
             'question_generation_config.enabled',
             t('AI 问题生成', 'Generate questions'),
+            t(
+              '解析文档时为每个分块生成相关问题，提高检索召回率。启用后会增加文档解析耗时。',
+              'Generate questions for each chunk to improve retrieval recall. This adds processing time.',
+            ),
           ),
-          _input(
-            'question_generation_config.question_count',
-            t('每块问题数量', 'Questions per chunk'),
-            min: 1,
-            max: 10,
-            fallback: 3,
+          if (value('question_generation_config.enabled') == true)
+            _advancedCard([
+              _input(
+                'question_generation_config.question_count',
+                t('生成问题数量', 'Questions per chunk'),
+                help: t(
+                  '每个文档分块生成的问题数量（1–10）',
+                  'Generate 1–10 questions per document chunk.',
+                ),
+                min: 1,
+                max: 10,
+                fallback: 3,
+              ),
+              _input(
+                'question_generation_config.custom_instructions',
+                t('问题生成要求', 'Question instructions'),
+                help: t(
+                  '指定问题面向的人群、场景和表达方式，系统仍维护稳定输出格式。',
+                  'Specify the audience, scenario and wording. The output format stays fixed.',
+                ),
+                lines: 5,
+                limit: 4000,
+              ),
+            ]),
+          const Divider(height: 44),
+          _advancedToggle(
+            'auto_tag_config.enabled',
+            t('自动关联标签', 'Auto-tag documents'),
+            t(
+              '文档解析完成后，从当前知识库已有标签中选择合适的标签自动关联。不会创建或删除标签，并会增加一次模型调用。',
+              'After parsing, assign existing library tags with an additional model call. Tags are neither created nor deleted.',
+            ),
           ),
-          _input(
-            'question_generation_config.custom_instructions',
-            t('问题生成要求', 'Question instructions'),
-            lines: 3,
-            limit: 4000,
-          ),
-          _switch('auto_tag_config.enabled', t('自动标签', 'Auto-tag documents')),
-          _model(
-            'auto_tag_config.model_id',
-            t('标签模型', 'Tagging model'),
-            'KnowledgeQA',
-          ),
-          _input(
-            'auto_tag_config.max_tags',
-            t('标签数量上限', 'Maximum tags'),
-            min: 1,
-            max: 10,
-            fallback: 3,
-          ),
-          _switch(
-            'auto_tag_config.skip_if_tagged',
-            t('跳过已有标签的文档', 'Skip tagged documents'),
-            fallback: true,
-          ),
-          _switch(
+          if (value('auto_tag_config.enabled') == true)
+            _advancedCard([
+              _model(
+                'auto_tag_config.model_id',
+                t('分类模型', 'Classification model'),
+                'KnowledgeQA',
+                help: summaryFallback,
+                emptyLabel: t('请选择分类模型', 'Select a classification model'),
+              ),
+              _input(
+                'auto_tag_config.max_tags',
+                t('单篇文档最多标签数', 'Maximum tags per document'),
+                help: t(
+                  '每篇文档最多自动关联 1–10 个已有标签。',
+                  'Assign up to 1–10 existing tags per document.',
+                ),
+                min: 1,
+                max: 10,
+                fallback: 3,
+              ),
+              _advancedToggle(
+                'auto_tag_config.skip_if_tagged',
+                t('跳过已有标签的文档', 'Skip tagged documents'),
+                t(
+                  '开启后，上传时已手动设置标签的文档将跳过自动打标签。',
+                  'Skip automatic tagging for documents tagged at upload.',
+                ),
+                fallback: true,
+              ),
+            ]),
+          const Divider(height: 44),
+          _advancedToggle(
             'profile_config.enabled',
-            t('生成知识库画像', 'Generate a knowledge base profile'),
+            t('自动生成知识库描述', 'Generate a knowledge base description'),
+            t(
+              '文档新增、删除或摘要更新后，从文档画像聚合生成知识库描述。仅在聚合结果变化时调用模型。',
+              'Generate a description when documents or summaries change. The model runs only when the aggregated profile changes.',
+            ),
           ),
-          _model(
-            'profile_config.model_id',
-            t('画像模型', 'Profile model'),
-            'KnowledgeQA',
-          ),
-          _input(
-            'profile_config.custom_instructions',
-            t('画像生成要求', 'Profile instructions'),
-            lines: 3,
-            limit: 4000,
-          ),
+          if (value('profile_config.enabled') == true)
+            _advancedCard([
+              _model(
+                'profile_config.model_id',
+                t('生成模型', 'Generation model'),
+                'KnowledgeQA',
+                help: summaryFallback,
+                emptyLabel: t('请选择生成模型', 'Select a generation model'),
+              ),
+              _input(
+                'profile_config.custom_instructions',
+                t('描述生成要求', 'Description instructions'),
+                help: t(
+                  '补充面向的读者、需要保留的术语或表达风格，系统仍维护稳定的输出格式。',
+                  'Specify readers, terminology or style. The output format stays fixed.',
+                ),
+                lines: 5,
+                limit: 2000,
+              ),
+            ]),
+          const Divider(height: 44),
           _input(
             'chunking_config.table_metadata_instructions',
-            t('表格元数据提取要求', 'Table metadata instructions'),
-            lines: 3,
+            t('表格元数据生成要求', 'Table metadata instructions'),
+            help: t(
+              '为 CSV/Excel 摘要补充业务背景和字段语义，帮助后续检索理解表格内容。',
+              'Provide business context and column meanings for CSV and Excel summaries.',
+            ),
+            lines: 5,
             limit: 4000,
+          ),
+          ExpansionTile(
+            key: const PageStorageKey('advanced-other-options'),
+            title: Text(t('其他选项', 'Other options')),
+            children: [
+              _input(
+                'asr_config.language',
+                t('音频转写语言', 'Audio transcription language'),
+              ),
+              _input(
+                'wiki_config.max_pages_per_ingest',
+                t(
+                  '单次入库最多生成页数（0 使用默认值）',
+                  'Maximum pages per ingest (0 for default)',
+                ),
+                min: 0,
+                max: 1000,
+                fallback: 0,
+              ),
+            ],
           ),
         ];
       case _Panel.storage:
@@ -1065,44 +1294,24 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             ),
         ];
       case _Panel.activity:
-        return [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _activityBusy ? null : () => _activity(refresh: true),
-              icon: const Icon(Icons.refresh),
-              label: Text(t('刷新', 'Refresh')),
-            ),
-          ),
-          for (final event in _events)
-            ListTile(
-              title: Text('${event['action']}'),
-              subtitle: Text('${event['created_at']} · ${event['outcome']}'),
-            ),
-          if (_activityBusy)
-            const LinearProgressIndicator()
-          else if (_activityError != null)
-            _retry(_activityError, () => _activity())
-          else if (_events.isEmpty)
-            Text(t('暂无活动记录', 'No activity recorded'))
-          else if ((_cursor ?? 0) > 0)
-            TextButton(
-              onPressed: _activity,
-              child: Text(t('加载更多', 'Load more')),
-            ),
-        ];
       case _Panel.sources:
         return [];
     }
   }
 
   Widget _body() {
+    if (_panel == _Panel.activity) {
+      return KnowledgeBaseActivity(
+        load: (query) => _request('base_activity', query),
+        onClose: () => Navigator.pop(context, _changed),
+      );
+    }
     if (_panel == _Panel.sources) {
       return KnowledgeBaseDataSources(
         base: widget.base,
         service: widget.service,
         embedded: true,
-        onClose: () => _select(_Panel.basic),
+        onClose: () => Navigator.pop(context, _changed),
         onChanged: () => _changed = true,
       );
     }
@@ -1113,7 +1322,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       padding: const EdgeInsets.fromLTRB(28, 22, 28, 24),
       children: [
         Text(
-          t(_panel.zh, _panel.en),
+          _panel == _Panel.audio
+              ? t('音频语音识别', 'Audio speech recognition')
+              : t(_panel.zh, _panel.en),
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 6),
@@ -1185,6 +1396,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   @override
   Widget build(BuildContext context) {
     final style = KnowledgeBaseStyle.of(context);
+    final saveAndClose = _panel == _Panel.audio || _panel == _Panel.advanced;
     return PopScope(
       canPop: !_saving && !_changed,
       onPopInvokedWithResult: (didPop, result) {
@@ -1229,69 +1441,75 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                             ),
                           ),
                         Expanded(child: _body()),
-                        if (_error != null && _original != null)
-                          Padding(
-                            padding: const EdgeInsets.all(8),
-                            child: Text(
-                              kbError(context, _error),
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
+                        if (_panel != _Panel.sources &&
+                            _panel != _Panel.activity) ...[
+                          if (_error != null && _original != null)
+                            Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Text(
+                                kbError(context, _error),
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
                               ),
                             ),
-                          ),
-                        if (_invalid.isNotEmpty)
-                          Text(
-                            t(
-                              '请检查标红的设置项',
-                              'Check the highlighted settings',
+                          if (_invalid.isNotEmpty)
+                            Text(
+                              t(
+                                '请检查标红的设置项',
+                                'Check the highlighted settings',
+                              ),
+                              textAlign: TextAlign.center,
                             ),
-                            textAlign: TextAlign.center,
-                          ),
-                        const Divider(height: 1),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: TextButton(
-                                  onPressed: () async {
-                                    if (await widget.onVisibility()) {
-                                      _changed = true;
-                                    }
-                                  },
+                          const Divider(height: 1),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              children: [
+                                if (!saveAndClose)
+                                  Flexible(
+                                    child: TextButton(
+                                      onPressed: () async {
+                                        if (await widget.onVisibility()) {
+                                          _changed = true;
+                                        }
+                                      },
+                                      child: Text(
+                                        t('可见性', 'Visibility'),
+                                      ),
+                                    ),
+                                  ),
+                                const Spacer(),
+                                TextButton(
+                                  onPressed: () =>
+                                      Navigator.pop(context, _changed),
                                   child: Text(
-                                    t('可见性', 'Visibility'),
+                                    saveAndClose
+                                        ? t('取消', 'Cancel')
+                                        : t('关闭', 'Close'),
                                   ),
                                 ),
-                              ),
-                              const Spacer(),
-                              TextButton(
-                                onPressed: () =>
-                                    Navigator.pop(context, _changed),
-                                child: Text(t('关闭', 'Close')),
-                              ),
-                              const SizedBox(width: 6),
-                              FilledButton(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: style.accent,
+                                const SizedBox(width: 6),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: style.accent,
+                                  ),
+                                  onPressed: _canSave ? _save : null,
+                                  child: Text(
+                                    _saving
+                                        ? t('保存中…', 'Saving…')
+                                        : saveAndClose
+                                            ? t('保存并关闭', 'Save and close')
+                                            : t('保存', 'Save'),
+                                  ),
                                 ),
-                                onPressed: _changes.isEmpty ||
-                                        _invalid.isNotEmpty ||
-                                        _saving
-                                    ? null
-                                    : _save,
-                                child: Text(
-                                  _saving
-                                      ? t('保存中…', 'Saving…')
-                                      : t('保存', 'Save'),
-                                ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
