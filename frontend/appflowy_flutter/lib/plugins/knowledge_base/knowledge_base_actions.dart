@@ -1,6 +1,7 @@
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_settings.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_icon_popup.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
@@ -86,7 +87,17 @@ class KnowledgeBaseActions extends StatelessWidget {
         return;
       }
     } else if (action == _Action.settings) {
-      if (!await showKnowledgeBaseVisibility(context, base, cubit.service)) {
+      final changed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => KnowledgeBaseSettings(
+          base: base,
+          service: cubit.service,
+          onVisibility: () =>
+              showKnowledgeBaseVisibility(dialogContext, base, cubit.service),
+        ),
+      );
+      if (changed != true) {
         return;
       }
     } else {

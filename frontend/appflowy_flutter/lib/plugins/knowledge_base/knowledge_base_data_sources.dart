@@ -10,12 +10,14 @@ class KnowledgeBaseDataSources extends StatefulWidget {
     required this.service,
     required this.onClose,
     required this.onChanged,
+    this.embedded = false,
   });
 
   final KnowledgeBase base;
   final KnowledgeBaseService service;
   final VoidCallback onClose;
   final VoidCallback onChanged;
+  final bool embedded;
 
   @override
   State<KnowledgeBaseDataSources> createState() =>
@@ -141,7 +143,7 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, constraints) => Row(
           children: [
-            if (constraints.maxWidth >= 600) ...[
+            if (!widget.embedded && constraints.maxWidth >= 600) ...[
               SizedBox(width: 140, child: _sidebar(context)),
               const VerticalDivider(width: 1),
             ],

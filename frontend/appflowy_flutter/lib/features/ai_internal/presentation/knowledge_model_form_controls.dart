@@ -30,8 +30,7 @@ class ModelThousandsFormatter extends TextInputFormatter {
     final digits = newValue.text.replaceAll(RegExp('[^0-9]'), '');
     if (digits.isEmpty) return TextEditingValue.empty;
     final formatted = modelThousands(digits);
-    final caret =
-        newValue.selection.baseOffset.clamp(0, newValue.text.length);
+    final caret = newValue.selection.baseOffset.clamp(0, newValue.text.length);
     final typed = newValue.text
         .substring(0, caret)
         .replaceAll(RegExp('[^0-9]'), '')
@@ -56,6 +55,9 @@ class ModelSelect extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.selectedChild,
+    this.groupLabels = const {},
+    this.menuFooter,
+    this.filled = false,
     this.hint,
   });
 
@@ -63,6 +65,11 @@ class ModelSelect extends StatefulWidget {
   final String? value;
   final ValueChanged<String?>? onChanged;
   final Widget? selectedChild;
+
+  /// Group headings keyed by the first entry of each group.
+  final Map<String, String> groupLabels;
+  final Widget? menuFooter;
+  final bool filled;
   final String? hint;
 
   @override
@@ -114,7 +121,14 @@ class _ModelSelectState extends State<ModelSelect> {
             padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
           ),
           menuChildren: [
-            for (final entry in entries)
+            for (final entry in entries) ...[
+              if (widget.groupLabels[entry.value] case final String heading)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 9, 10, 4),
+                  child: Text(heading,
+                      style: TextStyle(
+                          fontSize: 12, color: theme.textColorScheme.tertiary)),
+                ),
               MenuItemButton(
                 key: ValueKey('model-option-${entry.value}'),
                 onPressed: onChanged == null || !entry.enabled
@@ -157,6 +171,8 @@ class _ModelSelectState extends State<ModelSelect> {
                   ],
                 ),
               ),
+            ],
+            if (widget.menuFooter != null) widget.menuFooter!,
           ],
           builder: (context, controller, child) => Semantics(
             expanded: controller.isOpen,
@@ -178,16 +194,26 @@ class _ModelSelectState extends State<ModelSelect> {
                 style: OutlinedButton.styleFrom(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  minimumSize: const Size(double.infinity, 36),
+                  minimumSize: Size(double.infinity, widget.filled ? 42 : 36),
                   tapTargetSize: MediaQuery.sizeOf(context).width >= 480
                       ? MaterialTapTargetSize.shrinkWrap
                       : MaterialTapTargetSize.padded,
-                  side: BorderSide(
-                    color: controller.isOpen
-                        ? foreground.withValues(alpha: .45)
-                        : modelFieldBorder(context),
-                    width: controller.isOpen ? 1 : modelFieldBorderWidth(context),
-                  ),
+                  backgroundColor: widget.filled && !controller.isOpen
+                      ? theme.fillColorScheme.contentVisible
+                      : null,
+                  side: widget.filled
+                      ? BorderSide(
+                          color: controller.isOpen
+                              ? modelAccent
+                              : Colors.transparent)
+                      : BorderSide(
+                          color: controller.isOpen
+                              ? foreground.withValues(alpha: .45)
+                              : modelFieldBorder(context),
+                          width: controller.isOpen
+                              ? 1
+                              : modelFieldBorderWidth(context),
+                        ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
