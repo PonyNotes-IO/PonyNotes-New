@@ -176,6 +176,23 @@ String kbError(BuildContext context, Object? error) {
         '当前知识库服务尚不支持创建，请联系管理员更新。',
         'Creating knowledge bases requires a server update. Contact your administrator.',
       ),
+    404
+        when error is KnowledgeBaseException &&
+            const {'wiki_update_page', 'wiki_history', 'wiki_delete_page'}
+                .contains(error.action) =>
+      kbText(
+        context,
+        '页面已移除，或知识库服务尚未更新。',
+        'The page was removed or the knowledge service needs an update.',
+      ),
+    409
+        when error is KnowledgeBaseException &&
+            error.action == 'wiki_update_page' =>
+      kbText(
+        context,
+        '页面版本已变化，请保留修改内容并重新打开页面。',
+        'The page changed. Copy your edits and reopen the page.',
+      ),
     404 when error is KnowledgeBaseException && error.action == 'gallery' =>
       kbText(
         context,
@@ -184,11 +201,13 @@ String kbError(BuildContext context, Object? error) {
       ),
     404
         when error is KnowledgeBaseException &&
-            (error.action == 'wiki' || error.action == 'wiki_page') =>
+            (error.action == 'wiki' ||
+                error.action == 'wiki_page' ||
+                error.action == 'wiki_graph') =>
       kbText(
         context,
-        '查看此文件的 Wiki 或图谱需要更新知识库服务。',
-        'Viewing this file’s Wiki or graph requires a server update.',
+        '当前知识库服务需要更新后才能查看 Wiki 或图谱。',
+        'Viewing Wiki or graph content requires a server update.',
       ),
     404
         when error is KnowledgeBaseException &&
