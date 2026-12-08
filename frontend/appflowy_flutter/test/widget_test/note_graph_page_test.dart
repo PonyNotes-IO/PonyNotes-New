@@ -104,6 +104,41 @@ Future<void> _chooseSpace(WidgetTester tester, String title) async {
   await tester.pumpAndSettle();
 }
 
+/// 打开右上角的图谱设置面板并展开指定分组（slug: filters/groups/display/forces）。
+Future<void> _openSection(WidgetTester tester, String slug) async {
+  final collapsed = find.byTooltip('Graph settings');
+  if (collapsed.evaluate().isNotEmpty) {
+    await tester.tap(collapsed);
+    await tester.pumpAndSettle();
+  }
+  // 分组已展开时内部控件已存在，不再点标题（否则会折叠）。
+  if (_sectionBody(slug).evaluate().isNotEmpty) return;
+  await tester.tap(find.byKey(ValueKey('note-graph-section-$slug')));
+  await tester.pumpAndSettle();
+}
+
+Finder _sectionBody(String slug) => switch (slug) {
+      'filters' => find.byKey(const ValueKey('note-graph-filter-search')),
+      'display' => find.byKey(const ValueKey('note-graph-display-body')),
+      'forces' => find.byKey(const ValueKey('note-graph-forces-body')),
+      'groups' => find.byKey(const ValueKey('note-graph-groups-body')),
+      _ => find.byKey(ValueKey('note-graph-section-$slug')),
+    };
+
+/// 通过设置面板的过滤输入框筛选节点。
+Future<void> _filterNodes(WidgetTester tester, String query) async {
+  final field = find.byKey(const ValueKey('note-graph-filter-search'));
+  if (field.evaluate().isEmpty) await _openSection(tester, 'filters');
+  await tester.enterText(field, query);
+  await tester.pumpAndSettle();
+}
+
+/// 点击设置面板里的开关，按标签文字定位。
+Future<void> _toggle(WidgetTester tester, String label) async {
+  await tester.tap(find.text(label));
+  await tester.pumpAndSettle();
+}
+
 Future<void> _waitLayout(WidgetTester tester) async {
   for (var attempt = 0; attempt < 80; attempt++) {
     await tester
@@ -264,24 +299,22 @@ void main() {
     final cubit = _cubit();
     await _mount(tester, cubit, focus: 'b');
     expect(find.text('3 notes · 3 directed relationships'), findsOneWidget);
-    await tester.tap(find.text('Paragraph references'));
+    await _openSection(tester, 'filters');
+    await _toggle(tester, 'Paragraph references');
     await _waitLayout(tester);
     expect(find.text('3 notes · 2 directed relationships'), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const ValueKey('note-graph-search')),
-      'does not exist',
-    );
+    await _filterNodes(tester, 'does not exist');
     await _waitLayout(tester); // the focal note stays visible
     expect(find.text('1 notes · 0 directed relationships'), findsOneWidget);
-    await tester.tap(find.byTooltip('Clear search'));
+    await _filterNodes(tester, '');
     await _waitLayout(tester);
     await tester.tap(find.text('All notes'));
     await _waitLayout(tester);
     expect(find.text('5 notes · 2 directed relationships'), findsOneWidget);
-    await tester.tap(find.text('Unconnected notes'));
+    await _toggle(tester, 'Orphan notes');
     await _waitLayout(tester);
     expect(find.text('3 notes · 2 directed relationships'), findsOneWidget);
-    await tester.tap(find.text('Unconnected notes'));
+    await _toggle(tester, 'Orphan notes');
     await _waitLayout(tester);
     expect(find.text('5 notes · 2 directed relationships'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -507,7 +540,11 @@ void main() {
     final dropped = scene('a');
     await tester.pumpAndSettle();
     final settled = scene('a');
+    // 和 Obsidian 一致：拖到哪就留在哪。松手时的末速会让它略微冲过落点，
+    // 但最终收敛在落点附近，而不是被拉回原位。
+    expect((dropped - before).distance, greaterThan(20));
     expect((settled - dropped).distance, lessThan(60));
+    expect((settled - before).distance, greaterThan(20));
     await tester.pump(const Duration(seconds: 2));
     expect((scene('a') - settled).distance, lessThan(.01));
     expect(opened, isEmpty);
@@ -606,13 +643,10 @@ void main() {
     await _mount(tester, cubit);
     await _chooseSpace(tester, 'Research space');
     await _waitLayout(tester);
-    await tester.enterText(
-      find.byKey(const ValueKey('note-graph-search')),
-      'Unconnected',
-    );
+    await _filterNodes(tester, 'Unconnected');
     await _waitLayout(tester);
     expect(find.text('1 notes · 0 directed relationships'), findsOneWidget);
-    await tester.tap(find.byTooltip('Clear search'));
+    await _filterNodes(tester, '');
     await _waitLayout(tester);
     await _chooseSpace(tester, 'Empty space');
     expect(find.text('0 notes · 0 directed relationships'), findsOneWidget);
@@ -712,14 +746,15 @@ void main() {
     await _mount(tester, cubit);
     await _chooseSpace(tester, 'Research space');
     await _waitLayout(tester);
-    await tester.tap(find.text('Cross-space links'));
+    await _openSection(tester, 'filters');
+    await _toggle(tester, 'Cross-space notes');
     await _waitLayout(tester);
     expect(find.text('4 notes · 3 directed relationships'), findsOneWidget);
     expect(find.text('Hollow nodes: other spaces'), findsOneWidget);
     final canvas = tester.widget<NoteGraphCanvas>(find.byType(NoteGraphCanvas));
     expect(canvas.externalNotes, {'c'});
     expect(canvas.data.notes.containsKey('d'), isFalse);
-    await tester.tap(find.text('Cross-space links'));
+    await _toggle(tester, 'Cross-space notes');
     await _waitLayout(tester);
     expect(find.text('3 notes · 2 directed relationships'), findsOneWidget);
     expect(

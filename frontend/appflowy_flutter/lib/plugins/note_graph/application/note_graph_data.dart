@@ -1,5 +1,6 @@
 import 'package:appflowy/plugins/document/application/note_link_data.dart';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 
@@ -23,6 +24,13 @@ class NoteGraphEdge {
 }
 
 enum NoteGraphDirection { both, incoming, outgoing }
+
+/// 局部图谱的结果：可见数据 + 每个节点的权重（决定半径）。
+class NoteGraphLocalScope {
+  const NoteGraphLocalScope({required this.data, required this.weights});
+  final NoteGraphData data;
+  final Map<String, int> weights;
+}
 
 class NoteGraphData {
   NoteGraphData({
@@ -150,6 +158,82 @@ class NoteGraphData {
         ? workspaceId
         : view.workspaceId;
     return root.isNotEmpty && view.id == root;
+  }
+
+  /// 局部图谱：从 [focus] 出发按方向做广度优先展开，权重从 30 递减到 0，
+  /// 直接照搬 Obsidian `PQ()` 的算法（`30 - (30/jumps)*(hop+1)`），节点的
+  /// 视觉大小因此随跳距衰减；jumps 为 1 时邻居权重为 0，只剩焦点是满权重。
+  ///
+  /// 与 Obsidian 的差别只有一处：它用「已入集节点继续展开」隐式实现 forelink /
+  /// backlink 两个开关，这里用显式方向表达，语义等价。
+  NoteGraphLocalScope localScope({
+    required String focus,
+    int jumps = 1,
+    bool backlinks = true,
+    bool forelinks = true,
+    bool interlinks = false,
+  }) {
+    final nodes = <String, ViewPB>{};
+    final weights = <String, int>{};
+    final focusView = notes[focus];
+    weights[focus] = 30;
+    if (focusView == null) {
+      return NoteGraphLocalScope(
+        data: NoteGraphData(notes: const {}, edges: const []),
+        weights: weights,
+      );
+    }
+    nodes[focus] = focusView;
+    final forward = <String, Set<String>>{};
+    final reverse = <String, Set<String>>{};
+    for (final edge in edges) {
+      (forward[edge.source] ??= {}).add(edge.target);
+      (reverse[edge.target] ??= {}).add(edge.source);
+    }
+    final ring = 30 / jumps.clamp(1, 5);
+    for (var hop = 0; hop < jumps; hop++) {
+      // Obsidian: weight = 30 - ring*(hop+1)，第一跳在 jumps=1 时为 0。
+      final weight = math.max(0, (30 - ring * (hop + 1)).round());
+      final additions = <String>[];
+      for (final id in nodes.keys.toList()) {
+        if (forelinks) {
+          for (final next in forward[id] ?? const <String>{}) {
+            if (!nodes.containsKey(next) && notes.containsKey(next)) {
+              additions.add(next);
+            }
+          }
+        }
+        if (backlinks) {
+          for (final next in reverse[id] ?? const <String>{}) {
+            if (!nodes.containsKey(next) && notes.containsKey(next)) {
+              additions.add(next);
+            }
+          }
+        }
+      }
+      for (final id in additions) {
+        nodes.putIfAbsent(id, () => notes[id]!);
+        weights[id] = weight;
+      }
+      if (additions.isEmpty) break;
+    }
+    // interlinks：第一跳邻居之间的连线也画出来（Obsidian 只补连线不补节点）。
+    final visibleEdges = edges.where((edge) {
+      if (!nodes.containsKey(edge.source) || !nodes.containsKey(edge.target)) {
+        return false;
+      }
+      if (interlinks) return true;
+      return edge.source == focus || edge.target == focus;
+    });
+    return NoteGraphLocalScope(
+      data: NoteGraphData(
+        notes: nodes,
+        edges: visibleEdges.toList(),
+        spaces: spaces,
+        noteSpaceIds: noteSpaceIds,
+      ),
+      weights: weights,
+    );
   }
 
   Set<String> incomingTo(String id) => {
