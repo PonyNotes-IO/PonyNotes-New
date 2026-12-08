@@ -305,17 +305,8 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
             leftIcon: const Icon(Icons.history, size: 18),
             text: FlowyText('versionHistory.title'.tr()),
             onTap: () {
-              final navigator = Navigator.of(context, rootNavigator: true);
-              final page = VersionHistoryPage(
-                view: viewFromState,
-              );
+              VersionHistoryPage(view: viewFromState).open(context);
               popoverMutex.close();
-              navigator.push(
-                MaterialPageRoute<void>(
-                  builder: (_) => page,
-                  fullscreenDialog: true,
-                ),
-              );
             },
           ),
         ),

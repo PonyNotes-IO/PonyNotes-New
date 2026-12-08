@@ -170,18 +170,22 @@ void main() {
     await icons.load();
     if (Platform.isWindows) {
       for (final family in ['Arial', 'Roboto', 'Ahem', 'Microsoft YaHei UI']) {
+        final regular =
+            family == 'Microsoft YaHei UI' ? 'msyh.ttc' : 'arial.ttf';
+        final bold =
+            family == 'Microsoft YaHei UI' ? 'msyhbd.ttc' : 'arialbd.ttf';
         final font = FontLoader(family)
           ..addFont(
             Future.value(
               ByteData.sublistView(
-                await File('C:/Windows/Fonts/arial.ttf').readAsBytes(),
+                await File('C:/Windows/Fonts/$regular').readAsBytes(),
               ),
             ),
           )
           ..addFont(
             Future.value(
               ByteData.sublistView(
-                await File('C:/Windows/Fonts/arialbd.ttf').readAsBytes(),
+                await File('C:/Windows/Fonts/$bold').readAsBytes(),
               ),
             ),
           );
@@ -190,11 +194,25 @@ void main() {
     }
   });
 
+  Future<void> finishComparison(WidgetTester tester) async {
+    await tester.runAsync(() async {
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      do {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      } while (find.byType(CircularProgressIndicator).evaluate().isNotEmpty &&
+          DateTime.now().isBefore(deadline));
+    });
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  }
+
   Future<void> mount(
     WidgetTester tester,
     _History service, {
     Size size = const Size(1100, 760),
     Widget? home,
+    Locale locale = const Locale('en', 'US'),
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -223,12 +241,13 @@ void main() {
     final theme = DesktopAppearance().getThemeData(
       AppTheme.fallback,
       Brightness.light,
-      'Arial',
+      locale.languageCode == 'zh' ? 'Microsoft YaHei UI' : 'Arial',
       builtInCodeFontFamily,
     );
     await tester.pumpWidget(
       EasyLocalization(
-        supportedLocales: const [Locale('en', 'US')],
+        supportedLocales: [locale],
+        startLocale: locale,
         path: 'assets/translations',
         fallbackLocale: const Locale('en', 'US'),
         saveLocale: false,
@@ -241,33 +260,25 @@ void main() {
               locale: context.locale,
               localizationsDelegates: context.localizationDelegates,
               supportedLocales: context.supportedLocales,
-              home: RepaintBoundary(
+              builder: (context, child) => RepaintBoundary(
                 key: const ValueKey('history-capture'),
-                child: home ??
-                    VersionHistoryPage(
-                      view: ViewPB(id: 'document', name: 'Project notes'),
-                      service: service,
-                    ),
+                child: child!,
               ),
+              home: home ??
+                  VersionHistoryPage(
+                    view: ViewPB(id: 'document', name: 'Project notes'),
+                    service: service,
+                  ),
             ),
           ),
         ),
       ),
     );
-    await tester.pumpAndSettle();
-  }
-
-  Future<void> finishComparison(WidgetTester tester) async {
     await tester.runAsync(() async {
-      final deadline = DateTime.now().add(const Duration(seconds: 10));
-      do {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-        await tester.pump();
-      } while (find.byType(CircularProgressIndicator).evaluate().isNotEmpty &&
-          DateTime.now().isBefore(deadline));
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
     });
-    await tester.pumpAndSettle();
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await finishComparison(tester);
   }
 
   DocumentDataPB changedDocument() => DocumentDataPBFromTo.fromDocument(
@@ -279,6 +290,91 @@ void main() {
           ),
         ),
       )!;
+
+  testWidgets('desktop dialog compares the previous snapshot to current',
+      (tester) async {
+    const title = '压力（应力）监测';
+    const paragraphs = [
+      '',
+      '压力（应力）监测是测量大坝坝体土压力、应变以及泄洪洞衬砌应力、围岩压力等，以了解结构受力状态。',
+      '',
+      '压力（应力）监测共3个观测项目、100个观测点，包括排砂泄洪洞内部压力（应力）自动化监测点44个、排砂泄洪洞渗流压力自动化监测点3个、排砂泄洪洞钢筋及钢板应力自动化监测点34个。压力（应力）测点损坏31个。',
+      '',
+      '## 观测项目与测点布置',
+      '',
+      '压力（应力）监测共布设100个观测点，主要包括坝体土压力（应力）、坝体应变、排砂洞洞身衬砌压力、排砂洞围岩渗流压力、排砂洞洞身围岩土压力、排砂洞[[entity/working-gate-chamber|工作闸室]]应力应变钢筋[[concept/steel-plate-strain-meter|钢板计]]。',
+      '',
+      '– **坝体土压力（应力）**：符号E1-1～E3-3，接入大坝3号观测房[[entity/distributed-automated-acquisition-unit-mcu-2m|分布式自动化采集单元MCU-2M]]每天2次采集数据，观测点7个（1个损坏），分布于0+166一个横断面和0-008、0-004、0-002、0+000、0+003、0+005个纵断面。',
+      '– **坝体应变**：符号S1～S8、ST1～ST4，接入大坝3号观测房分布式自动化采集单元MCU-2M每天2次采集数据，观测点12个（7个损坏），分布于0+166、0+047、0+328三个横断面和0+002、0+003、0-024、0-015、0-019五个纵断面。',
+      '– **排沙洞洞身衬砌应力**：符号Y，接入排沙洞工作闸室分布式自动化采集单元MCU-2M每天2次采集数据，观测点26个（13个损坏），分布于排沙洞洞身桩号0+028、0+046、0+067.3、0+087.3、0+106、0+119、0+165、0+234八个断面。',
+      '– **排沙洞洞身围岩土压力**：符号T，接入排沙洞检修闸室分布式自动化采集单元MCU-2M每天2次采集数据，观测点18个。',
+    ];
+    final service = _History();
+    for (final (id, suffix, source) in [
+      ('old', '', 'automatic'),
+      ('new', '12', 'manual'),
+    ]) {
+      service.current = DocumentDataPBFromTo.fromDocument(
+        Document(
+          root: pageNode(
+            children: [
+              headingNode(level: 1, text: '$title$suffix'),
+              for (final paragraph in paragraphs)
+                paragraphNode(text: paragraph),
+            ],
+          ),
+        ),
+      )!;
+      service.store(
+        DocumentSnapshotMetaPB(
+          snapshotId: id,
+          source: source,
+          createdAt:
+              Int64(DateTime(2026, 11, 4, 18, 35).millisecondsSinceEpoch),
+        ),
+      );
+    }
+    await mount(
+      tester,
+      service,
+      locale: const Locale('zh', 'CN'),
+      size: const Size(1617, 1097),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => VersionHistoryPage(
+              view: ViewPB(id: 'document', name: title),
+              service: service,
+            ).open(context),
+            child: const Text('打开历史版本'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开历史版本'));
+    await tester.pump();
+    await finishComparison(tester);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.text('V1  →  V2'), findsOneWidget);
+    expect(find.text('− # $title'), findsOneWidget);
+    expect(find.text('+ # ${title}12'), findsOneWidget);
+    expect(find.byKey(const ValueKey('new')), findsNothing);
+    expect(find.byKey(const ValueKey('old')), findsOneWidget);
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(const ValueKey('history-capture')),
+    );
+    await tester.runAsync(() async {
+      final image = await boundary.toImage();
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      await Directory('build/history-verification').create(recursive: true);
+      await File('build/history-verification/design-target.png')
+          .writeAsBytes(bytes!.buffer.asUint8List());
+      image.dispose();
+    });
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+  });
 
   testWidgets(
       'history catalog pages and searches within the selected workspace',
@@ -353,11 +449,13 @@ void main() {
         createdAt: Int64(1793840400000),
       ),
     );
-    await tester.pumpAndSettle();
+    await finishComparison(tester);
     final historical = service.current.writeToBuffer();
     service.current = changedDocument();
     final newer = service.current.writeToBuffer();
-    await tester.tap(find.byType(ListTile).first);
+    await tester.tap(find.byKey(const ValueKey('current-version')));
+    await finishComparison(tester);
+    await tester.tap(find.byKey(const ValueKey('one')));
     await finishComparison(tester);
     expect(find.byType(HistoryDiffView), findsOneWidget);
     expect(find.textContaining('Current changes to preserve'), findsOneWidget);
@@ -397,7 +495,7 @@ void main() {
     expect(service.versions.length, 2);
     expect(service.contents['backup-1']!.writeToBuffer(), newer);
     service.pendingRestore = null;
-    await tester.tap(find.byType(ListTile).first);
+    await tester.tap(find.byKey(const ValueKey('backup-1')));
     await finishComparison(tester);
     await tester.tap(find.text('Restore this version'));
     await finishComparison(tester);
@@ -414,10 +512,10 @@ void main() {
     final service = _History();
     await mount(tester, service);
     await tester.tap(find.byKey(const ValueKey('save-document-version')));
-    await tester.pumpAndSettle();
+    await finishComparison(tester);
     final first = service.versions.single.deepCopy();
     await tester.tap(find.byKey(const ValueKey('save-document-version')));
-    await tester.pumpAndSettle();
+    await finishComparison(tester);
     expect(service.saves, 2);
     expect(service.versions.single.writeToBuffer(), first.writeToBuffer());
     expect(find.text('Current content is already saved'), findsOneWidget);
@@ -433,13 +531,13 @@ void main() {
     final second = await service.save('document');
     final newer = service.current.writeToBuffer();
     await mount(tester, service);
-    await tester.tap(find.byType(ListTile).last);
+    await tester.tap(find.byKey(ValueKey(first.snapshotId)));
     await finishComparison(tester);
     await tester.tap(find.text('Restore this version'));
     await finishComparison(tester);
     expect(service.current.writeToBuffer(), older);
     expect(service.versions.length, 2);
-    await tester.tap(find.byType(ListTile).first);
+    await tester.tap(find.byKey(ValueKey(second.snapshotId)));
     await finishComparison(tester);
     await tester.tap(find.text('Restore this version'));
     await finishComparison(tester);
@@ -465,7 +563,7 @@ void main() {
     );
     expect(
       tester
-          .widget<FilledButton>(
+          .widget<TextButton>(
             find.byKey(const ValueKey('save-document-version')),
           )
           .onPressed,
@@ -476,7 +574,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester
-          .widget<FilledButton>(
+          .widget<TextButton>(
             find.byKey(const ValueKey('save-document-version')),
           )
           .onPressed,
@@ -494,12 +592,16 @@ void main() {
     expect(service.versions, isEmpty);
     service.fail = false;
     await tester.tap(find.byKey(const ValueKey('save-document-version')));
-    await tester.pumpAndSettle();
+    await finishComparison(tester);
     expect(service.saves, 2);
     expect(service.versions.length, 1);
     service.current = changedDocument();
     final before = service.current.writeToBuffer();
-    await tester.tap(find.byType(ListTile).first);
+    await tester.tap(find.byKey(const ValueKey('current-version')));
+    await finishComparison(tester);
+    await tester.tap(find.byTooltip('Back to versions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey(service.versions.single.snapshotId)));
     await finishComparison(tester);
     expect(find.byType(HistoryDiffView), findsOneWidget);
     service.failRestore = true;

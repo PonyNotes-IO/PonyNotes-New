@@ -28,6 +28,37 @@ class VersionHistoryPage extends StatefulWidget {
   final VersionHistoryService? service;
   final String? workspaceId;
 
+  Future<void> open(BuildContext context) {
+    if (MediaQuery.sizeOf(context).width < 880) {
+      return Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute<void>(builder: (_) => this, fullscreenDialog: true),
+      );
+    }
+    return showDialog<void>(
+      context: context,
+      barrierColor: const Color(0x80000000),
+      builder: (context) {
+        final size = MediaQuery.sizeOf(context);
+        return Dialog(
+          elevation: 0,
+          insetPadding: EdgeInsets.symmetric(
+            horizontal: size.width * 0.065,
+            vertical: size.height * 0.094,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: size.width,
+            height: size.height,
+            child: ScaffoldMessenger(child: this),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   State<VersionHistoryPage> createState() => _VersionHistoryPageState();
 }
@@ -45,11 +76,12 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   int previewRequest = 0;
   bool hasMore = false;
   bool storageLimited = false;
+  bool failedLoadingMore = false;
   int days = 0;
   String? error;
   String? previewError;
   String? selectedId;
-  DocumentDataPB? selectedDocument;
+  bool latestIsCurrent = false;
   HistoryDiff? difference;
   EditorState? editor;
 
@@ -57,7 +89,6 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   void initState() {
     super.initState();
     load();
-    selectCurrent();
   }
 
   @override
@@ -86,10 +117,17 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   void notify(String message) {
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 64),
+          content: Text(message),
+        ),
+      );
   }
 
   Future<void> load({bool more = false}) async {
+    if (more && loading) return;
     setState(() {
       loading = true;
       error = null;
@@ -101,14 +139,27 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
       setState(() {
         if (!more) items.clear();
         items.addAll(result.items);
+        if (!more && selectedId != null && selected == null) {
+          selectedId = null;
+        }
         hasMore = result.hasMore;
         days = result.retentionDays;
         storageLimited = result.storageLimited;
       });
     } catch (e) {
-      if (mounted) setState(() => error = errorText(e));
+      if (mounted) {
+        setState(() {
+          error = errorText(e);
+          failedLoadingMore = more;
+        });
+      }
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted) {
+        setState(() => loading = false);
+        if (!more && selectedId == null && error == null) {
+          await selectCurrent(openPreview: showNarrowPreview);
+        }
+      }
     }
   }
 
@@ -122,6 +173,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
         (saved.reused ? 'versionHistory.alreadySaved' : 'versionHistory.saved')
             .tr(),
       );
+      setState(() => selectedId = null);
       await load();
     } catch (e) {
       if (mounted) {
@@ -142,8 +194,8 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     final request = ++previewRequest;
     setState(() {
       selectedId = item?.snapshotId;
+      showDiff = true;
       showNarrowPreview = openPreview;
-      selectedDocument = null;
       difference = null;
       loadingPreview = true;
       previewError = null;
@@ -153,15 +205,36 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
       final data = item == null
           ? current
           : await service.get(widget.view.id, item.snapshotId);
-      final diff =
-          item == null ? null : await compute(compareHistory, (current, data));
+      if (!mounted || previewRequest != request) return;
+      var matchesLatest = latestIsCurrent;
+      HistoryDiff? diff;
+      if (item != null) {
+        diff = await compute(compareHistory, (current, data));
+      } else {
+        final latest = items.firstOrNull;
+        matchesLatest = false;
+        if (latest != null) {
+          final saved = await service.get(widget.view.id, latest.snapshotId);
+          final latestDiff = await compute(compareHistory, (saved, current));
+          diff = latestDiff;
+          matchesLatest = !latestDiff.hasChanges;
+          if (matchesLatest) {
+            diff = null;
+            if (items.length > 1) {
+              final previous =
+                  await service.get(widget.view.id, items[1].snapshotId);
+              diff = await compute(compareHistory, (previous, current));
+            }
+          }
+        }
+      }
       if (!mounted || previewRequest != request) return;
       final document = data.toDocument();
       if (document == null) throw StateError('Invalid document');
       final next = EditorState(document: document)..editable = false;
       final previous = editor;
       setState(() {
-        selectedDocument = item == null ? null : data;
+        latestIsCurrent = matchesLatest;
         difference = diff;
         editor = next;
       });
@@ -186,9 +259,10 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
       await service.restore(widget.view.id, id);
       if (mounted) {
         notify('versionHistory.restored'.tr());
-        final selected =
-            items.where((item) => item.snapshotId == id).firstOrNull;
-        if (selected != null) await select(selected);
+        setState(() {
+          selectedId = null;
+          showDiff = true;
+        });
       }
     } catch (e) {
       if (mounted) {
@@ -202,10 +276,28 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     }
   }
 
-  String dateLabel(DocumentSnapshotMetaPB item) =>
-      DateFormat.yMMMd(context.locale.toString()).add_Hms().format(
-            DateTime.fromMillisecondsSinceEpoch(item.createdAt.toInt()),
-          );
+  static const _accent = Color(0xFFFF4F22);
+  static const _wide = 760.0;
+
+  bool get busy => saving || restoring;
+  bool get canRestore =>
+      !busy && !loadingPreview && difference?.hasChanges == true;
+
+  Color get border =>
+      Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.06);
+
+  Color get muted {
+    final colors = Theme.of(context).colorScheme;
+    return Color.alphaBlend(
+        colors.surface.withValues(alpha: 0.44), colors.onSurface);
+  }
+
+  int get versionCount => items.length + (latestIsCurrent ? 0 : 1);
+
+  String versionLabel(int index) => 'V${versionCount - index}';
+
+  DocumentSnapshotMetaPB? get selected =>
+      items.where((item) => item.snapshotId == selectedId).firstOrNull;
 
   String? sourceLabel(DocumentSnapshotMetaPB item) => switch (item.source) {
         'automatic' => 'versionHistory.automatic'.tr(),
@@ -214,171 +306,221 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
         _ => null,
       };
 
-  Widget list() => Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                key: const ValueKey('save-document-version'),
-                onPressed:
-                    saving || restoring || loading || days <= 0 ? null : save,
-                icon: saving
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.bookmark_add_outlined, size: 18),
-                label: Text('versionHistory.save'.tr()),
-              ),
+  Widget notice(String message, {VoidCallback? retry}) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(message, textAlign: TextAlign.center),
+              if (retry != null)
+                TextButton(
+                  onPressed: retry,
+                  child: Text('versionHistory.retry'.tr()),
+                ),
+            ],
+          ),
+        ),
+      );
+
+  Widget versionList() {
+    final current = latestIsCurrent ? items.firstOrNull : null;
+    final skip = current == null ? 0 : 1;
+    return Column(
+      children: [
+        Expanded(
+          child: (loading && items.isEmpty) ||
+                  (loadingPreview && editor == null && selectedId == null)
+              ? const Center(child: CircularProgressIndicator())
+              : error != null && items.isEmpty
+                  ? notice(error!, retry: () => load())
+                  : ListView(
+                      padding: const EdgeInsets.only(top: 22),
+                      children: [
+                        versionTile(null, current, 0),
+                        for (var i = skip; i < items.length; i++)
+                          versionTile(items[i], items[i], i + 1 - skip),
+                        if (loading) const LinearProgressIndicator(),
+                        if (error != null)
+                          notice(error!,
+                              retry: () => load(more: failedLoadingMore))
+                        else if (hasMore && !loading)
+                          TextButton(
+                            onPressed: busy ? null : () => load(more: true),
+                            child: Text('versionHistory.more'.tr()),
+                          ),
+                        if (items.isEmpty && !loading)
+                          notice('versionHistory.empty'.tr()),
+                        if (storageLimited)
+                          notice('versionHistory.storageFull'.tr()),
+                      ],
+                    ),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Tooltip(
+            message: days > 0
+                ? 'versionHistory.retention'.tr(namedArgs: {'days': '$days'})
+                : '',
+            child: TextButton(
+              key: const ValueKey('save-document-version'),
+              style: TextButton.styleFrom(foregroundColor: muted),
+              onPressed: busy || loading || days <= 0 ? null : save,
+              child: saving
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(
+                      'versionHistory.save'.tr(),
+                      style: TextStyle(
+                        fontFamily:
+                            Theme.of(context).textTheme.bodyMedium?.fontFamily,
+                      ),
+                    ),
             ),
           ),
-          if (days > 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text(
-                'versionHistory.retention'.tr(namedArgs: {'days': '$days'}),
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ),
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.all(16),
+        ),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Widget versionTile(
+    DocumentSnapshotMetaPB? target,
+    DocumentSnapshotMetaPB? metadata,
+    int index,
+  ) {
+    final current = index == 0;
+    final active = target?.snapshotId == selectedId;
+    final colors = Theme.of(context).colorScheme;
+    final numbered = !hasMore && items.isNotEmpty;
+    final source = metadata == null ? null : sourceLabel(metadata);
+    final heading = numbered
+        ? 'v ${versionCount - index}'
+        : current
+            ? 'versionHistory.currentVersion'.tr()
+            : 'versionHistory.title'.tr();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: active
+            ? colors.onSurface.withValues(alpha: 0.04)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: Semantics(
+          selected: active,
+          button: true,
+          child: InkWell(
+            key: ValueKey(target?.snapshotId ?? 'current-version'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: busy ? null : () => select(target),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(error!),
-                  TextButton(
-                    onPressed: () => load(),
-                    child: Text('versionHistory.retry'.tr()),
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        heading,
+                        style: TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w500,
+                          color: current ? _accent : colors.onSurface,
+                        ),
+                      ),
+                      if (current && numbered)
+                        Text(
+                          'versionHistory.currentVersion'.tr(),
+                          style: const TextStyle(color: _accent, fontSize: 14),
+                        ),
+                    ],
                   ),
+                  if (metadata != null) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            source ?? '',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: muted, fontSize: 15),
+                          ),
+                        ),
+                        Text(
+                          DateFormat.Md(context.locale.toString())
+                              .add_Hm()
+                              .format(DateTime.fromMillisecondsSinceEpoch(
+                                metadata.createdAt.toInt(),
+                              )),
+                          style: TextStyle(color: muted, fontSize: 15),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
-          if (storageLimited)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text('versionHistory.storageFull'.tr()),
-            ),
-          if (loading) const LinearProgressIndicator(),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: saving || restoring
-                    ? null
-                    : () => selectCurrent(openPreview: true),
-                icon: Icon(
-                  selectedId == null ? Icons.check : Icons.description_outlined,
-                ),
-                label: Text('versionHistory.currentVersion'.tr()),
-              ),
-            ),
           ),
-          Expanded(
-            child: items.isEmpty && !loading && error == null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        'versionHistory.empty'.tr(),
-                        textAlign: TextAlign.center,
+        ),
+      ),
+    );
+  }
+
+  Widget preview() {
+    final snapshot = selected;
+    final showComparison = difference != null && showDiff;
+    final isCurrent = selectedId == null;
+    final numbered = !hasMore && items.isNotEmpty;
+    final selectedIndex = snapshot == null
+        ? 0
+        : items.indexOf(snapshot) + (latestIsCurrent ? 0 : 1);
+    final previewTitle = isCurrent && showComparison && numbered
+        ? '${versionLabel(1)}  →  ${versionLabel(0)}'
+        : numbered && (!isCurrent || items.isNotEmpty)
+            ? versionLabel(selectedIndex)
+            : (isCurrent
+                    ? 'versionHistory.currentVersion'
+                    : 'versionHistory.preview')
+                .tr();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 19, 24, 17),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      previewTitle,
+                      style: const TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
-                  )
-                : ListView.builder(
-                    itemCount: items.length + (hasMore ? 1 : 0),
-                    itemBuilder: (context, index) {
-                      if (index == items.length) {
-                        return TextButton(
-                          onPressed: loading ? null : () => load(more: true),
-                          child: Text('versionHistory.more'.tr()),
-                        );
-                      }
-                      final item = items[index];
-                      final source = sourceLabel(item);
-                      final date = DateTime.fromMillisecondsSinceEpoch(
-                        item.createdAt.toInt(),
-                      );
-                      final now = DateTime.now();
-                      final today = DateTime(now.year, now.month, now.day);
-                      final group = !date.isBefore(today)
-                          ? 'versionHistory.today'
-                          : !date.isBefore(
-                              today.subtract(const Duration(days: 1)),
-                            )
-                              ? 'versionHistory.yesterday'
-                              : 'versionHistory.earlier';
-                      final previous = index == 0
-                          ? null
-                          : DateTime.fromMillisecondsSinceEpoch(
-                              items[index - 1].createdAt.toInt(),
-                            );
-                      final showGroup = previous == null ||
-                          (previous.isBefore(today) != date.isBefore(today)) ||
-                          (previous.isBefore(
-                                today.subtract(const Duration(days: 1)),
-                              ) !=
-                              date.isBefore(
-                                today.subtract(const Duration(days: 1)),
-                              ));
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (showGroup)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                              child: Text(
-                                group.tr(),
-                                style: Theme.of(context).textTheme.titleSmall,
-                              ),
-                            ),
-                          ListTile(
-                            selected: selectedId == item.snapshotId,
-                            leading: const Icon(Icons.history, size: 20),
-                            title: Text(dateLabel(item)),
-                            subtitle: source == null ? null : Text(source),
-                            onTap:
-                                saving || restoring ? null : () => select(item),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-          ),
-        ],
-      );
-
-  Widget preview() => Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Wrap(
-              spacing: 16,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              children: [
-                Text(
-                  (selectedId == null
-                          ? 'versionHistory.currentVersion'
-                          : 'versionHistory.preview')
-                      .tr(),
-                  style: Theme.of(context).textTheme.titleMedium,
+                    if (isCurrent && showComparison) ...[
+                      const SizedBox(height: 5),
+                      Text(
+                        'versionHistory.previousToCurrent'.tr(),
+                        style: TextStyle(color: muted, fontSize: 15),
+                      ),
+                    ],
+                  ],
                 ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.onSurface,
-                  ),
-                  onPressed: selectedDocument == null ||
-                          restoring ||
-                          saving ||
-                          loadingPreview ||
-                          difference?.hasChanges != true
-                      ? null
-                      : restore,
-                  icon: const Icon(Icons.restore, size: 18),
-                  label: Text(
+              ),
+              if (!isCurrent) ...[
+                const SizedBox(width: 12),
+                OutlinedButton(
+                  onPressed: canRestore ? restore : null,
+                  child: Text(
                     (restoring
                             ? 'versionHistory.restoring'
                             : 'versionHistory.restore')
@@ -386,114 +528,184 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
                   ),
                 ),
               ],
+            ],
+          ),
+        ),
+        if (!isCurrent)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 12, 12),
+            child: Text(
+              'versionHistory.restoreHint'.tr(),
+              style: TextStyle(color: muted, fontSize: 15),
             ),
           ),
-          if (selectedId == null && items.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text(
-                'versionHistory.latestVersion'
-                    .tr(namedArgs: {'time': dateLabel(items.first)}),
-              ),
+        Divider(height: 1, color: border),
+        if (!isCurrent &&
+            !loadingPreview &&
+            editor != null &&
+            previewError == null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 5, 16, 0),
+            child: Wrap(
+              children: [
+                for (final (value, label) in [
+                  (true, 'versionHistory.compare'),
+                  (false, 'versionHistory.previewTab'),
+                ])
+                  Semantics(
+                    selected: showDiff == value,
+                    child: TextButton(
+                      onPressed:
+                          busy ? null : () => setState(() => showDiff = value),
+                      style: TextButton.styleFrom(
+                        foregroundColor:
+                            Theme.of(context).colorScheme.onSurface,
+                        backgroundColor: showDiff == value ? border : null,
+                      ),
+                      child: Text(label.tr()),
+                    ),
+                  ),
+              ],
             ),
-          if (selectedId != null) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text('versionHistory.restoreHint'.tr()),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 22, 0, 21),
+          child: Text(
+            'versionHistory.body'.tr(),
+            style: TextStyle(
+                color: muted, fontSize: 17, fontWeight: FontWeight.w500),
+          ),
+        ),
+        Expanded(
+          child: Container(
+            margin: const EdgeInsetsDirectional.fromSTEB(24, 0, 0, 22),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              border: Border.all(color: border),
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: const [
+                BoxShadow(
+                    color: Color(0x08000000),
+                    blurRadius: 12,
+                    offset: Offset(0, 3)),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: SegmentedButton<bool>(
-                style: ButtonStyle(
-                  foregroundColor: WidgetStatePropertyAll(
-                    Theme.of(context).colorScheme.onSurface,
-                  ),
-                  backgroundColor: WidgetStateProperty.resolveWith(
-                    (states) => states.contains(WidgetState.selected)
-                        ? Theme.of(context).colorScheme.surfaceContainerHighest
-                        : null,
-                  ),
-                ),
-                segments: [
-                  ButtonSegment(
-                    value: true,
-                    label: Text('versionHistory.compare'.tr()),
-                    icon: const Icon(Icons.difference_outlined),
-                  ),
-                  ButtonSegment(
-                    value: false,
-                    label: Text('versionHistory.previewTab'.tr()),
-                    icon: const Icon(Icons.article_outlined),
-                  ),
-                ],
-                selected: {showDiff},
-                onSelectionChanged: (value) =>
-                    setState(() => showDiff = value.single),
-              ),
-            ),
-          ],
-          const Divider(height: 1),
-          Expanded(
-            child: loadingPreview
+            clipBehavior: Clip.antiAlias,
+            child: loadingPreview || (loading && items.isEmpty)
                 ? const Center(child: CircularProgressIndicator())
                 : previewError != null
-                    ? Center(child: Text(previewError!))
-                    : editor == null
-                        ? Center(child: Text('versionHistory.select'.tr()))
-                        : selectedId != null && showDiff && difference != null
-                            ? HistoryDiffView(difference: difference!)
-                            : HistoryDocumentPreview(
+                    ? notice(previewError!, retry: () => select(snapshot))
+                    : showComparison
+                        ? HistoryDiffView(
+                            key: ValueKey(selectedId),
+                            difference: difference!,
+                            unchangedMessage: isCurrent
+                                ? 'versionHistory.noRecentChanges'.tr()
+                                : 'versionHistory.noChanges'.tr(),
+                          )
+                        : editor != null
+                            ? HistoryDocumentPreview(
                                 key: ValueKey(editor),
                                 editor: editor!,
                                 view: widget.view,
-                              ),
+                              )
+                            : notice('versionHistory.select'.tr()),
           ),
-        ],
-      );
+        ),
+      ],
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: Text(
-            widget.view.name.isEmpty
-                ? 'versionHistory.title'.tr()
-                : '${'versionHistory.title'.tr()} · ${widget.view.name}',
-            overflow: TextOverflow.ellipsis,
-          ),
-          automaticallyImplyLeading: false,
-          leading: showNarrowPreview && MediaQuery.sizeOf(context).width < 760
-              ? IconButton(
-                  tooltip: 'versionHistory.back'.tr(),
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: restoring
-                      ? null
-                      : () => setState(() => showNarrowPreview = false),
-                )
-              : null,
-          actions: [
-            IconButton(
-              tooltip: 'versionHistory.close'.tr(),
-              icon: const Icon(Icons.close),
-              onPressed: restoring || saving
-                  ? null
-                  : () => Navigator.of(context).pop(),
-            ),
-          ],
-        ),
-        body: PopScope(
-          canPop: !restoring && !saving,
-          child: LayoutBuilder(
-            builder: (context, constraints) => constraints.maxWidth >= 760
-                ? Row(
+  Widget build(BuildContext context) => PopScope(
+        canPop: !busy,
+        child: Scaffold(
+          backgroundColor: Theme.of(context).colorScheme.surface,
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= _wide;
+              final inset = wide ? 22.0 : 16.0;
+              final title = 'versionHistory.dialogTitle'.tr();
+              return SafeArea(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: inset),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(width: 300, child: list()),
-                      const VerticalDivider(width: 1),
-                      Expanded(child: preview()),
+                      SizedBox(
+                        height: wide ? 96 : 64,
+                        child: Row(
+                          children: [
+                            if (!wide && showNarrowPreview)
+                              IconButton(
+                                tooltip: 'versionHistory.back'.tr(),
+                                onPressed: busy
+                                    ? null
+                                    : () => setState(
+                                        () => showNarrowPreview = false),
+                                icon: const Icon(Icons.arrow_back),
+                              )
+                            else
+                              Container(
+                                width: wide ? 52 : 38,
+                                height: wide ? 52 : 38,
+                                decoration: BoxDecoration(
+                                  color: _accent.withValues(alpha: 0.09),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Icon(Icons.history,
+                                    color: _accent, size: 27),
+                              ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Text(
+                                widget.view.name.isEmpty
+                                    ? title
+                                    : '$title · ${widget.view.name}',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: wide ? 24 : 17,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if (!wide)
+                              IconButton(
+                                tooltip: 'versionHistory.close'.tr(),
+                                onPressed: busy
+                                    ? null
+                                    : () => Navigator.of(context).pop(),
+                                icon: const Icon(Icons.close),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Divider(height: 1, color: border),
+                      Expanded(
+                        child: wide
+                            ? Row(
+                                children: [
+                                  SizedBox(
+                                    width: 261,
+                                    child: Padding(
+                                      padding: const EdgeInsetsDirectional.only(
+                                          end: 23),
+                                      child: versionList(),
+                                    ),
+                                  ),
+                                  VerticalDivider(width: 1, color: border),
+                                  Expanded(child: preview()),
+                                ],
+                              )
+                            : showNarrowPreview
+                                ? preview()
+                                : versionList(),
+                      ),
                     ],
-                  )
-                : showNarrowPreview
-                    ? preview()
-                    : list(),
+                  ),
+                ),
+              );
+            },
           ),
         ),
       );
