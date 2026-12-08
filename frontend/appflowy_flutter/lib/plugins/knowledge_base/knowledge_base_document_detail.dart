@@ -265,7 +265,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
               children: [
                 if (summaryMessage != null) _message(context, summaryMessage),
                 if (summary != null)
-                  _markdown(context, summary)
+                  knowledgeBaseMarkdown(context, summary)
                 else if (summaryMessage == null)
                   _message(
                     context,
@@ -370,7 +370,7 @@ class _DocumentContentState extends State<_DocumentContent> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _markdown(context, _content!),
+                        knowledgeBaseMarkdown(context, _content!),
                         if (widget.data['truncated'] == true) ...[
                           const SizedBox(height: 12),
                           _message(
@@ -538,7 +538,7 @@ class _DocumentContentState extends State<_DocumentContent> {
 
   Widget _chunkMarkdown(BuildContext context, Map chunk) {
     final id = _text(chunk['id']);
-    return _markdown(
+    return knowledgeBaseMarkdown(
       context,
       chunk['content'] as String,
       imageBuilder: id == null
@@ -774,7 +774,7 @@ Widget _message(BuildContext context, String text, {VoidCallback? retry}) {
         );
 }
 
-Widget _markdown(
+Widget knowledgeBaseMarkdown(
   BuildContext context,
   String text, {
   ImgBuilder? imageBuilder,
