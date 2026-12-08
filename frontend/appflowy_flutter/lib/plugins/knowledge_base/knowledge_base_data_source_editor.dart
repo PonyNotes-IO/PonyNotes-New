@@ -72,6 +72,7 @@ class _KnowledgeBaseDataSourceEditorState
   _WorkspaceSyncStep _workspaceStep = _WorkspaceSyncStep.credentials;
 
   bool get _workspaceDialog => widget.workspaceLogo != null;
+  bool get _hasSavedCredentials => _source?['credentials_configured'] == true;
 
   void _updateWorkspace(VoidCallback change) => setState(change);
 
@@ -105,6 +106,11 @@ class _KnowledgeBaseDataSourceEditorState
       );
     }
     if (widget.source != null) _adopt(widget.source!);
+    if (widget.source != null && _workspaceDialog && _explicitPages) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_loadResources());
+      });
+    }
     if (!_forWorkspace) {
       _poll = Timer.periodic(const Duration(seconds: 5), (_) {
         if (!_busy && _syncing) unawaited(_run(_refresh));
@@ -248,10 +254,17 @@ class _KnowledgeBaseDataSourceEditorState
     await _run(
       () async {
         _workspaceConnectionPassed = null;
-        if (_source != null && !_replaceCredentials) {
+        if (_workspaceDialog
+            ? !_workspaceNeedsCredentials
+            : _source != null && !_replaceCredentials) {
           await _call('validate');
         } else {
-          await _call('test', _connection);
+          await _call(
+            'test',
+            _workspaceDialog && _type == 'gitlab'
+                ? {'type': _type, 'credentials': _credentialValues}
+                : _connection,
+          );
         }
         if (!mounted) return;
         if (_workspaceDialog) {
@@ -310,6 +323,10 @@ class _KnowledgeBaseDataSourceEditorState
       if (!mounted) return;
       _clearCredentialInputs();
       _replaceCredentials = false;
+      if (_workspaceDialog) {
+        _source = {..._source!, 'credentials_configured': true};
+        widget.onChanged();
+      }
       onSaved?.call();
       _notice = text('凭据已更新。', 'Credentials updated.');
     });
@@ -595,17 +612,21 @@ class _KnowledgeBaseDataSourceEditorState
     );
   }
 
+  String _credentialLabel(Map<String, dynamic> field) {
+    final label = field['label'] as String;
+    return Localizations.localeOf(context).languageCode == 'zh' ||
+            (_workspaceDialog && !RegExp('[㐀-鿿]').hasMatch(label))
+        ? label
+        : field['key'] as String;
+  }
+
   Widget _credentialForm() => Column(
         children: [
           for (final field in _fields)
             _field(
               _credentials[field['key']]!,
               field['key'] as String,
-              Localizations.localeOf(context).languageCode == 'zh' ||
-                      (_workspaceDialog &&
-                          !RegExp('[㐀-鿿]').hasMatch(field['label'] as String))
-                  ? field['label'] as String
-                  : field['key'] as String,
+              _credentialLabel(field),
               required: field['required'] == true,
               secret: field['secret'] == true,
               readOnly: _type == 'gitlab' &&

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:appflowy/features/ai_internal/application/knowledge_model_service.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_bindings.dart';
@@ -11,15 +13,17 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_gallery.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
-import 'package:appflowy/plugins/knowledge_graph/application/knowledge_graph_data.dart';
-import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_canvas.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki_history.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
-import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_graph.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:collection/collection.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/intl.dart';
 
 const knowledgeBaseMiddlePaneWidth = 270.0;
 
@@ -66,6 +70,8 @@ enum KnowledgeBaseTab {
         gallery => kbText(context, '画廊', 'Gallery'),
       };
 }
+
+enum _FileAction { properties, refresh, back }
 
 enum _LibraryAction { search, refresh, visibility, models, sources, back }
 
@@ -163,23 +169,33 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   Timer? _documentsPoll;
   Future<Map<String, dynamic>>? _sources;
   Future<Map<String, dynamic>>? _wiki;
+  Future<Map<String, dynamic>>? _graph;
+  String? _graphCenter;
   Future<Map<String, dynamic>>? _preview;
+  final _downloads = <(String, String, String)>{};
   Future<Map<String, dynamic>>? _wikiPreview;
   Map<String, dynamic>? _selected;
   Map<String, dynamic>? _wikiPage;
+  final _wikiHistory = <Map<String, dynamic>>[];
+  KnowledgeBaseTab? _libraryTab;
+  bool get _showWiki => _libraryTab == KnowledgeBaseTab.wiki;
+  bool get _showGraph => _libraryTab == KnowledgeBaseTab.graph;
+  bool get _fullWidth => _showGraph || _libraryTab == KnowledgeBaseTab.gallery;
+  bool _showWikiSummaries = false;
+  bool _showWikiTree = false;
+  final _collapsedWikiFolders = <String>{};
+  String _wikiQuery = '';
   bool _isSource = false;
   bool _enablingWiki = false;
-  final _fileTabs = <String, KnowledgeBaseTab>{};
+  final _summaryRequests = <(String, String, String)>{};
+  Future<Map<String, dynamic>>? _gallery;
   final _hiddenFileProperties = <String>{};
   bool _showSearch = false;
   String _query = '';
   final _collapsedSections = <_Section>{};
-  Map<String, dynamic>? _graphSource;
-  KnowledgeGraphData _graph = const KnowledgeGraphData();
 
   String? get _documentId => _isSource ? null : _selected?['id'] as String?;
-  KnowledgeBaseTab get _tab =>
-      _fileTabs[_documentId] ?? KnowledgeBaseTab.documents;
+  KnowledgeBaseTab get _tab => _libraryTab ?? KnowledgeBaseTab.documents;
 
   KnowledgeBaseService get _service =>
       context.read<KnowledgeBaseCubit>().service;
@@ -214,6 +230,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   void _loadDocuments() {
+    _reloadLibraryTab();
     _documentsPoll?.cancel();
     final request = _files = _request('documents');
     request.then((data) {
@@ -231,7 +248,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       if (entry == null) {
         setState(_clearSelection);
       } else if (!mapEquals(entry, _selected)) {
-        final statusChanged = entry['status'] != _selected?['status'];
+        final statusChanged = entry['status'] != _selected?['status'] ||
+            entry['summary_status'] != _selected?['summary_status'];
         setState(() {
           _selected = entry;
           if (statusChanged && _preview != null) {
@@ -243,7 +261,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final pending = {
       for (final entry in entries)
         if (const {'pending', 'queued', 'processing', 'finalizing'}
-            .contains(entry['status']))
+                .contains(entry['status']) ||
+            const {'pending', 'processing'}.contains(entry['summary_status']))
           entry['id'] as String,
     };
     if (pending.isEmpty) return;
@@ -297,6 +316,14 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     if (!listEquals(entries, merged)) {
       setState(() {
         _files = SynchronousFuture({'documents': merged});
+        if (_libraryTab == KnowledgeBaseTab.gallery &&
+            entries.any((entry) {
+              final status = updates[entry['id']]?['status'];
+              return status != entry['status'] &&
+                  (status == 'completed' || status == 'finalizing');
+            })) {
+          _reloadLibraryTab();
+        }
       });
     }
     _documentsUpdated(merged);
@@ -308,8 +335,17 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final changedBase = oldWidget.base.id != widget.base.id ||
         oldWidget.base.workspaceId != widget.base.workspaceId;
     if (changedBase) {
-      _fileTabs.clear();
       _hiddenFileProperties.clear();
+      _libraryTab = null;
+      _graphCenter = null;
+      _graph = null;
+      _showWikiSummaries = false;
+      _collapsedWikiFolders.clear();
+      _wikiQuery = '';
+      _wiki = null;
+      _wikiPage = null;
+      _wikiPreview = null;
+      _wikiHistory.clear();
     }
     if (changedBase ||
         oldWidget.base.ready != widget.base.ready ||
@@ -327,11 +363,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   void _clearSelection() {
     _selected = null;
     _preview = null;
-    _wiki = null;
-    _wikiPage = null;
-    _wikiPreview = null;
-    _graphSource = null;
-    _graph = const KnowledgeGraphData();
   }
 
   Future<void> _importWebPage() async {
@@ -366,11 +397,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         _documentId == documentId) {
       setState(() {
         _preview = _document(documentId);
-        _wiki = null;
-        _wikiPage = null;
-        _wikiPreview = null;
-        _graphSource = null;
-        _graph = const KnowledgeGraphData();
       });
     }
     context.read<KnowledgeBaseCubit>().refreshDocuments(base.id);
@@ -389,14 +415,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
 
   void _loadFileView() {
     final id = _documentId;
-    if (id == null) return;
-    switch (_tab) {
-      case KnowledgeBaseTab.documents:
-        _preview ??= _document(id);
-      case KnowledgeBaseTab.wiki || KnowledgeBaseTab.graph:
-        _loadWiki();
-      case KnowledgeBaseTab.gallery:
-        break;
+    if (id != null && _tab == KnowledgeBaseTab.documents) {
+      _preview ??= _document(id);
     }
   }
 
@@ -407,29 +427,68 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         if (page != null) 'chunks_page': page,
       });
 
-  void _loadWiki({bool refresh = false}) {
-    final id = _documentId;
-    if (id == null) return;
-    if (refresh) _wiki = null;
-    final wiki = _wiki ??= _service.fileView('wiki', widget.base, id);
-    if (_tab != KnowledgeBaseTab.wiki || _wikiPage != null) return;
+  Future<void> _generateSummary(String id) async {
+    final base = widget.base;
+    final key = (base.workspaceId, base.id, id);
+    if (!_summaryRequests.add(key)) return;
+    setState(() {});
+    try {
+      await _service.fileView('regenerate_summary', base, id);
+      if (!mounted ||
+          base.id != widget.base.id ||
+          base.workspaceId != widget.base.workspaceId) {
+        return;
+      }
+      setState(() {
+        _loadDocuments();
+        if (_documentId == id) _preview = _document(id)..ignore();
+      });
+    } catch (error) {
+      if (!mounted ||
+          key != (widget.base.workspaceId, widget.base.id, _documentId)) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(kbError(context, error))),
+      );
+    } finally {
+      if (mounted) setState(() => _summaryRequests.remove(key));
+    }
+  }
 
-    wiki.then<void>(
-      (data) {
-        if (!mounted ||
-            _wiki != wiki ||
-            _tab != KnowledgeBaseTab.wiki ||
-            _wikiPage != null) {
-          return;
-        }
-        if (data['pages'] case [final Map<String, dynamic> page, ...]) {
-          _openWikiPage(page);
-        }
-      },
-      onError: (Object _) {
-        // The Wiki view displays the list error and its retry action.
-      },
-    );
+  void _reloadLibraryTab() {
+    if (_libraryTab == KnowledgeBaseTab.gallery) {
+      _gallery = _request('gallery')..ignore();
+    }
+    if (_showWiki) _loadWiki();
+    if (_showGraph) {
+      _graph = _service.post('wiki_graph', {
+        ...widget.base.target,
+        if (_graphCenter != null) 'center': _graphCenter,
+      })
+        ..ignore();
+    }
+  }
+
+  void _loadWiki({String? selectPage}) {
+    final previousId = selectPage ?? _wikiPage?['id'];
+    _wikiPage = null;
+    _wikiPreview = null;
+    _wikiHistory.clear();
+    final wiki = _wiki = _service.post('wiki', {
+      ...widget.base.target,
+      if (_showWikiTree) 'include_folders': true,
+    });
+    wiki.then((data) {
+      if (!mounted || _wiki != wiki || !_showWiki || _wikiPage != null) return;
+      final pages = _wikiPages(data);
+      final page = pages.firstWhereOrNull((page) => page['id'] == previousId) ??
+          pages.firstWhereOrNull(
+            (page) => _isWikiSummary(page) == _showWikiSummaries,
+          ) ??
+          pages.firstOrNull;
+      if (page != null) _openWikiPage(page);
+    }).ignore(); // The Wiki view displays request errors.
   }
 
   Future<void> _enableWiki() async {
@@ -438,8 +497,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       await _request('wiki_enable');
       if (!mounted) return;
       setState(() {
-        _wiki = null;
-        _loadFileView();
         _loadDocuments();
       });
     } catch (error) {
@@ -460,13 +517,16 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   void _selectTab(KnowledgeBaseTab tab) {
-    final id = _documentId;
-    if (id == null) return;
     _dataSourceBaseId.value = null;
     if (tab == _tab) return;
     setState(() {
-      _fileTabs[id] = tab;
-      _loadFileView();
+      _libraryTab = tab == KnowledgeBaseTab.documents ? null : tab;
+      if (_libraryTab != null) {
+        _graphCenter = null;
+        _reloadLibraryTab();
+      } else {
+        _loadFileView();
+      }
     });
   }
 
@@ -514,13 +574,14 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                 onSelected: _onLibraryAction,
                 itemBuilder: (context) => [
                   for (final (action, icon, label) in [
-                    (
-                      _LibraryAction.search,
-                      Icons.search,
-                      _showSearch
-                          ? kbText(context, '收起搜索', 'Hide search')
-                          : kbText(context, '搜索当前知识库', 'Search this library'),
-                    ),
+                    if (_libraryTab == null)
+                      (
+                        _LibraryAction.search,
+                        Icons.search,
+                        _showSearch
+                            ? kbText(context, '收起搜索', 'Hide search')
+                            : kbText(context, '搜索当前知识库', 'Search this library'),
+                      ),
                     (
                       _LibraryAction.refresh,
                       Icons.refresh,
@@ -630,14 +691,14 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     );
     if (saved == true && mounted) {
       setState(() {
-        _wiki = null;
+        _reloadLibraryTab();
         _loadFileView();
       });
     }
   }
 
   Widget _toolbar() {
-    final documentId = _documentId;
+    final documentId = _libraryTab == null ? _documentId : null;
     final style = KnowledgeBaseStyle.of(context);
     final chinese = Localizations.localeOf(context).languageCode == 'zh';
     final toolbarWidth = chinese ? 398.0 : 450.0;
@@ -671,14 +732,14 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                                   message: tab.label(context),
                                   child: Semantics(
                                     button: true,
-                                    selected: documentId != null && tab == _tab,
+                                    selected: tab == _tab,
                                     child: Material(
-                                      color: documentId != null && tab == _tab
+                                      color: tab == _tab
                                           ? style.surface
                                           : Colors.transparent,
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(6),
-                                        side: documentId != null && tab == _tab
+                                        side: tab == _tab
                                             ? BorderSide(
                                                 color: style.border,
                                                 width: 0.5,
@@ -687,9 +748,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                                       ),
                                       child: InkWell(
                                         borderRadius: BorderRadius.circular(6),
-                                        onTap: documentId == null
-                                            ? null
-                                            : () => _selectTab(tab),
+                                        onTap: () => _selectTab(tab),
                                         child: SizedBox(
                                           height: 34,
                                           child: Row(
@@ -699,11 +758,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                                               Icon(
                                                 tab.icon,
                                                 size: 18,
-                                                color: documentId == null
-                                                    ? style.muted
-                                                    : tab == _tab
-                                                        ? style.accent
-                                                        : style.secondary,
+                                                color: tab == _tab
+                                                    ? style.accent
+                                                    : style.secondary,
                                               ),
                                               if (!compact) ...[
                                                 const SizedBox(width: 6),
@@ -714,11 +771,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                                                     overflow:
                                                         TextOverflow.ellipsis,
                                                     style: style.body.copyWith(
-                                                      color: documentId == null
-                                                          ? style.muted
-                                                          : tab == _tab
-                                                              ? style.accent
-                                                              : style.secondary,
+                                                      color: tab == _tab
+                                                          ? style.accent
+                                                          : style.secondary,
                                                     ),
                                                   ),
                                                 ),
@@ -742,7 +797,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                     child: Material(
                       color: style.fill,
                       borderRadius: radius,
-                      child: PopupMenuButton<bool>(
+                      child: PopupMenuButton<_FileAction>(
                         tooltip: kbText(context, '文件设置', 'File settings'),
                         enabled: documentId != null,
                         padding: EdgeInsets.zero,
@@ -754,12 +809,20 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                               ? style.muted
                               : style.secondary,
                         ),
-                        onSelected: (showProperties) {
+                        onSelected: (action) {
                           if (documentId == null || documentId != _documentId) {
                             return;
                           }
+                          if (action == _FileAction.back) {
+                            _closeDetail();
+                            return;
+                          }
+                          if (action == _FileAction.refresh) {
+                            _refreshDetail(documentId);
+                            return;
+                          }
                           setState(() {
-                            if (showProperties) {
+                            if (_hiddenFileProperties.contains(documentId)) {
                               _hiddenFileProperties.remove(documentId);
                             } else {
                               _hiddenFileProperties.add(documentId);
@@ -771,7 +834,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                               !_hiddenFileProperties.contains(documentId);
                           return [
                             CheckedPopupMenuItem(
-                              value: !visible,
+                              value: _FileAction.properties,
                               checked: visible,
                               child: Text(
                                 kbText(
@@ -780,6 +843,20 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                                   'Show file properties',
                                 ),
                               ),
+                            ),
+                            PopupMenuItem(
+                              value: _FileAction.refresh,
+                              child: Text(
+                                kbText(
+                                  context,
+                                  '刷新详情',
+                                  'Refresh details',
+                                ),
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: _FileAction.back,
+                              child: Text(kbText(context, '返回', 'Back')),
                             ),
                           ];
                         },
@@ -801,56 +878,74 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         child: LayoutBuilder(
           builder: (context, constraints) => Row(
             children: [
-              SizedBox(
-                key: const ValueKey('knowledge-base-middle-pane'),
-                width: constraints.maxWidth < 585
-                    ? constraints.maxWidth * 0.41
-                    : knowledgeBaseMiddlePaneWidth,
-                child: Material(
-                  color: homeContentBackgroundColor(context),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _libraryHeader(),
-                      if (_showSearch)
-                        Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: KnowledgeBaseSearchField(
-                            autofocus: true,
-                            onChanged: (value) => setState(() {
-                              final query = value.trim().toLowerCase();
-                              if (_query.isEmpty && query.isNotEmpty) {
-                                _collapsedSections.clear();
-                              }
-                              _query = query;
-                            }),
-                            hint: kbText(
-                              context,
-                              '搜索当前知识库',
-                              'Search within this library',
+              if (!_fullWidth) ...[
+                SizedBox(
+                  key: const ValueKey('knowledge-base-middle-pane'),
+                  width: constraints.maxWidth < 585
+                      ? constraints.maxWidth * 0.41
+                      : knowledgeBaseMiddlePaneWidth,
+                  child: Material(
+                    color: homeContentBackgroundColor(context),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _libraryHeader(),
+                        if (_showSearch && !_showWiki)
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: KnowledgeBaseSearchField(
+                              autofocus: true,
+                              initialQuery: _query,
+                              onChanged: (value) => setState(() {
+                                final query = value.trim().toLowerCase();
+                                if (_query.isEmpty && query.isNotEmpty) {
+                                  _collapsedSections.clear();
+                                }
+                                _query = query;
+                              }),
+                              hint: kbText(
+                                context,
+                                '搜索当前知识库',
+                                'Search within this library',
+                              ),
                             ),
                           ),
+                        Expanded(
+                          child: _showWiki
+                              ? _wikiNavigation()
+                              : FutureBuilder<Map<String, dynamic>>(
+                                  future: _sources,
+                                  builder: (_, sources) => _navigation(sources),
+                                ),
                         ),
-                      Expanded(
-                        child: FutureBuilder<Map<String, dynamic>>(
-                          future: _sources,
-                          builder: (_, sources) => _navigation(sources),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              VerticalDivider(
-                width: 1,
-                thickness: 1,
-                color: KnowledgeBaseStyle.of(context).border,
-              ),
+                VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: KnowledgeBaseStyle.of(context).border,
+                ),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _toolbar(),
+                    if (_fullWidth)
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: constraints.maxWidth < 900
+                                ? constraints.maxWidth * 0.25
+                                : knowledgeBaseMiddlePaneWidth,
+                            child: _libraryHeader(),
+                          ),
+                          Expanded(child: _toolbar()),
+                        ],
+                      )
+                    else
+                      _toolbar(),
                     Expanded(
                       child: ValueListenableBuilder<String?>(
                         valueListenable: _dataSourceBaseId,
@@ -924,6 +1019,420 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           );
         },
       );
+
+  List<Map<String, dynamic>> _wikiPages(Map<String, dynamic>? data) =>
+      (data?['pages'] as List? ?? []).cast<Map<String, dynamic>>();
+
+  bool _isWikiSummary(Map<String, dynamic> page) =>
+      page['page_type'] == 'summary';
+
+  Widget _wikiNavigation() {
+    final style = KnowledgeBaseStyle.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          KnowledgeBaseSearchField(
+            hint: kbText(context, '搜索 Wiki 页面…', 'Search Wiki pages…'),
+            initialQuery: _wikiQuery,
+            onChanged: (value) => setState(() => _wikiQuery = value),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: FutureBuilder<Map<String, dynamic>>(
+              future: _wiki,
+              builder: (context, snapshot) {
+                final loading =
+                    snapshot.connectionState != ConnectionState.done;
+                final pages = loading
+                    ? const <Map<String, dynamic>>[]
+                    : _wikiPages(snapshot.data);
+                final summaries = pages.where(_isWikiSummary).toList();
+                final knowledge = pages.whereNot(_isWikiSummary).toList();
+                final query = _wikiQuery.trim().toLowerCase();
+                bool matches(Map<String, dynamic> page) =>
+                    ['title', 'summary'].any(
+                      (field) => (page[field] as String? ?? '')
+                          .toLowerCase()
+                          .contains(query),
+                    );
+                final visible = (_showWikiSummaries ? summaries : knowledge)
+                    .where(matches)
+                    .toList();
+                final emptyFolders = !_showWikiSummaries && query.isEmpty
+                    ? (snapshot.data?['empty_folders'] as List? ?? const [])
+                        .whereType<String>()
+                    : const <String>[];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Wrap(
+                            children: [
+                              for (final (label, group, summary) in [
+                                (
+                                  kbText(context, '知识', 'Knowledge'),
+                                  knowledge,
+                                  false,
+                                ),
+                                (
+                                  kbText(context, '摘要', 'Summaries'),
+                                  summaries,
+                                  true
+                                ),
+                              ])
+                                Semantics(
+                                  selected: _showWikiSummaries == summary,
+                                  button: true,
+                                  child: InkWell(
+                                    onTap: () {
+                                      if (_showWikiSummaries == summary) return;
+                                      if (group.firstWhereOrNull(matches)
+                                          case final page?) {
+                                        _openWikiPage(page);
+                                      } else {
+                                        setState(() {
+                                          _showWikiSummaries = summary;
+                                          _wikiPage = null;
+                                          _wikiPreview = null;
+                                        });
+                                      }
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        border: Border(
+                                          bottom: BorderSide(
+                                            color: _showWikiSummaries == summary
+                                                ? style.accent
+                                                : Colors.transparent,
+                                            width: 2,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '$label ${group.length}',
+                                        style: style.label.copyWith(
+                                          color: _showWikiSummaries == summary
+                                              ? style.accent
+                                              : style.secondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        _wikiMenu(
+                          !loading &&
+                              snapshot.data?['wiki_enabled'] == true &&
+                              widget.base.canWrite,
+                        ),
+                      ],
+                    ),
+                    Divider(height: 1, color: style.border),
+                    if (loading) const LinearProgressIndicator(minHeight: 2),
+                    if (visible.isEmpty &&
+                        pages.isNotEmpty &&
+                        (!_showWikiTree || emptyFolders.isEmpty))
+                      _hint(
+                        query.isNotEmpty
+                            ? kbText(context, '无匹配内容', 'No matches')
+                            : kbText(context, '暂无页面', 'No pages yet'),
+                      ),
+                    Expanded(
+                      child: _showWikiTree
+                          ? KnowledgeBaseWikiTree(
+                              key: ValueKey(_showWikiSummaries),
+                              pages: visible,
+                              emptyFolders: emptyFolders,
+                              collapsed: _collapsedWikiFolders,
+                              searching: query.isNotEmpty,
+                              selectedId: _wikiPage?['id'] as String?,
+                              onOpen: _openWikiPage,
+                            )
+                          : ListView.builder(
+                              key: ValueKey(_showWikiSummaries),
+                              itemCount: visible.length,
+                              itemBuilder: (context, index) =>
+                                  _wikiRow(visible[index], style),
+                            ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _wikiMenu(bool canCreate) {
+    final style = KnowledgeBaseStyle.of(context);
+    return SizedBox.square(
+      dimension: 36,
+      child: PopupMenuButton<VoidCallback>(
+        tooltip: kbText(context, 'Wiki 更多操作', 'More Wiki actions'),
+        icon: Icon(Icons.more_horiz, size: 18, color: style.secondary),
+        padding: EdgeInsets.zero,
+        position: PopupMenuPosition.under,
+        color: style.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 4,
+        menuPadding: const EdgeInsets.all(4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        onSelected: (action) => action(),
+        itemBuilder: (context) => [
+          for (final (icon, label, action, selected) in [
+            (
+              Icons.menu,
+              kbText(context, '列表视图', 'List view'),
+              () => _setWikiView(tree: false),
+              !_showWikiTree
+            ),
+            (
+              Icons.account_tree_outlined,
+              kbText(context, '树形视图', 'Tree view'),
+              () => _setWikiView(tree: true),
+              _showWikiTree
+            ),
+            (
+              Icons.create_new_folder_outlined,
+              kbText(context, '新建目录', 'New folder'),
+              canCreate && _showWikiTree
+                  ? () => _createWikiItem(folder: true)
+                  : null,
+              false
+            ),
+            (
+              Icons.note_add_outlined,
+              kbText(context, '新建页面', 'New page'),
+              canCreate ? () => _createWikiItem(folder: false) : null,
+              false
+            ),
+          ])
+            PopupMenuItem(
+              value: action,
+              enabled: action != null,
+              height: 36,
+              padding: EdgeInsets.zero,
+              child: Semantics(
+                selected: selected,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: selected ? style.fill : null,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        icon,
+                        size: 17,
+                        color: action == null
+                            ? style.muted
+                            : selected
+                                ? style.accent
+                                : style.secondary,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        label,
+                        style: style.label.copyWith(
+                          color: action == null
+                              ? style.muted
+                              : selected
+                                  ? style.accent
+                                  : style.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _setWikiView({required bool tree}) {
+    if (_showWikiTree == tree) return;
+    setState(() {
+      _showWikiTree = tree;
+      if (tree) _loadWiki();
+    });
+  }
+
+  Future<void> _createWikiItem({required bool folder}) async {
+    final base = widget.base;
+    final id = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => KnowledgeBaseWikiEditor(
+        base: base,
+        service: _service,
+        folder: folder,
+        summary: _showWikiSummaries,
+        onCancel: () => Navigator.of(dialogContext).pop(),
+        onSaved: (id) => Navigator.of(dialogContext).pop(id),
+      ),
+    );
+    if (id == null ||
+        !mounted ||
+        !_showWiki ||
+        widget.base.id != base.id ||
+        widget.base.workspaceId != base.workspaceId) {
+      return;
+    }
+    setState(() {
+      if (folder) _showWikiSummaries = false;
+      _loadWiki(selectPage: folder ? null : id);
+    });
+  }
+
+  Future<void> _showWikiHistory(Map<String, dynamic> page) async {
+    final base = widget.base;
+    final target = {...base.target, 'slug': page['id']};
+    final history = _service.post('wiki_history', target)..ignore();
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black54,
+      builder: (context) => KnowledgeBaseWikiHistory(
+        page: page,
+        history: history,
+        canWrite: base.canWrite && page['editable_content'] != false,
+        loadRevision: (id, v) => _service.post('wiki_revision', {
+          ...target,
+          'page_id': id,
+          'version': v,
+        }),
+        revert: (id, v, latest) async {
+          await _service.post('wiki_revert', {
+            ...target,
+            'page_id': id,
+            'version': v,
+            'expected_version': latest,
+          });
+          if (mounted &&
+              _showWiki &&
+              base.id == widget.base.id &&
+              base.workspaceId == widget.base.workspaceId) {
+            setState(() => _loadWiki(selectPage: page['id'] as String));
+          }
+        },
+      ),
+    );
+  }
+
+  Future<void> _deleteWikiPage(Map<String, dynamic> page) async {
+    final base = widget.base;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(kbText(context, '删除页面', 'Delete page')),
+        content: Text(
+          kbText(
+            context,
+            '删除「${page['title']}」？',
+            'Delete “${page['title']}”?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(kbText(context, '取消', 'Cancel')),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(kbText(context, '删除', 'Delete')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        base.id != widget.base.id ||
+        base.workspaceId != widget.base.workspaceId) {
+      return;
+    }
+    try {
+      await _service.post(
+        'wiki_delete_page',
+        {...base.target, 'slug': page['id'], 'version': page['version']},
+      );
+      if (mounted &&
+          _showWiki &&
+          base.id == widget.base.id &&
+          base.workspaceId == widget.base.workspaceId) {
+        setState(() => _loadWiki());
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(kbError(context, error))));
+      }
+    }
+  }
+
+  Widget _wikiRow(Map<String, dynamic> page, KnowledgeBaseStyle style) {
+    final summary = page['summary'] as String? ?? '';
+    final updated = DateTime.tryParse(page['updated_at'] as String? ?? '');
+    final selected = _wikiPage?['id'] == page['id'];
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? style.fill : Colors.transparent,
+        borderRadius: BorderRadius.circular(6),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => _openWikiPage(page),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  page['title'] as String,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style.label.copyWith(
+                    color: selected ? style.accent : style.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (summary.isNotEmpty)
+                  Text(
+                    summary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: style.caption.copyWith(color: style.secondary),
+                  ),
+                if (updated != null)
+                  Text(
+                    DateFormat('yyyy/MM/dd HH:mm:ss').format(updated.toLocal()),
+                    style: style.caption,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _section({
     required _Section section,
@@ -1126,9 +1635,132 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     );
   }
 
+  void _refreshDetail(String id) => setState(() {
+        _preview = _document(id);
+        _loadDocuments();
+      });
+
+  Future<void> _addDocumentTag(String id) async {
+    final base = widget.base;
+    var input = '';
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(kbText(dialog, '添加标签', 'Add tag')),
+        content: TextField(
+          autofocus: true,
+          maxLength: 64,
+          decoration:
+              InputDecoration(labelText: kbText(dialog, '标签名称', 'Tag name')),
+          onChanged: (value) => input = value.trim(),
+          onSubmitted: (value) {
+            if (value.trim().isNotEmpty) Navigator.pop(dialog, value.trim());
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(kbText(dialog, '取消', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (input.isNotEmpty) Navigator.pop(dialog, input);
+            },
+            child: Text(kbText(dialog, '添加', 'Add')),
+          ),
+        ],
+      ),
+    );
+    if (name == null || !mounted || widget.base != base || _documentId != id)
+      return;
+    try {
+      await _service.fileView('add_document_tag', base, id, {'name': name});
+      if (mounted && _documentId == id && widget.base.id == base.id)
+        _refreshDetail(id);
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(kbError(context, error))));
+    }
+  }
+
+  Future<void> _downloadDocument(String id, Map<String, dynamic> data) async {
+    final base = widget.base;
+    final key = (base.workspaceId, base.id, id);
+    if (!_downloads.add(key)) return;
+    setState(() {});
+    try {
+      final manual = data['type'] == 'manual' || _selected?['is_note'] == true;
+      final bytes = manual &&
+              data['can_download'] == null &&
+              data['content'] is String &&
+              data['truncated'] == false
+          ? Uint8List.fromList(utf8.encode(data['content'] as String))
+          : await _service.downloadDocument(base, id);
+      if (!mounted ||
+          key != (widget.base.workspaceId, widget.base.id, _documentId)) return;
+      var name = ((data['file_name'] as String?)?.trim().isNotEmpty == true
+              ? data['file_name'] as String
+              : (data['title'] ?? _selected?['title'] ?? 'document').toString())
+          .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_')
+          .trim()
+          .replaceAll(RegExp(r'[. ]+$'), '');
+      if (name.isEmpty) name = 'document';
+      if (RegExp(
+        r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)',
+        caseSensitive: false,
+      ).hasMatch(name)) name = '_$name';
+      final ext =
+          manual ? 'md' : (data['file_type'] as String? ?? '').toLowerCase();
+      if (RegExp(r'^[a-z0-9]{1,8}$').hasMatch(ext) &&
+          !name.toLowerCase().endsWith('.$ext')) name = '$name.$ext';
+      final desktop = !kIsWeb &&
+          (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: kbText(context, '另存为', 'Save as'),
+        fileName: name,
+        bytes: desktop ? null : bytes,
+      );
+      if (path == null) return;
+      if (desktop) await File(path).writeAsBytes(bytes, flush: true);
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(kbText(context, '文件已保存', 'File saved'))),
+        );
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is KnowledgeBaseException
+                  ? kbError(context, error)
+                  : kbText(
+                      context,
+                      '下载失败，请重试。',
+                      'Download failed. Please try again.',
+                    ),
+            ),
+          ),
+        );
+    } finally {
+      _downloads.remove(key);
+      if (mounted) setState(() {});
+    }
+  }
+
   void _closeDetail() => setState(_clearSelection);
 
   Widget _fileView() {
+    if (_libraryTab == KnowledgeBaseTab.gallery) {
+      return KnowledgeBaseGallery(
+        key: ObjectKey(_gallery),
+        firstPage: _gallery!,
+        base: widget.base,
+        service: _service,
+        onOpenDocument: _openSourceDocument,
+      );
+    }
+    if (_libraryTab != null) return _wikiView();
     final entry = _selected;
     final id = _documentId;
     if (entry == null) {
@@ -1140,57 +1772,111 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         ),
       );
     }
-    if (id == null) return _otherDetail(entry, source: true);
-    return switch (_tab) {
-      KnowledgeBaseTab.documents => KnowledgeBaseDocumentDetail(
-          key: ValueKey(id),
-          entry: entry,
-          preview: _preview,
-          showProperties: !_hiddenFileProperties.contains(id),
-          onBack: _closeDetail,
-          onEdit: widget.base.canWrite
-              ? () => _addContent(KnowledgeBaseAddition.editor, documentId: id)
-              : null,
-          onRefresh: () => setState(() {
-            _preview = _document(id);
-            _loadDocuments();
-          }),
-          loadChunks: (page) => _document(id, page: page),
-          loadImage: (chunkId, reference) => _service.galleryImage(
-            widget.base,
-            id,
-            chunkId,
-            reference: reference,
-          ),
-        ),
-      KnowledgeBaseTab.gallery => KnowledgeBaseGallery(
-          key: ValueKey(id),
-          base: widget.base,
-          documentId: id,
-          service: _service,
-          onOpenDocument: () => _selectTab(KnowledgeBaseTab.documents),
-        ),
-      _ => _wikiView(),
-    };
+    if (id == null) return _sourceDetail(entry);
+    return KnowledgeBaseDocumentDetail(
+      key: ValueKey(id),
+      entry: entry,
+      preview: _preview,
+      showProperties: !_hiddenFileProperties.contains(id),
+      onAddTag: widget.base.canWrite ? () => _addDocumentTag(id) : null,
+      onDownload:
+          widget.base.canWrite ? (data) => _downloadDocument(id, data) : null,
+      downloading:
+          _downloads.contains((widget.base.workspaceId, widget.base.id, id)),
+      generatingSummary: _summaryRequests
+          .contains((widget.base.workspaceId, widget.base.id, id)),
+      onGenerateSummary:
+          widget.base.canWrite ? () => _generateSummary(id) : null,
+      onEdit: widget.base.canWrite
+          ? () => _addContent(KnowledgeBaseAddition.editor, documentId: id)
+          : null,
+      onRefresh: () => _refreshDetail(id),
+      loadChunks: (page) => _document(id, page: page),
+      loadImage: (chunkId, reference) => _service.galleryImage(
+        widget.base,
+        id,
+        chunkId,
+        reference: reference,
+      ),
+    );
   }
 
   void _openWikiPage(Map<String, dynamic> page) {
-    final id = _documentId;
-    if (id == null) return;
     setState(() {
-      _fileTabs[id] = KnowledgeBaseTab.wiki;
-      _wikiPage = page;
-      _wikiPreview = _service.fileView(
-        'wiki_page',
-        widget.base,
-        id,
-        {'slug': page['id']},
-      );
+      if (!_showWiki) {
+        _libraryTab = KnowledgeBaseTab.wiki;
+        _loadWiki();
+      }
+      _wikiHistory.clear();
+      _loadWikiPage(page);
     });
   }
 
-  Widget _otherDetail(Map<String, dynamic> entry, {bool source = false}) =>
-      Column(
+  void _loadWikiPage(Map<String, dynamic> page) {
+    _showWikiSummaries = _isWikiSummary(page);
+    _wikiPage = page;
+    _wikiPreview = _requestWikiPage(page['id'] as String);
+  }
+
+  Future<Map<String, dynamic>> _requestWikiPage(String slug) =>
+      _service.post('wiki_page', {...widget.base.target, 'slug': slug})
+        ..ignore();
+
+  void _followWikiLink(Map<String, dynamic> page) {
+    final current = _wikiPage;
+    if (current == null || current['id'] == page['id']) return;
+    setState(() {
+      _wikiHistory.add(current);
+      _loadWikiPage(page);
+    });
+  }
+
+  Future<void> _openSourceDocument(String id) async {
+    final tab = _libraryTab;
+    final page = _wikiPage;
+    final files = _files;
+    try {
+      final data = await files;
+      if (!mounted ||
+          _libraryTab != tab ||
+          _wikiPage != page ||
+          files != _files) {
+        return;
+      }
+      final entry = (data?['documents'] as List? ?? const [])
+          .cast<Map<String, dynamic>>()
+          .firstWhereOrNull((entry) => entry['id'] == id);
+      if (entry != null) {
+        _open(entry);
+        _selectTab(KnowledgeBaseTab.documents);
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content:
+              Text(kbText(context, '来源文档不可用', 'Source document unavailable')),
+        ),
+      );
+    } catch (error) {
+      if (!mounted ||
+          _libraryTab != tab ||
+          _wikiPage != page ||
+          files != _files) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(kbError(context, error))),
+      );
+    }
+  }
+
+  void _focusWikiGraph(String? slug) => setState(() {
+        _libraryTab = KnowledgeBaseTab.graph;
+        _graphCenter = slug;
+        _reloadLibraryTab();
+      });
+
+  Widget _sourceDetail(Map<String, dynamic> entry) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
@@ -1199,17 +1885,12 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
               children: [
                 IconButton(
                   tooltip: kbText(context, '返回', 'Back'),
-                  onPressed: source
-                      ? _closeDetail
-                      : () => setState(() {
-                            _wikiPage = null;
-                            _wikiPreview = null;
-                          }),
+                  onPressed: _closeDetail,
                   icon: const Icon(Icons.arrow_back, size: 20),
                 ),
                 Expanded(
                   child: Text(
-                    entry[source ? 'name' : 'title'] as String,
+                    entry['name'] as String,
                     overflow: TextOverflow.ellipsis,
                     style: KnowledgeBaseStyle.of(context).title,
                   ),
@@ -1219,82 +1900,33 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           ),
           Divider(height: 1, color: KnowledgeBaseStyle.of(context).border),
           Expanded(
-            child: source
-                ? ListView(
-                    padding: const EdgeInsets.all(28),
-                    children: [
-                      _hint(
-                        '${kbText(context, '类型', 'Type')}：${entry['type'] ?? ''}',
-                      ),
-                      _hint(
-                        '${kbText(context, '状态', 'Status')}：${_status(entry['status'] as String?)}',
-                      ),
-                      _hint(
-                        '${kbText(context, '已同步条目', 'Synced items')}：${entry['total_items_synced'] ?? 0}',
-                      ),
-                      _hint(
-                        '${kbText(context, '最近同步', 'Last sync')}：${entry['last_sync_at'] ?? kbText(context, '尚未同步', 'Never synced')}',
-                      ),
-                    ],
-                  )
-                : FutureBuilder<Map<String, dynamic>>(
-                    future: _wikiPreview,
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState != ConnectionState.done) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      if (snapshot.hasError) {
-                        return _notice(
-                          kbError(context, snapshot.error),
-                          retry: () => _openWikiPage(entry),
-                        );
-                      }
-                      if (snapshot.data?['status'] == 'awaiting_sync') {
-                        return _notice(
-                          kbText(context, '等待知识库同步', 'Awaiting sync'),
-                        );
-                      }
-                      final content =
-                          snapshot.data?['content'] as String? ?? '';
-                      if (content.isEmpty) {
-                        return _notice(
-                          kbText(
-                            context,
-                            '此条目暂无文本预览。',
-                            'No text preview is available for this item.',
-                          ),
-                        );
-                      }
-                      return SingleChildScrollView(
-                        padding: const EdgeInsets.all(28),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SelectableText(
-                              content,
-                              style: KnowledgeBaseStyle.of(context)
-                                  .body
-                                  .copyWith(height: 28 / 16),
-                            ),
-                            if (snapshot.data?['truncated'] == true)
-                              _hint(
-                                kbText(
-                                  context,
-                                  '预览内容较长，已截取前半部分。',
-                                  'This preview has been shortened.',
-                                ),
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+            child: ListView(
+              padding: const EdgeInsets.all(28),
+              children: [
+                _hint(
+                  '${kbText(context, '类型', 'Type')}：${entry['type'] ?? ''}',
+                ),
+                _hint(
+                  '${kbText(context, '状态', 'Status')}：${_status(entry['status'] as String?)}',
+                ),
+                _hint(
+                  '${kbText(context, '已同步条目', 'Synced items')}：${entry['total_items_synced'] ?? 0}',
+                ),
+                _hint(
+                  '${kbText(context, '最近同步', 'Last sync')}：${entry['last_sync_at'] ?? kbText(context, '尚未同步', 'Never synced')}',
+                ),
+              ],
+            ),
           ),
         ],
       );
 
-  Widget _wikiView() => FutureBuilder<Map<String, dynamic>>(
-        future: _wiki,
+  Widget _wikiDetail(
+    Map<String, dynamic> page,
+    List<Map<String, dynamic>> pages,
+  ) =>
+      FutureBuilder<Map<String, dynamic>>(
+        future: _wikiPreview,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
@@ -1302,15 +1934,70 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           if (snapshot.hasError) {
             return _notice(
               kbError(context, snapshot.error),
-              retry: () => setState(() => _loadWiki(refresh: true)),
+              retry: () => setState(() => _loadWikiPage(page)),
             );
           }
-          final pages = (snapshot.data?['pages'] as List? ?? [])
-              .cast<Map<String, dynamic>>();
-          if (_wikiPage case final page? when _tab == KnowledgeBaseTab.wiki) {
-            return _otherDetail(page);
+          if (snapshot.data?['status'] == 'awaiting_sync') {
+            return _notice(kbText(context, '等待知识库同步', 'Awaiting sync'));
           }
-          if (_tab == KnowledgeBaseTab.wiki || pages.isEmpty) {
+          final previous = _wikiHistory.lastOrNull;
+          final detail = {...page, ...?snapshot.data};
+          final canWrite = widget.base.canWrite && detail['version'] is int;
+          return KnowledgeBaseWikiDetail(
+            key: ValueKey(page['id']),
+            page: detail,
+            pages: pages,
+            previousTitle: previous?['title'] as String?,
+            onBack: previous == null
+                ? null
+                : () =>
+                    setState(() => _loadWikiPage(_wikiHistory.removeLast())),
+            onOpenPage: _followWikiLink,
+            onOpenSource: _openSourceDocument,
+            onOpenGraph: () => _focusWikiGraph(page['id'] as String),
+            base: widget.base,
+            service: _service,
+            onSaved: canWrite &&
+                    detail['truncated'] != true &&
+                    detail['editable_content'] != false
+                ? (id) => setState(() => _loadWiki(selectPage: id))
+                : null,
+            onHistory: () => _showWikiHistory(detail),
+            onDelete: canWrite ? () => _deleteWikiPage(detail) : null,
+          );
+        },
+      );
+
+  Widget _wikiView() => FutureBuilder<Map<String, dynamic>>(
+        future: _showGraph ? _graph : _wiki,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            if (_showGraph && _graphCenter != null) {
+              return _notice(
+                kbError(context, snapshot.error),
+                retry: () => setState(_reloadLibraryTab),
+                footer: TextButton(
+                  onPressed: () => setState(() {
+                    _graphCenter = null;
+                    _reloadLibraryTab();
+                  }),
+                  child: Text(kbText(context, '返回全库概览', 'Back to overview')),
+                ),
+              );
+            }
+            return _notice(
+              kbError(context, snapshot.error),
+              retry: () => setState(_reloadLibraryTab),
+            );
+          }
+          final pages = _wikiPages(snapshot.data);
+          if (_wikiPage case final page? when _showWiki) {
+            return _wikiDetail(page, pages);
+          }
+          if (pages.isEmpty) {
             final status = snapshot.data?['status'];
             if (status == 'awaiting_sync') {
               return _notice(kbText(context, '等待知识库同步', 'Awaiting sync'));
@@ -1345,8 +2032,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                 ),
               );
             }
-            if (pages.isEmpty &&
-                (status == 'wiki_setup' || status == 'wiki_model_required')) {
+            if (status == 'wiki_setup' || status == 'wiki_model_required') {
               return _notice(
                 kbText(
                   context,
@@ -1355,66 +2041,35 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                 ),
               );
             }
-            if (pages.isEmpty) {
-              return _notice(
-                _tab == KnowledgeBaseTab.graph
-                    ? kbText(
-                        context,
-                        '此文件暂无关系图谱。',
-                        'No graph for this file yet.',
-                      )
-                    : kbText(
-                        context,
-                        '此文件暂无 Wiki 页面。',
-                        'No Wiki pages for this file yet.',
-                      ),
-                retry: () => setState(() => _loadWiki(refresh: true)),
-              );
-            }
-            return ListView.builder(
-              padding: const EdgeInsets.all(20),
-              itemCount: pages.length,
-              itemBuilder: (context, index) {
-                final page = pages[index];
-                return ListTile(
-                  leading: const Icon(Icons.article_outlined),
-                  title: Text(page['title'] as String),
-                  onTap: () => _openWikiPage(page),
-                );
-              },
+            return _notice(
+              _showGraph
+                  ? kbText(
+                      context,
+                      '此知识库暂无关系图谱。',
+                      'No graph in this library yet.',
+                    )
+                  : kbText(
+                      context,
+                      '此知识库暂无 Wiki 页面。',
+                      'No Wiki pages in this library yet.',
+                    ),
+              retry: () => setState(_reloadLibraryTab),
             );
           }
-          if (!identical(_graphSource, snapshot.data)) {
-            _graphSource = snapshot.data;
-            _graph = KnowledgeGraphData(
-              nodes: [
-                for (final page in pages)
-                  GraphNode(
-                    id: page['id'] as String,
-                    label: page['title'] as String,
-                    view: ViewPB(
-                      id: page['id'] as String,
-                      name: page['title'] as String,
-                    ),
-                  ),
-              ],
-              edges: [
-                for (final page in pages)
-                  for (final target in page['out_links'] as List? ?? [])
-                    GraphEdge(
-                      page['id'] as String,
-                      target as String,
-                      GraphEdgeKind.reference,
-                    ),
-              ],
+          if (!_showGraph) {
+            return _notice(
+              kbText(
+                context,
+                '选择 Wiki 页面以查看正文。',
+                'Select a Wiki page to read it.',
+              ),
             );
           }
-          return KnowledgeGraphCanvas(
-            data: _graph,
-            showLabels: true,
-            onOpen: (node) => _openWikiPage(
-              pages.firstWhere((page) => page['id'] == node.id),
-            ),
+          return KnowledgeBaseGraph(
+            data: snapshot.requireData,
+            loadPage: _requestWikiPage,
+            onFocus: _focusWikiGraph,
+            onOpen: _openWikiPage,
           );
         },
       );

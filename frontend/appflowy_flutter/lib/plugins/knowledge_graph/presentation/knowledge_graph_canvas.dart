@@ -20,6 +20,8 @@ class KnowledgeGraphCanvas extends StatefulWidget {
     required this.onOpen,
     this.selectedId,
     this.layoutCacheKey,
+    this.typeColors,
+    this.showArrows = true,
   });
 
   final KnowledgeGraphData data;
@@ -27,6 +29,8 @@ class KnowledgeGraphCanvas extends StatefulWidget {
   final ValueChanged<GraphNode> onOpen;
   final String? layoutCacheKey;
   final String? selectedId;
+  final Map<String, Color>? typeColors;
+  final bool showArrows;
 
   @override
   State<KnowledgeGraphCanvas> createState() => KnowledgeGraphCanvasState();
@@ -37,6 +41,7 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
   final _transform = TransformationController();
   late final Ticker _springTicker;
   Map<String, Offset> _positions = {};
+  List<List<String>> _groups = const [];
   final _knownPositions = <String, Offset>{};
   Map<String, Offset> _anchors = {};
   final _velocities = <String, Offset>{};
@@ -104,12 +109,15 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     _springTicker.stop();
     _dragPointer = null;
     _dragged = null;
+    final ids = widget.data.nodes.map((node) => node.id).toList();
+    final edges =
+        widget.data.edges.map((edge) => (edge.source, edge.target)).toList();
+    final groups = widget.typeColors != null
+        ? wikiGraphGroups(ids, edges)
+        : const <List<String>>[];
     final positions = await compute(
       layoutKnowledgeGraph,
-      GraphLayoutInput(
-        widget.data.nodes.map((node) => node.id).toList(),
-        widget.data.edges.map((edge) => (edge.source, edge.target)).toList(),
-      ),
+      GraphLayoutInput(ids, edges, groups: groups),
     );
     if (!mounted || version != _layoutVersion) return;
     final retained = widget.data.nodes
@@ -135,6 +143,7 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     }
     setState(() {
       _positions = positions;
+      _groups = groups;
       _anchors = Map.of(positions);
       _velocities.clear();
       _restLengths = {
@@ -403,13 +412,21 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
                       painter: _GraphPainter(
                         data: widget.data,
                         positions: _positions,
+                        groups: _groups,
+                        groupFill: Color.alphaBlend(
+                          const Color(0x0CAEB5C0),
+                          Theme.of(context).scaffoldBackgroundColor,
+                        ),
                         nodeColor:
                             Theme.of(context).brightness == Brightness.dark
                                 ? const Color(0xFFB8B8B8)
                                 : const Color(0xFF626262),
                         textStyle: textStyle,
-                        lineColor:
-                            Theme.of(context).brightness == Brightness.dark
+                        typeColors: widget.typeColors,
+                        showArrows: widget.showArrows,
+                        lineColor: widget.typeColors != null
+                            ? const Color(0xFFAEB5C0).withValues(alpha: 0.45)
+                            : Theme.of(context).brightness == Brightness.dark
                                 ? const Color(0xFF747474)
                                 : const Color(0xFFAAAAAA),
                         highlight: Theme.of(context).colorScheme.primary,
@@ -434,6 +451,8 @@ class _GraphPainter extends CustomPainter {
   _GraphPainter({
     required this.data,
     required this.positions,
+    required this.groups,
+    required this.groupFill,
     required this.nodeColor,
     required this.textStyle,
     required this.lineColor,
@@ -442,10 +461,16 @@ class _GraphPainter extends CustomPainter {
     required this.labels,
     required this.unnamed,
     required this.onOpen,
+    required this.typeColors,
+    required this.showArrows,
   });
 
   final KnowledgeGraphData data;
   final Map<String, Offset> positions;
+  final List<List<String>> groups;
+  final Color groupFill;
+  final Map<String, Color>? typeColors;
+  final bool showArrows;
   final Color nodeColor;
   final TextStyle textStyle;
   final Color lineColor;
@@ -457,8 +482,47 @@ class _GraphPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    for (final group in groups) {
+      if (group.length < 2) continue;
+      final points = group.map((id) => positions[id]!).toList()
+        ..sort(
+          (a, b) => a.dx == b.dx ? a.dy.compareTo(b.dy) : a.dx.compareTo(b.dx),
+        );
+      // The two halves of the convex hull, padded with round stroke joins.
+      List<Offset> half(Iterable<Offset> points) {
+        final hull = <Offset>[];
+        for (final point in points) {
+          while (hull.length >= 2) {
+            final a = hull.last - hull[hull.length - 2];
+            final b = point - hull.last;
+            if (a.dx * b.dy - a.dy * b.dx > 0) break;
+            hull.removeLast();
+          }
+          hull.add(point);
+        }
+        return hull..removeLast();
+      }
+
+      final path = Path()
+        ..addPolygon([...half(points), ...half(points.reversed)], true);
+      final fill = Paint()..color = groupFill;
+      canvas.drawPath(path, fill);
+      canvas.drawPath(
+        path,
+        fill
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 48
+          ..strokeJoin = StrokeJoin.round
+          ..strokeCap = StrokeCap.round,
+      );
+    }
     final neighbors = {hovered};
+    final linked = <String, Set<String>>{};
     for (final edge in data.edges) {
+      if (typeColors != null) {
+        (linked[edge.source] ??= {}).add(edge.target);
+        (linked[edge.target] ??= {}).add(edge.source);
+      }
       if (edge.source == hovered) neighbors.add(edge.target);
       if (edge.target == hovered) neighbors.add(edge.source);
     }
@@ -528,7 +592,9 @@ class _GraphPainter extends CustomPainter {
         }
       } else {
         canvas.drawLine(a, b, line);
-        if (edge.kind == GraphEdgeKind.reference && (b - a).distance > 28) {
+        if (showArrows &&
+            edge.kind == GraphEdgeKind.reference &&
+            (b - a).distance > 28) {
           void arrow(Offset from, Offset to) {
             final direction = (to - from) / (to - from).distance;
             final end = to - direction * 12;
@@ -572,8 +638,13 @@ class _GraphPainter extends CustomPainter {
         'Category': Color(0xFFAA7FAD),
         'Operation': Color(0xFFAF7661),
       };
-      final color =
-          active ? highlight : entityColors[node.entityType] ?? nodeColor;
+      final color = active
+          ? highlight
+          : (typeColors ?? entityColors)[node.entityType] ?? nodeColor;
+      final radius = typeColors == null
+          ? (node.entityType == null ? 7.0 : 10.0)
+          : (4 + 1.8 * math.sqrt(linked[node.id]?.length ?? 0))
+              .clamp(5.0, 20.0);
       if (active) {
         canvas.drawCircle(
           position,
@@ -583,7 +654,7 @@ class _GraphPainter extends CustomPainter {
       }
       canvas.drawCircle(
         position,
-        node.entityType == null ? 7 : 10,
+        radius,
         Paint()..color = color.withValues(alpha: faded ? 0.25 : 1),
       );
       if (labels || active) {

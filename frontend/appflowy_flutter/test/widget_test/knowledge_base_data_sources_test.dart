@@ -354,7 +354,7 @@ void main() {
   });
 
   testWidgets(
-      'GitLab workspace scope survives reopening and syncs from its card',
+      'GitLab workspace tests credentials before scope and syncs from its card',
       (tester) async {
     tester.view.physicalSize = const Size(850, 1050);
     tester.view.devicePixelRatio = 1;
@@ -380,7 +380,6 @@ void main() {
       },
     ];
     final calls = <Map<String, dynamic>>[];
-    final opened = <String>[];
     Map<String, dynamic>? saved;
     final service = KnowledgeBaseService(
       () async => ('https://notes.example', 'user-token'),
@@ -390,7 +389,7 @@ void main() {
         expect(data['workspace_id'], 'workspace');
         expect(data.containsKey('base_id'), isFalse);
         final operation = data['operation'];
-        if (operation == 'create' || operation == 'test') {
+        if (operation == 'create') {
           expect(data.containsKey('resource_ids'), isFalse);
           expect(data['settings'], {'projects': projects});
         }
@@ -406,6 +405,8 @@ void main() {
               'types': [gitlab],
             };
           case 'test':
+            expect(data.containsKey('settings'), isFalse);
+            expect(data.containsKey('resource_ids'), isFalse);
             expect(data['credentials'], {
               'base_url': 'https://gitlab.com',
               'access_token':
@@ -422,6 +423,7 @@ void main() {
               'type': 'gitlab',
               'name': data['name'],
               'status': 'paused',
+              'credentials_configured': true,
               'config': {
                 'resource_ids': ['42'],
                 'settings': {
@@ -465,7 +467,6 @@ void main() {
           child: ImportSyncSection(
             workspaceId: 'workspace',
             service: service,
-            onOpenSyncedPage: opened.add,
           ),
         ),
       ),
@@ -488,13 +489,24 @@ void main() {
       await tester.enterText(field, value);
     }
 
+    final testConnection = find.text('测试连接');
+    expect(testConnection, findsOneWidget);
+    expect(
+      tester.getCenter(testConnection).dx,
+      lessThan(tester.getCenter(find.text('取消')).dx),
+    );
     await enter('name', 'GitLab');
+    await tap('测试连接');
+    expect(calls.where((c) => c['operation'] == 'test'), isEmpty);
     await enter('access_token', 'secret');
+    await tap('测试连接');
+    expect(calls.last['operation'], 'test');
+    expect(find.text('已连接'), findsOneWidget);
     await tap('下一步');
+    expect(testConnection, findsNothing);
     await enter('project', '42');
     await enter('ref', 'main');
     await enter('paths', 'docs\nguides');
-    await tap('测试连接');
     await tap('下一步');
     expect(find.text('每 6 小时'), findsOneWidget);
     expect(calls.where((c) => c['operation'] == 'create'), isEmpty);
@@ -506,12 +518,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('项目: 42'), findsOneWidget);
     expect(find.text('目录: docs\nguides'), findsOneWidget);
-    await tap('测试连接');
-    expect(calls.last['operation'], 'validate');
+    expect(testConnection, findsNothing);
     await tap('下一步');
     expect(find.text('每 6 小时'), findsOneWidget);
-    await tap('测试连接');
-    expect(calls.last['operation'], 'validate');
+    expect(testConnection, findsNothing);
     await tap('上一步');
     final credentialsStep = find.byKey(const ValueKey('workspace-step-2'));
     final scopeStep = find.byKey(const ValueKey('workspace-step-3'));
@@ -519,6 +529,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('配置凭证'), findsNWidgets(2));
     expect(find.text('项目: 42'), findsNothing);
+    expect(find.text('********'), findsOneWidget);
+    expect(find.byKey(const ValueKey('source-access_token')), findsNothing);
+    await tap('测试连接');
+    expect(calls.last['operation'], 'validate');
+    await tap('更新凭据');
+    final testCount = calls.length;
+    await tap('测试连接');
+    expect(calls, hasLength(testCount));
     await enter('access_token', 'unsaved');
     await tester.tap(scopeStep);
     await tester.pumpAndSettle();
@@ -526,6 +544,8 @@ void main() {
     expect(calls.where((c) => c['operation'] == 'credentials'), isEmpty);
     await tester.tap(credentialsStep);
     await tester.pumpAndSettle();
+    expect(find.text('********'), findsOneWidget);
+    await tap('更新凭据');
     expect(
       tester
           .widget<TextField>(
@@ -546,6 +566,12 @@ void main() {
     expect(calls.last['operation'], 'credentials');
     expect(find.text('凭据已更新。'), findsOneWidget);
     expect(find.text('项目: 42'), findsOneWidget);
+    await tester.tap(credentialsStep);
+    await tester.pumpAndSettle();
+    expect(find.text('********'), findsOneWidget);
+    await tap('测试连接');
+    expect(calls.last['operation'], 'validate');
+    await tap('返回范围');
     await tap('返回数据源');
     final sync = find.descendant(of: card, matching: find.byTooltip('立即同步'));
     await tester.ensureVisible(sync);
@@ -557,8 +583,7 @@ void main() {
           .map((c) => c['source_id']),
       ['gitlab-source', 'gitlab-source'],
     );
-    await tap('打开同步笔记');
-    expect(opened, ['private-gitlab-note']);
+    expect(find.text('打开同步笔记'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -600,6 +625,7 @@ void main() {
                 'id': 'notion-source',
                 'name': data['name'],
                 'type': 'notion',
+                'credentials_configured': true,
                 'config': {'resource_ids': <String>[]},
               };
             }
@@ -633,6 +659,16 @@ void main() {
             response = {'source': source};
           case 'note_sync':
             expect(data['source_id'], 'notion-source');
+            source!['note_sync'] = {
+              'status': 'partial',
+              'failed': 1,
+              'issues': [
+                {'title': '项目首页', 'reason': 'local_edit'},
+              ],
+            };
+            source!['config'] = {
+              'resource_ids': ['page', 'unlisted-id'],
+            };
             response = {'status': 'running'};
           default:
             fail('Unexpected Notion operation: $operation');
@@ -695,7 +731,7 @@ void main() {
     expect(tester.widget<Checkbox>(boxes.last).onChanged, isNull);
     await tap(boxes.first);
     await tap(find.text('上一步'));
-    expect(find.text('继续使用已保存的凭证。'), findsOneWidget);
+    expect(find.text('********'), findsOneWidget);
     expect(find.byKey(const ValueKey('source-api_key')), findsNothing);
     await tap(find.text('下一步'));
     expect(find.text('已选1项'), findsOneWidget);
@@ -738,6 +774,24 @@ void main() {
         'list',
       ],
     );
+    await tap(find.text('1 项未完成 · 查看详情'));
+    expect(
+      find.text('项目首页\n小马笔记中的内容已修改，为保留改动，未覆盖这篇笔记。', findRichText: true),
+      findsOneWidget,
+    );
+    await tap(find.text('关闭'));
+
+    await tap(find.byTooltip('编辑连接'));
+    expect(calls.sublist(calls.length - 2), ['types', 'resources']);
+    expect(find.text('项目首页'), findsOneWidget);
+    expect(
+      tester.widget<Checkbox>(find.byKey(const ValueKey('scope-page'))).value,
+      isTrue,
+    );
+    expect(find.text('已选2项'), findsOneWidget);
+    expect(find.text('未找到页面 1'), findsOneWidget);
+    expect(find.text('unlisted-id'), findsNothing);
+    await tap(find.text('返回数据源'));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

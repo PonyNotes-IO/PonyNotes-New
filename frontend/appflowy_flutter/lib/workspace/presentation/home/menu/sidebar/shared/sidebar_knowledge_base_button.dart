@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
@@ -84,8 +82,8 @@ class _SidebarKnowledgeBaseButtonState
       ),
     );
     if (imported != true || !mounted || cubit.isClosed) return;
-    await cubit.load();
-    if (mounted) _open(base);
+    cubit.refreshDocuments(base.id);
+    _open(base);
   }
 
   Future<void> _addContent(
@@ -127,7 +125,7 @@ class _SidebarKnowledgeBaseButtonState
           onTap: () {
             setState(() => _expanded = !expanded);
             if (expanded) return;
-            unawaited(_cubit.load());
+            _cubit.ensureLoaded();
             if (activePlugin == null) _open(null);
           },
         ),
@@ -325,6 +323,7 @@ class _SidebarKnowledgeBaseButtonState
     );
     final id = (category, base.id);
     return MouseHoverBuilder(
+      key: ValueKey(id),
       builder: (context, isHovered) {
         final showActions = selected || isHovered || _openMenu == id;
         void menuChanged(bool open) =>

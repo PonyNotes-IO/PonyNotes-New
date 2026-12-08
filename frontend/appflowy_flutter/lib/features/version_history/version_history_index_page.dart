@@ -111,19 +111,14 @@ class _VersionHistoryIndexPageState extends State<VersionHistoryIndexPage> {
   }
 
   Future<void> openDocument(DocumentHistorySummaryPB item) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (_) => VersionHistoryPage(
-          workspaceId: item.workspaceId,
-          view: ViewPB(
-            id: item.documentId,
-            name: item.name,
-            layout: ViewLayoutPB.Document,
-          ),
-        ),
+    await VersionHistoryPage(
+      workspaceId: item.workspaceId,
+      view: ViewPB(
+        id: item.documentId,
+        name: item.name,
+        layout: ViewLayoutPB.Document,
       ),
-    );
+    ).open(context);
   }
 
   @override

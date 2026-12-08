@@ -7,17 +7,19 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('private sidebar lists synced root notes alongside spaces', () {
+  test('private sidebar lists only spaces and keeps their documents nested',
+      () {
     Localization.load(const Locale('en'), translations: Translations({}));
-    final space = ViewPB(id: 'space')..isSpace = true;
+    final space = ViewPB(id: 'space', childViews: [ViewPB(id: 'child')])
+      ..isSpace = true;
     final pendingSpace = ViewPB(id: 'pending')..isSpace = true;
     final syncedNote = ViewPB(id: 'synced', layout: ViewLayoutPB.Document);
 
     final section = PrivateSectionFolder(
-      spaces: [space, pendingSpace],
-      privateViews: [space, syncedNote],
+      spaces: [space, syncedNote, pendingSpace],
     );
 
-    expect(section.views, [space, pendingSpace, syncedNote]);
+    expect(section.views, [space, pendingSpace]);
+    expect(section.views.first.childViews.single.id, 'child');
   });
 }

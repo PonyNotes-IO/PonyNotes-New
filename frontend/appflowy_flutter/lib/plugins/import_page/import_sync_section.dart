@@ -12,26 +12,26 @@ enum _Provider {
   feishu(
     '飞书',
     'Feishu',
-    '将飞书 Wiki 文档同步到当前工作空间的「私有」',
-    'Sync Feishu Wiki documents to Private in this workspace',
+    '同步飞书 Wiki 文档到「私有」',
+    'Sync Feishu Wiki documents to Private',
   ),
   notion(
     'Notion',
     'Notion',
-    '将选中的 Notion 页面同步到当前工作空间的「私有」',
-    'Sync selected Notion pages to Private in this workspace',
+    '同步选中的 Notion 页面到「私有」',
+    'Sync selected Notion pages to Private',
   ),
   yuque(
     '语雀',
     'Yuque',
-    '将语雀知识库中的文档同步到当前工作空间的「私有」',
-    'Sync documents from Yuque to Private in this workspace',
+    '同步语雀知识库文档到「私有」',
+    'Sync Yuque documents to Private',
   ),
   gitlab(
     'GitLab',
     'GitLab',
-    '将 GitLab 项目的 Markdown、TXT 文档同步到当前工作空间的「私有」',
-    'Sync GitLab Markdown and TXT documents to Private in this workspace',
+    '同步 GitLab 项目的 Markdown、TXT 文件',
+    'Sync GitLab Markdown and TXT files to Private',
   );
 
   const _Provider(this.zh, this.en, this.descriptionZh, this.descriptionEn);
@@ -77,12 +77,10 @@ class ImportSyncSection extends StatefulWidget {
     super.key,
     required this.workspaceId,
     required this.service,
-    this.onOpenSyncedPage,
   });
 
   final String? workspaceId;
   final KnowledgeBaseService? service;
-  final ValueChanged<String>? onOpenSyncedPage;
 
   @override
   State<ImportSyncSection> createState() => _ImportSyncSectionState();
@@ -93,7 +91,8 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
   Object? _error;
   bool _loading = false;
   bool _working = false;
-  final _failedChecks = <Object?>{};
+  _Provider? _testingProvider;
+  final _checkErrors = <Object?, String>{};
   Timer? _poll;
 
   KnowledgeBaseService get _service => widget.service!;
@@ -259,7 +258,9 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
       },
     );
     if (mounted && changed) {
-      if (source != null) setState(() => _failedChecks.remove(source['id']));
+      if (source != null) {
+        setState(() => _checkErrors.remove(source['id']));
+      }
       await _load();
     }
   }
@@ -277,17 +278,22 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
           return;
         }
         if (operation == 'validate') {
+          final id = source['id'];
+          setState(() {
+            _testingProvider =
+                _Provider.values.byName(source['type'] as String);
+            _checkErrors.remove(id);
+          });
           try {
-            await _call('validate', sourceId: source['id']);
-          } catch (_) {
-            if (mounted) setState(() => _failedChecks.add(source['id']));
-            rethrow;
-          }
-          if (mounted) {
-            setState(() => _failedChecks.remove(source['id']));
-            if (_current) {
-              _notice(kbText(context, '连接测试成功。', 'Connection test succeeded.'));
+            await _call('validate', sourceId: id);
+          } catch (error) {
+            if (mounted) {
+              setState(() {
+                _checkErrors[id] = kbError(context, error);
+              });
             }
+          } finally {
+            if (mounted) setState(() => _testingProvider = null);
           }
           return;
         }
@@ -334,7 +340,9 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
                   },
                 },
           ];
-          if (operation == 'delete') _failedChecks.remove(source['id']);
+          if (operation == 'delete') {
+            _checkErrors.remove(source['id']);
+          }
         });
       });
 
@@ -396,8 +404,8 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
         .toList();
     final idle =
         options.where((item) => _syncStatus(item) != 'running').toList();
-    final openable = options
-        .where((item) => item['note_sync']?['view_id'] is String)
+    final testable = options
+        .where((item) => item['credentials_configured'] == true)
         .toList();
     return _SyncCard(
       key: ValueKey('sync-${provider.name}'),
@@ -406,9 +414,12 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
       loading: _connections == null && _loading,
       unknown: _error != null,
       failedChecks:
-          options.where((item) => _failedChecks.contains(item['id'])).length,
-      onTest: actionable && options.isNotEmpty
-          ? () => _manage(options, 'validate')
+          options.where((item) => _checkErrors.containsKey(item['id'])).length,
+      testing: _testingProvider == provider,
+      checkError:
+          options.length == 1 ? _checkErrors[options.single['id']] : null,
+      onTest: actionable && testable.isNotEmpty
+          ? () => _manage(testable, 'validate')
           : null,
       onConnect: options.isEmpty && actionable
           ? () => _run(() => _edit(provider.name))
@@ -416,20 +427,6 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
       onSync: actionable && idle.isNotEmpty
           ? () => _manage(idle, 'note_sync')
           : null,
-      onOpen: widget.onOpenSyncedPage == null || openable.isEmpty
-          ? null
-          : () async {
-              final source = await _choose(
-                kbText(context, '打开同步笔记', 'Open synced note'),
-                openable,
-                (item) => item['name'] as String,
-              );
-              if (mounted && source != null) {
-                widget.onOpenSyncedPage!(
-                  source['note_sync']['view_id'] as String,
-                );
-              }
-            },
       onEdit:
           actionable && idle.isNotEmpty ? () => _manage(idle, 'edit') : null,
       onDisconnect:
@@ -446,10 +443,11 @@ class _SyncCard extends StatelessWidget {
     required this.loading,
     required this.unknown,
     required this.failedChecks,
+    required this.testing,
+    required this.checkError,
     this.onTest,
     this.onConnect,
     this.onSync,
-    this.onOpen,
     this.onEdit,
     this.onDisconnect,
   });
@@ -459,17 +457,18 @@ class _SyncCard extends StatelessWidget {
   final bool loading;
   final bool unknown;
   final int failedChecks;
+  final bool testing;
+  final String? checkError;
   final VoidCallback? onTest;
   final VoidCallback? onConnect;
   final VoidCallback? onSync;
-  final VoidCallback? onOpen;
   final VoidCallback? onEdit;
   final VoidCallback? onDisconnect;
 
   @override
   Widget build(BuildContext context) {
     final content = Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -477,20 +476,10 @@ class _SyncCard extends StatelessWidget {
           _header(context),
           const SizedBox(height: 12),
           Wrap(
-            spacing: 10,
+            spacing: 14,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              ..._status(context),
-              if (onOpen != null)
-                TextButton(
-                  onPressed: onOpen,
-                  style: TextButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.onSurface,
-                  ),
-                  child: Text(kbText(context, '打开同步笔记', 'Open synced note')),
-                ),
-            ],
+            children: _status(context),
           ),
         ],
       ),
@@ -556,8 +545,8 @@ class _SyncCard extends StatelessWidget {
     final identity = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        provider.logo(context, 36),
-        const SizedBox(width: 12),
+        provider.logo(context, 48),
+        const SizedBox(width: 18),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -565,9 +554,9 @@ class _SyncCard extends StatelessWidget {
               Text(
                 provider.label(context),
                 style: const TextStyle(
-                  fontSize: 15,
-                  height: 1.35,
-                  fontWeight: FontWeight.w500,
+                  fontSize: 18,
+                  height: 1.3,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 2),
@@ -578,9 +567,9 @@ class _SyncCard extends StatelessWidget {
                   provider.descriptionEn,
                 ),
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 14,
                   height: 1.4,
-                  color: colors.onSurfaceVariant,
+                  color: colors.onSurface.withValues(alpha: 0.68),
                 ),
               ),
             ],
@@ -596,6 +585,7 @@ class _SyncCard extends StatelessWidget {
       return identity;
     }
     final actions = Row(
+      spacing: 8,
       mainAxisSize: MainAxisSize.min,
       children: [
         _action(
@@ -685,15 +675,17 @@ class _SyncCard extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final green = dark ? const Color(0xFFA1DABD) : const Color(0xFF286249);
     final singleFailed = connections.length == 1 && failedChecks > 0;
-    final connected = singleFailed
-        ? kbText(context, '连接失败', 'Connection failed')
-        : connections.length == 1
-            ? kbText(context, '已连接', 'Connected')
-            : kbText(
-                context,
-                '已连接 ${connections.length} 项',
-                '${connections.length} connections',
-              );
+    final connected = testing
+        ? kbText(context, '正在测试连接…', 'Testing connection…')
+        : singleFailed
+            ? kbText(context, '连接失败', 'Connection failed')
+            : connections.length == 1
+                ? kbText(context, '已连接', 'Connected')
+                : kbText(
+                    context,
+                    '已连接 ${connections.length} 项',
+                    '${connections.length} connections',
+                  );
     final running = connections.any((item) => _syncStatus(item) == 'running');
     final source = connections.length == 1 ? connections.single : null;
     final status = source == null ? null : _syncStatus(source);
@@ -710,18 +702,51 @@ class _SyncCard extends StatelessWidget {
           kbText(context, '部分完成', 'Partial'),
           colors.onSurfaceVariant
         ),
-      _ => (stamp == null ? kbText(context, '未同步', 'Not synced') : null, null),
+      (_, null || 'idle') => (kbText(context, '未同步', 'Not synced'), null),
+      _ => (null, null),
     };
+    final connectionTint = testing
+        ? colors.onSurface
+        : singleFailed
+            ? (dark ? const Color(0xFFFF9B95) : const Color(0xFFB42318))
+            : green;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final indicator = _SyncPill(
+      connected,
+      key: ValueKey(connected),
+      tint: connectionTint,
+      fill: connectionTint.withValues(alpha: testing ? 0.08 : 0.18),
+      dot: !testing && !singleFailed
+          ? (dark ? green : const Color(0xFF56AA80))
+          : null,
+      leading: testing
+          ? reduceMotion
+              ? Icon(Icons.more_horiz, size: 12, color: connectionTint)
+              : SizedBox.square(
+                  dimension: 11,
+                  child: CircularProgressIndicator(
+                    key: const ValueKey('sync-connection-spinner'),
+                    strokeWidth: 1.6,
+                    color: connectionTint,
+                  ),
+                )
+          : singleFailed
+              ? Icon(Icons.error_outline, size: 12, color: connectionTint)
+              : null,
+    );
     return [
-      _SyncPill(
-        connected,
-        tint: singleFailed ? colors.error : green,
-        dot: singleFailed
-            ? colors.error
-            : dark
-                ? green
-                : const Color(0xFF56AA80),
-        fill: (singleFailed ? colors.error : green).withValues(alpha: 0.18),
+      Semantics(
+        liveRegion: true,
+        child: Tooltip(
+          message: !testing ? (checkError ?? '') : '',
+          child: AnimatedSwitcher(
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            layoutBuilder: (current, _) => current ?? const SizedBox.shrink(),
+            child: indicator,
+          ),
+        ),
       ),
       if (!singleFailed && failedChecks > 0)
         _SyncPill(
@@ -747,20 +772,22 @@ class _SyncCard extends StatelessWidget {
         )
       else if (running)
         _SyncPill(label!, tint: tint),
-      if (source?['note_sync']?['saved'] case final int saved)
-        _SyncPill(kbText(context, '已保存 $saved 篇', '$saved notes saved')),
-      if (source?['note_sync']?['unchanged'] case final int unchanged
-          when unchanged > 0)
-        _SyncPill(kbText(context, '$unchanged 篇无变化', '$unchanged unchanged')),
       if (source?['note_sync']?['deleted'] case final int deleted
           when deleted > 0)
         _SyncPill(
           kbText(context, '$deleted 篇移到回收站', '$deleted moved to Trash'),
         ),
       if (source?['note_sync']?['failed'] case final int failed when failed > 0)
-        _SyncPill(
-          kbText(context, '$failed 篇未同步', '$failed not synced'),
-          tint: colors.error,
+        TextButton(
+          onPressed: () => _showIssues(context, source!['note_sync']),
+          style: TextButton.styleFrom(foregroundColor: colors.error),
+          child: Text(
+            kbText(
+              context,
+              '$failed 项未完成 · 查看详情',
+              '$failed incomplete · View details',
+            ),
+          ),
         ),
       if (source != null)
         _SyncPill(
@@ -770,6 +797,90 @@ class _SyncCard extends StatelessWidget {
           outlined: true,
         ),
     ];
+  }
+
+  void _showIssues(BuildContext context, Map<String, dynamic> result) {
+    final issues = (result['issues'] as List?) ?? const [];
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(kbText(context, '上次同步详情', 'Last sync details')),
+        scrollable: true,
+        content: issues.isEmpty
+            ? Text(
+                kbText(
+                  context,
+                  '上次同步没有记录具体页面。请点击「立即同步」重试。',
+                  'The last sync did not record which pages were affected. Use Sync now to retry.',
+                ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final issue in issues)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '${issue['title']}\n',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            TextSpan(
+                              text: _issueReason(context, issue['reason']),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(kbText(context, '关闭', 'Close')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _issueReason(BuildContext context, Object? reason) {
+    final (zh, en) = switch (reason) {
+      'local_edit' => (
+          '小马笔记中的内容已修改，为保留改动，未覆盖这篇笔记。',
+          'The note was edited in PonyNotes. Your edits were kept.'
+        ),
+      'in_trash' => (
+          '笔记在回收站。要继续同步，请先恢复。',
+          'The note is in Trash. Restore it to resume syncing.'
+        ),
+      'moved' => (
+          '笔记已移出「私有」顶层。移回后可重试。',
+          'The note was moved. Return it to the top level of Private and retry.'
+        ),
+      'scope_unavailable' => (
+          '无法确认同步范围，请检查连接后重试。',
+          'Could not verify the sync scope. Check the connection and retry.'
+        ),
+      'parent_unavailable' => (
+          '无法确定或同步父页面。请检查 Notion 页面权限后重试。',
+          'The parent page could not be located or synced. Check Notion page access and retry.'
+        ),
+      'read_failed' => (
+          '无法读取来源内容，请重试。',
+          'Could not read the source content. Try syncing again.'
+        ),
+      'trash_failed' => (
+          '无法将笔记移到回收站，请重试。',
+          'Could not move the note to Trash. Try syncing again.'
+        ),
+      _ => ('无法保存笔记，请重试。', 'Could not save the note. Try syncing again.'),
+    };
+    return kbText(context, zh, en);
   }
 
   String _lastSync(BuildContext context, DateTime stamp) {
@@ -790,8 +901,10 @@ class _SyncCard extends StatelessWidget {
 class _SyncPill extends StatelessWidget {
   const _SyncPill(
     this.label, {
+    super.key,
     this.tint,
     this.dot,
+    this.leading,
     this.fill,
     this.outlined = false,
     this.suffix,
@@ -801,6 +914,7 @@ class _SyncPill extends StatelessWidget {
   final String label;
   final Color? tint;
   final Color? dot;
+  final Widget? leading;
   final Color? fill;
   final bool outlined;
   final String? suffix;
@@ -810,7 +924,7 @@ class _SyncPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
         color: fill ??
@@ -822,6 +936,7 @@ class _SyncPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (leading != null) ...[leading!, const SizedBox(width: 5)],
           if (dot != null) ...[
             Icon(Icons.circle, size: 6, color: dot),
             const SizedBox(width: 4),
@@ -839,8 +954,9 @@ class _SyncPill extends StatelessWidget {
                 ],
               ),
               style: TextStyle(
-                fontSize: 11,
-                height: 1.2,
+                fontSize: 12,
+                height: 1.25,
+                fontWeight: FontWeight.w500,
                 color: tint ?? colors.onSurfaceVariant,
               ),
             ),

@@ -14,11 +14,13 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_page.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_plugin.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_workspace_listener.dart';
 import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_canvas.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_knowledge_base_button.dart';
+import 'package:appflowy/workspace/presentation/widgets/edit_panel/panel_animation.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:bloc_test/bloc_test.dart';
@@ -602,6 +604,7 @@ void main() {
       },
     ];
     var denied = false;
+    Completer<void>? pendingBases;
     final creationFailures = [404, 503];
     final creations = <Map<String, dynamic>>[];
     final changes = <(String, Map<String, dynamic>)>[];
@@ -615,6 +618,7 @@ void main() {
           final payload = jsonDecode(request.body) as Map<String, dynamic>;
           final id = (payload['base_id'] ?? payload['workspace_id']) as String?;
           requests.add((action, id));
+          if (action == 'bases') await pendingBases?.future;
           if (denied) return http.Response('', 403);
           Map<String, dynamic>? created;
           if (action == 'create') {
@@ -737,17 +741,24 @@ void main() {
     final tabs = _CapturingTabs();
     addTearDown(tabs.dispose);
     final workspace = _Workspace();
+    final workspaceUpdates = StreamController<UserWorkspaceState>();
+    addTearDown(workspaceUpdates.close);
+    final team = UserWorkspacePB(workspaceId: 'team', name: 'Team');
+    final personal = UserWorkspacePB(workspaceId: 'personal', name: 'Personal');
     whenListen(
       workspace,
-      const Stream<UserWorkspaceState>.empty(),
+      workspaceUpdates.stream,
       initialState: UserWorkspaceState(
         userProfile: UserProfilePB(),
-        currentWorkspace: UserWorkspacePB(workspaceId: 'team'),
+        currentWorkspace: team,
+        workspaces: [team, personal],
       ),
     );
     addTearDown(workspace.close);
     final selected = ValueNotifier<Plugin?>(null);
     addTearDown(selected.dispose);
+    final sidebarVisible = ValueNotifier(true);
+    addTearDown(sidebarVisible.dispose);
     final boundary = GlobalKey();
     const screenshot = String.fromEnvironment('KB_TREE_SCREENSHOT');
     const menuScreenshot = String.fromEnvironment('KB_MENU_SCREENSHOT');
@@ -807,7 +818,18 @@ void main() {
                       color: const Color(0xFFF8F8F8),
                       padding: const EdgeInsets.all(10),
                       alignment: Alignment.topLeft,
-                      child: const SidebarKnowledgeBaseButton(),
+                      child: KnowledgeBaseWorkspaceListener(
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: sidebarVisible,
+                          builder: (_, visible, child) => AnimatedPanel(
+                            maintainState: true,
+                            isClosed: !visible,
+                            closedX: -220,
+                            child: child,
+                          ),
+                          child: const SidebarKnowledgeBaseButton(),
+                        ),
+                      ),
                     ),
                     const VerticalDivider(width: 1),
                     Expanded(
@@ -1046,8 +1068,53 @@ void main() {
     await tester.tap(entry('私有知识库'));
     await tester.pumpAndSettle();
     expect(entry('我的研究'), findsOneWidget);
+
+    // Neither opening the section again nor hiding the whole sidebar reloads it.
+    await tester.tap(entry('知识库'));
+    await tester.pumpAndSettle();
+    expect(entry('团队手册'), findsNothing);
+    await tester.tap(entry('知识库'));
+    await tester.pumpAndSettle();
+    expect(entry('团队手册'), findsOneWidget);
+    sidebarVisible.value = false;
+    await tester.pumpAndSettle();
+    expect(entry('团队手册'), findsNothing);
+    sidebarVisible.value = true;
+    await tester.pumpAndSettle();
+    expect(entry('团队手册'), findsOneWidget);
+
+    final refreshedTeam = UserWorkspacePB(
+      workspaceId: team.workspaceId,
+      name: team.name,
+      icon: 'updated-icon',
+    );
+    workspaceUpdates.add(
+      workspace.state.copyWith(
+        currentWorkspace: refreshedTeam,
+        workspaces: [personal, refreshedTeam],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(requests.where((request) => request.$1 == 'bases'), hasLength(1));
+
+    // A permission change reloads the list without replacing its visible rows.
+    final sharedRow = tester.element(entry('团队手册'));
+    final completedRefresh = pendingBases = Completer<void>();
     bases.first['visibility'] = 'shared';
-    await cubit.load();
+    workspaceUpdates
+        .add(workspace.state.copyWith(currentUserRole: AFRolePB.Guest));
+    await tester.pump();
+    expect(requests.where((request) => request.$1 == 'bases'), hasLength(2));
+    expect(entry('我的研究'), findsOneWidget);
+    expect(tester.element(entry('团队手册')), same(sharedRow));
+    expect(
+      find.descendant(
+        of: sidebar,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsNothing,
+    );
+    completedRefresh.complete();
     await tester.pumpAndSettle();
     expect(entry('暂无知识库'), findsOneWidget);
     expect(
@@ -1058,6 +1125,7 @@ void main() {
       find.byKey(const ValueKey('knowledge-base-shared-personal')),
       findsOneWidget,
     );
+    expect(tester.element(entry('团队手册')), same(sharedRow));
     denied = true;
     await cubit.load();
     await tester.pumpAndSettle();

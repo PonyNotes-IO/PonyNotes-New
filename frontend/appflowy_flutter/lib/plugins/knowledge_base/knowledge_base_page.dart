@@ -61,7 +61,7 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (_cubit.state.connectionState == ConnectionState.none) {
-        _cubit.load();
+        _cubit.ensureLoaded();
       } else {
         _onBases(_cubit.state);
       }

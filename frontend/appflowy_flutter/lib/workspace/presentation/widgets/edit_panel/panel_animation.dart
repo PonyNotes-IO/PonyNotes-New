@@ -8,6 +8,7 @@ class AnimatedPanel extends StatefulWidget {
     this.closedY = 0.0,
     this.duration = 0.0,
     this.curve,
+    this.maintainState = false,
     this.child,
   });
 
@@ -16,6 +17,7 @@ class AnimatedPanel extends StatefulWidget {
   final double closedY;
   final double duration;
   final Curve? curve;
+  final bool maintainState;
   final Widget? child;
 
   @override
@@ -39,6 +41,13 @@ class AnimatedPanelState extends State<AnimatedPanel> {
       builder: (_, Offset value, Widget? c) {
         _isHidden =
             widget.isClosed && value == Offset(widget.closedX, widget.closedY);
+        if (widget.maintainState) {
+          return Visibility(
+            visible: !_isHidden,
+            maintainState: true,
+            child: Transform.translate(offset: value, child: c),
+          );
+        }
         return _isHidden
             ? const SizedBox.shrink()
             : Transform.translate(offset: value, child: c);

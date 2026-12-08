@@ -203,26 +203,40 @@ extension on _KnowledgeBaseDataSourceEditorState {
     );
   }
 
-  Widget _unloadedScopeSelections(Iterable<String> ids) => ids.isEmpty
-      ? const SizedBox.shrink()
-      : Padding(
-          padding: const EdgeInsets.all(8),
-          child: Wrap(
-            spacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                text('未加载的已选内容', 'Selected items not loaded'),
-                style: _typeStyle(12, color: _muted),
-              ),
-              for (final id in ids)
-                InputChip(
-                  label: Text(id, overflow: TextOverflow.ellipsis),
-                  onDeleted: _busy ? null : () => _select(id, false),
-                ),
-            ],
+  Widget _unloadedScopeSelections(Iterable<String> ids) {
+    if (ids.isEmpty || (_explicitPages && !_loaded.contains(''))) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.all(8),
+      child: Wrap(
+        spacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            _explicitPages
+                ? text(
+                    '以下页面不在已加载的列表中，仍保留在同步范围内。',
+                    'These pages are not in the current list and remain selected.',
+                  )
+                : text('未加载的已选内容', 'Selected items not loaded'),
+            style: _typeStyle(12, color: _muted),
           ),
-        );
+          for (final (index, id) in ids.indexed)
+            InputChip(
+              tooltip: _explicitPages ? id : null,
+              label: Text(
+                _explicitPages
+                    ? text('未找到页面 ${index + 1}', 'Unlisted page ${index + 1}')
+                    : id,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onDeleted: _busy ? null : () => _select(id, false),
+            ),
+        ],
+      ),
+    );
+  }
 
   Widget _scopeAction(
     String label,

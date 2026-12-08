@@ -4,6 +4,10 @@ Knowledge graph extraction adapted from Tencent WeKnora's extraction contract
 
 Upstream: https://github.com/Tencent/WeKnora/tree/40192ace214ca046a86b590d69c1fe7286f3423e
 
+The knowledge base graph adapts the WikiBrowser legend, node sizing and
+cluster contours from `frontend/src/views/knowledge/wiki/` at
+https://github.com/Tencent/WeKnora/tree/f17ee8a8da901bd658a4cb25f40b5fd41adbfdd7.
+
 Copyright (C) 2026 Tencent. All rights reserved.
 
 Permission is hereby granted, free of charge, to any person obtaining

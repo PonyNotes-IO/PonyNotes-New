@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -64,15 +65,17 @@ void main() {
       final capture = GlobalKey();
       final imports = <String>[];
       final operations = <String>[];
-      final openedPages = <String>[];
       var connected = true;
+      List<Map<String, dynamic>>? visualSources;
       var failConnectivity = true;
+      Completer<void>? pendingConnectivity;
       var noteStatus = <String, dynamic>{'status': 'idle'};
       Map<String, dynamic> source() => {
             'id': 'feishu',
             'type': 'feishu',
             'name': 'feishu',
             'status': 'paused',
+            'credentials_configured': true,
             'note_sync': noteStatus,
             'config': {
               'resource_ids': ['test-id'],
@@ -92,7 +95,7 @@ void main() {
           switch (operation) {
             case 'list':
               data = {
-                'sources': [if (connected) source()],
+                'sources': visualSources ?? [if (connected) source()],
               };
             case 'types':
               data = {
@@ -144,6 +147,7 @@ void main() {
                   'id': 'notion-source',
                   'name': payload['name'],
                   'type': 'notion',
+                  'credentials_configured': true,
                   'config': {'resource_ids': <String>[]},
                 },
               };
@@ -191,6 +195,7 @@ void main() {
             case 'validate':
               expect(sourceId, 'feishu');
               expect(payload.containsKey('credentials'), isFalse);
+              await pendingConnectivity?.future;
               if (failConnectivity) {
                 failConnectivity = false;
                 return http.Response('', 400);
@@ -257,7 +262,6 @@ void main() {
                     syncContent: ImportSyncSection(
                       workspaceId: 'workspace',
                       service: service,
-                      onOpenSyncedPage: openedPages.add,
                     ),
                   ),
                 ),
@@ -361,6 +365,7 @@ void main() {
         await tester.ensureVisible(find.widgetWithText(TextButton, '同步'));
         await tester.tap(find.widgetWithText(TextButton, '同步'));
         await tester.pumpAndSettle();
+        expect(find.text('同步到'), findsNothing);
         expect(find.text('CSV'), findsNothing);
         expect(find.text('连接外部应用'), findsOneWidget);
         expect(find.text('已连接'), findsOneWidget);
@@ -612,19 +617,43 @@ void main() {
           await tester.pumpAndSettle();
           await screenshot('card-action-hover', icons: ['sync_feishu']);
           await mouse.removePointer();
-          if (variant.name == 'reference') {
+          if (variant.name == 'reference' || variant.dark) {
+            pendingConnectivity = Completer<void>();
             await tester.tap(action('测试联通性'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            final testing = find.text('正在测试连接…');
+            expect(
+                find.descendant(of: feishu, matching: testing), findsOneWidget);
+            expect(find.byKey(const ValueKey('sync-connection-spinner')),
+                findsOneWidget);
+            expect(
+              tester.getTopLeft(testing).dy,
+              greaterThan(tester.getBottomLeft(action('测试联通性')).dy),
+            );
+            expect(
+                tester.widget<IconButton>(action('测试联通性')).onPressed, isNull);
+            expect(find.byType(SnackBar), findsNothing);
+            await screenshot('card-connection-testing', icons: ['sync_feishu']);
+            pendingConnectivity!.complete();
+            pendingConnectivity = null;
             await tester.pumpAndSettle();
             expect(find.text('连接失败'), findsOneWidget);
             expect(find.byType(Dialog), findsNothing);
+            expect(find.byType(SnackBar), findsNothing);
+            await screenshot('card-connection-failed', icons: ['sync_feishu']);
             await tester.tap(action('测试联通性'));
             await tester.pumpAndSettle();
             expect(
               operations.where((op) => op == 'validate:feishu'),
               hasLength(2),
             );
-            expect(find.text('已连接'), findsOneWidget);
+            expect(find.descendant(of: feishu, matching: find.text('已连接')),
+                findsOneWidget);
+            expect(find.text('连接测试成功'), findsNothing);
             expect(find.text('连接失败'), findsNothing);
+            expect(find.byType(SnackBar), findsNothing);
+            await screenshot('card-connection-passed', icons: ['sync_feishu']);
           }
           expect(find.text('暂未支持'), findsNothing);
 
@@ -642,14 +671,7 @@ void main() {
           final close = find.widgetWithText(OutlinedButton, '返回数据源');
           Finder step(int number) =>
               find.byKey(ValueKey('workspace-step-$number'));
-          expect(
-            tester.getCenter(testConnection).dy,
-            tester.getCenter(close).dy,
-          );
-          expect(
-            tester.getTopLeft(testConnection).dx,
-            tester.getTopLeft(step(1)).dx,
-          );
+          expect(testConnection, findsNothing);
           expect(find.text('feishu'), findsNothing);
           expect(find.text('更新凭据'), findsNothing);
           expect(find.text('删除连接'), findsNothing);
@@ -670,7 +692,7 @@ void main() {
           await tester.tap(step(4));
           await tester.pumpAndSettle();
           expect(find.text('每 6 小时'), findsOneWidget);
-          expect(testConnection, findsOneWidget);
+          expect(testConnection, findsNothing);
           await screenshot('sync-policy', icons: ['sync_feishu']);
           await tester.tap(find.text('每 6 小时'));
           await tester.pumpAndSettle();
@@ -682,14 +704,19 @@ void main() {
           await tester.tap(step(2));
           await tester.pumpAndSettle();
           expect(find.text('配置凭证'), findsNWidgets(2));
+          expect(find.text('********'), findsNWidgets(2));
           expect(
             find.byKey(const ValueKey('source-app_secret')),
-            findsOneWidget,
+            findsNothing,
           );
           final backToScope = find.widgetWithText(OutlinedButton, '返回范围');
           expect(
             tester.getCenter(testConnection).dy,
             tester.getCenter(backToScope).dy,
+          );
+          expect(
+            tester.getTopLeft(testConnection).dx,
+            tester.getTopLeft(step(1)).dx,
           );
           await screenshot('edit-credentials-footer', icons: ['sync_feishu']);
           await tester.tap(step(3));
@@ -708,6 +735,7 @@ void main() {
           noteStatus = {
             'status': 'success',
             'saved': 2,
+            'unchanged': 19,
             'view_id': 'private-page',
             'finished_at': DateTime(2026, 12, 4, 17, 15).toIso8601String(),
           };
@@ -717,11 +745,13 @@ void main() {
             tester.widget<IconButton>(action('立即同步')).onPressed,
             isNotNull,
           );
-          expect(find.text('已保存 2 篇'), findsOneWidget);
+          expect(find.text('手动同步 · 成功', findRichText: true), findsOneWidget);
+          expect(find.text('已保存 2 篇'), findsNothing);
+          expect(find.text('19 篇无变化'), findsNothing);
+          expect(find.text('打开同步笔记'), findsNothing);
+          expect(tester.getSize(feishu), const Size(510, 136));
           expect(find.textContaining('最近同步：'), findsOneWidget);
           await screenshot('card-sync-result', icons: ['sync_feishu']);
-          await tester.tap(find.text('打开同步笔记'));
-          expect(openedPages, ['private-page']);
           Future<void> chooseDisconnect() async {
             await tester.tap(feishu, buttons: kSecondaryMouseButton);
             await tester.pumpAndSettle();
@@ -767,6 +797,41 @@ void main() {
         await tester.tap(find.widgetWithText(TextButton, '导入'));
         await tester.pumpAndSettle();
         expect(find.text('CSV'), findsOneWidget);
+        if (Platform.environment['PONYNOTES_IMPORT_SCREENSHOTS'] != null &&
+            (variant.name == 'reference' || variant.dark)) {
+          final today = DateTime.now();
+          final finished = DateTime(today.year, today.month, today.day, 17, 15);
+          visualSources = [
+            for (final (kind, status) in [
+              ('feishu', 'idle'),
+              ('yuque', 'success'),
+              ('gitlab', 'running'),
+            ])
+              {
+                ...source(),
+                'id': kind,
+                'type': kind,
+                'sync_interval_minutes': 360,
+                'note_sync': {
+                  'status': status,
+                  'finished_at': finished.toIso8601String(),
+                  'saved': 2,
+                  'unchanged': 19,
+                  'view_id': 'private-page',
+                },
+              },
+          ];
+          await tester.tap(find.widgetWithText(TextButton, '同步'));
+          await tester.pumpAndSettle();
+          expect(find.text('每 6 小时 · 未同步', findRichText: true), findsOneWidget);
+          expect(find.text('每 6 小时 · 成功', findRichText: true), findsOneWidget);
+          expect(find.text('每 6 小时 · 同步中', findRichText: true), findsOneWidget);
+          expect(find.textContaining('最近同步：'), findsNWidgets(3));
+          await screenshot(
+            'sync-card-layout',
+            icons: [for (final provider in providers) 'sync_$provider'],
+          );
+        }
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       } finally {

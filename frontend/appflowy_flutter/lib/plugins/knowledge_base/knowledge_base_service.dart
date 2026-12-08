@@ -176,6 +176,37 @@ String kbError(BuildContext context, Object? error) {
         '当前知识库服务尚不支持创建，请联系管理员更新。',
         'Creating knowledge bases requires a server update. Contact your administrator.',
       ),
+    404
+        when error is KnowledgeBaseException &&
+            const {
+              'wiki_update_page',
+              'wiki_history',
+              'wiki_revision',
+              'wiki_revert',
+              'wiki_delete_page',
+            }.contains(error.action) =>
+      kbText(
+        context,
+        '页面已移除，或知识库服务尚未更新。',
+        'The page was removed or the knowledge service needs an update.',
+      ),
+    409
+        when error is KnowledgeBaseException &&
+            const {'wiki_history', 'wiki_revision', 'wiki_revert'}
+                .contains(error.action) =>
+      kbText(
+        context,
+        '页面版本已变化，请关闭并重新打开版本历史。',
+        'The page changed. Reopen version history.',
+      ),
+    409
+        when error is KnowledgeBaseException &&
+            error.action == 'wiki_update_page' =>
+      kbText(
+        context,
+        '页面版本已变化，请保留修改内容并重新打开页面。',
+        'The page changed. Copy your edits and reopen the page.',
+      ),
     404 when error is KnowledgeBaseException && error.action == 'gallery' =>
       kbText(
         context,
@@ -184,11 +215,13 @@ String kbError(BuildContext context, Object? error) {
       ),
     404
         when error is KnowledgeBaseException &&
-            (error.action == 'wiki' || error.action == 'wiki_page') =>
+            (error.action == 'wiki' ||
+                error.action == 'wiki_page' ||
+                error.action == 'wiki_graph') =>
       kbText(
         context,
-        '查看此文件的 Wiki 或图谱需要更新知识库服务。',
-        'Viewing this file’s Wiki or graph requires a server update.',
+        '当前知识库服务需要更新后才能查看 Wiki 或图谱。',
+        'Viewing Wiki or graph content requires a server update.',
       ),
     404
         when error is KnowledgeBaseException &&
@@ -204,6 +237,23 @@ String kbError(BuildContext context, Object? error) {
         context,
         '该网页已存在于知识库中。',
         'This web page already exists in the knowledge base.',
+      ),
+    422
+        when error is KnowledgeBaseException &&
+            error.action == 'regenerate_summary' =>
+      kbText(
+        context,
+        '请先在知识库模型绑定中配置对话模型。',
+        'Bind a chat model to this knowledge base first.',
+      ),
+    404
+        when error is KnowledgeBaseException &&
+            const {'download_document', 'add_document_tag'}
+                .contains(error.action) =>
+      kbText(
+        context,
+        '当前服务未提供此操作，或文档已移除。',
+        'The server does not offer this action or the document was removed.',
       ),
     409 => kbText(
         context,
@@ -309,6 +359,21 @@ class KnowledgeBaseService {
       throw KnowledgeBaseException(404, action: action);
     }
     return data;
+  }
+
+  Future<Uint8List> downloadDocument(
+    KnowledgeBase base,
+    String documentId,
+  ) async {
+    final response = await _post('download_document', {
+      ...base.target,
+      'document_id': documentId,
+    });
+    if (response.headers['content-type']?.split(';').first !=
+        'application/octet-stream') {
+      throw const KnowledgeBaseException(415, action: 'download_document');
+    }
+    return response.bodyBytes;
   }
 
   Future<Uint8List> galleryImage(

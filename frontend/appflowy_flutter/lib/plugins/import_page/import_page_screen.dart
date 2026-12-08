@@ -10,11 +10,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
-import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'import_page_widgets.dart';
 import 'import_sync_section.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/workspace/_sidebar_import_notion.dart';
+import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart' show WorkspaceTypePB;
 import 'package:appflowy/plugins/import_page/import_service.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy/workspace/application/settings/share/import_service.dart';
@@ -53,30 +53,17 @@ class _ImportPageScreenState extends State<ImportPageScreen> {
       onObsidianImport: _handleObsidianImport,
       syncContent: Builder(
         builder: (context) {
-          final workspaceId = context.select(
-            (UserWorkspaceBloc? bloc) => bloc?.state.currentWorkspace?.workspaceId,
+          final workspace = context.select(
+            (UserWorkspaceBloc? bloc) => bloc?.state.currentWorkspace,
           );
+          final workspaceId = workspace?.workspaceType != WorkspaceTypePB.LocalW
+              ? workspace?.workspaceId
+              : null;
           final service = context.read<KnowledgeBaseCubit?>()?.service;
           return ImportSyncSection(
             key: ValueKey((workspaceId, service)),
             workspaceId: workspaceId,
             service: service,
-            onOpenSyncedPage: (id) async {
-              final tabs = context.read<TabsBloc>();
-              final result = await ViewBackendService.getView(id);
-              if (!context.mounted) return;
-              result.fold(
-                tabs.openPlugin,
-                (_) => showToastNotification(
-                  message: kbText(
-                    context,
-                    '暂时无法打开同步笔记，请稍后重试。',
-                    'Could not open the synced note. Try again shortly.',
-                  ),
-                  type: ToastificationType.error,
-                ),
-              );
-            },
           );
         },
       ),

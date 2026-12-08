@@ -13,11 +13,13 @@ class KnowledgeModelForm extends StatefulWidget {
     this.initial,
     this.initialType = KnowledgeModelType.chat,
     this.models = const [],
+    this.libraryModel = false,
   });
   final KnowledgeModelService service;
   final KnowledgeModel? initial;
   final KnowledgeModelType initialType;
   final List<KnowledgeModel> models;
+  final bool libraryModel;
   final VoidCallback onSaved;
   final VoidCallback onCancel;
   @override
@@ -55,6 +57,7 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
   bool get _chat =>
       _type == KnowledgeModelType.chat || _type == KnowledgeModelType.vision;
   bool get _workspaceChat =>
+      !widget.libraryModel &&
       _type == KnowledgeModelType.chat &&
       (widget.initial == null || widget.initial!.id.startsWith('custom:'));
   bool get _canShare =>
@@ -220,7 +223,10 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
                 field['key']: _extras[field['key']]!.text,
           },
       };
-      await widget.service.save(
+      final saveModel = widget.libraryModel
+          ? widget.service.saveLibraryModel
+          : widget.service.save;
+      await saveModel(
         {
           'name': _name.text.trim(),
           'display_name': _displayName.text.trim(),

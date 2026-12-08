@@ -145,6 +145,11 @@ class KnowledgeModelService {
       await customService.saveCustomModel(workspaceId, model, id: id);
       return;
     }
+    await saveLibraryModel(model, id: id);
+  }
+
+  Future<void> saveLibraryModel(Map<String, dynamic> model,
+      {String? id}) async {
     await knowledge.post('model_save', {
       'workspace_id': workspaceId,
       if (id != null) 'id': id,

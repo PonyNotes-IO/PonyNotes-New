@@ -47,21 +47,21 @@ class MobileSpaceMenu extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               const VSpace(4.0),
-              if (isCollaborativeWorkspace) ...[
-                // 私有空间
-                if (privateSpaces.isNotEmpty) ...[
-                  _SpaceSectionHeader(
-                    title: LocaleKeys.space_privateSpace.tr(),
-                  ),
-                  for (final space in privateSpaces)
-                    SizedBox(
-                      height: SpaceUIConstants.itemHeight,
-                      child: MobileSpaceMenuItem(
-                        space: space,
-                        isSelected: state.currentSpace?.id == space.id,
-                      ),
+              // 私有同步空间也可能出现在个人工作区。
+              if (privateSpaces.isNotEmpty) ...[
+                _SpaceSectionHeader(
+                  title: LocaleKeys.space_privateSpace.tr(),
+                ),
+                for (final space in privateSpaces)
+                  SizedBox(
+                    height: SpaceUIConstants.itemHeight,
+                    child: MobileSpaceMenuItem(
+                      space: space,
+                      isSelected: state.currentSpace?.id == space.id,
                     ),
-                ],
+                  ),
+              ],
+              if (isCollaborativeWorkspace) ...[
                 // 协作区 / 公共空间
                 if (publicSpaces.isNotEmpty) ...[
                   _SpaceSectionHeader(
