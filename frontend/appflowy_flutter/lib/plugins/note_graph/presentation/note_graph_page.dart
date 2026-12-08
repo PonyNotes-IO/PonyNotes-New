@@ -8,8 +8,9 @@ import 'package:appflowy/plugins/note_graph/application/note_graph_data.dart';
 import 'package:appflowy/plugins/note_graph/presentation/note_graph_canvas.dart';
 import 'package:appflowy/plugins/note_graph/presentation/note_graph_controls.dart';
 import 'package:appflowy/plugins/note_graph/presentation/note_graph_settings.dart';
-import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
+import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
+import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -57,9 +58,18 @@ class NoteGraphPage extends StatelessWidget {
 }
 
 class NoteGraphView extends StatefulWidget {
-  const NoteGraphView({super.key, this.focusId, required this.onOpen});
+  const NoteGraphView({
+    super.key,
+    this.focusId,
+    required this.onOpen,
+    this.verifyView,
+  });
   final String? focusId;
   final void Function(ViewPB view, String? blockId) onOpen;
+
+  /// 打开前校验 view 是否仍然存活。默认问后端；测试可注入。
+  final Future<ViewPB?> Function(String id)? verifyView;
+
   @override
   State<NoteGraphView> createState() => _NoteGraphViewState();
 }
@@ -198,6 +208,7 @@ class _NoteGraphViewState extends State<NoteGraphView> {
           .toList(),
       spaces: data.spaces,
       noteSpaceIds: data.noteSpaceIds,
+      danglingNotes: data.danglingNotes,
     );
   }
 
@@ -435,10 +446,7 @@ class _NoteGraphViewState extends State<NoteGraphView> {
                                           untitled: text('未命名', 'Untitled'),
                                           onSelectNote: _selectNote,
                                           onSelectEdge: _selectEdge,
-                                          onOpenNote: (id) {
-                                            final view = scoped.notes[id];
-                                            if (view != null) widget.onOpen(view, null);
-                                          },
+                                          onOpenNote: _openNote,
                                         ),
                                         PositionedDirectional(
                                           top: 12,
@@ -547,6 +555,31 @@ class _NoteGraphViewState extends State<NoteGraphView> {
                     ],
                   ),
                 ),
+                if (data.danglingNotes.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.link_off,
+                          size: 14,
+                          color: theme.colorScheme.error,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            text(
+                              '有 ${data.danglingNotes.length} 篇被引用的笔记已不在工作区，相关连线已断开',
+                              '${data.danglingNotes.length} referenced notes are no longer in this workspace; those links are broken',
+                            ),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (state.incomplete || state.truncated || data.omittedNotes > 0)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -570,6 +603,48 @@ class _NoteGraphViewState extends State<NoteGraphView> {
           );
         },
       );
+
+  /// 打开节点前先确认 view 仍然存活。
+  ///
+  /// 图谱拿到的是一份快照，从取数到点击之间文档可能已经被删除或移动到别处。
+  /// 直接 `openPlugin` 会打开一个空壳页面，用户以为笔记还在。这里先问后端要
+  /// 一次 view，不存在就提示并刷新图谱，把它从图上清掉。
+  Future<void> _openNote(String id) async {
+    final view = _source?.notes[id] ?? _scoped?.notes[id] ?? _visible?.notes[id];
+    if (view == null) return;
+    try {
+      final verify = widget.verifyView;
+      // 没注入校验函数时直接问后端；注入了就按注入的结果走。
+      final alive = verify != null
+          ? await verify(id)
+          : (await ViewBackendService.getView(id)).toNullable();
+      if (!mounted) return;
+      if (alive == null) {
+        _notifyMissingNote(view.name);
+        unawaited(context.read<NoteGraphCubit>().refresh());
+        return;
+      }
+      widget.onOpen(alive, null);
+    } catch (_) {
+      // 校验失败时不拦着用户，交给打开流程自己报错。
+      if (!mounted) return;
+      widget.onOpen(view, null);
+    }
+  }
+
+  void _notifyMissingNote(String name) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          text(
+            '《${name.isEmpty ? text('未命名', 'Untitled') : name}》已不在工作区，图谱已刷新',
+            '“${name.isEmpty ? 'Untitled' : name}” is no longer in this workspace. The graph has been refreshed.',
+          ),
+        ),
+      ),
+    );
+  }
 
   /// 过滤链：局部图谱（权重按跳距衰减）→ 孤立节点/段引用 → 名称筛选。
   /// 焦点笔记在任何筛选下都保留（与 Obsidian 的 localFile 行为一致）。

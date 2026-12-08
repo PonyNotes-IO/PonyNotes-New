@@ -910,7 +910,10 @@ class _NoteGraphPainter extends CustomPainter {
               ),
             ),
         for (final edge in data.edges)
-          if (positions[edge.source] != null && positions[edge.target] != null)
+          if (positions[edge.source] != null &&
+              positions[edge.target] != null &&
+              data.notes[edge.source] != null &&
+              data.notes[edge.target] != null)
             CustomPainterSemantics(
               key: ValueKey('note-graph-edge-${edge.source}-${edge.target}'),
               rect: Rect.fromCenter(

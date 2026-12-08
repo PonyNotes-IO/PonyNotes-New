@@ -43,6 +43,10 @@ NoteLinkPB _link(String source, String target, {bool block = false}) =>
       kind: block ? 'block_ref' : 'reference',
       occurrence: 1,
     );
+
+/// 模拟后端「view 仍然存在」的校验：从当前快照里取。
+ViewPB? _viewById(NoteGraphCubit cubit, String id) => cubit.state.data.notes[id];
+
 NoteGraphCubit _cubit() => NoteGraphCubit(
       workspaceId: 'workspace',
       loadViews: () async => _notes(),
@@ -203,6 +207,8 @@ Future<void> _mount(
             child: NoteGraphView(
               focusId: focus,
               onOpen: onOpen ?? (_, __) {},
+              // 测试里没有后端，校验恒等返回，等价于「view 仍然存活」。
+              verifyView: (id) async => _viewById(cubit, id),
             ),
           ),
         ),
@@ -340,7 +346,10 @@ void main() {
         home: Scaffold(
           body: BlocProvider.value(
             value: cubit,
-            child: NoteGraphView(onOpen: (_, __) {}),
+            child: NoteGraphView(
+              onOpen: (_, __) {},
+              verifyView: (id) async => _viewById(cubit, id),
+            ),
           ),
         ),
       ),
@@ -454,6 +463,68 @@ void main() {
     await tabs.close();
     relations.dispose();
     editor.dispose();
+  });
+
+  testWidgets('a ghost note that left the workspace disappears from the graph',
+      (tester) async {
+    // 模拟真实现象：文档父级被删掉、侧边栏里已经没有它，但平铺接口仍返回。
+    final ghost = ViewPB(
+      id: 'ghost',
+      name: 'Ghost note',
+      parentViewId: 'deleted-parent',
+      layout: ViewLayoutPB.Document,
+    );
+    final cubit = NoteGraphCubit(
+      workspaceId: 'workspace',
+      loadViews: () async => [..._notes(), ghost],
+      loadLinks: () async => DocumentLinksPB(
+        indexedPages: 6,
+        outgoing: [_link('a', 'ghost')],
+      ),
+    );
+    await _mount(tester, cubit);
+    // 幽灵节点不出现，指向它的边也不占位。
+    expect(find.text('Ghost note'), findsNothing);
+    expect(find.text('5 notes · 0 directed relationships'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await cubit.close();
+  });
+
+  testWidgets('opening a note that has been deleted is refused', (tester) async {
+    final opened = <String>[];
+    final cubit = _cubit();
+    await cubit.refresh();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BlocProvider.value(
+            value: cubit,
+            child: NoteGraphView(
+              onOpen: (view, _) => opened.add(view.id),
+              // 后端说这一篇已经不在了。
+              verifyView: (_) async => null,
+            ),
+          ),
+        ),
+      ),
+    );
+    await _waitLayout(tester);
+    tester
+        .widget<NoteGraphCanvas>(find.byType(NoteGraphCanvas))
+        .onOpenNote(
+          tester
+              .widget<NoteGraphCanvas>(find.byType(NoteGraphCanvas))
+              .data
+              .notes
+              .keys
+              .first,
+        );
+    await tester.pumpAndSettle();
+    // 没有交给打开流程，并且给了用户提示。
+    expect(opened, isEmpty);
+    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await cubit.close();
   });
 
   testWidgets('notes without any links render as independent dots by default',

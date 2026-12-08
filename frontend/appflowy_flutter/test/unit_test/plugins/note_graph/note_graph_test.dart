@@ -16,7 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 ViewPB note(String id, {String? parent}) => ViewPB(
       id: id,
       name: 'Note $id',
-      parentViewId: parent ?? 'workspace',
+      // 顶层笔记的 parentViewId 为空；指向一个不存在的 id 会被当作孤儿剔除。
+      parentViewId: parent ?? '',
       layout: ViewLayoutPB.Document,
     );
 NoteLinkPB link(
@@ -303,8 +304,42 @@ void main() {
       DocumentLinksPB(),
     );
     expect(graph.inSpace('space').notes.keys, ['good']);
-    expect(graph.notes, hasLength(4));
+    // 父级不可达的视图不再是节点。
+    //
+    // 侧边栏是递归渲染 view 树的，这些文档在树上根本走不到；平铺接口却会把
+    // 它们交出来。以前把它们算作节点，就产生了「工作区里没有、图谱里却有」
+    // 的幽灵条目，点开还能读到正文（正文还在 collab 里）。可达性过滤之后
+    // 只剩真正挂在这一层下的 good 和它所在的 space。
+    expect(graph.notes.keys, ['good']);
+    expect(graph.notes.containsKey('missing-parent'), isFalse);
+    expect(graph.notes.containsKey('cycle-a'), isFalse);
     expect(graph.noteSpaceIds.keys, ['good']);
+  });
+
+  test('a note whose parent chain is broken never reaches the graph', () {
+    final graph = NoteGraphData.fromIndex(
+      [
+        note('root'),
+        note('visible', parent: 'root'),
+        note('ghost', parent: 'deleted-parent'),
+      ],
+      DocumentLinksPB(outgoing: [link('visible', 'ghost')]),
+    );
+    expect(graph.notes.keys, ['root', 'visible']);
+    // 指向不可达视图的边也不该留下，它没有可画的终点。
+    expect(graph.edges, isEmpty);
+    // 但「引用了已失效的笔记」这件事要能被界面说出来。
+    expect(graph.danglingNotes, isEmpty);
+  });
+
+  test('a link to a page that vanished entirely is reported as dangling', () {
+    final graph = NoteGraphData.fromIndex(
+      [note('a')],
+      DocumentLinksPB(outgoing: [link('a', 'gone')]),
+    );
+    expect(graph.notes.keys, ['a']);
+    expect(graph.edges, isEmpty);
+    expect(graph.danglingNotes, {'gone'});
   });
 
   test(
