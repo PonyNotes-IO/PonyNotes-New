@@ -178,12 +178,26 @@ String kbError(BuildContext context, Object? error) {
       ),
     404
         when error is KnowledgeBaseException &&
-            const {'wiki_update_page', 'wiki_history', 'wiki_delete_page'}
-                .contains(error.action) =>
+            const {
+              'wiki_update_page',
+              'wiki_history',
+              'wiki_revision',
+              'wiki_revert',
+              'wiki_delete_page',
+            }.contains(error.action) =>
       kbText(
         context,
         '页面已移除，或知识库服务尚未更新。',
         'The page was removed or the knowledge service needs an update.',
+      ),
+    409
+        when error is KnowledgeBaseException &&
+            const {'wiki_history', 'wiki_revision', 'wiki_revert'}
+                .contains(error.action) =>
+      kbText(
+        context,
+        '页面版本已变化，请关闭并重新打开版本历史。',
+        'The page changed. Reopen version history.',
       ),
     409
         when error is KnowledgeBaseException &&

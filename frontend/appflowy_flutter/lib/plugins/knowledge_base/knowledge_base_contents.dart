@@ -1273,18 +1273,35 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   Future<void> _showWikiHistory(Map<String, dynamic> page) async {
-    final history = _service.post('wiki_history', {
-      ...widget.base.target,
-      'slug': page['id'],
-    })
-      ..ignore();
+    final base = widget.base;
+    final target = {...base.target, 'slug': page['id']};
+    final history = _service.post('wiki_history', target)..ignore();
     await showDialog<void>(
       context: context,
       barrierColor: Colors.black54,
       builder: (context) => KnowledgeBaseWikiHistory(
         page: page,
         history: history,
-        canWrite: widget.base.canWrite && page['editable_content'] != false,
+        canWrite: base.canWrite && page['editable_content'] != false,
+        loadRevision: (id, v) => _service.post('wiki_revision', {
+          ...target,
+          'page_id': id,
+          'version': v,
+        }),
+        revert: (id, v, latest) async {
+          await _service.post('wiki_revert', {
+            ...target,
+            'page_id': id,
+            'version': v,
+            'expected_version': latest,
+          });
+          if (mounted &&
+              _showWiki &&
+              base.id == widget.base.id &&
+              base.workspaceId == widget.base.workspaceId) {
+            setState(() => _loadWiki(selectPage: page['id'] as String));
+          }
+        },
       ),
     );
   }

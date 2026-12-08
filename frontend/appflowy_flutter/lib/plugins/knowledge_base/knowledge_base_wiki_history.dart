@@ -14,11 +14,16 @@ class KnowledgeBaseWikiHistory extends StatefulWidget {
     required this.page,
     required this.history,
     required this.canWrite,
+    required this.loadRevision,
+    required this.revert,
   });
 
   final Map<String, dynamic> page;
   final Future<Map<String, dynamic>> history;
   final bool canWrite;
+  final Future<Map<String, dynamic>> Function(String pageId, int version)
+      loadRevision;
+  final Future<void> Function(String pageId, int version, int latest) revert;
 
   @override
   State<KnowledgeBaseWikiHistory> createState() => _WikiHistoryState();
@@ -27,6 +32,46 @@ class KnowledgeBaseWikiHistory extends StatefulWidget {
 class _WikiHistoryState extends State<KnowledgeBaseWikiHistory> {
   int? _selection;
   _View _view = _View.changes;
+  final _requests = <int, Future<Map<String, dynamic>>>{};
+  bool _restoring = false;
+
+  Future<void> _restore(String id, int version, int latest) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(kbText(dialog, '回滚到 V$version？', 'Restore V$version?')),
+        content: Text(
+          kbText(
+            dialog,
+            '回滚会生成一个新版本，当前版本会保留在历史记录中。',
+            'Restoring creates a new version and keeps the current one in history.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(kbText(dialog, '取消', 'Cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(kbText(dialog, '确认回滚', 'Restore')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _restoring = true);
+    try {
+      await widget.revert(id, version, latest);
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _restoring = false);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(kbError(context, error))));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -133,7 +178,49 @@ class _WikiHistoryState extends State<KnowledgeBaseWikiHistory> {
     };
     final numbers = versions.keys.toList()..sort((a, b) => b.compareTo(a));
     final selected = _selection ?? latest;
-    final details = _details(style, versions, selected, latest);
+    final pageId = data['page_id'] as String?;
+    final needed = {
+      selected,
+      if (_view == _View.changes) selected - 1,
+    }.where((v) => versions[v]?['snapshot_available'] == true && v < latest);
+    final details = pageId == null || needed.isEmpty
+        ? _details(style, versions, selected, latest, pageId)
+        : FutureBuilder<List<Map<String, dynamic>>>(
+            key: ValueKey((selected, _view)),
+            future: Future.wait([
+              for (final v in needed)
+                _requests.putIfAbsent(v, () => widget.loadRevision(pageId, v)),
+            ]),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(kbError(context, snapshot.error)),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          for (final v in needed) {
+                            _requests.remove(v);
+                          }
+                        }),
+                        child: Text(kbText(context, '重试', 'Retry')),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final loaded = {...versions};
+              for (final row in snapshot.data!) {
+                final v = row['version'] as int;
+                loaded[v] = {...?versions[v], ...row};
+              }
+              return _details(style, loaded, selected, latest, pageId);
+            },
+          );
     return LayoutBuilder(
       builder: (context, box) {
         final compact = box.maxWidth < 700;
@@ -273,6 +360,7 @@ class _WikiHistoryState extends State<KnowledgeBaseWikiHistory> {
     Map<int, Map<String, dynamic>> versions,
     int v,
     int latest,
+    String? pageId,
   ) {
     final old = v != latest;
     final compare = _view == _View.compare;
@@ -365,28 +453,20 @@ class _WikiHistoryState extends State<KnowledgeBaseWikiHistory> {
                   ),
                 ),
                 if (widget.canWrite)
-                  Tooltip(
-                    message: kbText(
-                      context,
-                      '暂未开放回滚',
-                      'Restore is not available yet',
+                  TextButton.icon(
+                    onPressed: !_restoring &&
+                            pageId != null &&
+                            versions[v]?['snapshot_available'] == true
+                        ? () => _restore(pageId, v, latest)
+                        : null,
+                    style: TextButton.styleFrom(
+                      foregroundColor: style.isDark
+                          ? Colors.pink.shade200
+                          : Colors.pink.shade400,
                     ),
-                    child: TextButton.icon(
-                      onPressed: null,
-                      style: TextButton.styleFrom(
-                        disabledForegroundColor: style.isDark
-                            ? Colors.pink.shade200
-                            : Colors.pink.shade400,
-                      ),
-                      icon: const Icon(Icons.undo, size: 16),
-                      label: Text(
-                        kbText(
-                          context,
-                          '回滚到此版本',
-                          'Restore this version',
-                        ),
-                      ),
-                    ),
+                    icon: const Icon(Icons.undo, size: 16),
+                    label:
+                        Text(kbText(context, '回滚到此版本', 'Restore this version')),
                   ),
               ],
             ),
@@ -422,15 +502,23 @@ class _WikiHistoryState extends State<KnowledgeBaseWikiHistory> {
       );
     }
     if (missing || sections.isEmpty) {
-      final message = missing
+      final unavailable = target['snapshot_available'] == false ||
+          (!original && base?['snapshot_available'] == false);
+      final message = unavailable
           ? kbText(
               context,
-              '此版本缺少完整快照，部分内容无法显示。',
-              'Some content is unavailable because the full snapshot is missing.',
+              '无法核验此版本的来源访问权限，仅显示版本记录。',
+              'Only version metadata is available for this snapshot.',
             )
-          : original
-              ? kbText(context, '此版本没有正文', 'This version is empty')
-              : kbText(context, '内容无变更', 'No content changes');
+          : missing
+              ? kbText(
+                  context,
+                  '此版本缺少完整快照，部分内容无法显示。',
+                  'Some content is unavailable because the full snapshot is missing.',
+                )
+              : original
+                  ? kbText(context, '此版本没有正文', 'This version is empty')
+                  : kbText(context, '内容无变更', 'No content changes');
       sections.insert(
         0,
         Padding(
