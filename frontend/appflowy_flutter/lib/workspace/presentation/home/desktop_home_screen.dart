@@ -7,6 +7,7 @@ import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/blank/blank.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_workspace_listener.dart';
 import 'package:appflowy/plugins/util.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/startup/startup.dart';
@@ -310,8 +311,6 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
                             listenWhen: (previous, current) =>
                                 previous.currentWorkspace !=
                                     current.currentWorkspace ||
-                                previous.workspaces.length !=
-                                    current.workspaces.length ||
                                 _workspacesChanged(
                                   previous.workspaces,
                                   current.workspaces,
@@ -334,22 +333,18 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
                               );
 
                               _checkAndHandleWorkspaceRemoved(context, state);
-                              final knowledgeBases =
-                                  context.read<KnowledgeBaseCubit>();
-                              if (knowledgeBases.state.connectionState !=
-                                  ConnectionState.none) {
-                                unawaited(knowledgeBases.load());
-                              }
                             },
-                            child: _WorkspaceLifecycleRefresher(
-                              child: HomeHotKeys(
-                                userProfile: userProfile,
-                                child: FlowyContainer(
-                                  Theme.of(context).colorScheme.surface,
-                                  child: _buildBody(
-                                    context,
-                                    userProfile,
-                                    workspaceLatest,
+                            child: KnowledgeBaseWorkspaceListener(
+                              child: _WorkspaceLifecycleRefresher(
+                                child: HomeHotKeys(
+                                  userProfile: userProfile,
+                                  child: FlowyContainer(
+                                    Theme.of(context).colorScheme.surface,
+                                    child: _buildBody(
+                                      context,
+                                      userProfile,
+                                      workspaceLatest,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -595,6 +590,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
               ),
             ),
           Positioned(
+            key: const ValueKey('home-sidebar'),
             left: 0,
             top: isDrawerMenu ? 12 : 0,
             bottom: isDrawerMenu ? 12 : 0,
@@ -602,19 +598,19 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
             child: Visibility(
               visible: isSliderbarShowing,
               maintainState: true,
-              child: (isDrawerMenu
-                      ? ClipRRect(
-                          borderRadius: const BorderRadius.horizontal(
-                            right: Radius.circular(14),
-                          ),
-                          child: sidebar,
-                        )
-                      : sidebar)
-                  .animatedPanelX(
-                closeX: -layout.menuWidth,
+              child: AnimatedPanel(
+                maintainState: true,
+                closedX: -layout.menuWidth,
                 isClosed: !isSliderbarShowing,
                 curve: Curves.easeOutQuad,
                 duration: layout.animDuration.inMilliseconds * 0.001,
+                child: ClipRRect(
+                  clipBehavior: isDrawerMenu ? Clip.antiAlias : Clip.none,
+                  borderRadius: const BorderRadius.horizontal(
+                    right: Radius.circular(14),
+                  ),
+                  child: sidebar,
+                ),
               ),
             ),
           ),
@@ -665,7 +661,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
     }
     final previousIds = previous.map((w) => w.workspaceId).toSet();
     final currentIds = current.map((w) => w.workspaceId).toSet();
-    return previousIds != currentIds;
+    return !const SetEquality<String>().equals(previousIds, currentIds);
   }
 
   void _checkAndHandleWorkspaceRemoved(

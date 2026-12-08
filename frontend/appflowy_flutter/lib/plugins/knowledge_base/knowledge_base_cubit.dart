@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -15,9 +17,14 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
     documentChanges.value = (baseId, ++_documentChange);
   }
 
+  void ensureLoaded() {
+    if (state.connectionState == ConnectionState.none) unawaited(load());
+  }
+
   Future<void> load({String? action, Map<String, dynamic>? payload}) async {
     final request = ++_request;
-    emit(const AsyncSnapshot.waiting());
+    // Keep the current list mounted until the refresh succeeds or fails.
+    if (!state.hasData) emit(const AsyncSnapshot.waiting());
     try {
       if (action != null) await service.post(action, payload!);
       final bases = await service.bases();
