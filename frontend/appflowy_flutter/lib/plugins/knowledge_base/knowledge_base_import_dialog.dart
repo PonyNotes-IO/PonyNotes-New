@@ -1,13 +1,21 @@
 import 'dart:io';
 
+import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:path/path.dart' as p;
 
 enum KnowledgeBaseAddition { notes, files, folder, editor }
+
+String knowledgeBaseImportWorkspaceError(BuildContext context) => kbText(
+      context,
+      '只能向当前工作区的知识库导入笔记。请在当前工作区重新打开导入。',
+      'Notes can only be imported into a knowledge base in the current workspace. Reopen the import there.',
+    );
 
 class KnowledgeBaseImportDialog extends StatefulWidget {
   const KnowledgeBaseImportDialog({
@@ -15,11 +23,13 @@ class KnowledgeBaseImportDialog extends StatefulWidget {
     required this.base,
     required this.service,
     required this.addition,
+    this.workspaceBloc,
   });
 
   final KnowledgeBase base;
   final KnowledgeBaseService service;
   final KnowledgeBaseAddition addition;
+  final UserWorkspaceBloc? workspaceBloc;
 
   @override
   State<KnowledgeBaseImportDialog> createState() =>
@@ -37,6 +47,15 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
   String? _error;
 
   bool get _notes => widget.addition == KnowledgeBaseAddition.notes;
+  bool _workspaceChanged = false;
+  bool get _canImportNotes =>
+      !_workspaceChanged &&
+      widget.workspaceBloc?.state.currentWorkspace?.workspaceId ==
+          widget.base.workspaceId;
+  Map<String, String> get _noteTarget => {
+        ...widget.base.target,
+        'source_workspace_id': widget.base.workspaceId,
+      };
   bool get _folder => widget.addition == KnowledgeBaseAddition.folder;
   String text(String zh, String en) => kbText(context, zh, en);
 
@@ -56,10 +75,10 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
     try {
       final List<_ImportItem> items;
       if (_notes) {
-        final result = await widget.service.post(
-          'note_import_options',
-          widget.base.target,
-        );
+        if (!_canImportNotes) return;
+        final result =
+            await widget.service.post('note_import_options', _noteTarget);
+        if (!mounted || !_canImportNotes) return;
         items = [
           for (final note in (result['notes'] as List).cast<Map>())
             _ImportItem(
@@ -139,6 +158,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
   }
 
   Future<void> _submit() async {
+    if (_notes && !_canImportNotes) return;
     final batch = _selected.toList();
     setState(() {
       _busy = true;
@@ -150,7 +170,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
     try {
       if (_notes) {
         final result = await widget.service.post('import_notes', {
-          ...widget.base.target,
+          ..._noteTarget,
           'note_ids': [for (final item in batch) item.noteId],
         });
         if (!mounted) return;
@@ -231,10 +251,35 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final workspaceBloc = widget.workspaceBloc;
+    if (_notes && workspaceBloc != null) {
+      return BlocListener<UserWorkspaceBloc, UserWorkspaceState>(
+        bloc: workspaceBloc,
+        listenWhen: (previous, current) =>
+            previous.currentWorkspace?.workspaceId !=
+            current.currentWorkspace?.workspaceId,
+        listener: (_, state) {
+          if (state.currentWorkspace?.workspaceId == widget.base.workspaceId) {
+            return;
+          }
+          setState(() {
+            _workspaceChanged = true;
+            _items.clear();
+            _selected.clear();
+          });
+        },
+        child: _buildDialog(context),
+      );
+    }
+    return _buildDialog(context);
+  }
+
+  Widget _buildDialog(BuildContext context) {
     final errorColor = Theme.of(context).colorScheme.error;
-    final visible = _items
-        .where((item) => item.label.toLowerCase().contains(_query))
-        .toList();
+    final unavailable = _notes && !_canImportNotes;
+    final visible = unavailable
+        ? <_ImportItem>[]
+        : _items.where((item) => item.matches(_query)).toList();
     return PopScope(
       canPop: false,
       child: AlertDialog(
@@ -265,7 +310,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                 ),
                 const SizedBox(height: 8),
                 TextField(
-                  enabled: !_busy,
+                  enabled: !_busy && !unavailable,
                   onChanged: (value) =>
                       setState(() => _query = value.trim().toLowerCase()),
                   decoration:
@@ -289,11 +334,20 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                   ],
                 ),
               if (_busy) const LinearProgressIndicator(),
-              if (_error != null)
-                Text(_error!, style: TextStyle(color: errorColor)),
-              if (!_busy && _error != null && _notes && _items.isEmpty)
+              if (unavailable || _error != null)
+                Text(
+                  unavailable
+                      ? knowledgeBaseImportWorkspaceError(context)
+                      : _error!,
+                  style: TextStyle(color: errorColor),
+                ),
+              if (!unavailable &&
+                  !_busy &&
+                  _error != null &&
+                  _notes &&
+                  _items.isEmpty)
                 TextButton(onPressed: _pick, child: Text(text('重试', 'Retry'))),
-              if (visible.isEmpty && !_busy && _error == null)
+              if (!unavailable && visible.isEmpty && !_busy && _error == null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(
@@ -350,7 +404,8 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
             ),
           ),
           FilledButton(
-            onPressed: _busy || _selected.isEmpty ? null : _submit,
+            onPressed:
+                _busy || unavailable || _selected.isEmpty ? null : _submit,
             child: Text(
               _notes
                   ? text(
@@ -376,6 +431,10 @@ class _ImportItem {
   final String? path;
   final String? noteId;
   final PlatformFile? file;
+
+  bool matches(String query) =>
+      name.toLowerCase().contains(query) ||
+      (path?.toLowerCase().contains(query) ?? false);
 
   String get label {
     if (noteId != null) return path ?? name;

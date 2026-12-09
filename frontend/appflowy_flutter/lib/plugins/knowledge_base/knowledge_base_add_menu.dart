@@ -1,3 +1,4 @@
+import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_import_dialog.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_manual_editor.dart';
@@ -5,6 +6,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 export 'knowledge_base_import_dialog.dart' show KnowledgeBaseAddition;
 
@@ -14,22 +16,34 @@ Future<bool?> showKnowledgeBaseAddition(
   KnowledgeBaseService service,
   KnowledgeBaseAddition addition, {
   String? documentId,
-}) =>
-    showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => addition == KnowledgeBaseAddition.editor
-          ? KnowledgeBaseManualEditor(
-              base: base,
-              service: service,
-              documentId: documentId,
-            )
-          : KnowledgeBaseImportDialog(
-              base: base,
-              service: service,
-              addition: addition,
-            ),
+}) async {
+  final workspaceBloc = addition == KnowledgeBaseAddition.notes
+      ? context.read<UserWorkspaceBloc?>()
+      : null;
+  if (addition == KnowledgeBaseAddition.notes &&
+      workspaceBloc?.state.currentWorkspace?.workspaceId != base.workspaceId) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(knowledgeBaseImportWorkspaceError(context))),
     );
+    return false;
+  }
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => addition == KnowledgeBaseAddition.editor
+        ? KnowledgeBaseManualEditor(
+            base: base,
+            service: service,
+            documentId: documentId,
+          )
+        : KnowledgeBaseImportDialog(
+            base: base,
+            service: service,
+            addition: addition,
+            workspaceBloc: workspaceBloc,
+          ),
+  );
+}
 
 class KnowledgeBaseAddMenu extends StatelessWidget {
   const KnowledgeBaseAddMenu({

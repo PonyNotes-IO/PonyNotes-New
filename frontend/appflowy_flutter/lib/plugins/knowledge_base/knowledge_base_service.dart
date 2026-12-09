@@ -425,10 +425,13 @@ class KnowledgeBaseService {
     }
   }
 
-  Future<List<KnowledgeBase>> bases() async {
-    final data = await post('bases');
+  Future<List<KnowledgeBase>> bases({String? workspaceId}) async {
+    final data = await post('bases', {
+      if (workspaceId != null) 'workspace_id': workspaceId,
+    });
     return (data['bases'] as List)
         .map((item) => KnowledgeBase.fromJson(item as Map<String, dynamic>))
+        .where((base) => workspaceId == null || base.workspaceId == workspaceId)
         .toList();
   }
 

@@ -589,7 +589,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final bases = <Map<String, dynamic>>[
       {
-        'workspace_id': 'personal',
+        'id': 'personal',
+        'workspace_id': 'team',
         'name': '我的研究',
         'visibility': 'private',
         'can_manage': true,
@@ -1140,6 +1141,32 @@ void main() {
     expect(entry('团队手册'), findsNothing);
     expect(find.text('personal 的文件'), findsNothing);
     expect(requests.where((request) => request.$1 == 'bases'), hasLength(4));
+
+    final otherLibrary = {
+      'id': 'other-library',
+      'workspace_id': personal.workspaceId,
+      'name': '另一个工作区的库',
+      'visibility': 'shared',
+      'ready': true,
+    };
+    bases.add(otherLibrary);
+    await cubit.load();
+    await tester.pumpAndSettle();
+    expect(entry('另一个工作区的库'), findsNothing);
+    await open('我的研究', 'personal');
+    workspaceUpdates.add(workspace.state.copyWith(currentWorkspace: personal));
+    await tester.pumpAndSettle();
+    expect(entry('我的研究'), findsNothing);
+    expect(find.text('personal 的文件'), findsNothing);
+    expect(entry('另一个工作区的库'), findsOneWidget);
+    await open('另一个工作区的库', 'other-library');
+    workspaceUpdates.add(workspace.state.copyWith(currentWorkspace: team));
+    await tester.pumpAndSettle();
+    expect(entry('另一个工作区的库'), findsNothing);
+    expect(find.text('other-library 的文件'), findsNothing);
+    expect(entry('我的研究'), findsOneWidget);
+    bases.remove(otherLibrary);
+
     await tester.tap(entry('私有知识库'));
     await tester.pumpAndSettle();
     await hover('私有知识库');
@@ -2236,24 +2263,41 @@ void main() {
         headers: {'content-type': 'application/json; charset=utf-8'},
       );
 
-  testWidgets('note selection sends only the selected document IDs',
+  testWidgets('note selection searches title and path and submits scoped IDs',
       (tester) async {
+    final workspace = _Workspace();
+    final updates = StreamController<UserWorkspaceState>();
+    addTearDown(updates.close);
+    addTearDown(workspace.close);
+    whenListen(
+      workspace,
+      updates.stream,
+      initialState: UserWorkspaceState(
+        userProfile: UserProfilePB(),
+        currentWorkspace: UserWorkspacePB(workspaceId: 'workspace'),
+      ),
+    );
+    var optionRequests = 0;
+    var submissions = 0;
     final service = KnowledgeBaseService(
       () async => ('https://notes.example', 'token'),
       client: MockClient((request) async {
         final payload = jsonDecode(request.body) as Map<String, dynamic>;
         expect(payload['workspace_id'], 'workspace');
         expect(payload['base_id'], 'library');
+        expect(payload['source_workspace_id'], 'workspace');
         if (request.url.path.endsWith('/note_import_options')) {
+          optionRequests++;
           return ok({
             'notes': [
               {'id': 'a', 'title': 'Alpha', 'path': 'Workspace / Alpha'},
-              {'id': 'b', 'title': 'Beta', 'path': 'Workspace / Beta'},
+              {'id': 'b', 'title': '每周计划', 'path': 'Workspace / Beta'},
             ],
           });
         }
         expect(request.url.path, '/api/knowledge/import_notes');
         expect(payload['note_ids'], ['b']);
+        submissions++;
         return ok({
           'results': [
             {'id': 'b', 'outcome': 'created'},
@@ -2265,24 +2309,34 @@ void main() {
     bool? result;
     await tester.pumpWidget(
       MaterialApp(
-        home: Builder(
-          builder: (context) {
-            return TextButton(
-              onPressed: () async {
-                result = await showKnowledgeBaseAddition(
-                  context,
-                  additionBase,
-                  service,
-                  KnowledgeBaseAddition.notes,
-                );
-              },
-              child: const Text('Open'),
-            );
-          },
+        home: BlocProvider<UserWorkspaceBloc>.value(
+          value: workspace,
+          child: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  result = await showKnowledgeBaseAddition(
+                    context,
+                    additionBase,
+                    service,
+                    KnowledgeBaseAddition.notes,
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
         ),
       ),
     );
     await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final search = find.byType(TextField);
+    await tester.enterText(search, '  每周计划  ');
+    await tester.pumpAndSettle();
+    expect(find.text('Workspace / Alpha'), findsNothing);
+    expect(find.text('Workspace / Beta'), findsOneWidget);
+    await tester.enterText(search, 'WORKSPACE / BETA');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Workspace / Beta'));
     await tester.pump();
@@ -2292,6 +2346,25 @@ void main() {
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
     expect(result, isTrue);
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Workspace / Beta'));
+    updates.add(workspace.state.copyWith(
+      currentWorkspace: UserWorkspacePB(workspaceId: 'other'),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Workspace / Beta'), findsNothing);
+    expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(result, isFalse);
+    expect(optionRequests, 2);
+    expect(submissions, 1);
   });
 
   testWidgets('folder upload sends each file with its relative folder path',
@@ -2439,6 +2512,52 @@ void main() {
     expect(saves.last, containsPair('content', '**Updated**'));
     expect(saves.last, containsPair('status', 'publish'));
     expect(saves.last, containsPair('revision', 'v1'));
+  });
+
+  test('workspace switch hides old libraries and ignores a late list response',
+      () async {
+    final pending = Completer<http.Response>();
+    final requested = <String>[];
+    final rows = {
+      'bases': [
+        for (final id in ['old', 'new'])
+          {
+            'workspace_id': id,
+            'name': id,
+            'visibility': 'shared',
+            'is_favorite': true,
+          },
+      ],
+    };
+    final cubit = KnowledgeBaseCubit(KnowledgeBaseService(
+      () async => ('https://notes.example', 'token'),
+      client: MockClient((request) async {
+        final id = (jsonDecode(request.body) as Map)['workspace_id'] as String;
+        requested.add(id);
+        if (requested.length == 2) return pending.future;
+        return ok(rows);
+      }),
+    ));
+    addTearDown(cubit.close);
+    cubit.setWorkspace('old');
+    await cubit.load();
+    expect(cubit.state.data!.single.workspaceId, 'old');
+    final late = cubit.load();
+    await Future<void>.delayed(Duration.zero);
+    final loaded = cubit.stream.firstWhere((snapshot) => snapshot.hasData);
+    cubit.setWorkspace('new');
+    expect(cubit.state.hasData, isFalse);
+    final current = await loaded;
+    expect(
+        current.data!
+            .where(KnowledgeBaseCategory.favorites.includes)
+            .single
+            .workspaceId,
+        'new');
+    pending.complete(ok(rows));
+    await late;
+    expect(cubit.state.data!.single.workspaceId, 'new');
+    expect(requested, ['old', 'old', 'new']);
   });
 
   test(

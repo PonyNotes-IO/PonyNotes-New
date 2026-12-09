@@ -39,7 +39,16 @@ class _SidebarKnowledgeBaseButtonState
 
   void _open(Object? target, {bool dataSources = false}) =>
       CalendarUnsavedGuard.instance.maybeConfirmLeave(context, () {
-        if (!mounted) return;
+        if (!mounted ||
+            (target is KnowledgeBase &&
+                target.workspaceId !=
+                    context
+                        .read<UserWorkspaceBloc>()
+                        .state
+                        .currentWorkspace
+                        ?.workspaceId)) {
+          return;
+        }
         _cubit.dataSourceBaseId.value =
             dataSources && target is KnowledgeBase ? target.id : null;
         context.read<TabsBloc>().add(
