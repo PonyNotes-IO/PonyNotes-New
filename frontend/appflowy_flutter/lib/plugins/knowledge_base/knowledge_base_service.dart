@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:appflowy/shared/af_user_profile_extension.dart';
@@ -6,6 +8,11 @@ import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+// MediaType is part of the public MultipartFile API.
+// ignore: depend_on_referenced_packages
+import 'package:http_parser/http_parser.dart';
+
+import 'knowledge_base_folder_task.dart';
 
 String kbText(BuildContext context, String zh, String en) =>
     Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
@@ -78,6 +85,10 @@ String kbError(BuildContext context, Object? error) {
         'note_import_options',
         'import_notes',
         'upload_file',
+        'upload_folder',
+        'folder_import_options',
+        'folder_imports',
+        'retry_folder_import',
         'manual_edit',
         'save_manual',
       }.contains(error.action)) {
@@ -94,6 +105,14 @@ String kbError(BuildContext context, Object? error) {
       ('upload_file', 400) => (
           '无法上传此文件，请检查文件内容和名称。',
           'Check the file contents and name.'
+        ),
+      ('upload_folder', 413) => (
+          '压缩包、目录清单或文件大小超过导入上限。',
+          'The archive, folder manifest, or a file exceeds the import limit.'
+        ),
+      ('upload_folder', 400 || 415) => (
+          '目录无法导入，请检查文件名、路径和文件格式。',
+          'Check the folder paths, filenames, and file formats.'
         ),
       ('import_notes', 400) => (
           '此笔记没有可导入的正文。',
@@ -340,6 +359,93 @@ class KnowledgeBaseService {
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 120));
     _checkResponse(response, action);
+    _result(response);
+  }
+
+  Future<List<KnowledgeBaseFolderTag>> folderImportOptions(
+    KnowledgeBase base,
+  ) async {
+    final data = await post('folder_import_options', base.target);
+    return (data['tags'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(KnowledgeBaseFolderTag.fromJson)
+        .toList();
+  }
+
+  Future<List<KnowledgeBaseFolderTask>> folderImports(
+      KnowledgeBase base) async {
+    final data = await post('folder_imports', base.target);
+    return (data['folders'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(KnowledgeBaseFolderTask.fromJson)
+        .where((task) => task.baseId == base.id)
+        .toList();
+  }
+
+  Future<KnowledgeBaseFolderTask> retryFolderImport(
+    KnowledgeBase base,
+    String folderId,
+  ) async {
+    const action = 'retry_folder_import';
+    final data = await post(action, {...base.target, 'folder_id': folderId});
+    final task = KnowledgeBaseFolderTask.fromJson(data);
+    if (task.baseId != base.id || task.id != folderId) {
+      throw const KnowledgeBaseException(503, action: action);
+    }
+    return task;
+  }
+
+  Future<void> uploadFolder(
+    KnowledgeBase base, {
+    required Map<String, Object> manifest,
+    required int size,
+    required Stream<List<int>> contents,
+    required void Function(double) onProgress,
+  }) async {
+    const action = 'upload_folder';
+    if (size <= 0) throw const KnowledgeBaseException(400, action: action);
+    final encodedManifest = jsonEncode(manifest);
+    if (size > 200 * 1024 * 1024 ||
+        utf8.encode(encodedManifest).length > 1024 * 1024) {
+      throw const KnowledgeBaseException(413, action: action);
+    }
+    final (baseUrl, token) = await credentials();
+    if (_closed) throw const KnowledgeBaseException(401);
+    final abort = Completer<void>();
+    var sent = 0;
+    onProgress(0);
+    final body = contents.map((chunk) {
+      sent += chunk.length;
+      onProgress(min(sent / size, 1.0));
+      return chunk;
+    });
+    final request = http.AbortableMultipartRequest(
+      'POST',
+      _endpoint(baseUrl, '${base.workspaceId}/${base.id}/$action'),
+      abortTrigger: abort.future,
+    )
+      ..followRedirects = false
+      ..headers['Authorization'] = 'Bearer $token'
+      ..fields['manifest'] = encodedManifest
+      ..files.add(http.MultipartFile(
+        'archive',
+        body,
+        size,
+        filename: 'folder.zip',
+        contentType: MediaType('application', 'zip'),
+      ));
+    final response =
+        await _client.send(request).then(http.Response.fromStream).timeout(
+      const Duration(minutes: 15),
+      onTimeout: () {
+        abort.complete();
+        throw TimeoutException('Folder upload timed out');
+      },
+    );
+    if (_closed) throw const KnowledgeBaseException(401);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw KnowledgeBaseException(response.statusCode, action: action);
+    }
     _result(response);
   }
 

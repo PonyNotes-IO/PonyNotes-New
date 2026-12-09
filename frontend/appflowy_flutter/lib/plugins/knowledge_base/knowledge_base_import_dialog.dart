@@ -7,7 +7,6 @@ import 'package:flowy_infra/file_picker/file_picker_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:path/path.dart' as p;
 
 enum KnowledgeBaseAddition { notes, files, folder, editor }
 
@@ -56,7 +55,6 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
         ...widget.base.target,
         'source_workspace_id': widget.base.workspaceId,
       };
-  bool get _folder => widget.addition == KnowledgeBaseAddition.folder;
   String text(String zh, String en) => kbText(context, zh, en);
 
   @override
@@ -89,18 +87,16 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
         ];
       } else {
         final picker = getIt<FilePickerService>();
-        items = _folder
-            ? await _readFolder(picker)
-            : [
-                for (final file in (await picker.pickFiles(
-                      allowMultiple: true,
-                      allowCompression: false,
-                      withData: kIsWeb,
-                    ))
-                        ?.files ??
-                    const <PlatformFile>[])
-                  _ImportItem(file.name, file: file),
-              ];
+        items = [
+          for (final file in (await picker.pickFiles(
+                allowMultiple: true,
+                allowCompression: false,
+                withData: kIsWeb,
+              ))
+                  ?.files ??
+              const <PlatformFile>[])
+            _ImportItem(file.name, file: file),
+        ];
       }
       if (!mounted) return;
       final existing =
@@ -124,37 +120,6 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<List<_ImportItem>> _readFolder(FilePickerService picker) async {
-    final folder = await picker.getDirectoryPath();
-    if (folder == null) return [];
-    final items = <_ImportItem>[];
-    await for (final entry in Directory(folder).list(
-      recursive: true,
-      followLinks: false,
-    )) {
-      if (entry is! File) continue;
-      final segments = p.split(p.relative(entry.path, from: folder));
-      if (segments.any((part) => part.startsWith('.'))) continue;
-      final name = segments.last;
-      final parents = [
-        p.basename(p.normalize(folder)),
-        ...segments.take(segments.length - 1),
-      ].where((part) => part.isNotEmpty).join('/');
-      items.add(
-        _ImportItem(
-          name,
-          path: parents.isEmpty ? null : parents,
-          file: PlatformFile(
-            name: name,
-            path: entry.path,
-            size: await entry.length(),
-          ),
-        ),
-      );
-    }
-    return items..sort((a, b) => a.label.compareTo(b.label));
   }
 
   Future<void> _submit() async {
@@ -224,7 +189,6 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
         name: file.name,
         size: path == null ? bytes!.length : await File(path).length(),
         contents: path == null ? Stream.value(bytes!) : File(path).openRead(),
-        folder: _folder ? item.path : null,
       );
       if (mounted) {
         setState(() => _finish(item, text('已提交解析', 'Submitted for indexing')));
@@ -286,7 +250,6 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
         title: Text(
           switch (widget.addition) {
             KnowledgeBaseAddition.notes => text('选择笔记', 'Select notes'),
-            KnowledgeBaseAddition.folder => text('上传文件夹', 'Upload folder'),
             _ => text('上传文件', 'Upload files'),
           },
         ),
@@ -321,11 +284,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                   children: [
                     OutlinedButton(
                       onPressed: _busy ? null : _pick,
-                      child: Text(
-                        _folder
-                            ? text('选择文件夹', 'Choose folder')
-                            : text('选择文件', 'Choose files'),
-                      ),
+                      child: Text(text('选择文件', 'Choose files')),
                     ),
                     const SizedBox(width: 12),
                     Expanded(

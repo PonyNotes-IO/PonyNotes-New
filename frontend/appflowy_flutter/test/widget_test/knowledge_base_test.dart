@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:archive/archive.dart';
+
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
@@ -425,6 +427,8 @@ void main() {
           data = {'content': '下周完成知识库联调。', 'truncated': false};
         } else if (action == 'sources') {
           data = {'sources': [], 'status': 'ready'};
+        } else if (action == 'folder_imports') {
+          data = {'folders': []};
         } else {
           throw StateError(action);
         }
@@ -695,6 +699,7 @@ void main() {
                     ],
                   },
                 'sources' => {'status': 'ready', 'sources': []},
+                'folder_imports' => {'folders': []},
                 'wiki' => {'status': 'ready', 'pages': []},
                 'data_source' => payload['operation'] == 'types'
                     ? {
@@ -1424,6 +1429,8 @@ void main() {
                       {'id': 'other-file', 'title': '另一库的文件'},
                     ],
             };
+          case 'folder_imports':
+            return http.Response('', 404); // Older Cloud compatibility.
           case 'sources':
             data = {
               'status': 'ready',
@@ -2367,76 +2374,227 @@ void main() {
     expect(submissions, 1);
   });
 
-  testWidgets('folder upload sends each file with its relative folder path',
+  testWidgets(
+      'folder upload resends one identical archive after transport failure',
       (tester) async {
     final directory = Directory.systemTemp.createTempSync('kb-folder-test-');
     addTearDown(() => directory.deleteSync(recursive: true));
-    final nested = Directory('${directory.path}/sub')..createSync();
-    File('${nested.path}/a.md').writeAsStringSync('alpha file');
-    File('${nested.path}/b.md').writeAsStringSync('beta file');
+    final nested = Directory('${directory.path}/子目录')..createSync();
+    Directory('${nested.path}/empty').createSync();
+    final source = File('${nested.path}/a.md')..writeAsStringSync('alpha file');
+    final hidden = Directory('${directory.path}/.hidden')..createSync();
+    File('${hidden.path}/unwanted.md').writeAsStringSync('hidden');
     getIt.registerSingleton<FilePickerService>(
-      _KnowledgeFolderPicker(directory.path),
-    );
+        _KnowledgeFolderPicker(directory.path));
     addTearDown(() => getIt.unregister<FilePickerService>());
-    final uploads = <String>[];
+    final manifests = <Map<String, dynamic>>[];
+    final archives = <List<int>>[];
+    final firstResponse = Completer<http.Response>();
     final service = KnowledgeBaseService(
       () async => ('https://notes.example', 'token'),
       client: MockClient((request) async {
-        expect(
-          request.url.path,
-          '/api/knowledge/workspace/library/upload_file',
-        );
         expect(request.headers['Authorization'], 'Bearer token');
-        uploads.add(request.body);
-        return ok({'document_id': 'uploaded'});
+        if (request.url.pathSegments.last == 'folder_import_options') {
+          expect(jsonDecode(request.body), additionBase.target);
+          return ok({
+            'tags': [
+              {'id': 'label', 'name': 'Target label'}
+            ]
+          });
+        }
+        expect(
+            request.url.path, '/api/knowledge/workspace/library/upload_folder');
+        final body = latin1.decode(request.bodyBytes);
+        final boundary = body.substring(2, body.indexOf('\r\n'));
+        final parts = body.split('--$boundary\r\n');
+        expect(parts, hasLength(3));
+        final manifest = parts[1];
+        expect(manifest, contains('name="manifest"'));
+        manifests.add(jsonDecode(utf8.decode(latin1.encode(
+          manifest.substring(manifest.indexOf('\r\n\r\n') + 4).trim(),
+        ))) as Map<String, dynamic>);
+        final zip = parts[2];
+        expect(zip, contains('name="archive"; filename="folder.zip"'));
+        archives.add(latin1.encode(zip.substring(
+          zip.indexOf('\r\n\r\n') + 4,
+          zip.lastIndexOf('\r\n--$boundary--'),
+        )));
+        if (archives.length == 1) return firstResponse.future;
+        return ok({'id': 'task', 'knowledge_base_id': 'library'});
       }),
     );
     addTearDown(service.close);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) {
-            return TextButton(
-              onPressed: () => showKnowledgeBaseAddition(
-                context,
-                additionBase,
-                service,
-                KnowledgeBaseAddition.folder,
-              ),
-              child: const Text('Open'),
-            );
-          },
+    bool? result;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
+      return TextButton(
+        onPressed: () async => result = await showKnowledgeBaseAddition(
+          context,
+          additionBase,
+          service,
+          KnowledgeBaseAddition.folder,
         ),
-      ),
-    );
+        child: const Text('Open'),
+      );
+    })));
     await tester.runAsync(() async {
+      Future<void> waitFor(bool Function() done) async {
+        for (var i = 0; i < 100 && !done(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(done(), isTrue);
+      }
+
       await tester.tap(find.text('Open'));
       await tester.pump();
-      for (var i = 0;
-          i < 30 && find.text('Upload (2)').evaluate().isEmpty;
-          i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-        await tester.pump();
-      }
+      await tester.pump(const Duration(milliseconds: 300));
+      final button = find.widgetWithText(FilledButton, 'Upload folder archive');
+      await waitFor(() =>
+          button.evaluate().isNotEmpty &&
+          tester.widget<FilledButton>(button).onPressed != null);
+      expect(find.text('Target knowledge base: Knowledge'), findsOneWidget);
+      expect(find.text('Target workspace: workspace'), findsOneWidget);
+      await tester.tap(find.text('Target label'));
+      await tester.tap(button);
+      await waitFor(() =>
+          find.text('Waiting for server confirmation…').evaluate().isNotEmpty &&
+          archives.length == 1);
+      expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                  find.byType(LinearProgressIndicator))
+              .value,
+          1);
+      firstResponse.completeError(http.ClientException('response lost'));
+      await waitFor(() => find.text('Retry upload').evaluate().isNotEmpty);
+      source.writeAsStringSync('changed after first request');
+      await tester.tap(find.text('Retry upload'));
+      await waitFor(() => archives.length == 2);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Upload (2)'));
-      for (var i = 0; i < 30 && uploads.length < 2; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-        await tester.pump();
-      }
     });
-    await tester.pumpAndSettle();
-    expect(uploads, hasLength(2));
-    expect(uploads[0], contains('alpha file'));
-    expect(uploads[1], contains('beta file'));
+    expect(result, isTrue);
+    expect(manifests.last, manifests.first);
+    expect(archives.last, archives.first);
+    expect(manifests.first, containsPair('tag_ids', ['label']));
     expect(
-      uploads.every(
-        (body) => body.contains(
-          '${directory.uri.pathSegments.reversed.skip(1).first}/sub',
-        ),
+        manifests.first['request_id'],
+        matches(RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        )));
+    expect(
+        manifests.first,
+        containsPair(
+            'name', directory.uri.pathSegments.reversed.skip(1).first));
+    expect(manifests.first['entries'], [
+      {'path': '子目录', 'kind': 'directory'},
+      {
+        'path': '子目录/a.md',
+        'kind': 'file',
+        'size': 10,
+        'sha256': matches(RegExp(r'^[0-9a-f]{64}$'))
+      },
+      {'path': '子目录/empty', 'kind': 'directory'},
+    ]);
+    final zip = ZipDecoder().decodeBytes(archives.first);
+    expect(zip.map((file) => file.name), ['子目录/', '子目录/a.md', '子目录/empty/']);
+    expect(utf8.decode(zip.findFile('子目录/a.md')!.content), 'alpha file');
+  });
+
+  testWidgets('folder task details show nested paths and retry the scoped task',
+      (tester) async {
+    var status = 'partially_failed';
+    var retryCount = 0;
+    var fileLoads = 0;
+    Map<String, dynamic> task() => {
+          'id': 'imported-folder',
+          'knowledge_base_id': 'library',
+          'name': 'Imported handbook',
+          'status': status,
+          'tag_ids': ['label'],
+          'entries': [
+            {'path': 'dept/empty', 'kind': 'directory'},
+            {'path': 'dept/handbook.md', 'kind': 'file', 'status': status},
+          ],
+        };
+    final cubit = KnowledgeBaseCubit(KnowledgeBaseService(
+      () async => ('https://notes.example', 'token'),
+      client: MockClient((request) async {
+        final action = request.url.pathSegments.last;
+        final payload = jsonDecode(request.body);
+        expect(
+            payload,
+            action == 'retry_folder_import'
+                ? {...additionBase.target, 'folder_id': 'imported-folder'}
+                : additionBase.target);
+        switch (action) {
+          case 'documents':
+            fileLoads++;
+            return ok({
+              'documents': [
+                {
+                  'id': 'existing-file',
+                  'title': 'Existing file.md',
+                  'status': 'completed'
+                },
+              ]
+            });
+          case 'folder_imports':
+            return ok({
+              'folders': [
+                task(),
+                {
+                  ...task(),
+                  'knowledge_base_id': 'other',
+                  'name': 'Foreign folder'
+                }
+              ]
+            });
+          case 'sources':
+            return ok({'sources': []});
+          case 'retry_folder_import':
+            retryCount++;
+            status = 'queued';
+            return ok(task());
+          default:
+            throw StateError('Unexpected action $action');
+        }
+      }),
+    ));
+    addTearDown(cubit.close);
+    await tester.pumpWidget(BlocProvider.value(
+      value: cubit,
+      child: AppFlowyTheme(
+        data: AppFlowyDefaultTheme().light(),
+        child: MaterialApp(
+            home: Scaffold(
+                body: KnowledgeBaseContents(
+          base: additionBase,
+          onBack: () {},
+          onRefreshBases: () {},
+        ))),
       ),
-      isTrue,
-    );
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Folders'), findsOneWidget);
+    expect(find.text('Foreign folder'), findsNothing);
+    expect(find.text('Existing file.md'), findsOneWidget);
+    await tester.tap(find.text('Imported handbook'));
+    await tester.pumpAndSettle();
+    expect(find.text('dept/empty/'), findsOneWidget);
+    expect(find.text('dept/handbook.md'), findsOneWidget);
+    expect(find.text('Import status: Partially failed'), findsOneWidget);
+    await tester.tap(find.text('Retry import'));
+    await tester.pumpAndSettle();
+    expect(retryCount, 1);
+    expect(find.text('Import status: Pending'), findsOneWidget);
+    expect(find.text('Retry import'), findsNothing);
+    final loadsBeforeCompletion = fileLoads;
+    status = 'completed';
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Import status: Ready'), findsOneWidget);
+    expect(fileLoads, loadsBeforeCompletion + 1);
+    expect(find.text('Existing file.md'), findsOneWidget);
   });
 
   testWidgets(

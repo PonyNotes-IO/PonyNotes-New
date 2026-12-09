@@ -9,6 +9,8 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_sources.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_document_detail.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_folder_import_dialog.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_folder_task.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_gallery.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
@@ -167,6 +169,12 @@ class KnowledgeBaseContents extends StatefulWidget {
 class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   Future<Map<String, dynamic>>? _files;
   Timer? _documentsPoll;
+  Timer? _folderPoll;
+  AsyncSnapshot<List<KnowledgeBaseFolderTask>> _folders =
+      const AsyncSnapshot.waiting();
+  String? _selectedFolderId;
+  final _folderRetries = <(String, String, String)>{};
+  int _folderRequest = 0;
   Future<Map<String, dynamic>>? _sources;
   Future<Map<String, dynamic>>? _wiki;
   Future<Map<String, dynamic>>? _graph;
@@ -219,6 +227,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   @override
   void dispose() {
     _documentsPoll?.cancel();
+    _folderPoll?.cancel();
     _documentChanges.removeListener(_onDocumentsChanged);
     super.dispose();
   }
@@ -229,7 +238,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     }
   }
 
-  void _loadDocuments() {
+  void _loadDocuments({bool reloadFolders = true}) {
+    if (reloadFolders && widget.base.ready) unawaited(_loadFolders());
     _reloadLibraryTab();
     _documentsPoll?.cancel();
     final request = _files = _request('documents');
@@ -239,6 +249,110 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         (data['documents'] as List? ?? const []).cast<Map<String, dynamic>>(),
       );
     }).ignore(); // The list's FutureBuilder displays request errors.
+  }
+
+  Future<void> _loadFolders({bool polling = false}) async {
+    _folderPoll?.cancel();
+    final request = ++_folderRequest;
+    final base = widget.base;
+    try {
+      final tasks = await _service.folderImports(base);
+      if (!mounted || request != _folderRequest) return;
+      final pending = {
+        for (final task in _folders.data ?? const <KnowledgeBaseFolderTask>[])
+          if (task.isPending) task.id,
+      };
+      final finished = tasks.any(
+        (task) => !task.isPending && pending.contains(task.id),
+      );
+      setState(() {
+        _folders = AsyncSnapshot.withData(ConnectionState.done, tasks);
+        if (!tasks.any((task) => task.id == _selectedFolderId)) {
+          _selectedFolderId = null;
+        }
+        if (polling && finished) _loadDocuments(reloadFolders: false);
+      });
+      if (tasks.any((task) => task.isPending)) _scheduleFolderPoll();
+    } catch (error, stack) {
+      if (!mounted || request != _folderRequest) return;
+      // Older Cloud versions do not have folder tasks. Do not replace the
+      // existing file list or show a permanent error for an unavailable route.
+      if (error is KnowledgeBaseException && error.status == 404) {
+        setState(() {
+          _folders = const AsyncSnapshot.withData(ConnectionState.done, []);
+          _selectedFolderId = null;
+        });
+      } else if (polling &&
+          _folders.hasData &&
+          !(error is KnowledgeBaseException &&
+              const {401, 403}.contains(error.status))) {
+        _scheduleFolderPoll();
+      } else {
+        setState(() {
+          _folders =
+              AsyncSnapshot.withError(ConnectionState.done, error, stack);
+        });
+      }
+    }
+  }
+
+  void _scheduleFolderPoll() {
+    _folderPoll = Timer(const Duration(seconds: 3), () {
+      unawaited(_loadFolders(polling: true));
+    });
+  }
+
+  Future<void> _retryFolder(KnowledgeBaseFolderTask task) async {
+    final base = widget.base;
+    final key = (base.workspaceId, base.id, task.id);
+    if (!base.canWrite || !_folderRetries.add(key)) return;
+    setState(() {});
+    try {
+      if (task.needsArchive && task.requestId != null) {
+        final resumed = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => KnowledgeBaseFolderImportDialog(
+            base: base,
+            service: _service,
+            resume: task,
+          ),
+        );
+        if (resumed == true &&
+            mounted &&
+            (base.workspaceId, base.id) ==
+                (widget.base.workspaceId, widget.base.id)) {
+          await _loadFolders();
+        }
+        return;
+      }
+      final updated = await _service.retryFolderImport(base, task.id);
+      if (!mounted ||
+          (base.workspaceId, base.id) !=
+              (widget.base.workspaceId, widget.base.id)) {
+        return;
+      }
+      setState(() {
+        final tasks = _folders.data;
+        if (tasks != null) {
+          _folders = AsyncSnapshot.withData(ConnectionState.done, [
+            for (final folder in tasks)
+              if (folder.id == updated.id) updated else folder,
+          ]);
+        }
+        _loadDocuments();
+      });
+    } catch (error) {
+      if (mounted &&
+          (base.workspaceId, base.id) ==
+              (widget.base.workspaceId, widget.base.id)) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(kbError(context, error))));
+      }
+    } finally {
+      _folderRetries.remove(key);
+      if (mounted) setState(() {});
+    }
   }
 
   void _documentsUpdated(List<Map<String, dynamic>> entries) {
@@ -334,6 +448,12 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     super.didUpdateWidget(oldWidget);
     final changedBase = oldWidget.base.id != widget.base.id ||
         oldWidget.base.workspaceId != widget.base.workspaceId;
+    if (changedBase || !widget.base.ready) {
+      _folderPoll?.cancel();
+      ++_folderRequest;
+      _selectedFolderId = null;
+      _folders = const AsyncSnapshot.waiting();
+    }
     if (changedBase) {
       _hiddenFileProperties.clear();
       _libraryTab = null;
@@ -361,6 +481,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   void _clearSelection() {
+    _selectedFolderId = null;
     _selected = null;
     _preview = null;
   }
@@ -980,6 +1101,16 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           for (final entry in entries) {
             (documents[_Section.forDocument(entry)] ??= []).add(entry);
           }
+          final folders = documents[_Section.folders] ?? [];
+          for (final task
+              in _folders.data ?? const <KnowledgeBaseFolderTask>[]) {
+            folders.add({
+              'id': task.id,
+              'title': task.name,
+              'status': task.status,
+              'folder_task': task,
+            });
+          }
           final connectedSources = (sources.data?['sources'] as List? ?? [])
               .cast<Map<String, dynamic>>();
           return CustomScrollView(
@@ -991,17 +1122,21 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                 empty: kbText(context, '暂无可访问的文件', 'No accessible files'),
                 retry: () => setState(_loadDocuments),
               ),
-              for (final section in [
-                _Section.notes,
-                _Section.folders,
-                _Section.web,
-              ])
-                if (documents[section] case final entries?)
-                  _section(
-                    section: section,
-                    entries: entries,
-                    snapshot: snapshot,
-                  ),
+              if (documents[_Section.notes] case final notes?)
+                _section(
+                    section: _Section.notes,
+                    entries: notes,
+                    snapshot: snapshot),
+              if (folders.isNotEmpty || _folders.hasError)
+                _section(
+                  section: _Section.folders,
+                  entries: folders,
+                  snapshot: _folders,
+                  retry: () => unawaited(_loadFolders()),
+                ),
+              if (documents[_Section.web] case final pages?)
+                _section(
+                    section: _Section.web, entries: pages, snapshot: snapshot),
               _section(
                 section: _Section.sources,
                 entries: connectedSources,
@@ -1437,7 +1572,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   Widget _section({
     required _Section section,
     required Iterable<Map<String, dynamic>> entries,
-    required AsyncSnapshot<Map<String, dynamic>> snapshot,
+    required AsyncSnapshot<Object> snapshot,
     String? empty,
     VoidCallback? retry,
   }) {
@@ -1446,15 +1581,19 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final filtered = entries.where((entry) {
       final name = entry[section.isSource ? 'name' : 'title'] as String;
       final folder = entry['folder_path'] as String? ?? '';
+      final task = entry['folder_task'] as KnowledgeBaseFolderTask?;
       return name.toLowerCase().contains(_query) ||
-          folder.toLowerCase().contains(_query);
+          folder.toLowerCase().contains(_query) ||
+          (task?.entries
+                  .any((child) => child.path.toLowerCase().contains(_query)) ??
+              false);
     }).toList();
     final Widget? note;
     if (snapshot.connectionState != ConnectionState.done) {
       note = const LinearProgressIndicator(minHeight: 2);
     } else if (snapshot.hasError && retry != null) {
       note = _listError(snapshot.error, retry);
-    } else if (snapshot.data?['status'] == 'awaiting_sync') {
+    } else if (snapshot.data case {'status': 'awaiting_sync'}) {
       note = _hint(kbText(context, '等待知识库同步', 'Awaiting sync'));
     } else if (filtered.isEmpty && (_query.isNotEmpty || empty != null)) {
       note = _hint(
@@ -1538,9 +1677,17 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         'processing' ||
         'finalizing' ||
         'running' ||
+        'uploading' ||
+        'importing' ||
+        'retrying' ||
         'syncing' =>
           kbText(context, '处理中', 'Processing'),
         'failed' || 'error' => kbText(context, '失败', 'Failed'),
+        'partial' ||
+        'partial_failure' ||
+        'partial_failed' ||
+        'partially_failed' =>
+          kbText(context, '部分失败', 'Partially failed'),
         'disabled' ||
         'inactive' ||
         'paused' =>
@@ -1552,7 +1699,10 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final theme = AppFlowyTheme.of(context);
     final style = KnowledgeBaseStyle.of(context);
     final source = section.isSource;
-    final selected = _selected?['id'] == entry['id'] && _isSource == source;
+    final task = entry['folder_task'] as KnowledgeBaseFolderTask?;
+    final selected = task == null
+        ? (_selected?['id'] == entry['id'] && _isSource == source)
+        : _selectedFolderId == task.id;
     final name = (source ? entry['name'] : entry['title']) as String;
     final folder = entry['folder_path'] as String? ?? '';
     final status = _status(entry['status'] as String?);
@@ -1563,7 +1713,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           ? declaredType
           : RegExp(r'\.([a-zA-Z][a-zA-Z0-9]{0,7})$').firstMatch(name)?.group(1);
     }
-    final label = status.isEmpty || status == kbText(context, '已完成', 'Ready')
+    final label = task == null &&
+            (status.isEmpty || status == kbText(context, '已完成', 'Ready'))
         ? fileType?.toUpperCase() ?? ''
         : status;
     final provider = switch (entry['type']) {
@@ -1630,7 +1781,18 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                   style: style.caption,
                 ),
               ),
-        onTap: () => _open(entry, source: source),
+        onTap: () {
+          if (task == null) {
+            _open(entry, source: source);
+          } else {
+            _dataSourceBaseId.value = null;
+            setState(() {
+              _clearSelection();
+              _libraryTab = null;
+              _selectedFolderId = task.id;
+            });
+          }
+        },
       ),
     );
   }
@@ -1761,6 +1923,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       );
     }
     if (_libraryTab != null) return _wikiView();
+    final folder =
+        _folders.data?.firstWhereOrNull((task) => task.id == _selectedFolderId);
+    if (folder != null) return _folderDetail(folder);
     final entry = _selected;
     final id = _documentId;
     if (entry == null) {
@@ -1798,6 +1963,53 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         chunkId,
         reference: reference,
       ),
+    );
+  }
+
+  Widget _folderDetail(KnowledgeBaseFolderTask task) {
+    final base = widget.base;
+    final retrying =
+        _folderRetries.contains((base.workspaceId, base.id, task.id));
+    return ListView.builder(
+      key: ValueKey('folder-${task.id}'),
+      padding: const EdgeInsets.all(20),
+      itemCount: task.entries.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(task.name, style: Theme.of(context).textTheme.titleLarge),
+              Text(kbText(context, '导入状态：${_status(task.status)}',
+                  'Import status: ${_status(task.status)}')),
+              if (task.tagIds.isNotEmpty)
+                Text(kbText(context, '标签：${task.tagIds.length} 个',
+                    'Tags: ${task.tagIds.length}')),
+              if (base.canWrite && (task.canRetry || retrying))
+                OutlinedButton.icon(
+                  onPressed: retrying ? null : () => _retryFolder(task),
+                  icon: const Icon(Icons.refresh),
+                  label: Text(retrying
+                      ? kbText(context, '正在重试…', 'Retrying…')
+                      : kbText(context, '重试导入', 'Retry import')),
+                ),
+              const Divider(),
+              if (task.entries.isEmpty)
+                Text(kbText(context, '空文件夹', 'Empty folder')),
+            ],
+          );
+        }
+        final entry = task.entries[index - 1];
+        return ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(entry.isDirectory
+              ? Icons.folder_outlined
+              : Icons.description_outlined),
+          title: Text(entry.isDirectory ? '${entry.path}/' : entry.path),
+          trailing: entry.status == null ? null : Text(_status(entry.status)),
+        );
+      },
     );
   }
 
