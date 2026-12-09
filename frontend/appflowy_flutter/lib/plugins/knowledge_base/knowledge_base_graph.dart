@@ -436,6 +436,38 @@ class _KnowledgeBaseGraphState extends State<KnowledgeBaseGraph> {
                       .take(50);
                 },
                 onSelected: (page) => widget.onFocus(page['id'] as String),
+                optionsViewBuilder: (context, select, options) => Align(
+                  alignment: AlignmentDirectional.topStart,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Material(
+                      color: style.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      clipBehavior: Clip.antiAlias,
+                      elevation: 6,
+                      shadowColor: Colors.black26,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 200),
+                        child: SingleChildScrollView(
+                          primary: false,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final (index, page) in options.indexed)
+                                _GraphSearchOption(
+                                  key: ValueKey(page['id']),
+                                  title: page['title'] as String,
+                                  highlighted: index ==
+                                      AutocompleteHighlightedOption.of(context),
+                                  onTap: () => select(page),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 fieldViewBuilder: (context, controller, focus, submit) =>
                     TextField(
                   controller: controller,
@@ -498,6 +530,51 @@ class _KnowledgeBaseGraphState extends State<KnowledgeBaseGraph> {
           ],
         );
       },
+    );
+  }
+}
+
+class _GraphSearchOption extends StatefulWidget {
+  const _GraphSearchOption({
+    super.key,
+    required this.title,
+    required this.highlighted,
+    required this.onTap,
+  });
+
+  final String title;
+  final bool highlighted;
+  final VoidCallback onTap;
+
+  @override
+  State<_GraphSearchOption> createState() => _GraphSearchOptionState();
+}
+
+class _GraphSearchOptionState extends State<_GraphSearchOption> {
+  @override
+  void didUpdateWidget(_GraphSearchOption oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.highlighted && !oldWidget.highlighted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.highlighted) {
+          Scrollable.ensureVisible(context, alignment: 0.5);
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Ink(
+      color: widget.highlighted ? Theme.of(context).focusColor : null,
+      child: InkWell(
+        onTap: widget.onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child:
+              Text(widget.title, style: KnowledgeBaseStyle.of(context).label),
+        ),
+      ),
     );
   }
 }
