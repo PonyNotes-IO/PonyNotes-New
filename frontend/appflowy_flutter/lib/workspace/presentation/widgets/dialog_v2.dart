@@ -138,6 +138,10 @@ class AFTextFieldDialog extends StatefulWidget {
     required this.title,
     required this.initialValue,
     this.onConfirm,
+    this.onSubmit,
+    this.confirmLabel,
+    this.errorText,
+    this.busy = false,
     this.selectAll = true,
     this.maxLength,
     this.hintText,
@@ -146,6 +150,12 @@ class AFTextFieldDialog extends StatefulWidget {
   final String title;
   final String initialValue;
   final void Function(String)? onConfirm;
+
+  /// When supplied, the caller closes the dialog after saving successfully.
+  final ValueChanged<String>? onSubmit;
+  final String? confirmLabel;
+  final String? errorText;
+  final bool busy;
   final bool selectAll;
   final int? maxLength;
   final String? hintText;
@@ -196,6 +206,7 @@ class _AFTextFieldDialogState extends State<AFTextFieldDialog> {
             ),
             trailing: [
               AFGhostButton.normal(
+                disabled: widget.busy,
                 onTap: () => Navigator.of(context).pop(),
                 padding: EdgeInsets.all(theme.spacing.xs),
                 builder: (context, isHovering, disabled) {
@@ -211,6 +222,7 @@ class _AFTextFieldDialogState extends State<AFTextFieldDialog> {
             child: AFModalBody(
               child: AFTextField(
                 autoFocus: true,
+                readOnly: widget.busy,
                 size: AFTextFieldSize.m,
                 hintText: widget.hintText,
                 maxLength: widget.maxLength,
@@ -221,18 +233,26 @@ class _AFTextFieldDialogState extends State<AFTextFieldDialog> {
               ),
             ),
           ),
+          if (widget.errorText != null)
+            AFModalBody(
+              child: Text(
+                widget.errorText!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
           AFModalFooter(
             trailing: [
               AFOutlinedTextButton.normal(
                 text: LocaleKeys.button_cancel.tr(),
+                disabled: widget.busy,
                 onTap: () => Navigator.of(context).pop(),
               ),
               ValueListenableBuilder(
                 valueListenable: textController,
                 builder: (contex, value, child) {
                   return AFFilledTextButton.primary(
-                    text: LocaleKeys.button_confirm.tr(),
-                    disabled: value.text.trim().isEmpty,
+                    text: widget.confirmLabel ?? LocaleKeys.button_confirm.tr(),
+                    disabled: widget.busy || value.text.trim().isEmpty,
                     onTap: handleConfirm,
                   );
                 },
@@ -245,6 +265,7 @@ class _AFTextFieldDialogState extends State<AFTextFieldDialog> {
   }
 
   void handleConfirm() {
+    if (widget.busy) return;
     final text = textController.text.trim();
 
     if (text.isEmpty) {
@@ -254,6 +275,10 @@ class _AFTextFieldDialogState extends State<AFTextFieldDialog> {
       return;
     }
 
+    if (widget.onSubmit case final submit?) {
+      submit(text);
+      return;
+    }
     widget.onConfirm?.call(text);
     Navigator.of(context).pop(text);
   }

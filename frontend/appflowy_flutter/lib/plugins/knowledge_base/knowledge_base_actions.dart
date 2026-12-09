@@ -3,6 +3,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_settings.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_icon_popup.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -103,6 +104,9 @@ class KnowledgeBaseActions extends StatelessWidget {
     } else {
       final result = await showDialog<Map<String, dynamic>>(
         context: context,
+        barrierColor: action == _Action.rename
+            ? AppFlowyTheme.of(context).surfaceColorScheme.overlay
+            : null,
         barrierDismissible: false,
         builder: (_) => _BaseActionDialog(
           action: action,
@@ -248,7 +252,6 @@ class _BaseActionDialog extends StatefulWidget {
 }
 
 class _BaseActionDialogState extends State<_BaseActionDialog> {
-  late final _name = TextEditingController(text: widget.base.name);
   late String _visibility = widget.base.visibility;
   late String _icon = widget.base.icon ?? builtInSpaceIcons.first;
   late String _iconColor = widget.base.iconColor ?? builtInSpaceColors.first;
@@ -256,17 +259,9 @@ class _BaseActionDialogState extends State<_BaseActionDialog> {
   bool _saving = false;
   String? _error;
 
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
+  Future<void> _save([String? name]) async {
     if (_saving) return;
     final action = widget.action;
-    final name = _name.text.trim();
-    if (action == _Action.rename && name.isEmpty) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -314,18 +309,24 @@ class _BaseActionDialogState extends State<_BaseActionDialog> {
       _Action.delete => kbText(context, '删除知识库', 'Delete knowledge base'),
       _Action.favorite => throw StateError('Favorite has no dialog'),
     };
-    final content = switch (action) {
-      _Action.rename => TextField(
-          autofocus: true,
-          enabled: !_saving,
-          controller: _name,
+    if (action == _Action.rename) {
+      return PopScope(
+        canPop: !_saving,
+        child: AFTextFieldDialog(
+          title: title,
+          initialValue: widget.base.name,
+          hintText: kbText(context, '知识库名称', 'Knowledge base name'),
           maxLength: 100,
-          decoration: InputDecoration(
-            labelText: kbText(context, '知识库名称', 'Knowledge base name'),
-          ),
-          onChanged: (_) => setState(() {}),
-          onSubmitted: (_) => _save(),
+          confirmLabel: _saving
+              ? kbText(context, '处理中…', 'Working…')
+              : kbText(context, '保存', 'Save'),
+          busy: _saving,
+          errorText: _error,
+          onSubmit: _save,
         ),
+      );
+    }
+    final content = switch (action) {
       _Action.icon => SizedBox(
           height: 372,
           child: SingleChildScrollView(
@@ -374,7 +375,7 @@ class _BaseActionDialogState extends State<_BaseActionDialog> {
             'Permanently delete “${widget.base.name}” and its contents? This cannot be undone.',
           ),
         ),
-      _Action.favorite => const SizedBox.shrink(),
+      _Action.favorite || _Action.rename => const SizedBox.shrink(),
     };
     return PopScope(
       canPop: !_saving,
@@ -409,10 +410,7 @@ class _BaseActionDialogState extends State<_BaseActionDialog> {
                     backgroundColor: Theme.of(context).colorScheme.error,
                   )
                 : null,
-            onPressed: _saving ||
-                    (action == _Action.rename && _name.text.trim().isEmpty)
-                ? null
-                : _save,
+            onPressed: _saving ? null : _save,
             child: Text(
               _saving
                   ? kbText(context, '处理中…', 'Working…')

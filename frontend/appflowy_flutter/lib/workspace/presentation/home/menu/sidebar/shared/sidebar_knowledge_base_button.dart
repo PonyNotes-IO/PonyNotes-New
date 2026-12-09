@@ -436,6 +436,7 @@ class _CreateKnowledgeBaseDialog extends StatefulWidget {
 class _CreateKnowledgeBaseDialogState
     extends State<_CreateKnowledgeBaseDialog> {
   final _name = TextEditingController();
+  String _type = 'document';
   String? _requestId;
   String? _requestName;
   String? _error;
@@ -450,7 +451,7 @@ class _CreateKnowledgeBaseDialogState
   Future<void> _submit() async {
     final name = _name.text.trim();
     if (_saving || name.isEmpty) return;
-    if (_requestName != name) {
+    if (_requestId == null || _requestName != name) {
       _requestName = name;
       _requestId = const Uuid().v4();
     }
@@ -462,6 +463,7 @@ class _CreateKnowledgeBaseDialogState
       final data = await widget.service.post('create', {
         'workspace_id': widget.workspaceId,
         'name': name,
+        'type': _type,
         'visibility': widget.category.name,
         'request_id': _requestId,
       });
@@ -478,6 +480,7 @@ class _CreateKnowledgeBaseDialogState
   Widget build(BuildContext context) => PopScope(
         canPop: !_saving,
         child: AlertDialog(
+          scrollable: true,
           title: Text(
             kbText(
               context,
@@ -503,6 +506,30 @@ class _CreateKnowledgeBaseDialogState
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _submit(),
                 ),
+                const SizedBox(height: 12),
+                Text(kbText(context, '知识库类型', 'Knowledge base type')),
+                const SizedBox(height: 6),
+                SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment(
+                        value: 'document',
+                        label: Text(kbText(context, '文档', 'Document'))),
+                    ButtonSegment(
+                        value: 'faq',
+                        label: Text(kbText(context, '问答', 'FAQ'))),
+                  ],
+                  selected: {_type},
+                  onSelectionChanged: _saving
+                      ? null
+                      : (values) => setState(() {
+                            _type = values.single;
+                            _requestId = null;
+                            _error = null;
+                          }),
+                ),
+                const SizedBox(height: 6),
+                Text(kbText(context, '创建后无法更改知识库类型。',
+                    'The type cannot be changed after creation.')),
                 if (_error != null) ...[
                   const SizedBox(height: 8),
                   Text(
