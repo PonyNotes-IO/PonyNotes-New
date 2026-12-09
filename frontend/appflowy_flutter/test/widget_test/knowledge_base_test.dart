@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:archive/archive.dart';
+
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
@@ -14,11 +16,13 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_page.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_plugin.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_workspace_listener.dart';
 import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_canvas.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_knowledge_base_button.dart';
+import 'package:appflowy/workspace/presentation/widgets/edit_panel/panel_animation.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:bloc_test/bloc_test.dart';
@@ -423,6 +427,8 @@ void main() {
           data = {'content': '下周完成知识库联调。', 'truncated': false};
         } else if (action == 'sources') {
           data = {'sources': [], 'status': 'ready'};
+        } else if (action == 'folder_imports') {
+          data = {'folders': []};
         } else {
           throw StateError(action);
         }
@@ -587,7 +593,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final bases = <Map<String, dynamic>>[
       {
-        'workspace_id': 'personal',
+        'id': 'personal',
+        'workspace_id': 'team',
         'name': '我的研究',
         'visibility': 'private',
         'can_manage': true,
@@ -602,6 +609,7 @@ void main() {
       },
     ];
     var denied = false;
+    Completer<void>? pendingBases;
     final creationFailures = [404, 503];
     final creations = <Map<String, dynamic>>[];
     final changes = <(String, Map<String, dynamic>)>[];
@@ -615,6 +623,7 @@ void main() {
           final payload = jsonDecode(request.body) as Map<String, dynamic>;
           final id = (payload['base_id'] ?? payload['workspace_id']) as String?;
           requests.add((action, id));
+          if (action == 'bases') await pendingBases?.future;
           if (denied) return http.Response('', 403);
           Map<String, dynamic>? created;
           if (action == 'create') {
@@ -690,6 +699,7 @@ void main() {
                     ],
                   },
                 'sources' => {'status': 'ready', 'sources': []},
+                'folder_imports' => {'folders': []},
                 'wiki' => {'status': 'ready', 'pages': []},
                 'data_source' => payload['operation'] == 'types'
                     ? {
@@ -737,17 +747,24 @@ void main() {
     final tabs = _CapturingTabs();
     addTearDown(tabs.dispose);
     final workspace = _Workspace();
+    final workspaceUpdates = StreamController<UserWorkspaceState>();
+    addTearDown(workspaceUpdates.close);
+    final team = UserWorkspacePB(workspaceId: 'team', name: 'Team');
+    final personal = UserWorkspacePB(workspaceId: 'personal', name: 'Personal');
     whenListen(
       workspace,
-      const Stream<UserWorkspaceState>.empty(),
+      workspaceUpdates.stream,
       initialState: UserWorkspaceState(
         userProfile: UserProfilePB(),
-        currentWorkspace: UserWorkspacePB(workspaceId: 'team'),
+        currentWorkspace: team,
+        workspaces: [team, personal],
       ),
     );
     addTearDown(workspace.close);
     final selected = ValueNotifier<Plugin?>(null);
     addTearDown(selected.dispose);
+    final sidebarVisible = ValueNotifier(true);
+    addTearDown(sidebarVisible.dispose);
     final boundary = GlobalKey();
     const screenshot = String.fromEnvironment('KB_TREE_SCREENSHOT');
     const menuScreenshot = String.fromEnvironment('KB_MENU_SCREENSHOT');
@@ -807,7 +824,18 @@ void main() {
                       color: const Color(0xFFF8F8F8),
                       padding: const EdgeInsets.all(10),
                       alignment: Alignment.topLeft,
-                      child: const SidebarKnowledgeBaseButton(),
+                      child: KnowledgeBaseWorkspaceListener(
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: sidebarVisible,
+                          builder: (_, visible, child) => AnimatedPanel(
+                            maintainState: true,
+                            isClosed: !visible,
+                            closedX: -220,
+                            child: child,
+                          ),
+                          child: const SidebarKnowledgeBaseButton(),
+                        ),
+                      ),
                     ),
                     const VerticalDivider(width: 1),
                     Expanded(
@@ -1046,8 +1074,53 @@ void main() {
     await tester.tap(entry('私有知识库'));
     await tester.pumpAndSettle();
     expect(entry('我的研究'), findsOneWidget);
+
+    // Neither opening the section again nor hiding the whole sidebar reloads it.
+    await tester.tap(entry('知识库'));
+    await tester.pumpAndSettle();
+    expect(entry('团队手册'), findsNothing);
+    await tester.tap(entry('知识库'));
+    await tester.pumpAndSettle();
+    expect(entry('团队手册'), findsOneWidget);
+    sidebarVisible.value = false;
+    await tester.pumpAndSettle();
+    expect(entry('团队手册'), findsNothing);
+    sidebarVisible.value = true;
+    await tester.pumpAndSettle();
+    expect(entry('团队手册'), findsOneWidget);
+
+    final refreshedTeam = UserWorkspacePB(
+      workspaceId: team.workspaceId,
+      name: team.name,
+      icon: 'updated-icon',
+    );
+    workspaceUpdates.add(
+      workspace.state.copyWith(
+        currentWorkspace: refreshedTeam,
+        workspaces: [personal, refreshedTeam],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(requests.where((request) => request.$1 == 'bases'), hasLength(1));
+
+    // A permission change reloads the list without replacing its visible rows.
+    final sharedRow = tester.element(entry('团队手册'));
+    final completedRefresh = pendingBases = Completer<void>();
     bases.first['visibility'] = 'shared';
-    await cubit.load();
+    workspaceUpdates
+        .add(workspace.state.copyWith(currentUserRole: AFRolePB.Guest));
+    await tester.pump();
+    expect(requests.where((request) => request.$1 == 'bases'), hasLength(2));
+    expect(entry('我的研究'), findsOneWidget);
+    expect(tester.element(entry('团队手册')), same(sharedRow));
+    expect(
+      find.descendant(
+        of: sidebar,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsNothing,
+    );
+    completedRefresh.complete();
     await tester.pumpAndSettle();
     expect(entry('暂无知识库'), findsOneWidget);
     expect(
@@ -1058,6 +1131,7 @@ void main() {
       find.byKey(const ValueKey('knowledge-base-shared-personal')),
       findsOneWidget,
     );
+    expect(tester.element(entry('团队手册')), same(sharedRow));
     denied = true;
     await cubit.load();
     await tester.pumpAndSettle();
@@ -1072,6 +1146,32 @@ void main() {
     expect(entry('团队手册'), findsNothing);
     expect(find.text('personal 的文件'), findsNothing);
     expect(requests.where((request) => request.$1 == 'bases'), hasLength(4));
+
+    final otherLibrary = {
+      'id': 'other-library',
+      'workspace_id': personal.workspaceId,
+      'name': '另一个工作区的库',
+      'visibility': 'shared',
+      'ready': true,
+    };
+    bases.add(otherLibrary);
+    await cubit.load();
+    await tester.pumpAndSettle();
+    expect(entry('另一个工作区的库'), findsNothing);
+    await open('我的研究', 'personal');
+    workspaceUpdates.add(workspace.state.copyWith(currentWorkspace: personal));
+    await tester.pumpAndSettle();
+    expect(entry('我的研究'), findsNothing);
+    expect(find.text('personal 的文件'), findsNothing);
+    expect(entry('另一个工作区的库'), findsOneWidget);
+    await open('另一个工作区的库', 'other-library');
+    workspaceUpdates.add(workspace.state.copyWith(currentWorkspace: team));
+    await tester.pumpAndSettle();
+    expect(entry('另一个工作区的库'), findsNothing);
+    expect(find.text('other-library 的文件'), findsNothing);
+    expect(entry('我的研究'), findsOneWidget);
+    bases.remove(otherLibrary);
+
     await tester.tap(entry('私有知识库'));
     await tester.pumpAndSettle();
     await hover('私有知识库');
@@ -1329,6 +1429,8 @@ void main() {
                       {'id': 'other-file', 'title': '另一库的文件'},
                     ],
             };
+          case 'folder_imports':
+            return http.Response('', 404); // Older Cloud compatibility.
           case 'sources':
             data = {
               'status': 'ready',
@@ -2168,24 +2270,41 @@ void main() {
         headers: {'content-type': 'application/json; charset=utf-8'},
       );
 
-  testWidgets('note selection sends only the selected document IDs',
+  testWidgets('note selection searches title and path and submits scoped IDs',
       (tester) async {
+    final workspace = _Workspace();
+    final updates = StreamController<UserWorkspaceState>();
+    addTearDown(updates.close);
+    addTearDown(workspace.close);
+    whenListen(
+      workspace,
+      updates.stream,
+      initialState: UserWorkspaceState(
+        userProfile: UserProfilePB(),
+        currentWorkspace: UserWorkspacePB(workspaceId: 'workspace'),
+      ),
+    );
+    var optionRequests = 0;
+    var submissions = 0;
     final service = KnowledgeBaseService(
       () async => ('https://notes.example', 'token'),
       client: MockClient((request) async {
         final payload = jsonDecode(request.body) as Map<String, dynamic>;
         expect(payload['workspace_id'], 'workspace');
         expect(payload['base_id'], 'library');
+        expect(payload['source_workspace_id'], 'workspace');
         if (request.url.path.endsWith('/note_import_options')) {
+          optionRequests++;
           return ok({
             'notes': [
               {'id': 'a', 'title': 'Alpha', 'path': 'Workspace / Alpha'},
-              {'id': 'b', 'title': 'Beta', 'path': 'Workspace / Beta'},
+              {'id': 'b', 'title': '每周计划', 'path': 'Workspace / Beta'},
             ],
           });
         }
         expect(request.url.path, '/api/knowledge/import_notes');
         expect(payload['note_ids'], ['b']);
+        submissions++;
         return ok({
           'results': [
             {'id': 'b', 'outcome': 'created'},
@@ -2197,24 +2316,34 @@ void main() {
     bool? result;
     await tester.pumpWidget(
       MaterialApp(
-        home: Builder(
-          builder: (context) {
-            return TextButton(
-              onPressed: () async {
-                result = await showKnowledgeBaseAddition(
-                  context,
-                  additionBase,
-                  service,
-                  KnowledgeBaseAddition.notes,
-                );
-              },
-              child: const Text('Open'),
-            );
-          },
+        home: BlocProvider<UserWorkspaceBloc>.value(
+          value: workspace,
+          child: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  result = await showKnowledgeBaseAddition(
+                    context,
+                    additionBase,
+                    service,
+                    KnowledgeBaseAddition.notes,
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
         ),
       ),
     );
     await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final search = find.byType(TextField);
+    await tester.enterText(search, '  每周计划  ');
+    await tester.pumpAndSettle();
+    expect(find.text('Workspace / Alpha'), findsNothing);
+    expect(find.text('Workspace / Beta'), findsOneWidget);
+    await tester.enterText(search, 'WORKSPACE / BETA');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Workspace / Beta'));
     await tester.pump();
@@ -2224,78 +2353,248 @@ void main() {
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
     expect(result, isTrue);
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Workspace / Beta'));
+    updates.add(workspace.state.copyWith(
+      currentWorkspace: UserWorkspacePB(workspaceId: 'other'),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Workspace / Beta'), findsNothing);
+    expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(result, isFalse);
+    expect(optionRequests, 2);
+    expect(submissions, 1);
   });
 
-  testWidgets('folder upload sends each file with its relative folder path',
+  testWidgets(
+      'folder upload resends one identical archive after transport failure',
       (tester) async {
     final directory = Directory.systemTemp.createTempSync('kb-folder-test-');
     addTearDown(() => directory.deleteSync(recursive: true));
-    final nested = Directory('${directory.path}/sub')..createSync();
-    File('${nested.path}/a.md').writeAsStringSync('alpha file');
-    File('${nested.path}/b.md').writeAsStringSync('beta file');
+    final nested = Directory('${directory.path}/子目录')..createSync();
+    Directory('${nested.path}/empty').createSync();
+    final source = File('${nested.path}/a.md')..writeAsStringSync('alpha file');
+    final hidden = Directory('${directory.path}/.hidden')..createSync();
+    File('${hidden.path}/unwanted.md').writeAsStringSync('hidden');
     getIt.registerSingleton<FilePickerService>(
-      _KnowledgeFolderPicker(directory.path),
-    );
+        _KnowledgeFolderPicker(directory.path));
     addTearDown(() => getIt.unregister<FilePickerService>());
-    final uploads = <String>[];
+    final manifests = <Map<String, dynamic>>[];
+    final archives = <List<int>>[];
+    final firstResponse = Completer<http.Response>();
     final service = KnowledgeBaseService(
       () async => ('https://notes.example', 'token'),
       client: MockClient((request) async {
-        expect(
-          request.url.path,
-          '/api/knowledge/workspace/library/upload_file',
-        );
         expect(request.headers['Authorization'], 'Bearer token');
-        uploads.add(request.body);
-        return ok({'document_id': 'uploaded'});
+        if (request.url.pathSegments.last == 'folder_import_options') {
+          expect(jsonDecode(request.body), additionBase.target);
+          return ok({
+            'tags': [
+              {'id': 'label', 'name': 'Target label'}
+            ]
+          });
+        }
+        expect(
+            request.url.path, '/api/knowledge/workspace/library/upload_folder');
+        final body = latin1.decode(request.bodyBytes);
+        final boundary = body.substring(2, body.indexOf('\r\n'));
+        final parts = body.split('--$boundary\r\n');
+        expect(parts, hasLength(3));
+        final manifest = parts[1];
+        expect(manifest, contains('name="manifest"'));
+        manifests.add(jsonDecode(utf8.decode(latin1.encode(
+          manifest.substring(manifest.indexOf('\r\n\r\n') + 4).trim(),
+        ))) as Map<String, dynamic>);
+        final zip = parts[2];
+        expect(zip, contains('name="archive"; filename="folder.zip"'));
+        archives.add(latin1.encode(zip.substring(
+          zip.indexOf('\r\n\r\n') + 4,
+          zip.lastIndexOf('\r\n--$boundary--'),
+        )));
+        if (archives.length == 1) return firstResponse.future;
+        return ok({'id': 'task', 'knowledge_base_id': 'library'});
       }),
     );
     addTearDown(service.close);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) {
-            return TextButton(
-              onPressed: () => showKnowledgeBaseAddition(
-                context,
-                additionBase,
-                service,
-                KnowledgeBaseAddition.folder,
-              ),
-              child: const Text('Open'),
-            );
-          },
+    bool? result;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
+      return TextButton(
+        onPressed: () async => result = await showKnowledgeBaseAddition(
+          context,
+          additionBase,
+          service,
+          KnowledgeBaseAddition.folder,
         ),
-      ),
-    );
+        child: const Text('Open'),
+      );
+    })));
     await tester.runAsync(() async {
+      Future<void> waitFor(bool Function() done) async {
+        for (var i = 0; i < 100 && !done(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(done(), isTrue);
+      }
+
       await tester.tap(find.text('Open'));
       await tester.pump();
-      for (var i = 0;
-          i < 30 && find.text('Upload (2)').evaluate().isEmpty;
-          i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-        await tester.pump();
-      }
+      await tester.pump(const Duration(milliseconds: 300));
+      final button = find.widgetWithText(FilledButton, 'Upload folder archive');
+      await waitFor(() =>
+          button.evaluate().isNotEmpty &&
+          tester.widget<FilledButton>(button).onPressed != null);
+      expect(find.text('Target knowledge base: Knowledge'), findsOneWidget);
+      expect(find.text('Target workspace: workspace'), findsOneWidget);
+      await tester.tap(find.text('Target label'));
+      await tester.tap(button);
+      await waitFor(() =>
+          find.text('Waiting for server confirmation…').evaluate().isNotEmpty &&
+          archives.length == 1);
+      expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                  find.byType(LinearProgressIndicator))
+              .value,
+          1);
+      firstResponse.completeError(http.ClientException('response lost'));
+      await waitFor(() => find.text('Retry upload').evaluate().isNotEmpty);
+      source.writeAsStringSync('changed after first request');
+      await tester.tap(find.text('Retry upload'));
+      await waitFor(() => archives.length == 2);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Upload (2)'));
-      for (var i = 0; i < 30 && uploads.length < 2; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-        await tester.pump();
-      }
     });
-    await tester.pumpAndSettle();
-    expect(uploads, hasLength(2));
-    expect(uploads[0], contains('alpha file'));
-    expect(uploads[1], contains('beta file'));
+    expect(result, isTrue);
+    expect(manifests.last, manifests.first);
+    expect(archives.last, archives.first);
+    expect(manifests.first, containsPair('tag_ids', ['label']));
     expect(
-      uploads.every(
-        (body) => body.contains(
-          '${directory.uri.pathSegments.reversed.skip(1).first}/sub',
-        ),
+        manifests.first['request_id'],
+        matches(RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        )));
+    expect(
+        manifests.first,
+        containsPair(
+            'name', directory.uri.pathSegments.reversed.skip(1).first));
+    expect(manifests.first['entries'], [
+      {'path': '子目录', 'kind': 'directory'},
+      {
+        'path': '子目录/a.md',
+        'kind': 'file',
+        'size': 10,
+        'sha256': matches(RegExp(r'^[0-9a-f]{64}$'))
+      },
+      {'path': '子目录/empty', 'kind': 'directory'},
+    ]);
+    final zip = ZipDecoder().decodeBytes(archives.first);
+    expect(zip.map((file) => file.name), ['子目录/', '子目录/a.md', '子目录/empty/']);
+    expect(utf8.decode(zip.findFile('子目录/a.md')!.content), 'alpha file');
+  });
+
+  testWidgets('folder task details show nested paths and retry the scoped task',
+      (tester) async {
+    var status = 'partially_failed';
+    var retryCount = 0;
+    var fileLoads = 0;
+    Map<String, dynamic> task() => {
+          'id': 'imported-folder',
+          'knowledge_base_id': 'library',
+          'name': 'Imported handbook',
+          'status': status,
+          'tag_ids': ['label'],
+          'entries': [
+            {'path': 'dept/empty', 'kind': 'directory'},
+            {'path': 'dept/handbook.md', 'kind': 'file', 'status': status},
+          ],
+        };
+    final cubit = KnowledgeBaseCubit(KnowledgeBaseService(
+      () async => ('https://notes.example', 'token'),
+      client: MockClient((request) async {
+        final action = request.url.pathSegments.last;
+        final payload = jsonDecode(request.body);
+        expect(
+            payload,
+            action == 'retry_folder_import'
+                ? {...additionBase.target, 'folder_id': 'imported-folder'}
+                : additionBase.target);
+        switch (action) {
+          case 'documents':
+            fileLoads++;
+            return ok({
+              'documents': [
+                {
+                  'id': 'existing-file',
+                  'title': 'Existing file.md',
+                  'status': 'completed'
+                },
+              ]
+            });
+          case 'folder_imports':
+            return ok({
+              'folders': [
+                task(),
+                {
+                  ...task(),
+                  'knowledge_base_id': 'other',
+                  'name': 'Foreign folder'
+                }
+              ]
+            });
+          case 'sources':
+            return ok({'sources': []});
+          case 'retry_folder_import':
+            retryCount++;
+            status = 'queued';
+            return ok(task());
+          default:
+            throw StateError('Unexpected action $action');
+        }
+      }),
+    ));
+    addTearDown(cubit.close);
+    await tester.pumpWidget(BlocProvider.value(
+      value: cubit,
+      child: AppFlowyTheme(
+        data: AppFlowyDefaultTheme().light(),
+        child: MaterialApp(
+            home: Scaffold(
+                body: KnowledgeBaseContents(
+          base: additionBase,
+          onBack: () {},
+          onRefreshBases: () {},
+        ))),
       ),
-      isTrue,
-    );
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Folders'), findsOneWidget);
+    expect(find.text('Foreign folder'), findsNothing);
+    expect(find.text('Existing file.md'), findsOneWidget);
+    await tester.tap(find.text('Imported handbook'));
+    await tester.pumpAndSettle();
+    expect(find.text('dept/empty/'), findsOneWidget);
+    expect(find.text('dept/handbook.md'), findsOneWidget);
+    expect(find.text('Import status: Partially failed'), findsOneWidget);
+    await tester.tap(find.text('Retry import'));
+    await tester.pumpAndSettle();
+    expect(retryCount, 1);
+    expect(find.text('Import status: Pending'), findsOneWidget);
+    expect(find.text('Retry import'), findsNothing);
+    final loadsBeforeCompletion = fileLoads;
+    status = 'completed';
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Import status: Ready'), findsOneWidget);
+    expect(fileLoads, loadsBeforeCompletion + 1);
+    expect(find.text('Existing file.md'), findsOneWidget);
   });
 
   testWidgets(
@@ -2371,6 +2670,52 @@ void main() {
     expect(saves.last, containsPair('content', '**Updated**'));
     expect(saves.last, containsPair('status', 'publish'));
     expect(saves.last, containsPair('revision', 'v1'));
+  });
+
+  test('workspace switch hides old libraries and ignores a late list response',
+      () async {
+    final pending = Completer<http.Response>();
+    final requested = <String>[];
+    final rows = {
+      'bases': [
+        for (final id in ['old', 'new'])
+          {
+            'workspace_id': id,
+            'name': id,
+            'visibility': 'shared',
+            'is_favorite': true,
+          },
+      ],
+    };
+    final cubit = KnowledgeBaseCubit(KnowledgeBaseService(
+      () async => ('https://notes.example', 'token'),
+      client: MockClient((request) async {
+        final id = (jsonDecode(request.body) as Map)['workspace_id'] as String;
+        requested.add(id);
+        if (requested.length == 2) return pending.future;
+        return ok(rows);
+      }),
+    ));
+    addTearDown(cubit.close);
+    cubit.setWorkspace('old');
+    await cubit.load();
+    expect(cubit.state.data!.single.workspaceId, 'old');
+    final late = cubit.load();
+    await Future<void>.delayed(Duration.zero);
+    final loaded = cubit.stream.firstWhere((snapshot) => snapshot.hasData);
+    cubit.setWorkspace('new');
+    expect(cubit.state.hasData, isFalse);
+    final current = await loaded;
+    expect(
+        current.data!
+            .where(KnowledgeBaseCategory.favorites.includes)
+            .single
+            .workspaceId,
+        'new');
+    pending.complete(ok(rows));
+    await late;
+    expect(cubit.state.data!.single.workspaceId, 'new');
+    expect(requested, ['old', 'old', 'new']);
   });
 
   test(

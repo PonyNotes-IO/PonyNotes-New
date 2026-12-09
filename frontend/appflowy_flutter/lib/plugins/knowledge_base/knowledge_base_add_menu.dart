@@ -1,10 +1,13 @@
+import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_folder_import_dialog.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_import_dialog.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_manual_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 export 'knowledge_base_import_dialog.dart' show KnowledgeBaseAddition;
 
@@ -14,22 +17,54 @@ Future<bool?> showKnowledgeBaseAddition(
   KnowledgeBaseService service,
   KnowledgeBaseAddition addition, {
   String? documentId,
-}) =>
-    showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => addition == KnowledgeBaseAddition.editor
-          ? KnowledgeBaseManualEditor(
-              base: base,
-              service: service,
-              documentId: documentId,
-            )
-          : KnowledgeBaseImportDialog(
-              base: base,
-              service: service,
-              addition: addition,
-            ),
+}) async {
+  if (addition == KnowledgeBaseAddition.folder && (kIsWeb || !base.canWrite)) {
+    return false;
+  }
+  final workspaceBloc = addition == KnowledgeBaseAddition.notes ||
+          addition == KnowledgeBaseAddition.folder
+      ? context.read<UserWorkspaceBloc?>()
+      : null;
+  final state = workspaceBloc?.state;
+  final workspaceName = [
+    if (state?.currentWorkspace case final current?) current,
+    ...?state?.workspaces
+  ]
+      .where((workspace) =>
+          workspace.workspaceId == base.workspaceId &&
+          workspace.name.isNotEmpty)
+      .firstOrNull
+      ?.name;
+  if (addition == KnowledgeBaseAddition.notes &&
+      workspaceBloc?.state.currentWorkspace?.workspaceId != base.workspaceId) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(knowledgeBaseImportWorkspaceError(context))),
     );
+    return false;
+  }
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => switch (addition) {
+      KnowledgeBaseAddition.editor => KnowledgeBaseManualEditor(
+          base: base,
+          service: service,
+          documentId: documentId,
+        ),
+      KnowledgeBaseAddition.folder => KnowledgeBaseFolderImportDialog(
+          base: base,
+          service: service,
+          workspaceName: workspaceName,
+        ),
+      _ => KnowledgeBaseImportDialog(
+          base: base,
+          service: service,
+          addition: addition,
+          workspaceBloc: workspaceBloc,
+        ),
+    },
+  );
+}
 
 class KnowledgeBaseAddMenu extends StatelessWidget {
   const KnowledgeBaseAddMenu({

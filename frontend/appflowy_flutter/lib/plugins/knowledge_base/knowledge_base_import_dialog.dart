@@ -1,13 +1,20 @@
 import 'dart:io';
 
+import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:path/path.dart' as p;
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 enum KnowledgeBaseAddition { notes, files, folder, editor }
+
+String knowledgeBaseImportWorkspaceError(BuildContext context) => kbText(
+      context,
+      '只能向当前工作区的知识库导入笔记。请在当前工作区重新打开导入。',
+      'Notes can only be imported into a knowledge base in the current workspace. Reopen the import there.',
+    );
 
 class KnowledgeBaseImportDialog extends StatefulWidget {
   const KnowledgeBaseImportDialog({
@@ -15,11 +22,13 @@ class KnowledgeBaseImportDialog extends StatefulWidget {
     required this.base,
     required this.service,
     required this.addition,
+    this.workspaceBloc,
   });
 
   final KnowledgeBase base;
   final KnowledgeBaseService service;
   final KnowledgeBaseAddition addition;
+  final UserWorkspaceBloc? workspaceBloc;
 
   @override
   State<KnowledgeBaseImportDialog> createState() =>
@@ -37,7 +46,15 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
   String? _error;
 
   bool get _notes => widget.addition == KnowledgeBaseAddition.notes;
-  bool get _folder => widget.addition == KnowledgeBaseAddition.folder;
+  bool _workspaceChanged = false;
+  bool get _canImportNotes =>
+      !_workspaceChanged &&
+      widget.workspaceBloc?.state.currentWorkspace?.workspaceId ==
+          widget.base.workspaceId;
+  Map<String, String> get _noteTarget => {
+        ...widget.base.target,
+        'source_workspace_id': widget.base.workspaceId,
+      };
   String text(String zh, String en) => kbText(context, zh, en);
 
   @override
@@ -56,10 +73,10 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
     try {
       final List<_ImportItem> items;
       if (_notes) {
-        final result = await widget.service.post(
-          'note_import_options',
-          widget.base.target,
-        );
+        if (!_canImportNotes) return;
+        final result =
+            await widget.service.post('note_import_options', _noteTarget);
+        if (!mounted || !_canImportNotes) return;
         items = [
           for (final note in (result['notes'] as List).cast<Map>())
             _ImportItem(
@@ -70,18 +87,16 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
         ];
       } else {
         final picker = getIt<FilePickerService>();
-        items = _folder
-            ? await _readFolder(picker)
-            : [
-                for (final file in (await picker.pickFiles(
-                      allowMultiple: true,
-                      allowCompression: false,
-                      withData: kIsWeb,
-                    ))
-                        ?.files ??
-                    const <PlatformFile>[])
-                  _ImportItem(file.name, file: file),
-              ];
+        items = [
+          for (final file in (await picker.pickFiles(
+                allowMultiple: true,
+                allowCompression: false,
+                withData: kIsWeb,
+              ))
+                  ?.files ??
+              const <PlatformFile>[])
+            _ImportItem(file.name, file: file),
+        ];
       }
       if (!mounted) return;
       final existing =
@@ -107,38 +122,8 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
     }
   }
 
-  Future<List<_ImportItem>> _readFolder(FilePickerService picker) async {
-    final folder = await picker.getDirectoryPath();
-    if (folder == null) return [];
-    final items = <_ImportItem>[];
-    await for (final entry in Directory(folder).list(
-      recursive: true,
-      followLinks: false,
-    )) {
-      if (entry is! File) continue;
-      final segments = p.split(p.relative(entry.path, from: folder));
-      if (segments.any((part) => part.startsWith('.'))) continue;
-      final name = segments.last;
-      final parents = [
-        p.basename(p.normalize(folder)),
-        ...segments.take(segments.length - 1),
-      ].where((part) => part.isNotEmpty).join('/');
-      items.add(
-        _ImportItem(
-          name,
-          path: parents.isEmpty ? null : parents,
-          file: PlatformFile(
-            name: name,
-            path: entry.path,
-            size: await entry.length(),
-          ),
-        ),
-      );
-    }
-    return items..sort((a, b) => a.label.compareTo(b.label));
-  }
-
   Future<void> _submit() async {
+    if (_notes && !_canImportNotes) return;
     final batch = _selected.toList();
     setState(() {
       _busy = true;
@@ -150,7 +135,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
     try {
       if (_notes) {
         final result = await widget.service.post('import_notes', {
-          ...widget.base.target,
+          ..._noteTarget,
           'note_ids': [for (final item in batch) item.noteId],
         });
         if (!mounted) return;
@@ -204,7 +189,6 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
         name: file.name,
         size: path == null ? bytes!.length : await File(path).length(),
         contents: path == null ? Stream.value(bytes!) : File(path).openRead(),
-        folder: _folder ? item.path : null,
       );
       if (mounted) {
         setState(() => _finish(item, text('已提交解析', 'Submitted for indexing')));
@@ -231,17 +215,41 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final workspaceBloc = widget.workspaceBloc;
+    if (_notes && workspaceBloc != null) {
+      return BlocListener<UserWorkspaceBloc, UserWorkspaceState>(
+        bloc: workspaceBloc,
+        listenWhen: (previous, current) =>
+            previous.currentWorkspace?.workspaceId !=
+            current.currentWorkspace?.workspaceId,
+        listener: (_, state) {
+          if (state.currentWorkspace?.workspaceId == widget.base.workspaceId) {
+            return;
+          }
+          setState(() {
+            _workspaceChanged = true;
+            _items.clear();
+            _selected.clear();
+          });
+        },
+        child: _buildDialog(context),
+      );
+    }
+    return _buildDialog(context);
+  }
+
+  Widget _buildDialog(BuildContext context) {
     final errorColor = Theme.of(context).colorScheme.error;
-    final visible = _items
-        .where((item) => item.label.toLowerCase().contains(_query))
-        .toList();
+    final unavailable = _notes && !_canImportNotes;
+    final visible = unavailable
+        ? <_ImportItem>[]
+        : _items.where((item) => item.matches(_query)).toList();
     return PopScope(
       canPop: false,
       child: AlertDialog(
         title: Text(
           switch (widget.addition) {
             KnowledgeBaseAddition.notes => text('选择笔记', 'Select notes'),
-            KnowledgeBaseAddition.folder => text('上传文件夹', 'Upload folder'),
             _ => text('上传文件', 'Upload files'),
           },
         ),
@@ -265,7 +273,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                 ),
                 const SizedBox(height: 8),
                 TextField(
-                  enabled: !_busy,
+                  enabled: !_busy && !unavailable,
                   onChanged: (value) =>
                       setState(() => _query = value.trim().toLowerCase()),
                   decoration:
@@ -276,11 +284,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                   children: [
                     OutlinedButton(
                       onPressed: _busy ? null : _pick,
-                      child: Text(
-                        _folder
-                            ? text('选择文件夹', 'Choose folder')
-                            : text('选择文件', 'Choose files'),
-                      ),
+                      child: Text(text('选择文件', 'Choose files')),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -289,11 +293,20 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                   ],
                 ),
               if (_busy) const LinearProgressIndicator(),
-              if (_error != null)
-                Text(_error!, style: TextStyle(color: errorColor)),
-              if (!_busy && _error != null && _notes && _items.isEmpty)
+              if (unavailable || _error != null)
+                Text(
+                  unavailable
+                      ? knowledgeBaseImportWorkspaceError(context)
+                      : _error!,
+                  style: TextStyle(color: errorColor),
+                ),
+              if (!unavailable &&
+                  !_busy &&
+                  _error != null &&
+                  _notes &&
+                  _items.isEmpty)
                 TextButton(onPressed: _pick, child: Text(text('重试', 'Retry'))),
-              if (visible.isEmpty && !_busy && _error == null)
+              if (!unavailable && visible.isEmpty && !_busy && _error == null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(
@@ -350,7 +363,8 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
             ),
           ),
           FilledButton(
-            onPressed: _busy || _selected.isEmpty ? null : _submit,
+            onPressed:
+                _busy || unavailable || _selected.isEmpty ? null : _submit,
             child: Text(
               _notes
                   ? text(
@@ -376,6 +390,10 @@ class _ImportItem {
   final String? path;
   final String? noteId;
   final PlatformFile? file;
+
+  bool matches(String query) =>
+      name.toLowerCase().contains(query) ||
+      (path?.toLowerCase().contains(query) ?? false);
 
   String get label {
     if (noteId != null) return path ?? name;
