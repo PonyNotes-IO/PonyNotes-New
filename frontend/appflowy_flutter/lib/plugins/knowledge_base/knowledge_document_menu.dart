@@ -7,7 +7,7 @@ enum KnowledgeDocumentAction {
   rebuild('重建知识', 'Rebuild knowledge', Icons.refresh),
   directory('展开目录', 'Expand directory', Icons.folder_outlined),
   move('移动', 'Move', Icons.swap_horiz),
-  batch('批量管理', 'Batch manage', Icons.library_add_check_outlined),
+  batch('批量管理', 'Batch manage', Icons.library_add_outlined),
   delete('删除', 'Delete', Icons.delete_outline);
 
   const KnowledgeDocumentAction(this.zh, this.en, this.icon);
@@ -28,48 +28,83 @@ class DocumentMoreButton extends StatelessWidget {
   final ValueChanged<KnowledgeDocumentAction> onSelected;
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-        dimension: 28,
-        child: PopupMenuButton<KnowledgeDocumentAction>(
-          tooltip: kbText(context, '更多操作', 'More actions'),
-          icon: const Icon(Icons.more_horiz, size: 19),
-          padding: EdgeInsets.zero,
-          position: PopupMenuPosition.under,
-          constraints: const BoxConstraints(minWidth: 180, maxWidth: 260),
-          onSelected: onSelected,
-          itemBuilder: (_) => [
-            for (final action in KnowledgeDocumentAction.values) ...[
-              if (action == KnowledgeDocumentAction.delete)
-                const PopupMenuDivider(),
-              PopupMenuItem(
-                value: action,
-                enabled: action == KnowledgeDocumentAction.directory ||
-                    canWrite &&
-                        (action != KnowledgeDocumentAction.download ||
-                            (entry['can_download'] ??
-                                    (entry['type'] != 'url' &&
-                                        entry['type'] != 'folder')) ==
-                                true),
-                height: 36,
-                child: Row(
-                  children: [
-                    Icon(
-                      action.icon,
-                      size: 17,
-                      color:
-                          canWrite && action == KnowledgeDocumentAction.delete
-                              ? Theme.of(context).colorScheme.error
-                              : null,
-                    ),
-                    const SizedBox(width: 10),
-                    Flexible(child: Text(action.label(context))),
-                  ],
-                ),
-              ),
-            ],
-          ],
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return SizedBox.square(
+      dimension: 28,
+      child: PopupMenuButton<KnowledgeDocumentAction>(
+        tooltip: kbText(context, '更多操作', 'More actions'),
+        icon: const Icon(Icons.more_horiz, size: 19),
+        padding: EdgeInsets.zero,
+        position: PopupMenuPosition.under,
+        constraints: const BoxConstraints(minWidth: 196, maxWidth: 260),
+        color: colors.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 5,
+        shadowColor: Colors.black26,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: colors.onSurface.withAlpha(16)),
         ),
-      );
+        clipBehavior: Clip.antiAlias,
+        menuPadding: const EdgeInsets.symmetric(vertical: 6),
+        onSelected: onSelected,
+        itemBuilder: (_) {
+          final items = <PopupMenuEntry<KnowledgeDocumentAction>>[];
+          for (final action in KnowledgeDocumentAction.values) {
+            final isDelete = action == KnowledgeDocumentAction.delete;
+            final enabled = action == KnowledgeDocumentAction.directory ||
+                canWrite &&
+                    (action != KnowledgeDocumentAction.download ||
+                        (entry['can_download'] ??
+                                (entry['type'] != 'url' &&
+                                    entry['type'] != 'folder')) ==
+                            true);
+            if (isDelete) {
+              items.add(PopupMenuDivider(
+                height: 10,
+                indent: 14,
+                endIndent: 14,
+                color: colors.onSurface.withAlpha(20),
+              ));
+            }
+            items.add(PopupMenuItem(
+              value: action,
+              enabled: enabled,
+              height: 38,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Icon(
+                    action.icon,
+                    size: 18,
+                    color: !enabled
+                        ? theme.disabledColor
+                        : isDelete
+                            ? colors.error
+                            : colors.onSurface.withAlpha(170),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      action.label(context),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: enabled ? colors.onSurface : theme.disabledColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ));
+          }
+          return items;
+        },
+      ),
+    );
+  }
 }
 
 Future<List<String>?> editKnowledgeTags(

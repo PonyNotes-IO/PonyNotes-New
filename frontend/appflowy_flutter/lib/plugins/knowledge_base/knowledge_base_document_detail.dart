@@ -855,6 +855,12 @@ Widget knowledgeBaseMarkdown(
         PConfig(
           textStyle: style.body.copyWith(height: 28 / 16),
         ),
+        TableConfig(
+          wrapper: (table) => SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: table,
+          ),
+        ),
         ImgConfig(
           builder:
               imageBuilder ?? (_, attributes) => Text(attributes['alt'] ?? ''),
