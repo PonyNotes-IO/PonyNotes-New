@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_source_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:flutter/material.dart';
@@ -115,6 +117,15 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
   late Future<Map<String, dynamic>> _data = _load();
   Map<String, dynamic>? _definition;
   Map<String, dynamic>? _source;
+  Timer? _poll;
+  String? _busyId;
+  static const _featured = ['feishu', 'notion', 'yuque', 'gitlab'];
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
 
   Future<Map<String, dynamic>> _load() async {
     if (!widget.base.canManage) throw const KnowledgeBaseException(403);
@@ -125,6 +136,16 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
           {...widget.base.target, 'operation': operation},
         ),
     ]);
+    if (mounted &&
+        widget.embedded &&
+        _definition == null &&
+        (results[1]['sources'] as List)
+            .any((s) => s['latest_sync_log']?['status'] == 'running')) {
+      _poll?.cancel();
+      _poll = Timer(const Duration(seconds: 5), () {
+        if (mounted && _definition == null && _busyId == null) _back();
+      });
+    }
     return {...results[0], ...results[1]};
   }
 
@@ -137,6 +158,64 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
   String _label(String type) {
     final provider = _providers[type];
     return provider == null ? type : kbText(context, provider.$1, provider.$2);
+  }
+
+  String t(String zh, String en) => kbText(context, zh, en);
+
+  void _edit(Map<String, dynamic> definition, [Map<String, dynamic>? source]) {
+    _poll?.cancel();
+    setState(() {
+      _definition = definition;
+      _source = source;
+    });
+  }
+
+  Future<void> _operate(Map<String, dynamic> source, String operation) async {
+    if (_busyId != null) return;
+    setState(() => _busyId = source['id'] as String);
+    try {
+      if (operation == 'delete') {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(t('断开连接？', 'Disconnect source?')),
+            content: Text(
+              t(
+                '断开后，「${source['name']}」将停止同步到此知识库。',
+                'This stops future syncs from ${source['name']} to this knowledge base.',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(t('取消', 'Cancel')),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(t('断开连接', 'Disconnect')),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || confirmed != true) return;
+      }
+      await widget.service.post('data_source', {
+        ...widget.base.target,
+        'operation': operation,
+        'source_id': source['id'],
+      });
+      if (mounted) widget.onChanged();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(kbError(context, error))));
+      }
+    } finally {
+      if (mounted) {
+        _busyId = null;
+        _back();
+      }
+    }
   }
 
   @override
@@ -152,7 +231,12 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      widget.embedded ? 24 : 12,
+                      8,
+                      4,
+                    ),
                     child: Row(
                       children: [
                         Expanded(
@@ -162,21 +246,22 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
                               '数据源管理',
                               'Data source management',
                             ),
-                            style: const TextStyle(
-                              fontSize: 16,
+                            style: TextStyle(
+                              fontSize: widget.embedded ? 20 : 16,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
-                        IconButton(
-                          tooltip: kbText(
-                            context,
-                            '关闭数据源设置',
-                            'Close data sources',
+                        if (!widget.embedded)
+                          IconButton(
+                            tooltip: kbText(
+                              context,
+                              '关闭数据源设置',
+                              'Close data sources',
+                            ),
+                            onPressed: widget.onClose,
+                            icon: const Icon(Icons.close, size: 18),
                           ),
-                          onPressed: widget.onClose,
-                          icon: const Icon(Icons.close, size: 18),
-                        ),
                       ],
                     ),
                   ),
@@ -245,6 +330,9 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
                               final sources =
                                   (snapshot.data!['sources'] as List)
                                       .cast<Map<String, dynamic>>();
+                              if (widget.embedded) {
+                                return _settingsCards(types, sources);
+                              }
                               return ListView(
                                 padding:
                                     const EdgeInsets.symmetric(horizontal: 20),
@@ -339,17 +427,36 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
                           ),
                   ),
                   const Divider(height: 1),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 10,
-                      ),
-                      child: OutlinedButton(
-                        onPressed: widget.onClose,
-                        child: Text(kbText(context, '关闭', 'Close')),
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        if (widget.embedded) ...[
+                          const Icon(
+                            Icons.info,
+                            size: 16,
+                            color: Colors.deepOrange,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              t(
+                                '此页的更改即时生效，无需保存',
+                                'Changes on this page take effect immediately.',
+                              ),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ] else
+                          const Spacer(),
+                        OutlinedButton(
+                          onPressed: widget.onClose,
+                          child: Text(kbText(context, '关闭', 'Close')),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -358,6 +465,231 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
           ],
         ),
       );
+
+  Widget _settingsCards(
+    List<Map<String, dynamic>> types,
+    List<Map<String, dynamic>> sources,
+  ) {
+    final definitions = {for (final d in types) d['type'] as String: d};
+    final cards = <Widget>[];
+    final more = <Map<String, dynamic>>[];
+    for (final type in {
+      ..._featured,
+      ...definitions.keys,
+      for (final s in sources) s['type'] as String,
+    }) {
+      final definition = definitions[type];
+      final connections = sources.where((s) => s['type'] == type);
+      for (final source in connections) {
+        cards.add(_connectionCard(type, definition, source));
+      }
+      if (definition != null) {
+        if (connections.isEmpty && _featured.contains(type)) {
+          cards.add(_connectionCard(type, definition, null));
+        } else {
+          more.add(definition);
+        }
+      }
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      children: [
+        if (cards.isEmpty && more.isEmpty)
+          Text(t('暂无可用数据源', 'No data source connectors are available.')),
+        LayoutBuilder(
+          builder: (_, box) => Wrap(
+            spacing: 14,
+            runSpacing: 14,
+            children: [
+              for (final card in cards)
+                SizedBox(
+                  width: box.maxWidth >= 620
+                      ? (box.maxWidth - 14) / 2
+                      : box.maxWidth,
+                  child: card,
+                ),
+            ],
+          ),
+        ),
+        if (more.isNotEmpty)
+          ExpansionTile(
+            title: Text(t('添加其他连接', 'Add another connection')),
+            children: [
+              for (final d in more)
+                ListTile(
+                  title: Text(_label(d['type'] as String)),
+                  onTap: _busyId == null ? () => _edit(d) : null,
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _connectionCard(
+    String type,
+    Map<String, dynamic>? definition,
+    Map<String, dynamic>? source,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    final provider = _providers[type];
+    final connected = source != null;
+    final running = source?['latest_sync_log']?['status'] == 'running';
+    final idle = _busyId == null && !running;
+    final edit =
+        definition != null && idle ? () => _edit(definition, source) : null;
+    final description = definition?['description'] as String? ?? '';
+    final logo = Theme.of(context).brightness == Brightness.dark ? '_dark' : '';
+    Widget action(String label, IconData icon, VoidCallback? onTap) =>
+        IconButton(
+          tooltip: label,
+          icon: Icon(icon, size: 16),
+          onPressed: onTap,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+        );
+    Widget pill(String label, {Color? tint}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: (tint ?? colors.onSurface).withValues(alpha: .06),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              color: tint ?? colors.onSurfaceVariant,
+            ),
+          ),
+        );
+    final schedule = switch (source?['sync_schedule']) {
+      null || '' => t('仅手动', 'Manual'),
+      '0 0 * * * *' => t('每小时', 'Hourly'),
+      '0 0 */6 * * *' => t('每6小时', 'Every 6 hours'),
+      '0 0 */12 * * *' => t('每12小时', 'Every 12 hours'),
+      final other => other.toString(),
+    };
+    final stamp =
+        DateTime.tryParse(source?['last_sync_at'] as String? ?? '')?.toLocal();
+    final result = switch (source?['latest_sync_log']?['status']) {
+      'running' => t('同步中', 'Syncing'),
+      'success' => t('成功', 'Success'),
+      'failed' => t('失败', 'Failed'),
+      'partial' => t('部分完成', 'Partially synced'),
+      'canceled' => t('已取消', 'Canceled'),
+      _ => stamp == null ? t('未同步', 'Never synced') : t('已同步', 'Synced'),
+    };
+    final local = MaterialLocalizations.of(context);
+    final day = stamp == null
+        ? ''
+        : DateUtils.isSameDay(stamp, DateTime.now())
+            ? t('今天', 'Today')
+            : local.formatCompactDate(stamp);
+    return Card(
+      key: ValueKey(
+        connected ? 'kb-source-${source['id']}' : 'kb-connect-$type',
+      ),
+      margin: EdgeInsets.zero,
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: .5)),
+      ),
+      child: InkWell(
+        onTap: edit,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  if (_featured.contains(type))
+                    Image.asset(
+                      'assets/images/icons/sync_$type$logo.png',
+                      width: 40,
+                      height: 40,
+                    )
+                  else
+                    Icon(
+                      provider?.$4 ?? Icons.input,
+                      color: provider?.$5,
+                      size: 36,
+                    ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          connected &&
+                                  source['name'] is String &&
+                                  source['name'] != _label(type)
+                              ? "${_label(type)} · ${source['name']}"
+                              : _label(type),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          t(provider?.$3 ?? description, description),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (connected) ...[
+                    action(
+                      t('立即同步', 'Sync now'),
+                      Icons.sync,
+                      idle ? () => _operate(source, 'sync') : null,
+                    ),
+                    action(
+                      t('编辑连接', 'Edit connection'),
+                      Icons.edit_outlined,
+                      edit,
+                    ),
+                    action(
+                      t('断开连接', 'Disconnect'),
+                      Icons.link_off,
+                      idle ? () => _operate(source, 'delete') : null,
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 6,
+                runSpacing: 5,
+                children: [
+                  pill(
+                    !connected
+                        ? t('● 未连接', '● Not connected')
+                        : source['status'] == 'paused'
+                            ? t('● 已暂停', '● Paused')
+                            : source['status'] == 'error'
+                                ? t('● 连接异常', '● Connection error')
+                                : t('● 已连接', '● Connected'),
+                    tint: connected && source['status'] == 'active'
+                        ? _green
+                        : null,
+                  ),
+                  if (connected) pill('$schedule · $result'),
+                  if (stamp != null)
+                    pill(
+                      '${t('最近同步', 'Last sync')}：$day ${local.formatTimeOfDay(TimeOfDay.fromDateTime(stamp))}',
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _typeCard(Map<String, dynamic> definition) {
     final type = definition['type'] as String;
