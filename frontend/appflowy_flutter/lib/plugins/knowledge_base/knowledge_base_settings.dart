@@ -342,6 +342,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     bool disabled = false,
     ValueChanged<String>? extra,
     String? help,
+    bool inline = false,
   }) {
     final selected = value(path, fallback) as String;
     final items = {
@@ -349,6 +350,28 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       if (!options.containsKey(selected))
         selected: selected.isEmpty ? t('默认', 'Default') : selected,
     };
+    final dropdown = DropdownButtonFormField<String>(
+      key: ValueKey('$path/$selected'),
+      isExpanded: true,
+      initialValue: selected,
+      decoration: _decoration,
+      items: [
+        for (final e in items.entries)
+          DropdownMenuItem(
+            value: e.key,
+            child: Text(e.value, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: disabled
+          ? null
+          : (s) {
+              if (s != null) {
+                _set(path, s);
+                extra?.call(s);
+              }
+            },
+    );
+    if (inline && help != null) return _imageRow(label, help, dropdown);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -358,27 +381,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           _fieldLabel(label, help),
           const SizedBox(height: 12),
         ],
-        DropdownButtonFormField<String>(
-          key: ValueKey('$path/$selected'),
-          isExpanded: true,
-          initialValue: selected,
-          decoration: _decoration,
-          items: [
-            for (final e in items.entries)
-              DropdownMenuItem(
-                value: e.key,
-                child: Text(e.value, overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: disabled
-              ? null
-              : (s) {
-                  if (s != null) {
-                    _set(path, s);
-                    extra?.call(s);
-                  }
-                },
-        ),
+        dropdown,
       ],
     );
   }
@@ -417,6 +420,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     bool disabled = false,
     String? help,
     String? emptyLabel,
+    bool inline = false,
   }) =>
       _catalog(
         'models',
@@ -431,11 +435,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           },
           disabled: disabled,
           help: help,
-          extra: (id) {
-            if (path == 'vlm_config.model_id') {
-              _set('vlm_config.enabled', id.isNotEmpty);
-            }
-          },
+          inline: inline,
         ),
       );
   Widget _segments(
@@ -647,6 +647,34 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     ];
   }
 
+  Widget _imageRow(String label, String help, Widget control) => LayoutBuilder(
+        builder: (_, box) {
+          final info = _fieldLabel(label, help);
+          if (box.maxWidth < 520) {
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  info,
+                  const SizedBox(height: 10),
+                  control,
+                ]);
+          }
+          return Row(children: [
+            Expanded(flex: 5, child: info),
+            const SizedBox(width: 24),
+            Expanded(flex: 4, child: control),
+          ]);
+        },
+      );
+
+  void _discardInvalidImageConditions() {
+    const path = 'image_processing_config.image_actions';
+    if (_invalid.remove(path) != null) {
+      _controllers[path]?.text =
+          const JsonEncoder.withIndent('  ').convert(value(path, {}));
+    }
+  }
+
   Widget _imagePipeline(List<Map<String, dynamic>> pipelines) {
     const path = 'image_processing_config.image_pipeline';
     const paramsPath = 'image_processing_config.image_pipeline_params';
@@ -661,75 +689,159 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     };
     final spec = pipelines.where((p) => p['id'] == selected).firstOrNull;
     final params = Map<String, dynamic>.from(value(paramsPath, {}) as Map);
+    final fields = (spec?['fields'] as List? ?? []).cast<Map>();
+    final groups = <String, List<Widget>>{};
+    for (final field in fields) {
+      final name = field['key'] as String;
+      final key = '$selected.$name';
+      final current = params[key] ?? field['default'];
+      final originalLabel = field['label'] as String;
+      final originalHelp = field['description'] as String? ?? '';
+      final (label, help) = switch ((selected, name)) {
+        ('default', 'caption_enabled') => (
+            t('图片描述', 'Image caption'),
+            t('为每张图片生成一句内容描述。', originalHelp)
+          ),
+        ('default', 'ocr_enabled') => (
+            t('文字识别', 'Text recognition'),
+            t('提取图片中出现的文字。', originalHelp)
+          ),
+        (_, 'caption.thinking_enabled') => (
+            t('图片描述时开启思考', originalLabel),
+            t('生成描述前先进行推理。耗时会增加，过长的推理可能截断输出。', originalHelp)
+          ),
+        (_, 'ocr.thinking_enabled') => (
+            t('文字识别时开启思考', originalLabel),
+            t('提取文字前先进行推理。耗时会增加，过长的推理可能截断输出。', originalHelp)
+          ),
+        ('default', 'note_actions') => (
+            t('两项动作互相独立', originalLabel),
+            t('图片描述和文字识别可分别开启。请至少保留一项，以便处理图片。', originalHelp)
+          ),
+        _ => (originalLabel, originalHelp),
+      };
+      void update(dynamic v) => _set(paramsPath, {...params, key: v});
+      final other = switch (name) {
+        'caption_enabled' => 'ocr_enabled',
+        'ocr_enabled' => 'caption_enabled',
+        _ => '',
+      };
+      final lastAction = selected == 'default' &&
+          other.isNotEmpty &&
+          current == true &&
+          (params['$selected.$other'] ??
+                  fields
+                      .where((f) => f['key'] == other)
+                      .firstOrNull?['default']) ==
+              false;
+      final Widget control;
+      switch (field['type']) {
+        case 'bool':
+          control = SwitchListTile(
+            key: ValueKey(key),
+            contentPadding: EdgeInsets.zero,
+            title: _fieldLabel(label, help),
+            value: current == true,
+            activeTrackColor: KnowledgeBaseStyle.of(context).accent,
+            activeThumbColor: Colors.white,
+            onChanged: lastAction ? null : update,
+          );
+        case 'note':
+          control = _fieldLabel(label, help);
+        case 'enum':
+          control = _imageRow(
+              label,
+              help,
+              DropdownButtonFormField<String>(
+                key: ValueKey('$key/$current'),
+                initialValue: current?.toString(),
+                decoration: _decoration,
+                isExpanded: true,
+                items: [
+                  for (final v in field['options'] as List)
+                    DropdownMenuItem(value: v as String, child: Text(v))
+                ],
+                onChanged: update,
+              ));
+        case 'string':
+          control = _imageRow(
+              label,
+              help,
+              TextFormField(
+                  key: ValueKey(key),
+                  initialValue: current?.toString(),
+                  decoration: _decoration,
+                  onChanged: update));
+        default:
+          continue;
+      }
+      final group = field['group'];
+      groups
+          .putIfAbsent(
+              group == 'advanced' || group == 'note'
+                  ? group as String
+                  : 'switch',
+              () => [])
+          .add(control);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _label(t('图像处理方案', 'Image pipeline')),
-        DropdownButtonFormField<String>(
-          key: ValueKey('pipeline/$selected'),
-          initialValue: selected,
-          items: [
-            for (final e in {
-              for (final p in pipelines) p['id'] as String: p['name'] as String,
-              if (spec == null) selected: selected,
-            }.entries)
-              DropdownMenuItem(
-                value: e.key,
-                child: Text(
-                  e.key == 'smartocr'
-                      ? t('智能 OCR', 'Smart OCR')
-                      : e.key == 'default'
-                          ? t('默认', 'Default')
-                          : e.value,
-                ),
-              ),
-          ],
-          onChanged: (id) {
-            if (id == null) return;
-            _set(path, id);
-            _set(
-              'image_processing_config.image_attrs_enabled',
-              id == 'smartocr',
-            );
-          },
-        ),
-        for (final field in (spec?['fields'] as List? ?? []).cast<Map>())
-          Builder(
-            builder: (_) {
-              final key = '$selected.${field['key']}';
-              final label = field['label'] as String;
-              final current = params[key] ?? field['default'];
-              void update(dynamic v) => _set(paramsPath, {...params, key: v});
-              if (field['type'] == 'bool') {
-                return CheckboxListTile(
-                  title: Text(label),
-                  value: current == true,
-                  onChanged: update,
+        _imageRow(
+            t('图片解析方案', 'Image pipeline'),
+            t('选择图片的描述与文字识别方式。',
+                'Choose how images are described and their text is read.'),
+            DropdownButtonFormField<String>(
+              key: ValueKey('pipeline/$selected'),
+              decoration: _decoration,
+              isExpanded: true,
+              initialValue: selected,
+              items: [
+                for (final e in {
+                  for (final p in pipelines)
+                    p['id'] as String: p['name'] as String,
+                  if (spec == null) selected: selected,
+                }.entries)
+                  DropdownMenuItem(
+                    value: e.key,
+                    child: Text(
+                      e.key == 'smartocr'
+                          ? t('智能 OCR', 'Smart OCR')
+                          : e.key == 'default'
+                              ? t('默认', 'Default')
+                              : e.value,
+                    ),
+                  ),
+              ],
+              onChanged: (id) {
+                if (id == null) return;
+                if (id != 'smartocr') _discardInvalidImageConditions();
+                _set(path, id);
+                _set(
+                  'image_processing_config.image_attrs_enabled',
+                  id == 'smartocr',
                 );
-              }
-              if (field['type'] == 'enum') {
-                return DropdownButtonFormField<String>(
-                  key: ValueKey('$key/$current'),
-                  initialValue: current?.toString(),
-                  decoration: InputDecoration(labelText: label),
-                  items: [
-                    for (final v in field['options'] as List)
-                      DropdownMenuItem(value: v as String, child: Text(v)),
-                  ],
-                  onChanged: update,
-                );
-              }
-              if (field['type'] == 'string') {
-                return TextFormField(
-                  key: ValueKey(key),
-                  initialValue: current?.toString(),
-                  decoration: InputDecoration(labelText: label),
-                  onChanged: update,
-                );
-              }
-              return const SizedBox.shrink();
-            },
-          ),
+              },
+            )),
+        const Divider(height: 32),
+        ...?groups['switch'],
+        if (selected == 'smartocr')
+          _input('image_processing_config.image_actions',
+              t('OCR 触发条件（JSON）', 'OCR conditions (JSON)'),
+              json: true, fallback: {}, lines: 4),
+        for (final group in ['advanced', 'note'])
+          if (groups.containsKey(group))
+            ExpansionTile(
+              key: PageStorageKey('$selected/$group'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 12),
+              controlAffinity: ListTileControlAffinity.leading,
+              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+              title: Text(group == 'advanced'
+                  ? t('高级设置', 'Advanced settings')
+                  : t('附加说明', 'Additional notes')),
+              children: groups[group]!,
+            ),
       ],
     );
   }
@@ -1052,37 +1164,63 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           ),
         ];
       case _Panel.image:
+        final enabled = value('vlm_config.enabled') == true;
         return [
-          _switch(
-            'vlm_config.enabled',
-            t('启用图像处理', 'Enable image processing'),
-            extra: (v) {
-              if (!v) _set('vlm_config.model_id', '');
-            },
-          ),
-          _model('vlm_config.model_id', t('视觉模型', 'Vision model'), 'VLLM'),
-          _catalog('image', _imagePipeline),
-          _switch(
-            'image_processing_config.image_vector_enabled',
-            t('图像向量索引', 'Image vector indexing'),
-          ),
-          _input(
-            'vlm_config.description_language',
-            t('图像描述语言', 'Description language'),
-          ),
-          _input(
-            'vlm_config.custom_instructions',
-            t('图像描述要求', 'Image description instructions'),
-            lines: 3,
-            limit: 4000,
-          ),
-          _input(
-            'image_processing_config.image_actions',
-            t('OCR 触发条件（JSON）', 'OCR conditions (JSON)'),
-            json: true,
-            fallback: {},
-            lines: 4,
-          ),
+          _hint(t('启用后，可解析和检索文档中的图片。',
+              'Parse and search images in your documents.')),
+          const SizedBox(height: 18),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: _fieldLabel(t('多模态功能', 'Multimodal processing'),
+                  t('启用图片内容理解。', 'Enable visual understanding of images.')),
+              activeTrackColor: KnowledgeBaseStyle.of(context).accent,
+              activeThumbColor: Colors.white,
+              value: enabled,
+              onChanged: (on) {
+                _set('vlm_config.enabled', on);
+                if (!on) {
+                  _discardInvalidImageConditions();
+                  _set('vlm_config.model_id', '');
+                }
+              }),
+          if (enabled) ...[
+            const Divider(height: 36),
+            _model(
+                'vlm_config.model_id', t('VLLM 视觉模型', 'Vision model'), 'VLLM',
+                inline: true,
+                help: t('用于理解图片内容的视觉语言模型。',
+                    'The vision-language model used to interpret images.'),
+                emptyLabel: t('自动', 'Automatic')),
+            const Divider(height: 36),
+            _selectField(
+                'vlm_config.description_language',
+                t('图片描述语言', 'Caption language'),
+                {
+                  '': t('自动跟随文档语言', 'Match document language'),
+                  'Chinese': t('中文', 'Chinese'),
+                  'English': t('英语', 'English'),
+                  'Korean': t('韩语', 'Korean'),
+                  'Russian': t('俄语', 'Russian'),
+                },
+                inline: true,
+                help: t('选择生成图片描述时使用的语言。',
+                    'Choose the language for generated captions.')),
+            const Divider(height: 36),
+            _input('vlm_config.custom_instructions',
+                t('图片解析要求', 'Image instructions'),
+                help: t('补充需要重点识别的视觉信息。',
+                    'Describe the visual details the model should focus on.'),
+                lines: 5,
+                limit: 4000),
+            const Divider(height: 36),
+            _advancedToggle(
+                'image_processing_config.image_vector_enabled',
+                t('图片向量检索', 'Image vector search'),
+                t('为新入库或重新解析的图片生成向量，支持按视觉内容检索。需要支持图片输入的向量模型。',
+                    'Index visual content when importing or reprocessing images. Requires an embedding model that accepts images.')),
+            const Divider(height: 36),
+            _catalog('image', _imagePipeline),
+          ],
         ];
       case _Panel.audio:
         final enabled = value('asr_config.enabled') == true;
@@ -1436,7 +1574,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         Text(
           _panel == _Panel.audio
               ? t('音频语音识别', 'Audio speech recognition')
-              : t(_panel.zh, _panel.en),
+              : _panel == _Panel.image
+                  ? t('图像处理配置', 'Image processing settings')
+                  : t(_panel.zh, _panel.en),
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 6),
