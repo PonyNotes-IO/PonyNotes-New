@@ -259,7 +259,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     final summaryMessage = summaryBusy
         ? kbText(context, '正在生成摘要…', 'Generating summary…')
         : data['summary_status'] == 'failed'
-            ? kbText(context, '摘要生成失败。', 'Summary generation failed.')
+            ? _summaryFailure(context, data['summary_failure_reason'])
             : null;
     return [
       if (showProperties)
@@ -374,6 +374,45 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                 ?.group(1))
         ?.toUpperCase();
   }
+}
+
+String _summaryFailure(BuildContext context, Object? reason) {
+  final (zh, en) = switch (reason) {
+    'insufficient_balance' => (
+        '摘要模型的 API 账户余额不足。请充值或更换摘要模型后重试。',
+        'The summary model’s API account has insufficient balance. Add funds or switch the summary model, then retry.',
+      ),
+    'quota_exceeded' => (
+        '摘要模型的 API 配额已用完。请检查服务商配额或更换摘要模型后重试。',
+        'The summary model’s API quota has been exhausted. Check the provider quota or switch the summary model, then retry.',
+      ),
+    'payment_required' => (
+        '摘要模型服务商要求付款。请检查 API 账户的账单状态后重试。',
+        'The summary model provider requires payment. Check the API account’s billing status, then retry.',
+      ),
+    'authentication' => (
+        '摘要模型的身份验证失败。请检查模型配置中的 API 密钥后重试。',
+        'The summary model could not authenticate. Check its API key, then retry.',
+      ),
+    'rate_limited' => (
+        '摘要模型的请求频率已达上限。请稍后重试。',
+        'The summary model’s rate limit was reached. Try again later.',
+      ),
+    'timeout' => (
+        '摘要模型请求超时。请稍后重试。',
+        'The summary model request timed out. Try again later.',
+      ),
+    'model_missing' => (
+        '此知识库尚未配置摘要模型。请在知识库的模型配置中选择摘要模型后重试。',
+        'This library has no summary model. Choose one in the library’s model settings, then retry.',
+      ),
+    'insufficient_text' => (
+        '可用于生成摘要的正文不足。请检查文档的文本分块。',
+        'There is too little text to summarize. Check the document’s text chunks.',
+      ),
+    _ => ('暂时无法确定具体原因，请重试。', 'The cause is unavailable. Please retry.'),
+  };
+  return kbText(context, '摘要生成失败。$zh', 'Summary generation failed. $en');
 }
 
 class _DocumentContent extends StatefulWidget {

@@ -262,8 +262,8 @@ String kbError(BuildContext context, Object? error) {
             error.action == 'regenerate_summary' =>
       kbText(
         context,
-        '请先在知识库模型绑定中配置对话模型。',
-        'Bind a chat model to this knowledge base first.',
+        '此知识库尚未配置摘要模型。请在知识库的模型配置中选择摘要模型后重试。',
+        'This library has no summary model. Choose one in the library’s model settings, then retry.',
       ),
     404
         when error is KnowledgeBaseException &&
