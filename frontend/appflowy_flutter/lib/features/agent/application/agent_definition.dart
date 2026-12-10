@@ -10,6 +10,7 @@ class AgentDefinition {
     this.knowledgeScope = 'all',
     this.multiTurn = true,
     this.webSearch = false,
+    this.canEdit = false,
     this.imageUpload = false,
   });
 
@@ -23,6 +24,7 @@ class AgentDefinition {
         knowledgeScope: value['knowledge_scope'] as String? ?? 'none',
         multiTurn: value['multi_turn'] == true,
         webSearch: value['web_search'] == true,
+        canEdit: value['can_edit'] == true,
         imageUpload: value['image_upload'] == true,
       );
 
@@ -35,6 +37,9 @@ class AgentDefinition {
   final String knowledgeScope;
   final bool multiTurn;
   final bool webSearch;
+  final bool canEdit;
+  bool get privateWorkspaceAgent =>
+      id.startsWith('workspace-') && group == 'private';
   final bool imageUpload;
   bool get smart => mode == 'smart-reasoning';
   String get key => '${sourceTenantId ?? 0}:$id';

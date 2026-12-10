@@ -186,7 +186,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       attachments: send ? files.toList() : [],
       references: send ? selectedReferences.toList() : [],
       smartMode: forAutomation || smart,
-      useSelectedAgent: !forAutomation,
+      useSelectedAgent: !forAutomation && !(row.shared && selectedAgent?.privateWorkspaceAgent == true),
     );
     if (send) {
       input.clear();

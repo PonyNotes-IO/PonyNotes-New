@@ -37,6 +37,21 @@ class AgentService {
         .toList();
   }
 
+  Future<Map<String, dynamic>> workspaceAgents(
+    String workspace,
+    String identity, {
+    String method = 'GET',
+    String path = '',
+    Map<String, dynamic>? body,
+  }) async {
+    final request = await _request(
+      method, workspace, '', '/workspace-agents$path', body, identity,
+    );
+    final response = await _sendJson(request);
+    await accountFor(workspace, identity);
+    return response;
+  }
+
   Future<List<AgentReference>> references(
     String workspace, {
     String conversation = '',

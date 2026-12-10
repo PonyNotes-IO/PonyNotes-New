@@ -327,6 +327,10 @@ class AgentController extends ChangeNotifier {
     }
     if (!_modeSelected && data['selected_agent'] is Map) {
       final restored = AgentDefinition.fromJson(data['selected_agent'] as Map);
+      if (restored.id.startsWith('workspace-') &&
+          restored.id != selectedAgent?.id) {
+        webSearch = restored.webSearch;
+      }
       selectedAgent = independent && restored.sourceTenantId != null
           ? (restored.smart
               ? AgentDefinition.smartReasoning
@@ -1152,7 +1156,9 @@ class AgentController extends ChangeNotifier {
     _modeSelected = true;
     selectedAgent = agent;
     mode = agent.mode;
-    if (agent.sourceTenantId != null) webSearch = agent.webSearch;
+    if (agent.sourceTenantId != null || agent.id.startsWith('workspace-')) {
+      webSearch = agent.webSearch;
+    }
     changed();
   }
 
@@ -1163,9 +1169,13 @@ class AgentController extends ChangeNotifier {
     if (workspace != await _workspace()) {
       throw StateError('工作区已切换，请重新选择智能体');
     }
-    return independent
-        ? agents.where((agent) => agent.sourceTenantId == null).toList()
-        : agents;
+    return agents
+        .where(
+          (agent) =>
+              (!independent || agent.sourceTenantId == null) &&
+              (!agent.privateWorkspaceAgent || (independent && !collaborative)),
+        )
+        .toList();
   }
 
   Future<void> configureCloudSync(bool enabled) async {
