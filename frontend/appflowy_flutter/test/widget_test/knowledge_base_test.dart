@@ -76,6 +76,7 @@ class _KnowledgeFolderPicker extends FilePickerService {
 }
 
 class _KnowledgeFilesPicker extends FilePickerService {
+  int calls = 0;
   @override
   Future<FilePickerResult?> pickFiles({
     String? dialogTitle,
@@ -88,11 +89,27 @@ class _KnowledgeFilesPicker extends FilePickerService {
     bool withData = false,
     bool withReadStream = false,
     bool lockParentWindow = false,
-  }) async =>
-      FilePickerResult([
-        PlatformFile(name: 'empty.docx', size: 0, bytes: Uint8List(0)),
-        PlatformFile(name: 'valid.txt', size: 5, bytes: utf8.encode('hello')),
-      ]);
+  }) async {
+    expect(type, FileType.custom);
+    expect(allowedExtensions, containsAll(['txt', 'docx', 'tiff', 'ogg']));
+    expect(allowedExtensions, isNot(contains('mp4')));
+    return FilePickerResult(
+      calls++ == 0
+          ? [
+              PlatformFile(name: 'empty.docx', size: 0, bytes: Uint8List(0)),
+              PlatformFile(
+                  name: 'valid.txt', size: 5, bytes: utf8.encode('hello')),
+              PlatformFile(
+                  name: 'notes.tiff', size: 5, bytes: utf8.encode('image')),
+              PlatformFile(
+                  name: 'video.mp4', size: 5, bytes: utf8.encode('video')),
+            ]
+          : [
+              PlatformFile(
+                  name: 'record.ogg', size: 5, bytes: utf8.encode('audio'))
+            ],
+    );
+  }
 }
 
 void main() {
@@ -293,7 +310,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('License.pdf'));
+    await tester.tap(find.widgetWithText(ListTile, 'License.pdf'));
     await tester.pumpAndSettle();
     expect(find.text('Processing'), findsOneWidget);
     expect(find.text('Parsing'), findsOneWidget);
@@ -2394,51 +2411,166 @@ void main() {
     expect(submissions, 1);
   });
 
-  testWidgets('single-file upload skips empty files and sends nonempty files',
+  testWidgets('file confirmation validates media and forwards batch choices',
       (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 760);
+    addTearDown(tester.view.reset);
+    const capture = String.fromEnvironment('KB_FILE_SCREENSHOT');
+    const fonts = String.fromEnvironment('KB_TEST_FONTS');
+    if (capture.isNotEmpty && fonts.isNotEmpty) {
+      await tester.runAsync(() async {
+        for (final (family, name) in [
+          ('Roboto', 'roboto-regular.ttf'),
+          ('MaterialIcons', 'materialicons-regular.otf'),
+        ]) {
+          final loader = FontLoader(family)
+            ..addFont(
+                File('$fonts/$name').readAsBytes().then(ByteData.sublistView));
+          await loader.load();
+        }
+      });
+    }
     getIt.registerSingleton<FilePickerService>(_KnowledgeFilesPicker());
     addTearDown(() => getIt.unregister<FilePickerService>());
-    var requests = 0;
+    final uploaded = <String>[];
+    final boundary = GlobalKey();
     final service = KnowledgeBaseService(
       () async => ('https://notes.example', 'token'),
       client: MockClient((request) async {
-        requests++;
+        if (request.url.pathSegments.last == 'file_import_options') {
+          expect(jsonDecode(request.body), additionBase.target);
+          return ok({
+            'max_file_bytes': 50 * 1024 * 1024,
+            'formats': [
+              {'extension': 'txt', 'kind': 'document', 'engine': 'simple'},
+              {'extension': 'docx', 'kind': 'document', 'engine': 'builtin'},
+              {'extension': 'tiff', 'kind': 'image', 'engine': 'simple'},
+              {'extension': 'ogg', 'kind': 'audio', 'engine': 'simple'},
+            ],
+            'engines': [
+              {
+                'id': 'simple',
+                'name': 'Simple',
+                'file_types': ['txt', 'tiff', 'ogg']
+              },
+            ],
+            'models': [
+              {'id': 'vision', 'name': 'Vision', 'type': 'VLLM'},
+              {'id': 'speech', 'name': 'Speech', 'type': 'ASR'},
+            ],
+            'tags': [
+              {'id': 'tag', 'name': 'Reference'}
+            ],
+            'summary_available': true,
+            'process_config': {
+              'parser_engine_rules': [],
+              'chunking_config': {
+                'chunk_size': 512,
+                'chunk_overlap': 64,
+                'strategy': 'auto',
+                'enable_parent_child': false,
+                'parent_chunk_size': 4096,
+                'child_chunk_size': 384,
+              },
+              'summary_enabled': true,
+              'enable_multimodel': false,
+              'vlm_config': {
+                'enabled': false,
+                'model_id': '',
+                'description_language': '',
+                'custom_instructions': '',
+              },
+              'asr_config': {'enabled': false, 'model_id': '', 'language': ''},
+              'question_generation_config': {
+                'enabled': false,
+                'question_count': 3,
+                'custom_instructions': '',
+              },
+            },
+          });
+        }
         expect(
-          request.url.path,
-          '/api/knowledge/workspace/library/upload_file',
-        );
-        expect(request.body, contains('\r\n\r\nhello\r\n'));
+            request.url.path, '/api/knowledge/workspace/library/upload_file');
         expect(request.body, isNot(contains('empty.docx')));
+        expect(request.body, isNot(contains('video.mp4')));
+        expect(request.body, contains('"tag_ids":["tag"]'));
+        expect(request.body, contains('"model_id":"vision"'));
+        expect(request.body, contains('"model_id":"speech"'));
+        uploaded.add(RegExp(r'name="name"[^\r]*\r\n\r\n([^\r]+)')
+            .firstMatch(request.body)!
+            .group(1)!);
         return ok({'document_id': 'uploaded'});
       }),
     );
     addTearDown(service.close);
+    bool? changed;
     await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showKnowledgeBaseAddition(
-              context,
-              additionBase,
-              service,
-              KnowledgeBaseAddition.files,
+      RepaintBoundary(
+        key: boundary,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: ThemeData(fontFamily: fonts.isEmpty ? null : 'Roboto'),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async =>
+                    changed = await showKnowledgeBaseAddition(
+                  context,
+                  additionBase,
+                  service,
+                  KnowledgeBaseAddition.files,
+                ),
+                child: const Text('Open'),
+              ),
             ),
-            child: const Text('Open'),
           ),
         ),
       ),
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Upload (2)'));
+    final submit = find.byType(FilledButton);
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    expect(find.text('Image processing'), findsNWidgets(2));
+    if (capture.isNotEmpty) {
+      await tester.runAsync(() async {
+        final image = await (boundary.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary)
+            .toImage();
+        final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+        await File(capture).writeAsBytes(bytes.buffer.asUint8List());
+        image.dispose();
+      });
+    }
+    tester.view.physicalSize = const Size(390, 760);
     await tester.pumpAndSettle();
-    expect(
-      find.text(
-          'This file is empty (0 bytes). Save a non-empty copy and try again.'),
-      findsOneWidget,
-    );
-    expect(find.text('Submitted for indexing'), findsOneWidget);
-    expect(requests, 1);
+    expect(find.byTooltip('Add more files'), findsOneWidget);
+    expect(find.text('Parsing settings'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(1200, 760);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enable image processing'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add more files'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.tap(find.text('Enable audio processing'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Document tags'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reference'));
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(uploaded, ['valid.txt', 'notes.tiff', 'record.ogg']);
+    expect(find.text('Submitted for indexing'), findsNWidgets(3));
+    expect(find.text('Empty file (0 bytes)'), findsOneWidget);
+    expect(find.text('Unsupported file format. Video is not supported.'),
+        findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Close'));
+    await tester.pumpAndSettle();
+    expect(changed, true);
   });
 
   testWidgets(

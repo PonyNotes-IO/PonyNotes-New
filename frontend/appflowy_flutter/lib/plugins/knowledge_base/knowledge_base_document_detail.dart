@@ -236,6 +236,23 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
   List<Widget> _sections(BuildContext context, Map<String, dynamic> data) {
     final status = _text(data['status']) ?? _text(entry['status']);
     final (statusLabel, statusColor) = _documentStatus(context, status);
+    final parseFailure = switch (data['parse_failure_reason']) {
+      'unsupported_format' => kbText(
+          context,
+          '当前解析引擎不支持此格式。可以转换文件格式，或移除失败条目后换一个引擎重新上传。',
+          'The parser does not accept this format. Convert the file, or remove the failed entry and upload it with another parser.'),
+      'parser_unavailable' => kbText(context, '文件已上传，但文档解析服务不可用。请联系管理员恢复后重试解析。',
+          'The file was uploaded, but the parser is unavailable. Ask your administrator to restore it before retrying.'),
+      'parser_timeout' => kbText(context, '文件已上传，但文档解析超时。请稍后重试解析。',
+          'The file was uploaded, but parsing timed out. Try parsing it again later.'),
+      'speech_model_unavailable' => kbText(context, '文件已上传，但语音识别模型不可用。请检查模型配置。',
+          'The file was uploaded, but the speech recognition model is unavailable. Check the model settings.'),
+      'transcription_failed' => kbText(context, '文件已上传，但转写失败。请检查音频及语音识别模型。',
+          'The file was uploaded, but transcription failed. Check the audio file and speech recognition model.'),
+      'failed' => kbText(context, '文件上传完成，但解析未成功。请检查文件后重试解析。',
+          'The file was uploaded, but parsing failed. Check the file before retrying.'),
+      _ => null,
+    };
     final type = _text(data['type']) ?? entry['type'];
     final created = DateTime.tryParse(_text(data['created_at']) ?? '');
     final size = data['file_size'];
@@ -262,6 +279,8 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
             ? _summaryFailure(context, data['summary_failure_reason'])
             : null;
     return [
+      if (type == 'file' && parseFailure != null)
+        _message(context, parseFailure),
       if (showProperties)
         _section(
           context,

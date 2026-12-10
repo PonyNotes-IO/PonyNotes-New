@@ -96,6 +96,7 @@ String kbError(BuildContext context, Object? error) {
         'note_import_options',
         'import_notes',
         'upload_file',
+        'file_import_options',
         'upload_folder',
         'folder_import_options',
         'folder_imports',
@@ -108,10 +109,31 @@ String kbError(BuildContext context, Object? error) {
           '相同文件已在知识库中。',
           'This file is already in the knowledge base.'
         ),
-      ('upload_file', 413) => ('文件超过 50 MB。', 'The file exceeds 50 MB.'),
+      ('upload_file', 413) => (
+          '文件超过上传上限，请检查文件大小或所选模型的限制。',
+          'Check the upload or selected model’s file size limit.'
+        ),
+      ('upload_file', 406) => (
+          '所选语音识别模型不支持此音频格式，请换一个模型。',
+          'The speech recognition model does not accept this audio format. Choose another model.'
+        ),
       ('upload_file', 415) => (
           '暂不支持此文件格式。',
           'This file format is unsupported.'
+        ),
+      ('upload_file', 424) => (
+          '此格式的解析引擎已不可用。请重新打开确认页并选择可用引擎。',
+          'The parser is no longer available. Reopen this dialog and choose an available parser.'
+        ),
+      ('upload_file', 422) => (
+          '请为图片或音频选择对应的解析模型。',
+          'Select the appropriate model for the image or audio file.'
+        ),
+      ('file_import_options' || 'upload_file', 426) ||
+      ('file_import_options', 404) =>
+        (
+          '知识库服务版本不支持读取文件解析能力，请联系管理员更新。',
+          'Ask your administrator to update the knowledge service to enable file parsing options.'
         ),
       ('upload_file', 400) => (
           '无法上传此文件，请检查文件内容和名称。',
@@ -349,6 +371,7 @@ class KnowledgeBaseService {
     required int size,
     required Stream<List<int>> contents,
     String? folder,
+    Map<String, dynamic>? options,
   }) async {
     const action = 'upload_file';
     if (size == 0) throw const _EmptyUploadFile();
@@ -366,6 +389,7 @@ class KnowledgeBaseService {
       ..files
           .add(http.MultipartFile('file', contents, size, filename: 'upload'));
     if (folder != null) request.fields['relative_path'] = folder;
+    if (options != null) request.fields['options'] = jsonEncode(options);
     final response = await _client
         .send(request)
         .then(http.Response.fromStream)

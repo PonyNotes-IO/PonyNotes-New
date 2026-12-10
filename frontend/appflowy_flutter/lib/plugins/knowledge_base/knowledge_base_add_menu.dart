@@ -4,6 +4,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_folder_import_dia
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_import_dialog.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_manual_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -56,10 +57,13 @@ Future<bool?> showKnowledgeBaseAddition(
           service: service,
           workspaceName: workspaceName,
         ),
-      _ => KnowledgeBaseImportDialog(
+      KnowledgeBaseAddition.files => KnowledgeBaseFileImportDialog(
           base: base,
           service: service,
-          addition: addition,
+        ),
+      KnowledgeBaseAddition.notes => KnowledgeBaseImportDialog(
+          base: base,
+          service: service,
           workspaceBloc: workspaceBloc,
         ),
     },
