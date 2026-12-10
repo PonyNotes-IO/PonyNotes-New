@@ -1079,6 +1079,11 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                         valueListenable: _dataSourceBaseId,
                         builder: (_, baseId, __) => baseId == widget.base.id
                             ? KnowledgeBaseDataSources(
+                                key: ValueKey((
+                                  widget.base.workspaceId,
+                                  widget.base.id,
+                                  widget.base.canManage,
+                                )),
                                 base: widget.base,
                                 service: _service,
                                 onChanged: () => setState(() {
