@@ -120,18 +120,64 @@ class _KnowledgeBaseActivityState extends State<KnowledgeBaseActivity> {
 
   Widget _filter(
     String title,
+    String allLabel,
     String selected,
     Map<String, (String, String)> options,
     ValueChanged<String> select,
-  ) =>
-      PopupMenuButton<String>(
+  ) {
+    final style = KnowledgeBaseStyle.of(context);
+    final menuText = style.body.copyWith(fontSize: 14, height: 1.4);
+    final labels = {
+      '': allLabel,
+      for (final key in options.keys) key: _label(options, key),
+    };
+    return Theme(
+      data: Theme.of(context).copyWith(
+        hoverColor: style.fill,
+        focusColor: style.border,
+      ),
+      child: PopupMenuButton<String>(
         tooltip: title,
         enabled: !_busy,
-        initialValue: selected,
+        position: PopupMenuPosition.under,
+        offset: const Offset(0, 14),
+        constraints: const BoxConstraints(
+          minWidth: 204,
+          maxWidth: 204,
+          maxHeight: 264,
+        ),
+        menuPadding: const EdgeInsets.all(6),
+        color: style.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 4,
+        shadowColor: Colors.black26,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: style.border),
+        ),
+        clipBehavior: Clip.antiAlias,
         itemBuilder: (_) => [
-          PopupMenuItem(value: '', child: Text(t('全部', 'All'))),
-          for (final key in options.keys)
-            PopupMenuItem(value: key, child: Text(_label(options, key))),
+          for (final entry in labels.entries)
+            PopupMenuItem(
+              value: entry.key,
+              height: 36,
+              padding: EdgeInsets.zero,
+              child: Semantics(
+                selected: entry.key == selected,
+                child: Ink(
+                  decoration: BoxDecoration(
+                    color: entry.key == selected ? style.fill : null,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Container(
+                    alignment: AlignmentDirectional.centerStart,
+                    constraints: const BoxConstraints(minHeight: 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(entry.value, style: menuText),
+                  ),
+                ),
+              ),
+            ),
         ],
         onSelected: (key) {
           select(key);
@@ -145,13 +191,13 @@ class _KnowledgeBaseActivityState extends State<KnowledgeBaseActivity> {
             Icon(
               Icons.filter_alt_outlined,
               size: 16,
-              color: selected.isEmpty
-                  ? null
-                  : KnowledgeBaseStyle.of(context).accent,
+              color: selected.isEmpty ? style.muted : style.accent,
             ),
           ],
         ),
-      );
+      ),
+    );
+  }
 
   Widget _line(List<Widget> cells) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
@@ -296,6 +342,7 @@ class _KnowledgeBaseActivityState extends State<KnowledgeBaseActivity> {
                             Text(t('时间', 'Time')),
                             _filter(
                               t('操作', 'Action'),
+                              t('全部操作', 'All actions'),
                               _action,
                               _actions,
                               (key) => _action = key,
@@ -304,6 +351,7 @@ class _KnowledgeBaseActivityState extends State<KnowledgeBaseActivity> {
                             Text(t('发起人', 'Initiator')),
                             _filter(
                               t('结果', 'Result'),
+                              t('全部结果', 'All results'),
                               _outcome,
                               _outcomes,
                               (key) => _outcome = key,
