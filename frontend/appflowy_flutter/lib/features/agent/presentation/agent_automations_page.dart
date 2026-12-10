@@ -11,7 +11,7 @@ import 'agent_automation_editor.dart';
 import 'agent_automation_detail_page.dart';
 import 'ai_mode_button.dart';
 
-/// Task grid for scheduled Agent runs. WeKnora owns scheduling and execution;
+/// Workspace list and details for scheduled Agent runs. WeKnora owns scheduling and execution;
 /// this page only shows and controls what Cloud has scoped to the workspace.
 class AgentAutomationsPage extends StatefulWidget {
   const AgentAutomationsPage({
@@ -31,8 +31,6 @@ class AgentAutomationsPage extends StatefulWidget {
 
 class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
   static const _tileRadius = BorderRadius.all(Radius.circular(8));
-  static const _gridGap = 12.0;
-  static const _maxTileWidth = 340.0;
 
   late final service = widget.service ?? AgentAutomationService();
   Future<String?> Function() get workspace =>
@@ -44,6 +42,11 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
   String? error;
   String? _loadedWorkspace;
   int _loadVersion = 0;
+  int _detailVersion = 0;
+  String? selectedId;
+  bool showCompactDetail = false;
+  final search = TextEditingController();
+  String query = '';
 
   @override
   void initState() {
@@ -55,6 +58,7 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
   @override
   void dispose() {
     AgentAutomationService.createdInWorkspace.removeListener(_onCreated);
+    search.dispose();
     super.dispose();
   }
 
@@ -85,6 +89,10 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
       _loadedWorkspace = id;
       setState(() {
         automations = items;
+        if (!items.any((item) => item.id == selectedId)) {
+          selectedId = items.firstOrNull?.id;
+          showCompactDetail = false;
+        }
         loading = false;
       });
     } catch (e) {
@@ -97,10 +105,12 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
   }
 
   Future<void> _guard(String id, Future<void> Function() action) async {
+    if (busy.contains(id)) return;
     setState(() => busy.add(id));
     try {
       await action();
       await _load();
+      if (mounted && selectedId == id) setState(() => _detailVersion++);
     } catch (e) {
       if (!mounted) return;
       setState(() => error = '$e'.replaceFirst('Bad state: ', ''));
@@ -109,12 +119,12 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
     }
   }
 
-  Future<void> _toggle(AgentAutomation automation, bool enabled) => _guard(
+  Future<void> _toggle(AgentAutomation automation) => _guard(
         automation.id,
         () async => service.update(
           await _workspace(),
           automation.id,
-          automation.toSaveBody(enabledOverride: enabled),
+          automation.toSaveBody(enabledOverride: !automation.enabled),
         ),
       );
 
@@ -123,20 +133,11 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
         () async => service.control(await _workspace(), automation.id, 'run'),
       );
 
-  Future<void> _pause(AgentAutomation automation) => _guard(
-        automation.id,
-        () async => service.control(
-          await _workspace(),
-          automation.id,
-          automation.enabled ? 'pause' : 'resume',
-        ),
-      );
-
   Future<void> _delete(AgentAutomation automation) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除自动化任务'),
+        title: const Text('删除自动化'),
         content: Text('删除「${automation.name}」后，它的运行记录将不再可用。'),
         actions: [
           TextButton(
@@ -165,11 +166,14 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
     if (!mounted || result == null) return;
     final (mode, description) = result;
     if (mode == AutomationCreationMode.manual) {
-      await _openEditor(initialInstruction: description);
+      if (await _openEditor(initialInstruction: description) && mounted) {
+        search.clear();
+        setState(() => query = '');
+      }
       return;
     }
     AgentConversations.requestedPrompt.value = (
-      text: '请帮我创建以下自动化任务。缺少运行时间或时区时先问我；'
+      text: '请帮我创建以下自动化。缺少运行时间或时区时先问我；'
           '信息齐全后调用创建自动化工具，并由我确认。\n\n$description',
       files: [],
       automation: true,
@@ -196,21 +200,6 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
     return changed == true;
   }
 
-  void _openDetail(AgentAutomation automation) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => AgentAutomationDetailPage(
-          service: service,
-          workspace: _workspace,
-          automation: automation,
-          onEdit: (context, latest) =>
-              _openEditor(dialogContext: context, automation: latest),
-          onChanged: _load,
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final material = Theme.of(context);
@@ -218,7 +207,6 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _header(context),
         if (error != null) _errorBanner(context),
         Expanded(child: _content(context)),
       ],
@@ -229,14 +217,6 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
         focusColor: _feedback(theme, .18),
         highlightColor: _feedback(theme, .09),
         splashColor: Colors.transparent,
-        popupMenuTheme: material.popupMenuTheme.copyWith(
-          color: theme.surfaceColorScheme.primary,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: _tileRadius,
-            side: BorderSide(color: theme.borderColorScheme.primary),
-          ),
-        ),
       ),
       child: ColoredBox(color: theme.surfaceColorScheme.primary, child: body),
     );
@@ -246,7 +226,7 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
   Widget _header(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+      padding: const EdgeInsets.fromLTRB(24, 19, 24, 15),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -260,20 +240,8 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
                     style: Theme.of(context)
                         .textTheme
                         .titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w700)),
+                        ?.copyWith(fontSize: 19, fontWeight: FontWeight.w700)),
               ),
-              if (automations.isNotEmpty || error != null)
-                IconButton(
-                  tooltip: '刷新',
-                  onPressed: loading ? null : _load,
-                  style: IconButton.styleFrom(
-                    foregroundColor: theme.textColorScheme.secondary,
-                    hoverColor: _feedback(theme, .05),
-                    focusColor: _feedback(theme, .18),
-                    highlightColor: _feedback(theme, .09),
-                  ),
-                  icon: const Icon(Icons.refresh, size: 18),
-                ),
               AFOutlinedIconTextButton.normal(
                 onTap: _newAutomation,
                 disabled: loading,
@@ -282,9 +250,9 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
-            '让小马助手按计划替你执行任务，运行结果和待审批事项会通知你。',
+            '让小马助手按计划运行，运行结果和待审批事项会通知你。',
             style: TextStyle(color: theme.textColorScheme.secondary),
           ),
         ],
@@ -311,6 +279,11 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
                 ),
               ),
               IconButton(
+                tooltip: '重试加载列表',
+                icon: const Icon(Icons.refresh, size: 18),
+                onPressed: loading ? null : _load,
+              ),
+              IconButton(
                 tooltip: '关闭',
                 icon: const Icon(Icons.close, size: 18),
                 onPressed: () => setState(() => error = null),
@@ -324,29 +297,148 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
     if (loading && automations.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
+    if (automations.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          _header(context),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 342),
+                child: _createCard(context),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final selected = automations.firstWhere((item) => item.id == selectedId);
     return LayoutBuilder(
       builder: (context, constraints) {
-        const inset = 24.0;
-        final available = constraints.maxWidth - 2 * inset;
-        final columns =
-            ((available + _gridGap) / (280 + _gridGap)).floor().clamp(1, 4);
-        final gridWidth = columns * _maxTileWidth + (columns - 1) * _gridGap;
-        final trailing = (available - gridWidth).clamp(0.0, double.infinity);
-        final extraHeight = MediaQuery.textScalerOf(context).scale(60) - 60;
-        return GridView.builder(
-          padding: EdgeInsets.fromLTRB(inset, 4, inset + trailing, 24),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: _gridGap,
-            mainAxisSpacing: _gridGap,
-            mainAxisExtent: 132 + extraHeight.clamp(0.0, double.infinity),
-          ),
-          itemCount: automations.length + 1,
-          itemBuilder: (context, index) => index == automations.length
-              ? _createCard(context)
-              : _tile(context, automations[index]),
+        final split = constraints.maxWidth >= 720;
+        final showDetail = split || showCompactDetail;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (split)
+              SizedBox(width: 256, child: _list(context))
+            else if (!showCompactDetail)
+              Expanded(child: _list(context)),
+            if (split)
+              VerticalDivider(
+                width: 1,
+                color: _feedback(AppFlowyTheme.of(context), .10),
+              ),
+            if (showDetail)
+              Expanded(
+                child: AgentAutomationDetailPage(
+                  key: ValueKey((selected.id, _detailVersion)),
+                  service: service,
+                  workspace: _workspace,
+                  automation: selected,
+                  onBack: split
+                      ? null
+                      : () => setState(() => showCompactDetail = false),
+                  onEdit: (context, latest) =>
+                      _openEditor(dialogContext: context, automation: latest),
+                  onChanged: _load,
+                  pending: busy.contains(selected.id),
+                  onActingChanged: (acting) {
+                    if (!mounted) return;
+                    setState(() {
+                      if (acting) {
+                        busy.add(selected.id);
+                      } else {
+                        busy.remove(selected.id);
+                      }
+                    });
+                  },
+                ),
+              ),
+          ],
         );
       },
+    );
+  }
+
+  Widget _list(BuildContext context) {
+    final theme = AppFlowyTheme.of(context);
+    final filtered = automations
+        .where(
+          (item) => item.name.toLowerCase().contains(query),
+        )
+        .toList(growable: false);
+    final searchBorder = OutlineInputBorder(
+      borderRadius: _tileRadius,
+      borderSide: BorderSide(color: _feedback(theme, .10)),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '自动化',
+                  style: TextStyle(
+                    color: theme.textColorScheme.primary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: '新建自动化',
+                onPressed: loading ? null : _newAutomation,
+                icon: const Icon(Icons.add, size: 20),
+                color: theme.textColorScheme.secondary,
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: search,
+            onChanged: (value) =>
+                setState(() => query = value.trim().toLowerCase()),
+            style: const TextStyle(fontSize: 14),
+            decoration: InputDecoration(
+              hintText: '搜索自动化',
+              hintStyle: TextStyle(color: theme.textColorScheme.tertiary),
+              prefixIcon: Icon(Icons.search,
+                  size: 17, color: theme.textColorScheme.tertiary),
+              prefixIconConstraints: const BoxConstraints(minWidth: 32),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+              isDense: true,
+              enabledBorder: searchBorder,
+              border: searchBorder,
+              focusedBorder: searchBorder.copyWith(
+                borderSide: BorderSide(color: theme.textColorScheme.secondary),
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          if (filtered.isEmpty)
+            Text('没有匹配的自动化',
+                style: TextStyle(color: theme.textColorScheme.secondary))
+          else
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.only(bottom: 16),
+                itemCount: filtered.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 14),
+                itemBuilder: (context, index) =>
+                    _tile(context, filtered[index]),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -359,20 +451,24 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
     required VoidCallback? onTap,
     required Widget child,
     bool dashed = false,
+    bool selected = false,
   }) {
     final theme = AppFlowyTheme.of(context);
     final surface = theme.surfaceColorScheme.primary;
     final frame = Material(
-      color:
-          dashed ? surface : Color.alphaBlend(_feedback(theme, .025), surface),
+      color: selected
+          ? Color.alphaBlend(_feedback(theme, .025), surface)
+          : surface,
       shape: RoundedRectangleBorder(
         borderRadius: _tileRadius,
-        side:
-            dashed ? BorderSide.none : BorderSide(color: _feedback(theme, .13)),
+        side: dashed
+            ? BorderSide.none
+            : BorderSide(color: _feedback(theme, selected ? .17 : .10)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Semantics(
         label: label,
+        selected: dashed ? null : selected,
         button: true,
         child: InkWell(
           onTap: onTap,
@@ -414,7 +510,7 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
       onTap: loading ? null : _newAutomation,
       dashed: true,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.symmetric(vertical: 25, horizontal: 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisAlignment: MainAxisAlignment.center,
@@ -447,7 +543,7 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: text.bodySmall
+              style: text.bodyMedium
                   ?.copyWith(color: theme.textColorScheme.secondary),
             ),
           ],
@@ -458,36 +554,57 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
 
   Widget _tile(BuildContext context, AgentAutomation automation) {
     final theme = AppFlowyTheme.of(context);
-    final text = Theme.of(context).textTheme;
+    final colors = theme.textColorScheme;
     final busyNow = busy.contains(automation.id);
-    final secondary = theme.textColorScheme.secondary;
     final status = automation.activeRunStatus ?? automation.lastRunStatus;
-    final failed = status == 'failed' || status == 'needs_attention';
-    final String? statusLabel = !automation.enabled
-        ? '已暂停'
-        : status == null
-            ? null
-            : AgentAutomationRun.labelOf(status);
-    final statusColor = !automation.enabled
-        ? secondary
-        : failed
-            ? theme.textColorScheme.error
-            : status == 'succeeded'
-                ? theme.textColorScheme.success
-                : secondary;
-
+    final alert = automation.consecutiveFailures >= 3;
+    final badge = switch (status) {
+      'failed' ||
+      'needs_attention' ||
+      'queued' ||
+      'running' ||
+      'awaiting_approval' =>
+        AgentAutomationRun.labelOf(status!),
+      _ => null,
+    };
+    final badgeColor = status == 'failed' || status == 'needs_attention'
+        ? (Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFFFF8EB7)
+            : const Color(0xFFC62867))
+        : colors.secondary;
+    final stateColor = automation.enabled ? colors.success : colors.tertiary;
+    final next = automation.nextRunAt == null ? '' : automation.nextRunLabel;
     return _card(
       context: context,
       label: '查看${automation.name}的详情',
-      onTap: busyNow ? null : () => _openDetail(automation),
+      selected: automation.id == selectedId,
+      onTap: busyNow
+          ? null
+          : () {
+              FocusManager.instance.primaryFocus?.unfocus();
+              setState(() {
+                selectedId = automation.id;
+                showCompactDetail = true;
+              });
+            },
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 6, 12, 12),
+        padding: const EdgeInsets.fromLTRB(8, 2, 8, 7),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                Icon(Icons.schedule_outlined, size: 17, color: secondary),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: _feedback(theme, .05),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child:
+                        Icon(Icons.schedule, size: 16, color: colors.primary),
+                  ),
+                ),
                 const SizedBox(width: 7),
                 Expanded(
                   child: Tooltip(
@@ -496,140 +613,223 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
                       automation.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: text.titleSmall?.copyWith(
-                        color: theme.textColorScheme.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: TextStyle(
+                          color: colors.primary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          height: 1.3),
                     ),
                   ),
                 ),
                 if (busyNow)
                   const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16),
+                    padding: EdgeInsets.all(8),
                     child: SizedBox.square(
                       dimension: 14,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                   )
                 else
-                  Tooltip(
-                    message: automation.enabled ? '停用任务' : '启用任务',
-                    child: Transform.scale(
-                      scale: .80,
-                      transformHitTests: false,
-                      child: Switch(
-                        value: automation.enabled,
-                        onChanged: (value) => _toggle(automation, value),
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        activeThumbColor: theme.textColorScheme.success,
-                        activeTrackColor: theme.textColorScheme.success
-                            .withValues(alpha: .22),
-                        inactiveThumbColor: secondary,
-                        inactiveTrackColor: _feedback(theme, .07),
-                        trackOutlineColor:
-                            WidgetStatePropertyAll(_feedback(theme, .18)),
-                        overlayColor: WidgetStateProperty.resolveWith(
-                            (states) => _feedback(
-                                theme,
-                                states.contains(WidgetState.focused)
-                                    ? .18
-                                    : .05)),
-                      ),
-                    ),
+                  _AutomationMenu(
+                    key: ValueKey(automation.id),
+                    onRun: () => _run(automation),
+                    onEdit: () => _editFromList(automation),
+                    onDelete: () => _delete(automation),
                   ),
-                PopupMenuButton<String>(
-                  tooltip: '更多',
-                  enabled: !busyNow,
-                  padding: EdgeInsets.zero,
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size.square(36),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    foregroundColor: secondary,
-                    hoverColor: _feedback(theme, .05),
-                    focusColor: _feedback(theme, .18),
-                    highlightColor: _feedback(theme, .09),
-                  ),
-                  icon: const Icon(Icons.more_horiz, size: 19),
-                  onSelected: (value) {
-                    switch (value) {
-                      case 'edit':
-                        _openEditor(automation: automation);
-                      case 'run':
-                        _run(automation);
-                      case 'pause':
-                        _pause(automation);
-                      case 'delete':
-                        _delete(automation);
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(value: 'edit', child: Text('编辑')),
-                    const PopupMenuItem(value: 'run', child: Text('立即运行')),
-                    PopupMenuItem(
-                      value: 'pause',
-                      child: Text(automation.enabled ? '暂停' : '恢复'),
-                    ),
-                    const PopupMenuDivider(),
-                    const PopupMenuItem(value: 'delete', child: Text('删除')),
-                  ],
-                ),
               ],
             ),
-            Tooltip(
-              message: automation.scheduleLabel,
-              child: Text(
-                automation.scheduleSummary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.bodySmall?.copyWith(color: secondary),
-              ),
-            ),
-            if (automation.description.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  automation.description,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(color: secondary),
+            Row(
+              children: [
+                Flexible(
+                  child: Tooltip(
+                    message: automation.scheduleLabel,
+                    child: Text(
+                      automation.scheduleSummary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, color: colors.secondary),
+                    ),
+                  ),
                 ),
+                if (badge != null &&
+                    (!alert || automation.activeRunStatus != null)) ...[
+                  const SizedBox(width: 6),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: badgeColor.withValues(alpha: .08),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      child: Text(badge,
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: badgeColor,
+                              fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (alert)
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Text('连续 ${automation.consecutiveFailures} 次运行失败',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: colors.warning)),
               ),
-            const Spacer(),
-            Divider(height: 10, color: _feedback(theme, .10)),
+            const SizedBox(height: 4),
             Row(
               children: [
                 Expanded(
                   child: Text(
-                    automation.nextRunLabel,
+                    next,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: text.labelSmall?.copyWith(color: secondary),
+                    style: TextStyle(fontSize: 12, color: colors.secondary),
                   ),
                 ),
-                if (statusLabel != null)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 6),
-                    child: Tooltip(
-                      message: automation.consecutiveFailures > 0
-                          ? '连续失败 ${automation.consecutiveFailures} 次'
-                          : statusLabel,
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: automation.enabled ? '停用自动化' : '启用自动化',
+                  child: InkWell(
+                    onTap: busyNow ? null : () => _toggle(automation),
+                    borderRadius: BorderRadius.circular(5),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
-                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.circle, size: 6, color: statusColor),
+                          Icon(Icons.circle, size: 6, color: stateColor),
                           const SizedBox(width: 5),
-                          Text(statusLabel,
-                              style:
-                                  text.labelSmall?.copyWith(color: secondary)),
+                          Text(automation.enabled ? '开启' : '已暂停',
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: automation.enabled
+                                      ? stateColor
+                                      : colors.secondary)),
                         ],
                       ),
                     ),
                   ),
+                ),
               ],
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Future<void> _editFromList(AgentAutomation automation) async {
+    if (await _openEditor(automation: automation) &&
+        mounted &&
+        selectedId == automation.id) {
+      setState(() => _detailVersion++);
+    }
+  }
+}
+
+class _AutomationMenu extends StatefulWidget {
+  const _AutomationMenu({
+    super.key,
+    required this.onRun,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final VoidCallback onRun;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  State<_AutomationMenu> createState() => _AutomationMenuState();
+}
+
+class _AutomationMenuState extends State<_AutomationMenu> {
+  final _popover = AFPopoverController();
+
+  @override
+  void dispose() {
+    _popover.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppFlowyTheme.of(context);
+    final colors = theme.textColorScheme;
+    return AFPopover(
+      controller: _popover,
+      anchor: const AFAnchorAuto(
+        targetAnchor: Alignment.bottomRight,
+        followerAnchor: Alignment.bottomLeft,
+        offset: Offset(0, 4),
+      ),
+      padding: EdgeInsets.zero,
+      decoration: const BoxDecoration(),
+      popover: (_) => FocusScope(
+        autofocus: true,
+        child: AFMenu(
+          key: const ValueKey('automation-card-menu'),
+          width: 176,
+          children: [
+            _item('立即运行', Icons.play_circle_outline, widget.onRun),
+            _item('编辑', Icons.edit_outlined, widget.onEdit),
+            Divider(
+                height: 12,
+                thickness: 1,
+                color: theme.borderColorScheme.primary),
+            _item(
+              '删除',
+              Icons.delete_outline,
+              widget.onDelete,
+              iconColor: Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xFFFF8EB7)
+                  : const Color(0xFFE82C76),
+            ),
+          ],
+        ),
+      ),
+      child: IconButton(
+        tooltip: '更多',
+        onPressed: _popover.toggle,
+        style: IconButton.styleFrom(
+          minimumSize: const Size.square(32),
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          foregroundColor: colors.tertiary,
+        ),
+        icon: const Icon(Icons.more_vert, size: 17),
+      ),
+    );
+  }
+
+  Widget _item(
+    String title,
+    IconData icon,
+    VoidCallback onTap, {
+    Color? iconColor,
+  }) {
+    final colors = AppFlowyTheme.of(context).textColorScheme;
+    return AFMenuItem(
+      leading: Icon(icon, size: 17, color: iconColor ?? colors.primary),
+      title: Text(
+        title,
+        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              color: colors.primary,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              height: 1.35,
+            ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
+      onTap: () {
+        _popover.hide();
+        onTap();
+      },
     );
   }
 }

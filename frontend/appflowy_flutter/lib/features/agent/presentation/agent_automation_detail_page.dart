@@ -1,5 +1,6 @@
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../application/agent_automation.dart';
 import '../application/agent_automation_service.dart';
@@ -14,6 +15,9 @@ class AgentAutomationDetailPage extends StatefulWidget {
     required this.automation,
     required this.onEdit,
     required this.onChanged,
+    required this.onActingChanged,
+    required this.pending,
+    this.onBack,
   });
 
   final AgentAutomationService service;
@@ -21,6 +25,9 @@ class AgentAutomationDetailPage extends StatefulWidget {
   final AgentAutomation automation;
   final Future<bool> Function(BuildContext, AgentAutomation) onEdit;
   final VoidCallback onChanged;
+  final ValueChanged<bool> onActingChanged;
+  final bool pending;
+  final VoidCallback? onBack;
 
   @override
   State<AgentAutomationDetailPage> createState() =>
@@ -30,13 +37,14 @@ class AgentAutomationDetailPage extends StatefulWidget {
 class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
   late AgentAutomation automation = widget.automation;
   List<AgentAutomationRun> runs = const [];
+  int? runCount;
   bool loading = true;
   bool acting = false;
-  bool expanded = true;
+  bool expanded = false;
   String? detailError;
   String? runError;
   String? actionError;
-  bool get blocked => loading || acting;
+  bool get blocked => loading || acting || widget.pending;
 
   @override
   void initState() {
@@ -75,7 +83,12 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
   Future<void> _loadRuns(String workspace) async {
     try {
       final latest = await widget.service.runs(workspace, automation.id);
-      if (mounted) setState(() => runs = latest);
+      if (mounted) {
+        setState(() {
+          runs = latest.items;
+          runCount = latest.total ?? (runs.length < 20 ? runs.length : null);
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => runError = agentDisplayText('$e'));
     }
@@ -86,6 +99,8 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
     bool updateList = false,
   }) async {
     if (blocked) return;
+    final onActingChanged = widget.onActingChanged;
+    onActingChanged(true);
     setState(() {
       acting = true;
       actionError = null;
@@ -97,6 +112,7 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
     } catch (e) {
       if (mounted) setState(() => actionError = agentDisplayText('$e'));
     } finally {
+      onActingChanged(false);
       if (mounted) setState(() => acting = false);
     }
   }
@@ -113,143 +129,199 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
   @override
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
-    final material = Theme.of(context);
     final foreground = theme.textColorScheme.primary;
-    final muted = theme.textColorScheme.secondary;
+    final muted = Theme.of(context).brightness == Brightness.light
+        ? const Color(0xFF666666)
+        : theme.textColorScheme.secondary;
     final surface = theme.surfaceColorScheme.primary;
-    final line = foreground.withValues(alpha: .12);
-    final schedule = '${automation.scheduleSummary} · ${automation.timezone}';
-    final titleStyle = material.textTheme.titleMedium?.copyWith(
-      fontWeight: FontWeight.w700,
-      color: foreground,
-    );
-    final supporting = material.textTheme.bodySmall?.copyWith(color: muted);
+    final line = foreground.withValues(alpha: .07);
+    final supporting = TextStyle(fontSize: 13, color: muted);
+    final timezone =
+        automation.timezone == 'Asia/Shanghai' ? '亚洲/上海' : automation.timezone;
+    final schedule = '${automation.scheduleSummary} · $timezone';
+    final next = automation.nextRunAt == null
+        ? null
+        : automation.nextRunLabel.replaceFirst('下次 ', '下次运行 ');
+    final statusColor =
+        automation.enabled ? theme.textColorScheme.success : muted;
 
-    return Theme(
-      data: material.copyWith(
-        hoverColor: foreground.withValues(alpha: .05),
-        focusColor: foreground.withValues(alpha: .18),
-        highlightColor: foreground.withValues(alpha: .09),
-        splashColor: Colors.transparent,
-        expansionTileTheme: ExpansionTileThemeData(
-          iconColor: muted,
-          collapsedIconColor: muted,
-          shape: const Border(),
-          collapsedShape: const Border(),
-        ),
-      ),
-      child: Scaffold(
-        backgroundColor: surface,
-        appBar: AppBar(
-          backgroundColor: surface,
-          foregroundColor: foreground,
-          surfaceTintColor: Colors.transparent,
-          scrolledUnderElevation: 0,
-          toolbarHeight: 66,
-          titleSpacing: 0,
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final inset = constraints.maxWidth >= 460 ? 38.0 : 16.0;
+        return Material(
+          color: surface,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(automation.name,
-                  style: titleStyle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 2),
-              Tooltip(
-                message: schedule,
-                child: Text(schedule,
-                    style: supporting,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: inset),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 17),
+                      child: Row(
+                        children: [
+                          if (widget.onBack != null)
+                            BackButton(onPressed: widget.onBack)
+                          else ...[
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: foreground.withValues(alpha: .05),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(5),
+                                child: Icon(Icons.schedule,
+                                    size: 22, color: foreground),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                          ],
+                          Expanded(
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 22,
+                              runSpacing: 4,
+                              children: [
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Tooltip(
+                                      message: automation.name,
+                                      child: Text(
+                                        automation.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w600,
+                                            color: foreground),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Tooltip(
+                                      message: schedule,
+                                      child: Text(schedule,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: supporting),
+                                    ),
+                                  ],
+                                ),
+                                Tooltip(
+                                  message: automation.enabled ? '暂停' : '恢复',
+                                  child: Material(
+                                    color: foreground.withValues(alpha: .04),
+                                    borderRadius: BorderRadius.circular(20),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(20),
+                                      onTap: blocked
+                                          ? null
+                                          : () => _control(automation.enabled
+                                              ? 'pause'
+                                              : 'resume'),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.circle,
+                                                size: 7, color: statusColor),
+                                            const SizedBox(width: 5),
+                                            Flexible(
+                                                child: Text(
+                                                    automation.enabled
+                                                        ? '开启'
+                                                        : '已暂停',
+                                                    style: supporting)),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          _action('立即运行', Icons.play_circle_outline,
+                              () => _control('run')),
+                          _action('刷新运行记录', Icons.history, _load),
+                          _action('编辑自动化', Icons.edit_outlined, _edit),
+                        ],
+                      ),
+                    ),
+                    Divider(height: 1, color: line),
+                  ],
+                ),
               ),
-            ],
-          ),
-          actions: [
-            _action('立即运行', Icons.play_circle_outline, () => _control('run')),
-            _action(
-              automation.enabled ? '暂停' : '恢复',
-              automation.enabled
-                  ? Icons.pause_circle_outline
-                  : Icons.play_arrow_outlined,
-              () => _control(automation.enabled ? 'pause' : 'resume'),
-            ),
-            _action('编辑任务', Icons.edit_outlined, _edit),
-            _action('刷新', Icons.refresh, _load),
-            const SizedBox(width: 8),
-          ],
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(1),
-            child: Divider(height: 1, color: line),
-          ),
-        ),
-        body: RefreshIndicator(
-          onRefresh: () async {
-            if (!blocked) await _load();
-          },
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-            children: [
-              Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1000),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: () async {
+                    if (!blocked) await _load();
+                  },
+                  child: ListView(
+                    key: PageStorageKey(automation.id),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(inset, 18, inset, 32),
                     children: [
-                      _taskContent(context),
+                      _instructionCard(context),
                       if (detailError != null) ...[
                         const SizedBox(height: 8),
-                        _banner(context, '任务详情刷新失败：$detailError'),
+                        _banner(context, '详情刷新失败：$detailError'),
                       ],
                       if (actionError != null) ...[
                         const SizedBox(height: 8),
                         _banner(context, actionError!),
                       ],
-                      const SizedBox(height: 26),
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 12,
-                        runSpacing: 4,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text('运行记录', style: titleStyle),
-                              if (!loading &&
-                                  runError == null &&
-                                  runs.length < 20) ...[
-                                const SizedBox(width: 8),
-                                Text('${runs.length}', style: supporting),
+                      const SizedBox(height: 28),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 18),
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 12,
+                          runSpacing: 4,
+                          children: [
+                            Text.rich(TextSpan(
+                              text: '运行记录',
+                              style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: foreground),
+                              children: [
+                                if (!loading &&
+                                    runError == null &&
+                                    runCount != null)
+                                  TextSpan(
+                                      text: '  $runCount',
+                                      style: supporting.copyWith(
+                                          fontWeight: FontWeight.w400)),
                               ],
-                            ],
-                          ),
-                          Text(
-                              automation.enabled
-                                  ? automation.nextRunLabel
-                                  : '已暂停',
-                              style: supporting),
-                        ],
+                            )),
+                            if (next != null) Text(next, style: supporting),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 20),
                       if (loading)
                         LinearProgressIndicator(
-                          minHeight: 2,
-                          color: muted,
-                          backgroundColor: line,
-                        )
+                            minHeight: 2, color: muted, backgroundColor: line)
                       else if (runError != null)
                         _banner(context, '运行记录加载失败：$runError')
                       else if (runs.isEmpty)
                         Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          padding: const EdgeInsets.only(left: 18),
                           child: Text('还没有运行记录', style: supporting),
                         )
                       else
                         for (final run in runs) ...[
-                          _runTile(context, run),
-                          const SizedBox(height: 8),
+                          Padding(
+                            padding: const EdgeInsets.only(left: 18),
+                            child: _runTile(context, run),
+                          ),
+                          const SizedBox(height: 31),
                         ],
                     ],
                   ),
@@ -257,209 +329,261 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
               ),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
   Widget _action(String label, IconData icon, VoidCallback onPressed) {
     final theme = AppFlowyTheme.of(context);
     final foreground = theme.textColorScheme.primary;
-    final narrow = MediaQuery.sizeOf(context).width < 480;
     return IconButton(
       tooltip: label,
       onPressed: blocked ? null : onPressed,
       style: IconButton.styleFrom(
-        minimumSize: narrow ? const Size(36, 44) : null,
-        padding: narrow ? EdgeInsets.zero : null,
-        tapTargetSize: narrow ? MaterialTapTargetSize.shrinkWrap : null,
-        foregroundColor: theme.textColorScheme.secondary,
+        minimumSize: const Size.square(40),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: foreground,
         hoverColor: foreground.withValues(alpha: .05),
         focusColor: foreground.withValues(alpha: .18),
         highlightColor: foreground.withValues(alpha: .09),
       ),
-      icon: Icon(icon, size: 19),
+      icon: Icon(icon, size: 21),
     );
   }
 
-  Widget _taskContent(BuildContext context) {
+  Widget _instructionCard(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
     final text = Theme.of(context).textTheme;
     final foreground = theme.textColorScheme.primary;
-    final supporting =
-        text.bodySmall?.copyWith(color: theme.textColorScheme.secondary);
+    final supporting = text.bodySmall
+        ?.copyWith(fontSize: 13, color: theme.textColorScheme.secondary);
     final instruction = automation.instruction;
     final hasInstruction = instruction.trim().isNotEmpty;
-    final instructionStyle =
-        text.bodyMedium?.copyWith(color: foreground, height: 1.65);
+    final instructionStyle = text.bodyMedium?.copyWith(
+        fontSize: 15,
+        color: foreground,
+        height: 1.5,
+        fontWeight: FontWeight.w500);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Color.alphaBlend(foreground.withValues(alpha: .03),
+        color: Color.alphaBlend(foreground.withValues(alpha: .04),
             theme.surfaceColorScheme.primary),
-        borderRadius: const BorderRadius.all(Radius.circular(8)),
+        borderRadius: const BorderRadius.all(Radius.circular(12)),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('任务内容',
-                style: text.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700, color: foreground)),
-            const SizedBox(height: 4),
-            Text(
-              [
-                automation.enabled ? '已启用' : '已暂停',
-                automation.sessionMode == 'persistent' ? '沿用同一会话' : '每次新建会话',
-              ].join(' · '),
-              style: supporting,
-            ),
-            if (automation.pausedReason?.isNotEmpty == true) ...[
-              const SizedBox(height: 4),
-              Text('暂停原因：${automation.pausedReason}', style: supporting),
-            ],
-            if (automation.description.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(automation.description, style: supporting),
-            ],
-            const SizedBox(height: 14),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final painter = TextPainter(
-                  text: TextSpan(text: instruction, style: instructionStyle),
-                  textDirection: Directionality.of(context),
-                  textScaler: MediaQuery.textScalerOf(context),
-                  maxLines: 4,
-                )..layout(maxWidth: constraints.maxWidth);
-                final long = painter.didExceedMaxLines;
-                painter.dispose();
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+        padding: const EdgeInsets.all(18),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final painter = TextPainter(
+              text: TextSpan(text: instruction, style: instructionStyle),
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+              maxLines: 4,
+            )..layout(maxWidth: constraints.maxWidth);
+            final long = painter.didExceedMaxLines;
+            painter.dispose();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    if (!hasInstruction)
-                      Text(
-                        loading ? '正在加载任务内容…' : '暂无任务内容',
-                        style: supporting,
-                      )
-                    else if (long && !expanded)
-                      Text(instruction,
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                          style: instructionStyle)
-                    else
-                      SelectableText(instruction, style: instructionStyle),
+                    Expanded(
+                      child: Text('执行内容',
+                          style: text.titleSmall?.copyWith(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: foreground)),
+                    ),
                     if (long)
-                      Center(
-                        child: IconButton(
-                          tooltip: expanded ? '收起任务内容' : '展开任务内容',
-                          onPressed: () => setState(() => expanded = !expanded),
-                          style: IconButton.styleFrom(
-                            foregroundColor: theme.textColorScheme.secondary,
-                            hoverColor: foreground.withValues(alpha: .05),
-                            focusColor: foreground.withValues(alpha: .18),
-                          ),
-                          icon: Icon(
-                              expanded ? Icons.expand_less : Icons.expand_more,
-                              size: 18),
-                        ),
+                      IconButton(
+                        tooltip: expanded ? '收起执行内容' : '展开执行内容',
+                        onPressed: () => setState(() => expanded = !expanded),
+                        visualDensity: VisualDensity.compact,
+                        color: theme.textColorScheme.secondary,
+                        icon: Icon(
+                            expanded ? Icons.expand_less : Icons.expand_more,
+                            size: 18),
                       ),
                   ],
-                );
-              },
-            ),
-          ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  [
+                    '需审批的操作会等待确认',
+                    automation.sessionMode == 'persistent' ? '沿用同一会话' : '每次新对话',
+                  ].join(' · '),
+                  style: supporting,
+                ),
+                if (automation.pausedReason?.isNotEmpty == true) ...[
+                  const SizedBox(height: 4),
+                  Text('暂停原因：${automation.pausedReason}', style: supporting),
+                ],
+                if (automation.description.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(automation.description, style: supporting),
+                ],
+                const SizedBox(height: 18),
+                if (!hasInstruction)
+                  Text(loading ? '正在加载执行内容…' : '暂无执行内容', style: supporting)
+                else if (long && !expanded)
+                  Text(instruction,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: instructionStyle)
+                else
+                  SelectableText(instruction, style: instructionStyle),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 
   Widget _runTile(BuildContext context, AgentAutomationRun run) {
-    final failed = run.status == 'failed' || run.status == 'needs_attention';
     final theme = AppFlowyTheme.of(context);
-    final color =
-        failed ? theme.textColorScheme.error : theme.textColorScheme.secondary;
-    return Material(
-      color: theme.surfaceColorScheme.primary,
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.all(Radius.circular(8)),
-        side: BorderSide(
-            color: theme.textColorScheme.primary.withValues(alpha: .12)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: ExpansionTile(
-        tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-        leading: Icon(
-          failed ? Icons.error_outline : Icons.check_circle_outline,
-          color: color,
-          size: 20,
-        ),
-        title: Row(
+    final colors = theme.textColorScheme;
+    final failed = run.status == 'failed' || run.status == 'needs_attention';
+    final succeeded = run.status == 'succeeded';
+    final icon = failed
+        ? Icons.error_outline
+        : succeeded
+            ? Icons.check_circle_outline
+            : Icons.schedule;
+    final statusColor = failed
+        ? (Theme.of(context).brightness == Brightness.light
+            ? const Color(0xFFDB3677)
+            : const Color(0xFFFF8EB7))
+        : succeeded
+            ? colors.success
+            : colors.secondary;
+    final at =
+        DateTime.tryParse(run.startedAt ?? run.scheduledAt ?? '')?.toLocal();
+    final meta = [
+      switch (run.triggerKind) {
+        'manual' => '手动',
+        'schedule' => '按计划',
+        'misfire' => '补跑',
+        _ => '',
+      },
+      run.durationLabel,
+      if (!failed && !succeeded) run.statusLabel,
+    ].where((part) => part.isNotEmpty).join(' · ');
+    final hasOutput = run.error.isNotEmpty || run.answer.isNotEmpty;
+    final resultStyle = TextStyle(
+      fontSize: 15,
+      height: 1.5,
+      fontWeight: FontWeight.w500,
+      color: failed || run.error.isNotEmpty
+          ? (Theme.of(context).brightness == Brightness.light
+              ? const Color(0xFFCD211A)
+              : colors.error)
+          : colors.primary,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (at != null) ...[
+          Text(DateFormat('yyyy 年 M 月 d 日').format(at),
+              style: TextStyle(fontSize: 15, color: colors.secondary)),
+          const SizedBox(height: 7),
+        ],
+        Row(
           children: [
-            Text(run.statusLabel, style: TextStyle(color: color)),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                run.startedLabel,
-                style: Theme.of(context).textTheme.bodySmall,
-                overflow: TextOverflow.ellipsis,
-              ),
+            Tooltip(
+                message: run.statusLabel,
+                child: Icon(icon, size: 17, color: statusColor)),
+            const SizedBox(width: 7),
+            if (at != null) ...[
+              Text(DateFormat('HH:mm').format(at),
+                  style: TextStyle(fontSize: 15, color: colors.primary)),
+              const SizedBox(width: 12),
+            ],
+            Flexible(
+              child: Text(meta,
+                  style: TextStyle(fontSize: 14, color: colors.secondary),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis),
             ),
-            if (run.durationLabel.isNotEmpty)
-              Text(
-                run.durationLabel,
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
           ],
         ),
-        subtitle: run.error.isEmpty && run.answer.isEmpty
-            ? null
-            : Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  run.error.isNotEmpty ? run.error : run.answer,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
+        if (hasOutput)
+          Padding(
+            padding: const EdgeInsets.only(left: 24, top: 8),
+            child: Material(
+              color: Color.alphaBlend(colors.primary.withValues(alpha: .04),
+                  theme.surfaceColorScheme.primary),
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                hoverColor: colors.primary.withValues(alpha: .04),
+                focusColor: colors.primary.withValues(alpha: .12),
+                onTap: () => _showRun(run),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 19, 12, 19),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                            run.error.isNotEmpty ? run.error : run.answer,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: resultStyle),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(Icons.arrow_outward,
+                          size: 16,
+                          color: colors.secondary,
+                          semanticLabel: '查看完整结果'),
+                    ],
+                  ),
                 ),
               ),
-        children: [
-          if (run.answer.isNotEmpty)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SelectableText(run.answer),
             ),
-          if (run.error.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                run.error,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
+          ),
+        if (run.cancellable)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: blocked
+                  ? null
+                  : () => _act(
+                        (workspace) =>
+                            widget.service.cancelRun(workspace, run.id),
+                        updateList: true,
+                      ),
+              style: TextButton.styleFrom(foregroundColor: colors.secondary),
+              icon: const Icon(Icons.stop_circle_outlined, size: 18),
+              label: const Text('取消本次运行'),
             ),
-          ],
-          if (run.cancellable)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: blocked
-                    ? null
-                    : () => _act(
-                          (workspace) =>
-                              widget.service.cancelRun(workspace, run.id),
-                          updateList: true,
-                        ),
-                style: TextButton.styleFrom(
-                    foregroundColor: theme.textColorScheme.secondary),
-                icon: const Icon(Icons.stop_circle_outlined, size: 18),
-                label: const Text('取消本次运行'),
-              ),
-            ),
-        ],
-      ),
+          ),
+      ],
     );
   }
+
+  Future<void> _showRun(AgentAutomationRun run) => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('运行结果'),
+          scrollable: true,
+          content: SelectionArea(
+            child: Text(
+              [run.error, run.answer]
+                  .where((part) => part.isNotEmpty)
+                  .join('\n\n'),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      );
 
   Widget _banner(BuildContext context, String message) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

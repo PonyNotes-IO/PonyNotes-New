@@ -45,7 +45,7 @@ class _AgentAutomationCreateDialogState
                         size: 18, color: theme.textColorScheme.secondary),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text('用助手创建任务',
+                      child: Text('用助手创建',
                           style: Theme.of(context)
                               .textTheme
                               .titleMedium
@@ -69,7 +69,7 @@ class _AgentAutomationCreateDialogState
                       style: TextStyle(color: theme.textColorScheme.secondary),
                     ),
                     const SizedBox(height: 22),
-                    const Text('任务描述'),
+                    const Text('自动化描述'),
                     const SizedBox(height: 8),
                     TextField(
                       controller: description,

@@ -223,7 +223,7 @@ class AgentAutomationRun {
     final end = DateTime.tryParse(finishedAt ?? '');
     if (start == null || end == null) return '';
     final seconds = end.difference(start).inSeconds;
-    if (seconds < 60) return '${seconds}s';
-    return '${seconds ~/ 60}m${seconds % 60}s';
+    if (seconds < 60) return '$seconds 秒';
+    return '${seconds ~/ 60} 分 ${seconds % 60} 秒';
   }
 }

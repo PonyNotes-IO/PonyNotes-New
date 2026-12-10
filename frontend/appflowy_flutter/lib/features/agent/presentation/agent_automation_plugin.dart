@@ -9,7 +9,7 @@ class AgentAutomationPluginBuilder extends PluginBuilder {
   @override
   Plugin build(dynamic data) => AgentAutomationPlugin();
   @override
-  String get menuName => '自动化任务';
+  String get menuName => '自动化';
   @override
   FlowySvgData get icon => FlowySvgs.icon_file_library_s;
   @override
@@ -34,9 +34,9 @@ class AgentAutomationPlugin extends Plugin {
 
 class _AutomationWidgetBuilder extends PluginWidgetBuilder {
   @override
-  String get viewName => '自动化任务';
+  String get viewName => '自动化';
   @override
-  Widget get leftBarItem => const Text('自动化任务');
+  Widget get leftBarItem => const Text('自动化');
   @override
   Widget tabBarItem(String pluginId, [bool shortForm = false]) => leftBarItem;
   @override

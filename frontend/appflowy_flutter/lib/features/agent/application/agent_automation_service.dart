@@ -87,7 +87,7 @@ class AgentAutomationService {
     await _send('POST', workspace, '/${Uri.encodeComponent(id)}/$action');
   }
 
-  Future<List<AgentAutomationRun>> runs(
+  Future<({List<AgentAutomationRun> items, int? total})> runs(
     String workspace,
     String id, {
     int page = 1,
@@ -99,11 +99,15 @@ class AgentAutomationService {
       '/${Uri.encodeComponent(id)}/runs?page=$page&page_size=$pageSize',
     );
     final items = data['runs'];
-    if (items is! List) return const [];
-    return items
-        .whereType<Map>()
-        .map(AgentAutomationRun.fromJson)
-        .toList(growable: false);
+    return (
+      items: items is List
+          ? items
+              .whereType<Map>()
+              .map(AgentAutomationRun.fromJson)
+              .toList(growable: false)
+          : const <AgentAutomationRun>[],
+      total: (data['total'] as num?)?.toInt(),
+    );
   }
 
   Future<void> cancelRun(String workspace, String runId) => _send(

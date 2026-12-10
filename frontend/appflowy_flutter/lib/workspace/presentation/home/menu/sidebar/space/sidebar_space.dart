@@ -76,6 +76,8 @@ class SidebarSpace extends StatelessWidget {
             const VSpace(sidebarPrimaryEntryGap),
             const SidebarCalendarButton(),
             const VSpace(sidebarPrimaryEntryGap),
+            const SidebarAutomationButton(),
+            const VSpace(sidebarPrimaryEntryGap),
             const SidebarKnowledgeGraphButton(),
             const VSpace(sidebarPrimaryEntryGap),
             const SidebarNoteGraphButton(),
@@ -117,8 +119,6 @@ class SidebarSpace extends StatelessWidget {
             const SidebarAgents(),
             const VSpace(sidebarPrimaryEntryGap),
             const SidebarArtifactsButton(),
-            const VSpace(sidebarPrimaryEntryGap),
-            const SidebarAutomationButton(),
             // 发布
             // 文件库
             // const VSpace(4.0),

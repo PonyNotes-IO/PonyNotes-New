@@ -88,7 +88,7 @@ void main() {
 
     expect(run.statusLabel, '运行中');
     expect(run.cancellable, true);
-    expect(run.durationLabel, '2m0s');
+    expect(run.durationLabel, '2 分 0 秒');
     expect(AgentAutomationRun.labelOf('needs_attention'), '需要处理');
     expect(AgentAutomationRun.labelOf('unknown'), 'unknown');
   });
