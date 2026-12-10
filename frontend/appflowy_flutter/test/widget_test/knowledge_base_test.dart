@@ -75,6 +75,26 @@ class _KnowledgeFolderPicker extends FilePickerService {
   Future<String?> getDirectoryPath({String? title}) async => folder;
 }
 
+class _KnowledgeFilesPicker extends FilePickerService {
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = true,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+  }) async =>
+      FilePickerResult([
+        PlatformFile(name: 'empty.docx', size: 0, bytes: Uint8List(0)),
+        PlatformFile(name: 'valid.txt', size: 5, bytes: utf8.encode('hello')),
+      ]);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   Future<void> selectCategory(WidgetTester tester, String label) async {
@@ -2374,6 +2394,53 @@ void main() {
     expect(submissions, 1);
   });
 
+  testWidgets('single-file upload skips empty files and sends nonempty files',
+      (tester) async {
+    getIt.registerSingleton<FilePickerService>(_KnowledgeFilesPicker());
+    addTearDown(() => getIt.unregister<FilePickerService>());
+    var requests = 0;
+    final service = KnowledgeBaseService(
+      () async => ('https://notes.example', 'token'),
+      client: MockClient((request) async {
+        requests++;
+        expect(
+          request.url.path,
+          '/api/knowledge/workspace/library/upload_file',
+        );
+        expect(request.body, contains('\r\n\r\nhello\r\n'));
+        expect(request.body, isNot(contains('empty.docx')));
+        return ok({'document_id': 'uploaded'});
+      }),
+    );
+    addTearDown(service.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showKnowledgeBaseAddition(
+              context,
+              additionBase,
+              service,
+              KnowledgeBaseAddition.files,
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload (2)'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+          'This file is empty (0 bytes). Save a non-empty copy and try again.'),
+      findsOneWidget,
+    );
+    expect(find.text('Submitted for indexing'), findsOneWidget);
+    expect(requests, 1);
+  });
+
   testWidgets(
       'folder upload resends one identical archive after transport failure',
       (tester) async {
@@ -2500,11 +2567,16 @@ void main() {
     expect(utf8.decode(zip.findFile('子目录/a.md')!.content), 'alpha file');
   });
 
-  testWidgets('folder task details show nested paths and retry the scoped task',
-      (tester) async {
+  testWidgets('folder task cards resize, show nested paths, and retry import',
+      variant: brightness, (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1100, 650);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     var status = 'partially_failed';
     var retryCount = 0;
     var fileLoads = 0;
+    var addedTag = false;
     Map<String, dynamic> task() => {
           'id': 'imported-folder',
           'knowledge_base_id': 'library',
@@ -2513,7 +2585,18 @@ void main() {
           'tag_ids': ['label'],
           'entries': [
             {'path': 'dept/empty', 'kind': 'directory'},
-            {'path': 'dept/handbook.md', 'kind': 'file', 'status': status},
+            {
+              'path': 'dept/handbook.md',
+              'kind': 'file',
+              'status': 'completed',
+              'document_id': 'handbook',
+            },
+            {
+              'path': 'README.md',
+              'kind': 'file',
+              'status': status,
+              'document_id': 'readme',
+            },
           ],
         };
     final cubit = KnowledgeBaseCubit(KnowledgeBaseService(
@@ -2523,9 +2606,19 @@ void main() {
         final payload = jsonDecode(request.body);
         expect(
             payload,
-            action == 'retry_folder_import'
-                ? {...additionBase.target, 'folder_id': 'imported-folder'}
-                : additionBase.target);
+            switch (action) {
+              'retry_folder_import' => {
+                  ...additionBase.target,
+                  'folder_id': 'imported-folder',
+                },
+              'add_document_tag' => {
+                  ...additionBase.target,
+                  'document_id': 'handbook',
+                  'name': 'Review',
+                },
+              'document' => {...additionBase.target, 'document_id': 'handbook'},
+              _ => additionBase.target,
+            });
         switch (action) {
           case 'documents':
             fileLoads++;
@@ -2536,8 +2629,21 @@ void main() {
                   'title': 'Existing file.md',
                   'status': 'completed'
                 },
+                {
+                  'id': 'handbook',
+                  'title': 'handbook.md',
+                  'status': 'completed',
+                  'summary': 'An overview of department procedures.',
+                  'created_at': '2026-10-30T15:41:00',
+                  'tags': [if (addedTag) 'Review'],
+                },
               ]
             });
+          case 'add_document_tag':
+            addedTag = true;
+            return ok({'document_id': 'handbook'});
+          case 'document':
+            return ok({'title': 'Handbook preview', 'status': 'completed'});
           case 'folder_imports':
             return ok({
               'folders': [
@@ -2561,27 +2667,80 @@ void main() {
       }),
     ));
     addTearDown(cubit.close);
-    await tester.pumpWidget(BlocProvider.value(
-      value: cubit,
-      child: AppFlowyTheme(
-        data: AppFlowyDefaultTheme().light(),
-        child: MaterialApp(
+    final currentBrightness = brightness.currentValue!;
+    final theme = AppFlowyDefaultTheme();
+    await tester.pumpWidget(
+      BlocProvider.value(
+        value: cubit,
+        child: AppFlowyTheme(
+          data: currentBrightness == Brightness.dark
+              ? theme.dark()
+              : theme.light(),
+          child: MaterialApp(
+            theme: ThemeData(brightness: currentBrightness),
             home: Scaffold(
-                body: KnowledgeBaseContents(
-          base: additionBase,
-          onBack: () {},
-          onRefreshBases: () {},
-        ))),
+              body: KnowledgeBaseContents(
+                base: additionBase,
+                onBack: () {},
+                onRefreshBases: () {},
+              ),
+            ),
+          ),
+        ),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
     expect(find.text('Folders'), findsOneWidget);
     expect(find.text('Foreign folder'), findsNothing);
-    expect(find.text('Existing file.md'), findsOneWidget);
-    await tester.tap(find.text('Imported handbook'));
+    expect(find.text('Existing file.md'), findsNWidgets(2));
+    await tester.tap(find.widgetWithText(ListTile, 'Imported handbook'));
     await tester.pumpAndSettle();
-    expect(find.text('dept/empty/'), findsOneWidget);
-    expect(find.text('dept/handbook.md'), findsOneWidget);
+    expect(find.byTooltip('dept/empty/'), findsOneWidget);
+    expect(find.byTooltip('dept/handbook.md'), findsOneWidget);
+    expect(find.text('dept'), findsNWidgets(2));
+    expect(
+      find.descendant(of: find.byType(SliverGrid), matching: find.text('MD')),
+      findsNWidgets(2),
+    );
+    final empty = find.byTooltip('dept/empty/');
+    final handbook = find.byTooltip('dept/handbook.md');
+    final readme = find.byTooltip('README.md');
+    final card = find.descendant(of: handbook, matching: find.byType(InkWell));
+    final ink = tester.widget<InkWell>(card.first);
+    expect(
+      ink.overlayColor!.resolve({WidgetState.hovered}),
+      AppFlowyTheme.of(tester.element(card.first)).fillColorScheme.contentHover,
+    );
+    expect(ink.splashFactory, NoSplash.splashFactory);
+    final row = tester.getTopLeft(empty).dy;
+    expect(tester.getTopLeft(handbook).dy, row);
+    expect(tester.getTopLeft(readme).dy, row);
+    expect(find.text('An overview of department procedures.'), findsOneWidget);
+    expect(find.text('26-10-30 15:41'), findsOneWidget);
+    await tester.tap(find.text('Add tag'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Review');
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('Review'), findsOneWidget);
+    await tester.tap(find.byTooltip('More actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open document'), findsOneWidget);
+    await tester.tap(find.text('Open document'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('dept/handbook.md'), findsNothing);
+    await tester.tap(find.widgetWithText(ListTile, 'Imported handbook'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('dept/handbook.md'), findsOneWidget);
+    tester.view.physicalSize = const Size(800, 650);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(handbook).dy, tester.getTopLeft(empty).dy);
+    expect(tester.getTopLeft(readme).dy, greaterThan(row));
+    tester.view.physicalSize = const Size(650, 650);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(handbook).dx, tester.getTopLeft(empty).dx);
+    expect(tester.getTopLeft(handbook).dy, greaterThan(row));
+    expect(tester.takeException(), isNull);
     expect(find.text('Import status: Partially failed'), findsOneWidget);
     await tester.tap(find.text('Retry import'));
     await tester.pumpAndSettle();

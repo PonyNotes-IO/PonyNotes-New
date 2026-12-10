@@ -78,7 +78,18 @@ class KnowledgeBaseException implements Exception {
   final String? action;
 }
 
+class _EmptyUploadFile implements Exception {
+  const _EmptyUploadFile();
+}
+
 String kbError(BuildContext context, Object? error) {
+  if (error is _EmptyUploadFile) {
+    return kbText(
+      context,
+      '文件是空的（0 字节）。请重新保存原文件后再上传。',
+      'This file is empty (0 bytes). Save a non-empty copy and try again.',
+    );
+  }
   final status = error is KnowledgeBaseException ? error.status : 503;
   if (error is KnowledgeBaseException &&
       const {
@@ -340,6 +351,7 @@ class KnowledgeBaseService {
     String? folder,
   }) async {
     const action = 'upload_file';
+    if (size == 0) throw const _EmptyUploadFile();
     if (size > 50 * 1024 * 1024) {
       throw const KnowledgeBaseException(413, action: action);
     }

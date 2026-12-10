@@ -62,9 +62,13 @@ class KnowledgeBaseFolderTaskEntry {
   KnowledgeBaseFolderTaskEntry.fromJson(Map<String, dynamic> json)
       : path = json['path'] as String,
         isDirectory = json['kind'] == 'directory',
-        status = json['status'] as String?;
+        documentId = json['document_id'] as String?,
+        status = json['status'] as String?,
+        error = json['error'] as String?;
 
   final String path;
   final bool isDirectory;
+  final String? documentId;
   final String? status;
+  final String? error;
 }
