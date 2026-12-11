@@ -1,13 +1,16 @@
+import 'package:appflowy/features/agent/presentation/agent_automation_plugin.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/mobile/application/notification/notification_reminder_bloc.dart';
 import 'package:appflowy/mobile/presentation/notifications/widgets/widgets.dart';
+import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/plugins/document/application/document_data_pb_extension.dart';
 import 'package:appflowy/plugins/document/application/document_service.dart';
 import 'package:appflowy/user/application/reminder/reminder_bloc.dart';
 import 'package:appflowy/user/application/reminder/reminder_extension.dart';
 import 'package:appflowy/workspace/application/home/home_setting_bloc.dart';
 import 'package:appflowy/workspace/application/settings/appearance/appearance_cubit.dart';
+import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/workspace/workspace_notifier.dart';
 import 'package:appflowy/workspace/presentation/notifications/widgets/notification_tab_bar.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
@@ -104,12 +107,29 @@ class NotificationItemV2 extends StatelessWidget {
                         }
                         // 云通知的 objectId 是来源工作区 ID，不是文档 ID。
                         if (reminder.objectId.isNotEmpty) {
+                          final automationId = reminder.completedAutomationId;
+                          if (automationId != null &&
+                              !await CalendarUnsavedGuard.instance
+                                  .maybeConfirmLeaveAsync(context)) {
+                            return;
+                          }
+                          if (!context.mounted) return;
                           homeSetting.add(
                             HomeSettingEvent.collapseNotificationPanel(),
                           );
-                          openWorkspaceNotifier.value = WorkspaceNotifyValue(
-                            workspaceId: reminder.objectId,
-                          );
+                          if (automationId != null) {
+                            AgentAutomationPlugin.open(
+                              context.read<TabsBloc>(),
+                              target: AgentAutomationTarget(
+                                workspaceId: reminder.objectId,
+                                automationId: automationId,
+                              ),
+                            );
+                          } else {
+                            openWorkspaceNotifier.value = WorkspaceNotifyValue(
+                              workspaceId: reminder.objectId,
+                            );
+                          }
                         }
                       }
                       return;

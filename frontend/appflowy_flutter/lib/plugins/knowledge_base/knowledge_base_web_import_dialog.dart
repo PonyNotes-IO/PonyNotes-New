@@ -1,18 +1,41 @@
+import 'dart:io';
+
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:appflowy/startup/startup.dart';
+import 'package:flowy_infra/file_picker/file_picker_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-class KnowledgeBaseWebImportDialog extends StatefulWidget {
+class KnowledgeBaseWebImportDialog extends _ImportConfirmation {
   const KnowledgeBaseWebImportDialog({
+    super.key,
+    required super.base,
+    required super.service,
+  }) : super(files: false);
+}
+
+class KnowledgeBaseFileImportDialog extends _ImportConfirmation {
+  const KnowledgeBaseFileImportDialog({
+    super.key,
+    required super.base,
+    required super.service,
+  }) : super(files: true);
+}
+
+class _ImportConfirmation extends StatefulWidget {
+  const _ImportConfirmation({
     super.key,
     required this.base,
     required this.service,
+    required this.files,
   });
   final KnowledgeBase base;
   final KnowledgeBaseService service;
+  final bool files;
+
   @override
-  State<KnowledgeBaseWebImportDialog> createState() =>
-      _KnowledgeBaseWebImportDialogState();
+  State<_ImportConfirmation> createState() => _ImportConfirmationState();
 }
 
 enum _Section {
@@ -31,8 +54,7 @@ enum _Section {
   String label(BuildContext context) => kbText(context, zh, en);
 }
 
-class _KnowledgeBaseWebImportDialogState
-    extends State<KnowledgeBaseWebImportDialog> {
+class _ImportConfirmationState extends State<_ImportConfirmation> {
   final _form = GlobalKey<FormState>();
   final _url = TextEditingController();
   final _numbers = <String, TextEditingController>{
@@ -46,6 +68,60 @@ class _KnowledgeBaseWebImportDialogState
       name: TextEditingController(),
   };
   final _tags = <String>{};
+  final _files = <PlatformFile>[];
+  final _submitted = <PlatformFile, String>{};
+  final _uploadErrors = <PlatformFile, String>{};
+  final _engines = <String, String>{};
+  bool _changed = false;
+  bool get _fileMode => widget.files;
+  bool get _ready => _process.isNotEmpty;
+  int get _maxFileBytes => _options['max_file_bytes'] as int;
+  int get _maxFileMB => _maxFileBytes ~/ (1024 * 1024);
+  List<PlatformFile> get _pending => [
+        for (final file in _files)
+          if (!_submitted.containsKey(file) && _fileProblem(file) == null) file,
+      ];
+  String extension(PlatformFile file) => file.extension?.toLowerCase() ?? '';
+  Map<String, dynamic>? format(String ext) =>
+      items('formats').where((f) => f['extension'] == ext).firstOrNull;
+  Iterable<String> get _extensions => _pending.map(extension).toSet();
+  bool needs(String kind) =>
+      _fileMode && _extensions.any((ext) => format(ext)?['kind'] == kind);
+  bool modelReady(String groupName) =>
+      group(groupName)['enabled'] == true && group(groupName)['model_id'] != '';
+  bool parserReady(String ext) => parsers(ext).any(
+        (engine) => engine['id'] == (_engines[ext] ?? format(ext)?['engine']),
+      );
+  String? audioModelProblem(PlatformFile file) {
+    if (format(extension(file))?['kind'] != 'audio' ||
+        !modelReady('asr_config')) return null;
+    final entry = items('models')
+        .where((m) =>
+            m['type'] == 'ASR' && m['id'] == group('asr_config')['model_id'])
+        .firstOrNull;
+    final formats = entry?['audio_formats'] as List?;
+    if (formats != null &&
+        formats.isNotEmpty &&
+        !formats.contains(extension(file))) {
+      return text('所选语音识别模型不支持此格式。',
+          'The selected speech model does not support this format.');
+    }
+    final limit = entry?['max_audio_bytes'] as int?;
+    if (limit != null && limit > 0 && file.size > limit) {
+      final mb = (limit / (1024 * 1024)).toStringAsFixed(1);
+      return text('所选语音识别模型限制 $mb MB。',
+          'The selected speech model allows up to $mb MB.');
+    }
+    return null;
+  }
+
+  bool get _audioReady =>
+      modelReady('asr_config') &&
+      _pending.every((file) => audioModelProblem(file) == null);
+
+  Iterable<Map<String, dynamic>> parsers(String ext) => items('engines').where(
+        (engine) => (engine['file_types'] as List).contains(ext),
+      );
   Map<String, dynamic> _options = {};
   Map<String, dynamic> _process = {};
   _Section _section = _Section.tags;
@@ -68,6 +144,140 @@ class _KnowledgeBaseWebImportDialogState
       };
 
   @override
+  void initState() {
+    super.initState();
+    if (_fileMode) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pickFiles();
+      });
+    }
+  }
+
+  String? _fileProblem(PlatformFile file) {
+    if (file.size == 0) {
+      return text(
+        '空文件（0 字节）',
+        'Empty file (0 bytes)',
+      );
+    }
+    if (file.size > _maxFileBytes) {
+      return text('文件超过 $_maxFileMB MB。', 'The file exceeds $_maxFileMB MB.');
+    }
+    if (format(extension(file)) == null) {
+      return text('不支持此文件格式（不支持视频）。',
+          'Unsupported file format. Video is not supported.');
+    }
+    return null;
+  }
+
+  void _loadOptions(Map<String, dynamic> options) {
+    _options = options;
+    _process = options['process_config'] as Map<String, dynamic>;
+    for (final entry in _numbers.entries) {
+      entry.value.text =
+          '${entry.key == 'question_count' ? group('question_generation_config')[entry.key] : _chunk[entry.key]}';
+    }
+    _tags.clear();
+    _section = _Section.tags;
+  }
+
+  Future<void> _pickFiles() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (!_ready) {
+        final options = await widget.service
+            .post('file_import_options', widget.base.target);
+        if (!mounted) return;
+        setState(() => _loadOptions(options));
+      }
+      final picked = await getIt<FilePickerService>().pickFiles(
+        type: FileType.custom,
+        allowedExtensions:
+            items('formats').map((f) => f['extension'] as String).toList(),
+        allowMultiple: true,
+        allowCompression: false,
+        withData: kIsWeb,
+      );
+      if (!mounted || picked == null) return;
+      setState(() {
+        for (final file in picked.files) {
+          if (!kIsWeb &&
+              file.path != null &&
+              _files.any((existing) => existing.path == file.path)) {
+            continue;
+          }
+          _files.add(file);
+        }
+        if (_extensions.any((ext) => !parserReady(ext))) {
+          _section = _Section.parser;
+        } else if (needs('image') && !modelReady('vlm_config')) {
+          _section = _Section.images;
+        } else if (needs('audio') && !_audioReady) {
+          _section = _Section.audio;
+        }
+      });
+    } catch (error) {
+      if (mounted)
+        setState(() => _error = error is KnowledgeBaseException
+            ? kbError(context, error)
+            : text('无法读取所选文件。', 'Unable to read the selected files.'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _uploadFiles() async {
+    final batch = _pending;
+    for (final file in batch) {
+      if (!mounted) return;
+      try {
+        final path = kIsWeb ? null : file.path;
+        final source = path == null ? null : File(path);
+        final ext = extension(file);
+        await widget.service.uploadFile(
+          widget.base,
+          name: file.name,
+          size: source == null ? file.bytes!.length : await source.length(),
+          contents: source?.openRead() ?? Stream.value(file.bytes!),
+          options: {
+            'tag_ids': _tags.toList(),
+            'process_config': {
+              ..._process,
+              'parser_engine_rules': [
+                if (_engines[ext] case final engine?)
+                  {
+                    'file_types': [ext],
+                    'engine': engine
+                  },
+              ],
+            },
+          },
+        );
+        if (!mounted) return;
+        setState(() {
+          _changed = true;
+          _submitted[file] = text('已提交解析', 'Submitted for indexing');
+        });
+      } catch (error) {
+        if (!mounted) return;
+        setState(() {
+          if (error is KnowledgeBaseException && error.status == 409) {
+            _submitted[file] = kbError(context, error);
+          } else {
+            _uploadErrors[file] = error is FileSystemException
+                ? text('无法读取此文件。', 'Unable to read this file.')
+                : kbError(context, error);
+          }
+        });
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _url.dispose();
     for (final controller in _numbers.values) {
@@ -78,13 +288,14 @@ class _KnowledgeBaseWebImportDialogState
 
   Future<void> _confirm() async {
     if (_busy || !_form.currentState!.validate()) return;
-    if (_confirmedUrl != null && !_validateNumbers()) return;
+    if ((_fileMode || _confirmedUrl != null) && !_validateNumbers()) return;
     setState(() {
       _busy = true;
       _error = null;
+      _uploadErrors.clear();
     });
     try {
-      if (_confirmedUrl == null) {
+      if (!_fileMode && _confirmedUrl == null) {
         final options =
             await widget.service.post('web_import_options', widget.base.target);
         if (!mounted) return;
@@ -92,14 +303,7 @@ class _KnowledgeBaseWebImportDialogState
           throw const KnowledgeBaseException(404, action: 'web_import_options');
         }
         setState(() {
-          _options = options;
-          _process = options['process_config'] as Map<String, dynamic>;
-          for (final entry in _numbers.entries) {
-            entry.value.text =
-                '${entry.key == 'question_count' ? group('question_generation_config')[entry.key] : _chunk[entry.key]}';
-          }
-          _tags.clear();
-          _section = _Section.tags;
+          _loadOptions(options);
           _confirmedUrl = _url.text.trim();
         });
       } else {
@@ -109,6 +313,10 @@ class _KnowledgeBaseWebImportDialogState
               ? group('question_generation_config')
               : _chunk;
           target[entry.key] = int.parse(entry.value.text);
+        }
+        if (_fileMode) {
+          await _uploadFiles();
+          return;
         }
         await widget.service.post('import_url', {
           ...widget.base.target,
@@ -228,8 +436,8 @@ class _KnowledgeBaseWebImportDialogState
     if (models.isEmpty) {
       return Text(
         text(
-          '当前没有可用模型，请联系管理员配置后使用。',
-          'No model is available. Ask your administrator to configure one.',
+          '当前没有可用模型。请在模型配置中添加对应类型的模型，再重新打开此窗口。',
+          'No model is available. Add the appropriate model in Model Settings, then reopen this dialog.',
         ),
       );
     }
@@ -257,6 +465,12 @@ class _KnowledgeBaseWebImportDialogState
         _Section.tags => _tags.isEmpty
             ? text('未设置', 'None')
             : text('已选 ${_tags.length} 个', '${_tags.length} selected'),
+        _Section.parser when _fileMode =>
+          _extensions.any((ext) => !parserReady(ext))
+              ? text('待配置', 'Needs attention')
+              : _extensions.any(_engines.containsKey)
+                  ? text('自定义', 'Custom')
+                  : text('知识库默认', 'Library default'),
         _Section.parser =>
           (_process['parser_engine_rules'] as List).first['engine'] == ''
               ? text('默认', 'Default')
@@ -264,6 +478,10 @@ class _KnowledgeBaseWebImportDialogState
                   as String,
         _Section.chunks =>
           '${_numbers['chunk_size']!.text} · ${_chunk['enable_parent_child'] == true ? text('父子分块', 'Parent-child') : text('普通分块', 'Standard')}',
+        _Section.images when needs('image') && !modelReady('vlm_config') =>
+          text('待配置', 'Needs attention'),
+        _Section.audio when needs('audio') && !_audioReady =>
+          text('待配置', 'Needs attention'),
         _Section.images => group('vlm_config')['enabled'] == true
             ? text('已开启', 'On')
             : text('未开启', 'Off'),
@@ -288,8 +506,10 @@ class _KnowledgeBaseWebImportDialogState
         return [
           Text(
             text(
-              '为本次导入的网页选择标签，可多选。',
-              'Choose tags for this web page (optional).',
+              _fileMode ? '为本次上传的文件添加标签，可多选。' : '为本次导入的网页选择标签，可多选。',
+              _fileMode
+                  ? 'Choose tags for these files (optional).'
+                  : 'Choose tags for this web page (optional).',
             ),
           ),
           const SizedBox(height: 16),
@@ -317,6 +537,50 @@ class _KnowledgeBaseWebImportDialogState
           ),
         ];
       case _Section.parser:
+        if (_fileMode)
+          return [
+            Text(text('按文件格式选择解析引擎。未修改时沿用知识库设置。',
+                'Choose a parser by file type, or keep the library default.')),
+            const SizedBox(height: 20),
+            for (final ext in _extensions)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey('parser-$ext'),
+                  initialValue: _engines[ext] ?? '',
+                  isExpanded: true,
+                  decoration: decoration('.$ext').copyWith(
+                    errorText: parserReady(ext)
+                        ? null
+                        : parsers(ext).isEmpty
+                            ? text('此格式暂无可用解析引擎，请联系管理员。',
+                                'No parser is available for this format. Contact your administrator.')
+                            : text('默认引擎不可用，请选择其他引擎。',
+                                'The default parser is unavailable. Choose another.'),
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: '',
+                      child: Text(text('知识库默认 · ${format(ext)?['engine']}',
+                          'Library default · ${format(ext)?['engine']}')),
+                    ),
+                    for (final engine in parsers(ext))
+                      DropdownMenuItem(
+                          value: engine['id'] as String,
+                          child: Text(engine['name'] as String)),
+                  ],
+                  onChanged: _busy
+                      ? null
+                      : (value) => setState(() {
+                            if (value == null || value.isEmpty) {
+                              _engines.remove(ext);
+                            } else {
+                              _engines[ext] = value;
+                            }
+                          }),
+                ),
+              ),
+          ];
         return [
           Text(text('选择本次网页使用的解析引擎。', 'Choose the parser for this web page.')),
           const SizedBox(height: 20),
@@ -348,6 +612,7 @@ class _KnowledgeBaseWebImportDialogState
         return [
           DropdownButtonFormField<String>(
             initialValue: _chunk['strategy'] as String,
+            isExpanded: true,
             decoration: decoration(text('拆分策略', 'Splitting strategy')),
             items: [
               for (final (value, zh, en) in const [
@@ -386,15 +651,32 @@ class _KnowledgeBaseWebImportDialogState
         return [
           Text(
             image
-                ? text(
-                    '识别网页中的图片内容并生成描述。',
-                    'Read images in the web page and generate descriptions.',
-                  )
-                : text(
-                    '对支持的音频来源进行语音识别；普通网页正文不需要开启。',
-                    'Transcribe supported audio sources. Plain web text does not require this.',
-                  ),
+                ? _fileMode
+                    ? text('使用视觉模型理解图片，也可识别文档中的配图。',
+                        'Use a vision model to read images, including images in documents.')
+                    : text('识别网页中的图片内容并生成描述。',
+                        'Read images in the web page and generate descriptions.')
+                : _fileMode
+                    ? text('使用语音识别模型将音频转成可检索的文字。不支持视频。',
+                        'Transcribe audio into searchable text. Video is not supported.')
+                    : text('对支持的音频来源进行语音识别；普通网页正文不需要开启。',
+                        'Transcribe supported audio sources. Plain web text does not require this.'),
           ),
+          if (needs(image ? 'image' : 'audio') && !modelReady(name))
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                image
+                    ? text('本批次包含图片，请开启图像处理并选择视觉模型。',
+                        'This batch contains images. Enable image processing and select a vision model.')
+                    : text('本批次包含音频，请开启音频处理并选择语音识别模型。',
+                        'This batch contains audio. Enable audio processing and select a speech recognition model.'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          if (!image && needs('audio') && modelReady(name) && !_audioReady)
+            Text(text('有音频超出此模型的格式或大小限制，请更换模型或移除该文件。',
+                'An audio file exceeds this model’s format or size limits. Choose another model or remove the file.')),
           toggle(
             image ? '启用图像处理' : '启用音频处理',
             image ? 'Enable image processing' : 'Enable audio processing',
@@ -402,6 +684,12 @@ class _KnowledgeBaseWebImportDialogState
             available
                 ? (value) => setState(() {
                       group(name)['enabled'] = value;
+                      if (_fileMode && value && group(name)['model_id'] == '') {
+                        final choices =
+                            items('models').where((m) => m['type'] == kind);
+                        if (choices.length == 1)
+                          group(name)['model_id'] = choices.single['id'];
+                      }
                       if (image) _process['enable_multimodel'] = value;
                     })
                 : null,
@@ -484,10 +772,108 @@ class _KnowledgeBaseWebImportDialogState
     }
   }
 
+  Widget fileList() {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSurfaceVariant;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  text('文件 (${_files.length})', 'Files (${_files.length})'),
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+              IconButton(
+                tooltip: text('继续添加文件', 'Add more files'),
+                onPressed: _busy ? null : _pickFiles,
+                icon: const Icon(Icons.note_add_outlined, size: 20),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: Text(
+            text('${widget.base.name} · 根目录',
+                '${widget.base.name} · Root folder'),
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(color: color),
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: _files.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                    text('添加文档、图片或音频。单个文件最多 $_maxFileMB MB，不支持视频。',
+                        'Add documents, images or audio. Up to $_maxFileMB MB per file. Video is not supported.'),
+                    style: theme.textTheme.bodySmall?.copyWith(color: color),
+                  ),
+                )
+              : ListView(
+                  children: [
+                    for (final file in _files) _fileRow(file),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _fileRow(PlatformFile file) {
+    final error = _fileProblem(file) ??
+        (_submitted.containsKey(file) ? null : audioModelProblem(file)) ??
+        _uploadErrors[file];
+    final done = _submitted[file];
+    final size = file.size < 1024
+        ? '${file.size} B'
+        : file.size < 1024 * 1024
+            ? '${(file.size / 1024).toStringAsFixed(1)} KB'
+            : '${(file.size / (1024 * 1024)).toStringAsFixed(1)} MB';
+    return ListTile(
+      dense: true,
+      horizontalTitleGap: 8,
+      contentPadding: const EdgeInsets.only(left: 12, right: 2),
+      leading: Icon(
+        switch (format(extension(file))?['kind']) {
+          'image' => Icons.image_outlined,
+          'audio' => Icons.volume_up_outlined,
+          _ => Icons.description_outlined,
+        },
+        size: 18,
+      ),
+      title: Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        error ?? done ?? size,
+        style: TextStyle(
+            color: error == null ? null : Theme.of(context).colorScheme.error),
+      ),
+      trailing: done != null
+          ? const Icon(Icons.check, size: 18)
+          : IconButton(
+              tooltip: text('移除文件', 'Remove file'),
+              visualDensity: VisualDensity.compact,
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                        _files.remove(file);
+                        _uploadErrors.remove(file);
+                      }),
+              icon: const Icon(Icons.close, size: 16),
+            ),
+    );
+  }
+
   Widget parsingContent() => LayoutBuilder(
         builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 700;
-          final color = AppFlowyTheme.of(context).textColorScheme.tertiary;
+          final wide = constraints.maxWidth >= 695;
+          final color = Theme.of(context).colorScheme.onSurfaceVariant;
           final editor = SingleChildScrollView(
             key: ValueKey(_section),
             padding: const EdgeInsets.all(24),
@@ -509,17 +895,22 @@ class _KnowledgeBaseWebImportDialogState
           if (!wide) {
             return Column(
               children: [
+                if (_fileMode)
+                  SizedBox(
+                      height: constraints.maxHeight * 0.40, child: fileList()),
                 Padding(
                   padding: const EdgeInsets.all(12),
                   child: DropdownButtonFormField<_Section>(
                     key: ValueKey('section-${_section.name}'),
+                    isExpanded: true,
                     initialValue: _section,
                     decoration: decoration(text('解析配置', 'Parsing settings')),
                     items: [
                       for (final section in _Section.values)
                         DropdownMenuItem(
                           value: section,
-                          child: Text(section.label(context)),
+                          child: Text(section.label(context),
+                              overflow: TextOverflow.ellipsis),
                         ),
                     ],
                     onChanged: _busy
@@ -534,33 +925,36 @@ class _KnowledgeBaseWebImportDialogState
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(
-                width: 172,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        text('上传位置', 'Destination'),
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(widget.base.name),
-                      const Divider(height: 24),
-                      const Icon(Icons.link, size: 18),
-                      const SizedBox(height: 8),
-                      SelectableText(
-                        _confirmedUrl!,
-                        style: TextStyle(fontSize: 12, color: color),
-                      ),
-                    ],
+              if (_fileMode)
+                SizedBox(width: 224, child: fileList())
+              else
+                SizedBox(
+                  width: 172,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          text('上传位置', 'Destination'),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(widget.base.name),
+                        const Divider(height: 24),
+                        const Icon(Icons.link, size: 18),
+                        const SizedBox(height: 8),
+                        SelectableText(
+                          _confirmedUrl!,
+                          style: TextStyle(fontSize: 12, color: color),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
               const VerticalDivider(width: 1),
               SizedBox(
-                width: 172,
+                width: 188,
                 child: ListView(
                   children: [
                     Padding(
@@ -573,6 +967,10 @@ class _KnowledgeBaseWebImportDialogState
                     for (final section in _Section.values)
                       ListTile(
                         dense: true,
+                        minLeadingWidth: 18,
+                        horizontalTitleGap: 10,
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 12),
                         selected: _section == section,
                         leading: Icon(section.icon, size: 18),
                         title: Text(
@@ -599,12 +997,18 @@ class _KnowledgeBaseWebImportDialogState
 
   @override
   Widget build(BuildContext context) {
-    final parsing = _confirmedUrl != null;
-    final theme = AppFlowyTheme.of(context);
+    final parsing = _fileMode || _confirmedUrl != null;
+    final canUpload = _ready &&
+        _pending.isNotEmpty &&
+        _extensions.every(parserReady) &&
+        (!needs('image') || modelReady('vlm_config')) &&
+        (!needs('audio') || _audioReady);
+    final theme = AppFlowyTheme.maybeOf(context);
+    void close() => Navigator.of(context).pop(_fileMode ? _changed : null);
     return PopScope(
-      canPop: !_busy,
+      canPop: !_busy && !_fileMode,
       child: AlertDialog(
-        backgroundColor: theme.surfaceColorScheme.layer01,
+        backgroundColor: theme?.surfaceColorScheme.layer01,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         insetPadding: const EdgeInsets.all(20),
@@ -624,21 +1028,30 @@ class _KnowledgeBaseWebImportDialogState
             ),
             IconButton(
               tooltip: text('关闭', 'Close'),
-              onPressed: _busy ? null : () => Navigator.of(context).pop(),
+              onPressed: _busy ? null : close,
               icon: const Icon(Icons.close, size: 18),
             ),
           ],
         ),
         contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
         content: SizedBox(
-          width: parsing ? 920 : 436,
+          width: parsing ? 980 : 436,
           child: Form(
             key: _form,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (parsing) ...[
+                if (_fileMode && !_ready) ...[
+                  if (_busy)
+                    const LinearProgressIndicator()
+                  else
+                    TextButton(
+                      onPressed: _pickFiles,
+                      child: Text(
+                          text('重试加载解析选项', 'Retry loading parsing options')),
+                    ),
+                ] else if (parsing) ...[
                   Text(
                     text(
                       '请确认本次解析设置，修改仅用于本次导入。',
@@ -646,14 +1059,16 @@ class _KnowledgeBaseWebImportDialogState
                     ),
                     style: TextStyle(
                       fontSize: 12,
-                      color: theme.textColorScheme.tertiary,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(height: 12),
-                  SizedBox(
-                    height: (MediaQuery.sizeOf(context).height - 265)
-                        .clamp(180, 520),
-                    child: parsingContent(),
+                  if (_fileMode && _busy) const LinearProgressIndicator(),
+                  Flexible(
+                    child: SizedBox(
+                      height: 540,
+                      child: parsingContent(),
+                    ),
                   ),
                 ] else ...[
                   TextFormField(
@@ -697,7 +1112,7 @@ class _KnowledgeBaseWebImportDialogState
                     ),
                     style: TextStyle(
                       fontSize: 12,
-                      color: theme.textColorScheme.tertiary,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -716,7 +1131,7 @@ class _KnowledgeBaseWebImportDialogState
           ),
         ),
         actions: [
-          if (parsing)
+          if (parsing && !_fileMode)
             TextButton(
               onPressed: _busy
                   ? null
@@ -727,8 +1142,10 @@ class _KnowledgeBaseWebImportDialogState
               child: Text(text('上一步', 'Back')),
             ),
           TextButton(
-            onPressed: _busy ? null : () => Navigator.of(context).pop(),
-            child: Text(text('取消', 'Cancel')),
+            onPressed: _busy ? null : close,
+            child: Text(_fileMode && _submitted.isNotEmpty
+                ? text('关闭', 'Close')
+                : text('取消', 'Cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -738,13 +1155,16 @@ class _KnowledgeBaseWebImportDialogState
                 borderRadius: BorderRadius.circular(3),
               ),
             ),
-            onPressed: _busy ? null : _confirm,
+            onPressed: _busy || (_fileMode && !canUpload) ? null : _confirm,
             child: Text(
               _busy
                   ? text('处理中…', 'Processing…')
-                  : parsing
-                      ? text('确认上传并解析', 'Upload and parse')
-                      : text('下一步：解析配置', 'Next: parsing settings'),
+                  : _fileMode
+                      ? text('上传并解析 (${_pending.length})',
+                          'Upload and parse (${_pending.length})')
+                      : parsing
+                          ? text('确认上传并解析', 'Upload and parse')
+                          : text('下一步：解析配置', 'Next: parsing settings'),
             ),
           ),
         ],

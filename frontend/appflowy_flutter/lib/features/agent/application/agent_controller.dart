@@ -327,6 +327,10 @@ class AgentController extends ChangeNotifier {
     }
     if (!_modeSelected && data['selected_agent'] is Map) {
       final restored = AgentDefinition.fromJson(data['selected_agent'] as Map);
+      if (restored.id.startsWith('workspace-') &&
+          restored.id != selectedAgent?.id) {
+        webSearch = restored.webSearch;
+      }
       selectedAgent = independent && restored.sourceTenantId != null
           ? (restored.smart
               ? AgentDefinition.smartReasoning
@@ -419,7 +423,18 @@ class AgentController extends ChangeNotifier {
         (_identity != null && !await _isCurrent())) {
       throw StateError('账号或工作区已切换，请重新选择引用');
     }
-    return items;
+    final agent = selectedAgent;
+    if (agent == null ||
+        !agent.id.startsWith('workspace-') ||
+        agent.supportedFileTypes.isEmpty) {
+      return items;
+    }
+    return items.where((item) {
+      final type = item.fileType;
+      return type == null ||
+          type.isEmpty ||
+          agent.supportedFileTypes.contains(type);
+    }).toList();
   }
 
   Future<Map<String, dynamic>> loadReferenceFile(String id, int page) async {
@@ -1152,7 +1167,9 @@ class AgentController extends ChangeNotifier {
     _modeSelected = true;
     selectedAgent = agent;
     mode = agent.mode;
-    if (agent.sourceTenantId != null) webSearch = agent.webSearch;
+    if (agent.sourceTenantId != null || agent.id.startsWith('workspace-')) {
+      webSearch = agent.webSearch;
+    }
     changed();
   }
 
@@ -1163,9 +1180,13 @@ class AgentController extends ChangeNotifier {
     if (workspace != await _workspace()) {
       throw StateError('工作区已切换，请重新选择智能体');
     }
-    return independent
-        ? agents.where((agent) => agent.sourceTenantId == null).toList()
-        : agents;
+    return agents
+        .where(
+          (agent) =>
+              (!independent || agent.sourceTenantId == null) &&
+              (!agent.privateWorkspaceAgent || (independent && !collaborative)),
+        )
+        .toList();
   }
 
   Future<void> configureCloudSync(bool enabled) async {

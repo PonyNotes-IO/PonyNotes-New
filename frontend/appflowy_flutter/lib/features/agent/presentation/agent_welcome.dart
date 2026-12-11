@@ -10,6 +10,7 @@ class AgentWelcome extends StatelessWidget {
     required this.enabled,
     required this.suggestionSet,
     required this.onSuggestionSetChanged,
+    this.starterPrompts,
     this.footer,
   });
 
@@ -19,6 +20,7 @@ class AgentWelcome extends StatelessWidget {
   final bool enabled;
   final int suggestionSet;
   final ValueChanged<int> onSuggestionSetChanged;
+  final List<String>? starterPrompts;
   final Widget? footer;
 
   static const _suggestions = [
@@ -66,7 +68,7 @@ class AgentWelcome extends StatelessWidget {
       ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     );
-    final prompts = _suggestions[suggestionSet];
+    final prompts = starterPrompts ?? _suggestions[suggestionSet];
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 600;
@@ -92,41 +94,47 @@ class AgentWelcome extends StatelessWidget {
                   ),
                 ),
                 SizedBox(height: compact ? 48 : 98),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      '你可以这样问我',
-                      style: TextStyle(fontSize: 12, color: tertiary),
-                    ),
-                    IconButton(
-                      tooltip: '换一组问题',
-                      constraints:
-                          const BoxConstraints.tightFor(width: 28, height: 28),
-                      padding: EdgeInsets.zero,
-                      style: IconButton.styleFrom(
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                if (prompts.isNotEmpty)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        '你可以这样问我',
+                        style: TextStyle(fontSize: 12, color: tertiary),
                       ),
-                      onPressed: () => onSuggestionSetChanged(
-                        (suggestionSet + 1) % _suggestions.length,
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.refresh, size: 14, color: tertiary),
-                    ),
-                  ],
-                ),
+                      if (starterPrompts == null)
+                        IconButton(
+                          tooltip: '换一组问题',
+                          constraints: const BoxConstraints.tightFor(
+                            width: 28,
+                            height: 28,
+                          ),
+                          padding: EdgeInsets.zero,
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => onSuggestionSetChanged(
+                            (suggestionSet + 1) % _suggestions.length,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(Icons.refresh, size: 14, color: tertiary),
+                        ),
+                    ],
+                  ),
                 const SizedBox(height: 8),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 780),
                   child: Column(
                     children: [
-                      for (var row = 0; row < 3; row++) ...[
+                      for (var index = 0;
+                          index < prompts.length;
+                          index += 2) ...[
                         Wrap(
                           alignment: WrapAlignment.center,
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            for (final prompt in prompts.skip(row * 2).take(2))
+                            for (final prompt in prompts.skip(index).take(2))
                               OutlinedButton(
                                 onPressed: enabled
                                     ? () => _useSuggestion(prompt)
@@ -137,7 +145,8 @@ class AgentWelcome extends StatelessWidget {
                               ),
                           ],
                         ),
-                        if (row < 2) const SizedBox(height: 8),
+                        if (index + 2 < prompts.length)
+                          const SizedBox(height: 8),
                       ],
                     ],
                   ),

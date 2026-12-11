@@ -2,45 +2,56 @@ import 'dart:async';
 
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
-import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
-import 'package:collection/collection.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-class KnowledgeBaseWorkspaceListener extends StatelessWidget {
+class KnowledgeBaseWorkspaceListener extends StatefulWidget {
   const KnowledgeBaseWorkspaceListener({super.key, required this.child});
 
   final Widget child;
 
-  // The list covers all workspaces. Only metadata used by the list matters.
-  Set<(String, String, AFRolePB?)> _libraries(UserWorkspaceState state) => {
-        for (final workspace in state.workspaces)
-          (
-            workspace.workspaceId,
-            workspace.name,
-            workspace.workspaceId == state.currentWorkspace?.workspaceId
-                ? state.currentUserRole ??
-                    (workspace.hasRole() ? workspace.role : null)
-                : (workspace.hasRole() ? workspace.role : null),
-          ),
-      };
+  @override
+  State<KnowledgeBaseWorkspaceListener> createState() =>
+      _KnowledgeBaseWorkspaceListenerState();
+}
+
+class _KnowledgeBaseWorkspaceListenerState
+    extends State<KnowledgeBaseWorkspaceListener> {
+  @override
+  void initState() {
+    super.initState();
+    context.read<KnowledgeBaseCubit>().setWorkspace(
+          context.read<UserWorkspaceBloc>().state.currentWorkspace?.workspaceId,
+        );
+  }
+
+  // Ignore changes to other workspaces, and metadata not used by the list.
+  static Object _scope(UserWorkspaceState state) {
+    final workspace = state.currentWorkspace;
+    final listed = state.workspaces
+        .where((item) => item.workspaceId == workspace?.workspaceId)
+        .firstOrNull;
+    return (
+      workspace?.workspaceId,
+      listed?.name ?? workspace?.name,
+      state.currentUserRole ??
+          (listed?.hasRole() == true ? listed?.role : null),
+    );
+  }
 
   @override
   Widget build(BuildContext context) =>
       BlocListener<UserWorkspaceBloc, UserWorkspaceState>(
-        listenWhen: (previous, current) =>
-            (!identical(previous.workspaces, current.workspaces) ||
-                previous.currentWorkspace?.workspaceId !=
-                    current.currentWorkspace?.workspaceId ||
-                previous.currentUserRole != current.currentUserRole) &&
-            !const SetEquality()
-                .equals(_libraries(previous), _libraries(current)),
-        listener: (context, _) {
+        listenWhen: (previous, current) => _scope(previous) != _scope(current),
+        listener: (context, state) {
           final cubit = context.read<KnowledgeBaseCubit>();
-          if (cubit.state.connectionState != ConnectionState.none) {
+          final workspaceId = state.currentWorkspace?.workspaceId;
+          if (cubit.workspaceId != workspaceId) {
+            cubit.setWorkspace(workspaceId);
+          } else if (cubit.state.connectionState != ConnectionState.none) {
             unawaited(cubit.load());
           }
         },
-        child: child,
+        child: widget.child,
       );
 }

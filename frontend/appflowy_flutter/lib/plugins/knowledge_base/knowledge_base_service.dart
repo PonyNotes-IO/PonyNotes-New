@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:appflowy/shared/af_user_profile_extension.dart';
@@ -6,6 +8,11 @@ import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+// MediaType is part of the public MultipartFile API.
+// ignore: depend_on_referenced_packages
+import 'package:http_parser/http_parser.dart';
+
+import 'knowledge_base_folder_task.dart';
 
 String kbText(BuildContext context, String zh, String en) =>
     Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
@@ -71,13 +78,29 @@ class KnowledgeBaseException implements Exception {
   final String? action;
 }
 
+class _EmptyUploadFile implements Exception {
+  const _EmptyUploadFile();
+}
+
 String kbError(BuildContext context, Object? error) {
+  if (error is _EmptyUploadFile) {
+    return kbText(
+      context,
+      '文件是空的（0 字节）。请重新保存原文件后再上传。',
+      'This file is empty (0 bytes). Save a non-empty copy and try again.',
+    );
+  }
   final status = error is KnowledgeBaseException ? error.status : 503;
   if (error is KnowledgeBaseException &&
       const {
         'note_import_options',
         'import_notes',
         'upload_file',
+        'file_import_options',
+        'upload_folder',
+        'folder_import_options',
+        'folder_imports',
+        'retry_folder_import',
         'manual_edit',
         'save_manual',
       }.contains(error.action)) {
@@ -86,14 +109,43 @@ String kbError(BuildContext context, Object? error) {
           '相同文件已在知识库中。',
           'This file is already in the knowledge base.'
         ),
-      ('upload_file', 413) => ('文件超过 50 MB。', 'The file exceeds 50 MB.'),
+      ('upload_file', 413) => (
+          '文件超过上传上限，请检查文件大小或所选模型的限制。',
+          'Check the upload or selected model’s file size limit.'
+        ),
+      ('upload_file', 406) => (
+          '所选语音识别模型不支持此音频格式，请换一个模型。',
+          'The speech recognition model does not accept this audio format. Choose another model.'
+        ),
       ('upload_file', 415) => (
           '暂不支持此文件格式。',
           'This file format is unsupported.'
         ),
+      ('upload_file', 424) => (
+          '此格式的解析引擎已不可用。请重新打开确认页并选择可用引擎。',
+          'The parser is no longer available. Reopen this dialog and choose an available parser.'
+        ),
+      ('upload_file', 422) => (
+          '请为图片或音频选择对应的解析模型。',
+          'Select the appropriate model for the image or audio file.'
+        ),
+      ('file_import_options' || 'upload_file', 426) ||
+      ('file_import_options', 404) =>
+        (
+          '知识库服务版本不支持读取文件解析能力，请联系管理员更新。',
+          'Ask your administrator to update the knowledge service to enable file parsing options.'
+        ),
       ('upload_file', 400) => (
           '无法上传此文件，请检查文件内容和名称。',
           'Check the file contents and name.'
+        ),
+      ('upload_folder', 413) => (
+          '压缩包、目录清单或文件大小超过导入上限。',
+          'The archive, folder manifest, or a file exceeds the import limit.'
+        ),
+      ('upload_folder', 400 || 415) => (
+          '目录无法导入，请检查文件名、路径和文件格式。',
+          'Check the folder paths, filenames, and file formats.'
         ),
       ('import_notes', 400) => (
           '此笔记没有可导入的正文。',
@@ -243,8 +295,8 @@ String kbError(BuildContext context, Object? error) {
             error.action == 'regenerate_summary' =>
       kbText(
         context,
-        '请先在知识库模型绑定中配置对话模型。',
-        'Bind a chat model to this knowledge base first.',
+        '此知识库尚未配置摘要模型。请在知识库的模型配置中选择摘要模型后重试。',
+        'This library has no summary model. Choose one in the library’s model settings, then retry.',
       ),
     404
         when error is KnowledgeBaseException &&
@@ -319,8 +371,10 @@ class KnowledgeBaseService {
     required int size,
     required Stream<List<int>> contents,
     String? folder,
+    Map<String, dynamic>? options,
   }) async {
     const action = 'upload_file';
+    if (size == 0) throw const _EmptyUploadFile();
     if (size > 50 * 1024 * 1024) {
       throw const KnowledgeBaseException(413, action: action);
     }
@@ -335,11 +389,99 @@ class KnowledgeBaseService {
       ..files
           .add(http.MultipartFile('file', contents, size, filename: 'upload'));
     if (folder != null) request.fields['relative_path'] = folder;
+    if (options != null) request.fields['options'] = jsonEncode(options);
     final response = await _client
         .send(request)
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 120));
     _checkResponse(response, action);
+    _result(response);
+  }
+
+  Future<List<KnowledgeBaseFolderTag>> folderImportOptions(
+    KnowledgeBase base,
+  ) async {
+    final data = await post('folder_import_options', base.target);
+    return (data['tags'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(KnowledgeBaseFolderTag.fromJson)
+        .toList();
+  }
+
+  Future<List<KnowledgeBaseFolderTask>> folderImports(
+      KnowledgeBase base) async {
+    final data = await post('folder_imports', base.target);
+    return (data['folders'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(KnowledgeBaseFolderTask.fromJson)
+        .where((task) => task.baseId == base.id)
+        .toList();
+  }
+
+  Future<KnowledgeBaseFolderTask> retryFolderImport(
+    KnowledgeBase base,
+    String folderId,
+  ) async {
+    const action = 'retry_folder_import';
+    final data = await post(action, {...base.target, 'folder_id': folderId});
+    final task = KnowledgeBaseFolderTask.fromJson(data);
+    if (task.baseId != base.id || task.id != folderId) {
+      throw const KnowledgeBaseException(503, action: action);
+    }
+    return task;
+  }
+
+  Future<void> uploadFolder(
+    KnowledgeBase base, {
+    required Map<String, Object> manifest,
+    required int size,
+    required Stream<List<int>> contents,
+    required void Function(double) onProgress,
+  }) async {
+    const action = 'upload_folder';
+    if (size <= 0) throw const KnowledgeBaseException(400, action: action);
+    final encodedManifest = jsonEncode(manifest);
+    if (size > 200 * 1024 * 1024 ||
+        utf8.encode(encodedManifest).length > 1024 * 1024) {
+      throw const KnowledgeBaseException(413, action: action);
+    }
+    final (baseUrl, token) = await credentials();
+    if (_closed) throw const KnowledgeBaseException(401);
+    final abort = Completer<void>();
+    var sent = 0;
+    onProgress(0);
+    final body = contents.map((chunk) {
+      sent += chunk.length;
+      onProgress(min(sent / size, 1.0));
+      return chunk;
+    });
+    final request = http.AbortableMultipartRequest(
+      'POST',
+      _endpoint(baseUrl, '${base.workspaceId}/${base.id}/$action'),
+      abortTrigger: abort.future,
+    )
+      ..followRedirects = false
+      ..headers['Authorization'] = 'Bearer $token'
+      ..fields['manifest'] = encodedManifest
+      ..files.add(http.MultipartFile(
+        'archive',
+        body,
+        size,
+        filename: 'folder.zip',
+        contentType: MediaType('application', 'zip'),
+      ));
+    final response =
+        await _client.send(request).then(http.Response.fromStream).timeout(
+      const Duration(minutes: 15),
+      onTimeout: () {
+        abort.complete();
+        throw TimeoutException('Folder upload timed out');
+      },
+    );
+    if (_closed) throw const KnowledgeBaseException(401);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw KnowledgeBaseException(response.statusCode, action: action);
+    }
     _result(response);
   }
 
@@ -425,10 +567,13 @@ class KnowledgeBaseService {
     }
   }
 
-  Future<List<KnowledgeBase>> bases() async {
-    final data = await post('bases');
+  Future<List<KnowledgeBase>> bases({String? workspaceId}) async {
+    final data = await post('bases', {
+      if (workspaceId != null) 'workspace_id': workspaceId,
+    });
     return (data['bases'] as List)
         .map((item) => KnowledgeBase.fromJson(item as Map<String, dynamic>))
+        .where((base) => workspaceId == null || base.workspaceId == workspaceId)
         .toList();
   }
 

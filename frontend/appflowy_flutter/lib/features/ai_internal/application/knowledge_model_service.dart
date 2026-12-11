@@ -113,8 +113,11 @@ class KnowledgeModelService {
     ];
   }
 
-  Future<List<KnowledgeModel>> bindingModels() async {
-    final data = await knowledge.post('models', {'workspace_id': workspaceId});
+  Future<List<KnowledgeModel>> bindingModels({String? baseId}) async {
+    final data = await knowledge.post('models', {
+      'workspace_id': workspaceId,
+      if (baseId != null) 'base_id': baseId,
+    });
     canManage = data['can_manage'] == true;
     catalog = [
       for (final p in data['providers'] as List? ?? [])

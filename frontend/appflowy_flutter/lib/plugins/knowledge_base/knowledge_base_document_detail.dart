@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:appflowy/plugins/knowledge_base/knowledge_audio_player.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -24,6 +25,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     required this.onGenerateSummary,
     required this.loadChunks,
     required this.loadImage,
+    this.loadAudio,
     this.onEdit,
   });
 
@@ -39,6 +41,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
   final VoidCallback? onEdit;
   final Future<Map<String, dynamic>> Function(int page) loadChunks;
   final Future<Uint8List> Function(String chunkId, String reference) loadImage;
+  final Future<Uint8List> Function()? loadAudio;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -49,7 +52,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
             future: preview,
             builder: (context, snapshot) {
               final ready = snapshot.connectionState == ConnectionState.done;
-              final data = ready ? snapshot.data : null;
+              final data = snapshot.data;
               return SingleChildScrollView(
                 padding:
                     EdgeInsets.fromLTRB(inset, compact ? 20 : 30, inset, 32),
@@ -63,9 +66,13 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (!ready)
-                            const LinearProgressIndicator(minHeight: 2)
-                          else if (snapshot.hasError)
+                          SizedBox(
+                            height: 2,
+                            child: ready
+                                ? null
+                                : const LinearProgressIndicator(minHeight: 2),
+                          ),
+                          if (snapshot.hasError)
                             _panel(
                               context,
                               _message(
@@ -74,7 +81,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                                 retry: onRefresh,
                               ),
                             )
-                          else
+                          else if (data != null || ready)
                             ..._sections(context, data ?? const {}),
                         ],
                       ),
@@ -98,6 +105,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     final type = _text(data?['type']) ?? entry['type'];
     final extension = _fileType(data);
     final note = entry['is_note'] == true || type == 'manual';
+    final audio = _audioType(data) != null;
     final canDownload = onDownload != null &&
         data != null &&
         (data['can_download'] == true ||
@@ -117,9 +125,11 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                 alignment: Alignment.center,
                 children: [
                   Icon(
-                    type == 'url'
-                        ? Icons.language
-                        : Icons.insert_drive_file_outlined,
+                    audio
+                        ? Icons.audio_file_outlined
+                        : type == 'url'
+                            ? Icons.language
+                            : Icons.insert_drive_file_outlined,
                     size: 42,
                     color: tint.withValues(alpha: 0.55),
                   ),
@@ -236,6 +246,23 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
   List<Widget> _sections(BuildContext context, Map<String, dynamic> data) {
     final status = _text(data['status']) ?? _text(entry['status']);
     final (statusLabel, statusColor) = _documentStatus(context, status);
+    final parseFailure = switch (data['parse_failure_reason']) {
+      'unsupported_format' => kbText(
+          context,
+          '当前解析引擎不支持此格式。可以转换文件格式，或移除失败条目后换一个引擎重新上传。',
+          'The parser does not accept this format. Convert the file, or remove the failed entry and upload it with another parser.'),
+      'parser_unavailable' => kbText(context, '文件已上传，但文档解析服务不可用。请联系管理员恢复后重试解析。',
+          'The file was uploaded, but the parser is unavailable. Ask your administrator to restore it before retrying.'),
+      'parser_timeout' => kbText(context, '文件已上传，但文档解析超时。请稍后重试解析。',
+          'The file was uploaded, but parsing timed out. Try parsing it again later.'),
+      'speech_model_unavailable' => kbText(context, '文件已上传，但语音识别模型不可用。请检查模型配置。',
+          'The file was uploaded, but the speech recognition model is unavailable. Check the model settings.'),
+      'transcription_failed' => kbText(context, '文件已上传，但转写失败。请检查音频及语音识别模型。',
+          'The file was uploaded, but transcription failed. Check the audio file and speech recognition model.'),
+      'failed' => kbText(context, '文件上传完成，但解析未成功。请检查文件后重试解析。',
+          'The file was uploaded, but parsing failed. Check the file before retrying.'),
+      _ => null,
+    };
     final type = _text(data['type']) ?? entry['type'];
     final created = DateTime.tryParse(_text(data['created_at']) ?? '');
     final size = data['file_size'];
@@ -253,15 +280,19 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                 _ => kbText(context, '文档', 'Document'),
               });
     final metadata = data['custom_metadata'];
+    final audioType = _audioType(data);
+    final audioSource = loadAudio;
     final summary = _text(data['summary']);
     final summaryBusy = generatingSummary ||
         const {'pending', 'processing'}.contains(data['summary_status']);
     final summaryMessage = summaryBusy
         ? kbText(context, '正在生成摘要…', 'Generating summary…')
         : data['summary_status'] == 'failed'
-            ? kbText(context, '摘要生成失败。', 'Summary generation failed.')
+            ? _summaryFailure(context, data['summary_failure_reason'])
             : null;
     return [
+      if (type == 'file' && parseFailure != null)
+        _message(context, parseFailure),
       if (showProperties)
         _section(
           context,
@@ -354,11 +385,23 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
           ],
         ),
       _DocumentContent(
+        key: const ValueKey('document-content'),
         data: data,
+        isAudio: audioType != null,
+        audio: audioType != null &&
+                audioSource != null &&
+                data['can_download'] == true
+            ? KnowledgeAudioPlayer(extension: audioType, load: audioSource)
+            : null,
         loadChunks: loadChunks,
         loadImage: loadImage,
       ),
     ];
+  }
+
+  String? _audioType(Map<String, dynamic>? data) {
+    final type = _fileType(data)?.toLowerCase();
+    return KnowledgeAudioPlayer.extensions.contains(type) ? type : null;
   }
 
   String? _fileType(Map<String, dynamic>? data) {
@@ -376,14 +419,58 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
   }
 }
 
+String _summaryFailure(BuildContext context, Object? reason) {
+  final (zh, en) = switch (reason) {
+    'insufficient_balance' => (
+        '摘要模型的 API 账户余额不足。请充值或更换摘要模型后重试。',
+        'The summary model’s API account has insufficient balance. Add funds or switch the summary model, then retry.',
+      ),
+    'quota_exceeded' => (
+        '摘要模型的 API 配额已用完。请检查服务商配额或更换摘要模型后重试。',
+        'The summary model’s API quota has been exhausted. Check the provider quota or switch the summary model, then retry.',
+      ),
+    'payment_required' => (
+        '摘要模型服务商要求付款。请检查 API 账户的账单状态后重试。',
+        'The summary model provider requires payment. Check the API account’s billing status, then retry.',
+      ),
+    'authentication' => (
+        '摘要模型的身份验证失败。请检查模型配置中的 API 密钥后重试。',
+        'The summary model could not authenticate. Check its API key, then retry.',
+      ),
+    'rate_limited' => (
+        '摘要模型的请求频率已达上限。请稍后重试。',
+        'The summary model’s rate limit was reached. Try again later.',
+      ),
+    'timeout' => (
+        '摘要模型请求超时。请稍后重试。',
+        'The summary model request timed out. Try again later.',
+      ),
+    'model_missing' => (
+        '此知识库尚未配置摘要模型。请在知识库的模型配置中选择摘要模型后重试。',
+        'This library has no summary model. Choose one in the library’s model settings, then retry.',
+      ),
+    'insufficient_text' => (
+        '可用于生成摘要的正文不足。请检查文档的文本分块。',
+        'There is too little text to summarize. Check the document’s text chunks.',
+      ),
+    _ => ('暂时无法确定具体原因，请重试。', 'The cause is unavailable. Please retry.'),
+  };
+  return kbText(context, '摘要生成失败。$zh', 'Summary generation failed. $en');
+}
+
 class _DocumentContent extends StatefulWidget {
   const _DocumentContent({
+    super.key,
     required this.data,
+    required this.isAudio,
+    this.audio,
     required this.loadChunks,
     required this.loadImage,
   });
 
   final Map<String, dynamic> data;
+  final bool isAudio;
+  final Widget? audio;
   final Future<Map<String, dynamic>> Function(int page) loadChunks;
   final Future<Uint8List> Function(String chunkId, String reference) loadImage;
 
@@ -403,6 +490,17 @@ class _DocumentContentState extends State<_DocumentContent> {
   void initState() {
     super.initState();
     if (_content == null && _canLoadChunks) _chunks = widget.loadChunks(_page);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DocumentContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.data['has_chunks'] != true &&
+        _canLoadChunks &&
+        _content == null &&
+        _chunks == null) {
+      _chunks = widget.loadChunks(_page);
+    }
   }
 
   void _loadPage(int page) {
@@ -427,28 +525,49 @@ class _DocumentContentState extends State<_DocumentContent> {
           return _section(
             context,
             kbText(context, '文件内容', 'Document content'),
-            _showChunks || _content == null
-                ? _chunkContent(context, snapshot)
-                : _panel(
-                    context,
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        knowledgeBaseMarkdown(context, _content!),
-                        if (widget.data['truncated'] == true) ...[
-                          const SizedBox(height: 12),
-                          _message(
-                            context,
-                            kbText(
-                              context,
-                              '预览仅显示部分正文。',
-                              'This is a partial preview.',
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.audio case final audio?) ...[
+                  Text(
+                    kbText(context, '原音频', 'Original audio'),
+                    style: KnowledgeBaseStyle.of(context).label,
                   ),
+                  const SizedBox(height: 8),
+                  _panel(context, audio),
+                  const SizedBox(height: 16),
+                ],
+                if (widget.isAudio) ...[
+                  Text(
+                    kbText(context, '转写文本', 'Transcript'),
+                    style: KnowledgeBaseStyle.of(context).label,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                _showChunks || _content == null
+                    ? _chunkContent(context, snapshot)
+                    : _panel(
+                        context,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            knowledgeBaseMarkdown(context, _content!),
+                            if (widget.data['truncated'] == true) ...[
+                              const SizedBox(height: 12),
+                              _message(
+                                context,
+                                kbText(
+                                  context,
+                                  '预览仅显示部分正文。',
+                                  'This is a partial preview.',
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+              ],
+            ),
             count: total is int && total > 0
                 ? _badge(
                     context,
@@ -601,6 +720,14 @@ class _DocumentContentState extends State<_DocumentContent> {
   }
 
   Widget _chunkMarkdown(BuildContext context, Map chunk) {
+    if (widget.isAudio &&
+        (chunk['content'] as String).trim() ==
+            '[No speech detected in audio file]') {
+      return _message(
+        context,
+        kbText(context, '未检测到人声。', 'No speech detected.'),
+      );
+    }
     final id = _text(chunk['id']);
     return knowledgeBaseMarkdown(
       context,
@@ -854,6 +981,12 @@ Widget knowledgeBaseMarkdown(
       configs: [
         PConfig(
           textStyle: style.body.copyWith(height: 28 / 16),
+        ),
+        TableConfig(
+          wrapper: (table) => SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: table,
+          ),
         ),
         ImgConfig(
           builder:

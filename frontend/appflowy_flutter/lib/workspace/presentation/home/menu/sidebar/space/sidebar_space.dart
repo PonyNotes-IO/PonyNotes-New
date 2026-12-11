@@ -1,3 +1,4 @@
+import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_agents.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_note_graph_button.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_artifacts_button.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_automation_button.dart';
@@ -75,6 +76,8 @@ class SidebarSpace extends StatelessWidget {
             const VSpace(sidebarPrimaryEntryGap),
             const SidebarCalendarButton(),
             const VSpace(sidebarPrimaryEntryGap),
+            const SidebarAutomationButton(),
+            const VSpace(sidebarPrimaryEntryGap),
             const SidebarKnowledgeGraphButton(),
             const VSpace(sidebarPrimaryEntryGap),
             const SidebarNoteGraphButton(),
@@ -113,9 +116,9 @@ class SidebarSpace extends StatelessWidget {
             const VSpace(sidebarPrimaryEntryGap),
             const SidebarKnowledgeBaseButton(),
             const VSpace(sidebarPrimaryEntryGap),
-            const SidebarArtifactsButton(),
+            const SidebarAgents(),
             const VSpace(sidebarPrimaryEntryGap),
-            const SidebarAutomationButton(),
+            const SidebarArtifactsButton(),
             // 发布
             // 文件库
             // const VSpace(4.0),

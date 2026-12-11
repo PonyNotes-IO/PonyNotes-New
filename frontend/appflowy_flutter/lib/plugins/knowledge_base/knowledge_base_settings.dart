@@ -9,6 +9,8 @@ import 'knowledge_base_model_panel.dart';
 import 'knowledge_base_service.dart';
 import 'knowledge_base_style.dart';
 
+part 'knowledge_base_chunk_settings.dart';
+
 enum _Panel {
   basic('基础', 'General', '基本信息', 'Basic information', Icons.info_outline),
   models(
@@ -86,6 +88,114 @@ enum _Panel {
   const _Panel(this.group, this.groupEn, this.zh, this.en, this.icon);
   final String group, groupEn, zh, en;
   final IconData icon;
+}
+
+class _ParserEnginePicker extends StatefulWidget {
+  const _ParserEnginePicker({
+    super.key,
+    required this.selected,
+    required this.labels,
+    required this.onSelected,
+  });
+
+  final String selected;
+  final Map<String, String> labels;
+  final ValueChanged<String> onSelected;
+
+  @override
+  State<_ParserEnginePicker> createState() => _ParserEnginePickerState();
+}
+
+class _ParserEnginePickerState extends State<_ParserEnginePicker> {
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = KnowledgeBaseStyle.of(context);
+    const accent = Color(0xFFFF3800);
+    final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
+          fontSize: 14,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0,
+        );
+    final shape =
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(4));
+    return LayoutBuilder(
+      builder: (context, box) => MenuAnchor(
+        childFocusNode: _focus,
+        alignmentOffset: const Offset(0, 8),
+        crossAxisUnconstrained: false,
+        style: MenuStyle(
+          alignment: AlignmentDirectional.bottomStart,
+          fixedSize: WidgetStatePropertyAll(Size.fromWidth(box.maxWidth)),
+          backgroundColor: WidgetStatePropertyAll(style.surface),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          shadowColor: const WidgetStatePropertyAll(Colors.black38),
+          elevation: const WidgetStatePropertyAll(6),
+          padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+        ),
+        menuChildren: [
+          for (final entry in widget.labels.entries)
+            MenuItemButton(
+              onPressed: () => widget.onSelected(entry.key),
+              style: MenuItemButton.styleFrom(
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.standard,
+                foregroundColor: style.primary,
+                backgroundColor:
+                    entry.key == widget.selected ? style.fill : null,
+                overlayColor: style.secondary,
+                textStyle: textStyle,
+                shape: shape,
+              ),
+              trailingIcon: entry.key == widget.selected
+                  ? const Icon(Icons.check, color: accent, size: 18)
+                  : null,
+              child: Text(entry.value,
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        builder: (context, controller, _) {
+          final open = controller.isOpen;
+          return OutlinedButton(
+            focusNode: _focus,
+            onPressed: widget.labels.length == 1
+                ? null
+                : () => open ? controller.close() : controller.open(),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              foregroundColor: style.primary,
+              disabledForegroundColor: style.muted,
+              backgroundColor: open ? style.surface : style.fill,
+              disabledBackgroundColor: style.fill,
+              textStyle: textStyle,
+              side: BorderSide(color: open ? accent : Colors.transparent),
+              shape: shape,
+            ),
+            child: Row(children: [
+              Expanded(
+                  child: Text(widget.labels[widget.selected]!,
+                      maxLines: 1, overflow: TextOverflow.ellipsis)),
+              Icon(open ? Icons.expand_less : Icons.expand_more,
+                  size: 18, color: open ? accent : style.muted),
+            ]),
+          );
+        },
+      ),
+    );
+  }
 }
 
 class KnowledgeBaseSettings extends StatefulWidget {
@@ -173,10 +283,23 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   String t(String zh, String en) => kbText(context, zh, en);
   dynamic value(String path, [dynamic fallback]) =>
       _changes[path] ?? _original?[path] ?? fallback;
+  bool get _hasIndexing =>
+      value('indexing_strategy.vector_enabled', true) == true ||
+      value('indexing_strategy.keyword_enabled', true) == true ||
+      value('indexing_strategy.wiki_enabled') == true ||
+      value('indexing_strategy.graph_enabled') == true;
+
   bool get _canSave =>
       !_saving &&
       _changes.isNotEmpty &&
       _invalid.isEmpty &&
+      (!_changes.keys.any((path) =>
+              path.startsWith('vlm_config.') ||
+              path.startsWith('image_processing_config.')) ||
+          value('vlm_config.enabled') != true ||
+          (value('vlm_config.model_id', '') != '' && _imageActionsValid)) &&
+      (!_changes.keys.any((k) => k.startsWith('indexing_strategy.')) ||
+          _hasIndexing) &&
       !(value('asr_config.enabled') == true &&
           value('asr_config.model_id', '') == '' &&
           _changes.containsKey('asr_config.enabled'));
@@ -228,6 +351,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     int? max,
     bool json = false,
     String? help,
+    String? hint,
     dynamic fallback,
   }) {
     final current = value(path, fallback);
@@ -247,7 +371,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       maxLength: limit,
       textAlign:
           help != null && min != null ? TextAlign.center : TextAlign.start,
-      decoration: _decoration.copyWith(errorText: _invalid[path]),
+      decoration: _decoration.copyWith(errorText: _invalid[path], hintText: hint),
       keyboardType: min != null ? TextInputType.number : null,
       onChanged: (s) {
         dynamic parsed = s;
@@ -334,13 +458,38 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     bool disabled = false,
     ValueChanged<String>? extra,
     String? help,
+    bool inline = false,
+    String? placeholder,
   }) {
     final selected = value(path, fallback) as String;
     final items = {
       ...options,
-      if (!options.containsKey(selected))
+      if (!options.containsKey(selected) && (selected.isNotEmpty || placeholder == null))
         selected: selected.isEmpty ? t('默认', 'Default') : selected,
     };
+    final dropdown = DropdownButtonFormField<String>(
+      key: ValueKey('$path/$selected'),
+      isExpanded: true,
+      initialValue: placeholder != null && selected.isEmpty ? null : selected,
+      hint: placeholder == null ? null : Text(placeholder),
+      decoration: _decoration,
+      items: [
+        for (final e in items.entries)
+          DropdownMenuItem(
+            value: e.key,
+            child: Text(e.value, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: disabled
+          ? null
+          : (s) {
+              if (s != null) {
+                _set(path, s);
+                extra?.call(s);
+              }
+            },
+    );
+    if (inline && help != null) return _settingsRow(label, help, dropdown);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -350,27 +499,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           _fieldLabel(label, help),
           const SizedBox(height: 12),
         ],
-        DropdownButtonFormField<String>(
-          key: ValueKey('$path/$selected'),
-          isExpanded: true,
-          initialValue: selected,
-          decoration: _decoration,
-          items: [
-            for (final e in items.entries)
-              DropdownMenuItem(
-                value: e.key,
-                child: Text(e.value, overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: disabled
-              ? null
-              : (s) {
-                  if (s != null) {
-                    _set(path, s);
-                    extra?.call(s);
-                  }
-                },
-        ),
+        dropdown,
       ],
     );
   }
@@ -409,6 +538,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     bool disabled = false,
     String? help,
     String? emptyLabel,
+    bool inline = false,
+    bool requiredModel = false,
   }) =>
       _catalog(
         'models',
@@ -416,18 +547,19 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           path,
           label,
           {
-            if (kind != 'Embedding')
+            if (kind != 'Embedding' && !requiredModel)
               '': emptyLabel ?? t('使用默认配置', 'Use default'),
             for (final m in list.where((m) => m['type'] == kind))
               m['id'] as String: m['name'] as String,
           },
           disabled: disabled,
+          placeholder: requiredModel
+              ? list.any((m) => m['type'] == kind)
+                  ? t('请选择视觉模型', 'Select a vision model')
+                  : t('暂无可用视觉模型', 'No vision models available')
+              : null,
           help: help,
-          extra: (id) {
-            if (path == 'vlm_config.model_id') {
-              _set('vlm_config.enabled', id.isNotEmpty);
-            }
-          },
+          inline: inline,
         ),
       );
   Widget _segments(
@@ -435,26 +567,62 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     String selected,
     Map<String, String> labels,
     ValueChanged<String>? onChanged,
-  ) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _label(label),
-          Wrap(
-            spacing: 4,
+  ) {
+    final style = KnowledgeBaseStyle.of(context);
+    final radius = BorderRadius.circular(6);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _label(label),
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: style.fill,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Wrap(
             children: [
               for (final entry in labels.entries)
-                ChoiceChip(
-                  label: Text(entry.value),
+                Semantics(
                   selected: selected == entry.key,
-                  showCheckmark: false,
-                  onSelected:
-                      onChanged == null ? null : (_) => onChanged(entry.key),
+                  button: true,
+                  enabled: onChanged != null,
+                  child: Material(
+                    color: selected == entry.key
+                        ? style.surface
+                        : Colors.transparent,
+                    borderRadius: radius,
+                    child: InkWell(
+                      borderRadius: radius,
+                      onTap:
+                          onChanged == null ? null : () => onChanged(entry.key),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 5,
+                        ),
+                        child: Text(
+                          entry.value,
+                          style: style.label.copyWith(
+                            color: selected == entry.key
+                                ? style.accent
+                                : style.secondary,
+                            fontWeight: selected == entry.key
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
             ],
           ),
-        ],
-      );
+        ),
+      ],
+    );
+  }
+
   Widget _policyCard(
     String title,
     String description,
@@ -475,7 +643,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         title: Text(title),
         subtitle: Text(description, style: style.caption),
         value: checked,
-        onChanged: _locked ? null : (v) => onChange(v!),
+        onChanged: _saving ? null : (v) => onChange(v!),
       ),
     );
   }
@@ -488,6 +656,14 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           '设置知识库的名称和描述信息',
           'Set the name and description of this knowledge base.',
         ),
+      ),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(t('可见性', 'Visibility')),
+        trailing: const Icon(Icons.chevron_right, size: 18),
+        onTap: () async {
+          if (await widget.onVisibility() && mounted) _changed = true;
+        },
       ),
       _label(t('知识库 ID', 'Knowledge base ID')),
       _hint(t('API 集成时可使用此 ID 指定知识库', 'Use this ID in WeKnora API requests.')),
@@ -563,13 +739,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                   );
           },
         ),
-        if (_locked)
-          _hint(
-            t(
-              '知识库已有内容，索引策略已锁定。',
-              'Indexing is locked because the knowledge base contains documents.',
-            ),
-          ),
+        if (!_hasIndexing)
+          _hint(t('请至少启用一种索引策略。', 'Enable at least one indexing strategy.')),
         if (value('indexing_strategy.wiki_enabled') == true) ...[
           _segments(
             t('提取粒度', 'Extraction granularity'),
@@ -600,11 +771,39 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     ];
   }
 
-  Widget _imagePipeline(List<Map<String, dynamic>> pipelines) {
-    const path = 'image_processing_config.image_pipeline';
-    const paramsPath = 'image_processing_config.image_pipeline_params';
-    final raw = value(path) as String?;
-    final selected = switch (raw) {
+  Widget _settingsRow(String label, String help, Widget control, {
+    CrossAxisAlignment alignment = CrossAxisAlignment.center,
+  }) => LayoutBuilder(
+        builder: (_, box) {
+          final info = _fieldLabel(label, help);
+          if (box.maxWidth < 520) {
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  info,
+                  const SizedBox(height: 10),
+                  control,
+                ]);
+          }
+          return Row(crossAxisAlignment: alignment, children: [
+            Expanded(flex: 5, child: info),
+            const SizedBox(width: 24),
+            Expanded(flex: 4, child: control),
+          ]);
+        },
+      );
+
+  void _discardInvalidImageConditions() {
+    const path = 'image_processing_config.image_actions';
+    if (_invalid.remove(path) != null) {
+      _controllers[path]?.text =
+          const JsonEncoder.withIndent('  ').convert(value(path, {}));
+    }
+  }
+
+  String get _imagePipelineId {
+    final raw = value('image_processing_config.image_pipeline') as String?;
+    return switch (raw) {
       null || '' => value('image_processing_config.image_attrs_enabled') == true
           ? 'smartocr'
           : 'default',
@@ -612,77 +811,208 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       'ob_cap_ocr' => 'smartocr',
       _ => raw,
     };
+  }
+
+  bool get _imageActionsValid {
+    final params = value('image_processing_config.image_pipeline_params') as Map?;
+    return _imagePipelineId != 'default' ||
+        params?['default.caption_enabled'] != false ||
+        params?['default.ocr_enabled'] != false;
+  }
+
+  Widget _imagePipeline(List<Map<String, dynamic>> pipelines) {
+    const path = 'image_processing_config.image_pipeline';
+    const paramsPath = 'image_processing_config.image_pipeline_params';
+    final selected = _imagePipelineId;
     final spec = pipelines.where((p) => p['id'] == selected).firstOrNull;
     final params = Map<String, dynamic>.from(value(paramsPath, {}) as Map);
+    final fields = (spec?['fields'] as List? ?? []).cast<Map>();
+    final groups = <String, List<Widget>>{};
+    for (final field in fields) {
+      final name = field['key'] as String;
+      final key = name.startsWith('$selected.') ? name : '$selected.$name';
+      final current = params[key] ?? field['default'];
+      final originalLabel = field['label'] as String;
+      final originalHelp = field['description'] as String? ?? '';
+      final (label, help) = switch ((selected, name)) {
+        ('default', 'caption_enabled') => (
+            t('图片描述', 'Image caption'),
+            t('让模型为每张图片生成一句内容描述，作为图片的说明文字。', originalHelp)
+          ),
+        ('default', 'ocr_enabled') => (
+            t('文字识别', 'Text recognition'),
+            t('提取图片中出现的文字。', originalHelp)
+          ),
+        (_, 'caption.thinking_enabled') => (
+            t('图片描述时开启思考', originalLabel),
+            t('生成描述前先进行推理。耗时会增加，过长的推理可能截断输出。', originalHelp)
+          ),
+        (_, 'ocr.thinking_enabled') => (
+            t('文字识别时开启思考', originalLabel),
+            t('提取文字前先进行推理。耗时会增加，过长的推理可能截断输出。', originalHelp)
+          ),
+        ('default', 'note_actions') => (
+            t('两项动作互相独立', originalLabel),
+            t('图片描述和文字识别可分别开启。请至少保留一项，以便处理图片。', originalHelp)
+          ),
+        ('smartocr', 'preprocess.mode') => (
+            t('文档预处理', originalLabel),
+            t('OCR 前可摆正并裁剪页面。自动模式按观察结果决定；处理不可用时使用原图。', originalHelp)
+          ),
+        ('smartocr', 'ocr_on_unobserved') => (
+            t('图片属性观察失败时仍执行 OCR', originalLabel),
+            t('无法判断图片属性时仍提取文字，避免遗漏正文。', originalHelp)
+          ),
+        ('smartocr', 'observation.thinking_enabled') => (
+            t('描述时开启思考', originalLabel),
+            t('描述图片和观察属性前先进行推理，可能增加耗时或截断输出。', originalHelp)
+          ),
+        ('smartocr', 'note_flow') => (
+            t('由观察结果决定', originalLabel),
+            t('先描述图片并观察属性，再根据观察结果决定是否进行文字识别。', originalHelp)
+          ),
+        _ => (originalLabel, originalHelp),
+      };
+      void update(dynamic v) => _set(paramsPath, {...params, key: v});
+      final other = switch (name) {
+        'caption_enabled' => 'ocr_enabled',
+        'ocr_enabled' => 'caption_enabled',
+        _ => '',
+      };
+      final lastAction = selected == 'default' &&
+          other.isNotEmpty &&
+          current == true &&
+          (params['$selected.$other'] ??
+                  fields
+                      .where((f) => f['key'] == other)
+                      .firstOrNull?['default']) ==
+              false;
+      final Widget control;
+      switch (field['type']) {
+        case 'bool':
+          control = SwitchListTile(
+            key: ValueKey(key),
+            contentPadding: EdgeInsets.zero,
+            title: _fieldLabel(label, help),
+            value: current == true,
+            activeTrackColor: KnowledgeBaseStyle.of(context).accent,
+            activeThumbColor: Colors.white,
+            onChanged: lastAction ? null : update,
+          );
+        case 'note':
+          control = _fieldLabel(label, help);
+        case 'enum':
+          control = _settingsRow(
+              label,
+              help,
+              DropdownButtonFormField<String>(
+                key: ValueKey('$key/$current'),
+                initialValue: current?.toString(),
+                decoration: _decoration,
+                isExpanded: true,
+                items: [
+                  for (final v in field['options'] as List)
+                    DropdownMenuItem(value: v as String, child: Text(
+                      (selected, name) == ('smartocr', 'preprocess.mode')
+                          ? switch (v) {
+                              'off' => t('关闭', 'Off'),
+                              'auto' => t('自动', 'Automatic'),
+                              'always' => t('总是', 'Always'),
+                              _ => v,
+                            }
+                          : v,
+                    ))
+                ],
+                onChanged: update,
+              ));
+        case 'string':
+          control = _settingsRow(
+              label,
+              help,
+              TextFormField(
+                  key: ValueKey(key),
+                  initialValue: current?.toString(),
+                  decoration: _decoration,
+                  onChanged: update));
+        default:
+          continue;
+      }
+      final group = field['group'];
+      groups
+          .putIfAbsent(
+              group == 'advanced' || group == 'note'
+                  ? group as String
+                  : 'switch',
+              () => [])
+          .add(control);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _label(t('图像处理方案', 'Image pipeline')),
-        DropdownButtonFormField<String>(
-          key: ValueKey('pipeline/$selected'),
-          initialValue: selected,
-          items: [
-            for (final e in {
-              for (final p in pipelines) p['id'] as String: p['name'] as String,
-              if (spec == null) selected: selected,
-            }.entries)
-              DropdownMenuItem(
-                value: e.key,
-                child: Text(
-                  e.key == 'smartocr'
-                      ? t('智能 OCR', 'Smart OCR')
-                      : e.key == 'default'
-                          ? t('默认', 'Default')
-                          : e.value,
-                ),
-              ),
-          ],
-          onChanged: (id) {
-            if (id == null) return;
-            _set(path, id);
-            _set(
-              'image_processing_config.image_attrs_enabled',
-              id == 'smartocr',
-            );
-          },
-        ),
-        for (final field in (spec?['fields'] as List? ?? []).cast<Map>())
-          Builder(
-            builder: (_) {
-              final key = '$selected.${field['key']}';
-              final label = field['label'] as String;
-              final current = params[key] ?? field['default'];
-              void update(dynamic v) => _set(paramsPath, {...params, key: v});
-              if (field['type'] == 'bool') {
-                return CheckboxListTile(
-                  title: Text(label),
-                  value: current == true,
-                  onChanged: update,
-                );
-              }
-              if (field['type'] == 'enum') {
-                return DropdownButtonFormField<String>(
-                  key: ValueKey('$key/$current'),
-                  initialValue: current?.toString(),
-                  decoration: InputDecoration(labelText: label),
-                  items: [
-                    for (final v in field['options'] as List)
-                      DropdownMenuItem(value: v as String, child: Text(v)),
-                  ],
-                  onChanged: update,
-                );
-              }
-              if (field['type'] == 'string') {
-                return TextFormField(
-                  key: ValueKey(key),
-                  initialValue: current?.toString(),
-                  decoration: InputDecoration(labelText: label),
-                  onChanged: update,
-                );
-              }
-              return const SizedBox.shrink();
+        _fieldLabel(t('图片解析方案', 'Image pipeline'),
+            t('多模态解析开启后，可以根据需要选择图片的解析方案。',
+                'Choose how to process images when multimodal processing is enabled.')),
+        const SizedBox(height: 22),
+        _settingsRow(
+            t('选择解析方案', 'Select a pipeline'),
+            switch (selected) {
+              'default' => t('根据任务需要，手动选择图片描述和文字识别。', 'Choose which caption and OCR actions to run.'),
+              'smartocr' => t('先描述图片并观察属性，再判断是否需要文字识别。', 'Observe and describe the image before deciding whether to run OCR.'),
+              _ => spec?['description'] as String? ?? '',
             },
-          ),
+            DropdownButtonFormField<String>(
+              key: ValueKey('pipeline/$selected'),
+              decoration: _decoration,
+              isExpanded: true,
+              initialValue: selected,
+              items: [
+                for (final e in {
+                  for (final p in pipelines)
+                    p['id'] as String: p['name'] as String,
+                  if (spec == null) selected: selected,
+                }.entries)
+                  DropdownMenuItem(
+                    value: e.key,
+                    child: Text(
+                      e.key == 'smartocr'
+                          ? t('智能模式', 'Smart OCR')
+                          : e.key == 'default'
+                              ? t('传统', 'Manual')
+                              : e.value,
+                    ),
+                  ),
+              ],
+              onChanged: (id) {
+                if (id == null) return;
+                if (id != 'smartocr') _discardInvalidImageConditions();
+                _set(path, id);
+                _set(
+                  'image_processing_config.image_attrs_enabled',
+                  id == 'smartocr',
+                );
+              },
+            )),
+        const Divider(height: 32),
+        ...?groups['switch'],
+        if (!_imageActionsValid)
+          _hint(t('请至少开启图片描述或文字识别。', 'Enable image captions or text recognition.')),
+        if (selected == 'smartocr')
+          _input('image_processing_config.image_actions',
+              t('OCR 触发条件（JSON）', 'OCR conditions (JSON)'),
+              json: true, fallback: {}, lines: 4),
+        for (final group in ['advanced', 'note'])
+          if (groups.containsKey(group))
+            ExpansionTile(
+              key: PageStorageKey('$selected/$group'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 12),
+              controlAffinity: ListTileControlAffinity.leading,
+              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+              title: Text(group == 'advanced'
+                  ? t('高级设置', 'Advanced settings')
+                  : t('附加说明', 'Additional notes')),
+              children: groups[group]!,
+            ),
       ],
     );
   }
@@ -735,6 +1065,248 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           ),
         ),
       );
+
+  Widget _parserRows(List<Map<String, dynamic>> engines) {
+    const path = 'chunking_config.parser_engine_rules';
+    final rules = (value(path, []) as List).cast<Map>();
+    final selected = <String, Map>{};
+    for (final rule in rules) {
+      for (final ext in (rule['file_types'] as List).cast<String>()) {
+        selected.putIfAbsent(ext, () => rule);
+      }
+    }
+    final available = <String, Set<String>>{};
+    for (final engine in engines) {
+      for (final ext in engine['file_types'] as List? ?? []) {
+        (available[ext as String] ??= {}).add(engine['id'] as String);
+      }
+    }
+    final families = {
+      t('PDF 文档', 'PDF documents'): ['pdf'],
+      t('Word 文档', 'Word documents'): ['docx', 'doc'],
+      t('演示文档', 'Presentations'): ['pptx', 'ppt'],
+      t('Excel 表格', 'Excel spreadsheets'): ['xlsx', 'xls'],
+      t('电子书', 'E-books'): ['epub'],
+      t('网页归档', 'Web archives'): ['html'],
+      t('CSV 文件', 'CSV files'): ['csv'],
+      'Markdown': ['md', 'markdown'],
+      t('纯文本', 'Plain text'): ['txt'],
+      t('JSON 文件', 'JSON files'): ['json'],
+      t('图片', 'Images'): ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'webp'],
+    };
+    final known = families.values.expand((types) => types).toSet();
+    for (final ext
+        in {...available.keys, ...selected.keys}.difference(known).toList()
+          ..sort()) {
+      families[ext.toUpperCase()] = [ext];
+    }
+
+    void update(List<String> types, String engine, {bool? header}) {
+      final updated = <Map>[];
+      for (final rule in rules) {
+        final remaining = (rule['file_types'] as List)
+            .where((ext) => !types.contains(ext))
+            .toList();
+        if (remaining.isNotEmpty)
+          updated.add({...rule, 'file_types': remaining});
+      }
+      if (engine.isNotEmpty) {
+        for (final ext in types) {
+          updated.add({
+            ...?selected[ext],
+            'file_types': [ext],
+            'engine': engine,
+            if (ext == 'xlsx' && header != null)
+              'xlsx_first_row_as_header': header,
+          });
+        }
+      }
+      _set(path, updated);
+    }
+
+    final style = KnowledgeBaseStyle.of(context);
+    final rows = <Widget>[];
+    for (final family in families.entries) {
+      // Formats can share a selector only when their choices and current engine match.
+      final groups = <String, List<String>>{};
+      for (final ext in family.value) {
+        final signature =
+            jsonEncode([selected[ext]?['engine'] ?? '', ...?available[ext]]);
+        (groups[signature] ??= []).add(ext);
+      }
+      for (final types in groups.values) {
+        final ext = types.first;
+        final engine = selected[ext]?['engine'] as String? ?? '';
+        final options = {'', ...?available[ext], engine};
+        final label = Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(family.key,
+                style: TextStyle(fontSize: 14, color: style.primary)),
+            for (final type in types)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                    color: style.fill, borderRadius: BorderRadius.circular(5)),
+                child: Text('.$type',
+                    style: TextStyle(fontSize: 11, color: style.secondary)),
+              ),
+          ],
+        );
+        final picker = Semantics(
+          label: '${family.key} ${types.join(", ")}',
+          child: _ParserEnginePicker(
+            key: ValueKey('parser/$ext/$engine'),
+            selected: engine,
+            labels: {
+              for (final id in options)
+                id: switch (id) {
+                  '' => t('内置（默认）', 'Built-in (default)'),
+                  'markitdown' => 'MarkItDown',
+                  'opendataloader' => 'OpenDataLoader',
+                  _ => id,
+                },
+            },
+            onSelected: (id) => update(types, id),
+          ),
+        );
+        rows.add(Padding(
+          padding: const EdgeInsets.symmetric(vertical: 15),
+          child: LayoutBuilder(builder: (_, box) {
+            if (box.maxWidth < 460) {
+              return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [label, const SizedBox(height: 8), picker]);
+            }
+            return Row(children: [
+              Expanded(child: label),
+              const SizedBox(width: 16),
+              SizedBox(width: box.maxWidth * .42, child: picker)
+            ]);
+          }),
+        ));
+        if (types.contains('xlsx') && engine.isNotEmpty) {
+          rows.add(CheckboxListTile(
+            title: Text(t('首行作为表头', 'Use first row as header')),
+            value: selected['xlsx']?['xlsx_first_row_as_header'] != false,
+            onChanged: (v) => update(['xlsx'], engine, header: v),
+          ));
+        }
+        rows.add(Divider(height: 1, thickness: .5, color: style.border));
+      }
+    }
+    return Column(children: rows);
+  }
+
+  Widget _storageControl(List<Map<String, dynamic>> instances) {
+    const path = 'storage_backend_id';
+    final style = KnowledgeBaseStyle.of(context);
+    final selected = value(path, '') as String;
+    final names = {
+      for (final instance in instances)
+        instance['id'] as String: instance['name'] as String,
+    };
+    final original = _original?[path] as String? ?? '';
+    final originalLabel = original.isEmpty ? t('系统默认', 'System default') : original;
+    final enabled = !_locked && names.isNotEmpty;
+    final outline = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(6),
+      borderSide: BorderSide(color: style.border),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DropdownButtonFormField<String>(
+          key: ValueKey('$path/$selected'),
+          isExpanded: true,
+          initialValue: selected,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            fontSize: 14,
+            color: enabled ? style.primary : style.muted,
+          ),
+          dropdownColor: style.surface,
+          icon: Icon(Icons.keyboard_arrow_down, size: 18, color: style.muted),
+          decoration: InputDecoration(
+            isDense: true,
+            filled: true,
+            fillColor: enabled ? style.surface : style.fill,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            enabledBorder: outline,
+            disabledBorder: outline,
+            focusedBorder: outline.copyWith(borderSide: BorderSide(color: style.accent)),
+          ),
+          items: [
+            if (!names.containsKey(original))
+              DropdownMenuItem(value: original, child: Text(originalLabel, overflow: TextOverflow.ellipsis)),
+            for (final entry in names.entries)
+              DropdownMenuItem(value: entry.key, child: Text(entry.value, overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: enabled ? (id) { if (id != null) _set(path, id); } : null,
+        ),
+        if (_locked) ...[
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.lock_outline, size: 15, color: style.muted),
+              const SizedBox(width: 6),
+              Expanded(child: Text(t(
+                '知识库中已有文件，需通过存储迁移流程才能更换实例。',
+                'This knowledge base contains files. Migrate them to change the storage instance.',
+              ), style: style.caption.copyWith(color: style.secondary))),
+            ],
+          ),
+        ],
+        const SizedBox(height: 6),
+        TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: style.accent,
+            padding: EdgeInsets.zero,
+            minimumSize: const Size(0, 32),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: () async {
+            final id = await showDialog<String>(
+              context: context,
+              builder: (dialogContext) => SimpleDialog(
+                backgroundColor: style.surface,
+                title: Text(t('管理存储实例', 'Manage storage instances')),
+                children: [
+                  if (instances.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Text(t('暂无可用存储实例', 'No storage instances available')),
+                    ),
+                  for (final instance in instances)
+                    ListTile(
+                      title: Text(instance['name'] as String),
+                      subtitle: Text((instance['provider'] as String? ?? '').toUpperCase()),
+                      trailing: instance['id'] == selected
+                          ? Icon(Icons.check, color: style.accent)
+                          : null,
+                      onTap: _locked ? null : () => Navigator.pop(dialogContext, instance['id']),
+                    ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      style: TextButton.styleFrom(foregroundColor: style.accent),
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: Text(t('关闭', 'Close')),
+                    ),
+                  ),
+                ],
+              ),
+            );
+            if (mounted && !_locked && id != null) _set(path, id);
+          },
+          child: Text(t('管理存储实例', 'Manage storage instances'),
+              style: TextStyle(decoration: TextDecoration.underline, decorationColor: style.accent)),
+        ),
+      ],
+    );
+  }
 
   List<Widget> _fields() {
     switch (_panel) {
@@ -789,188 +1361,76 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         ];
       case _Panel.parser:
         return [
-          _catalog('parsers', (engines) {
-            final byType = <String, Map<String, String>>{};
-            for (final e in engines) {
-              for (final ext in e['file_types'] as List? ?? []) {
-                (byType[ext as String] ??= {})[e['id'] as String] =
-                    e['id'] as String;
-              }
-            }
-            final rules =
-                (value('chunking_config.parser_engine_rules', []) as List)
-                    .cast<Map>();
-            final extensions = {
-              ...byType.keys,
-              for (final r in rules)
-                ...(r['file_types'] as List).cast<String>(),
-            }.toList()
-              ..sort();
-            return Column(
-              children: [
-                for (final ext in extensions)
-                  Builder(
-                    builder: (_) {
-                      final selected = rules
-                          .where((r) => (r['file_types'] as List).contains(ext))
-                          .firstOrNull;
-                      final engine = selected?['engine'] as String? ?? '';
-                      void update(String next, {bool? header}) {
-                        final updated = <Map>[];
-                        for (final r in rules) {
-                          final types = (r['file_types'] as List)
-                              .where((v) => v != ext)
-                              .toList();
-                          if (types.isNotEmpty) {
-                            updated.add({...r, 'file_types': types});
-                          }
-                        }
-                        if (next.isNotEmpty) {
-                          updated.add({
-                            ...?selected,
-                            'file_types': [ext],
-                            'engine': next,
-                            if (header != null)
-                              'xlsx_first_row_as_header': header,
-                          });
-                        }
-                        _set('chunking_config.parser_engine_rules', updated);
-                      }
-
-                      return Column(
-                        children: [
-                          DropdownButtonFormField<String>(
-                            key: ValueKey('$ext/$engine'),
-                            initialValue: engine,
-                            decoration:
-                                InputDecoration(labelText: ext.toUpperCase()),
-                            items: [
-                              for (final e in {
-                                '': t('自动选择', 'Automatic'),
-                                ...?byType[ext],
-                                if (engine.isNotEmpty) engine: engine,
-                              }.entries)
-                                DropdownMenuItem(
-                                  value: e.key,
-                                  child: Text(e.value),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) update(v);
-                            },
-                          ),
-                          if (ext == 'xlsx' && engine.isNotEmpty)
-                            CheckboxListTile(
-                              title:
-                                  Text(t('首行作为表头', 'Use first row as header')),
-                              value: selected?['xlsx_first_row_as_header'] !=
-                                  false,
-                              onChanged: (v) => update(engine, header: v),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                if (extensions.isEmpty)
-                  Text(t('没有可用的解析引擎', 'No parser engines available')),
-              ],
-            );
-          }),
+          _hint(t(
+            '为不同文件类型选择文档解析引擎。未配置的文件类型将使用内置解析引擎。',
+            'Choose a parser for each file type. Unconfigured types use the built-in parser.',
+          )),
+          const SizedBox(height: 16),
+          _catalog('parsers', _parserRows),
         ];
       case _Panel.chunk:
-        return [
-          _selectField(
-              'chunking_config.strategy', t('分块策略', 'Chunking strategy'), {
-            '': t('默认', 'Default'),
-            'auto': t('自动', 'Auto'),
-            'heading': t('按标题', 'Headings'),
-            'heuristic': t('启发式', 'Heuristic'),
-            'recursive': t('递归', 'Recursive'),
-            'legacy': t('传统', 'Legacy'),
-          }),
-          _input(
-            'chunking_config.chunk_size',
-            t('分块大小', 'Chunk size'),
-            min: 100,
-            max: 10000,
-          ),
-          _input(
-            'chunking_config.chunk_overlap',
-            t('重叠长度', 'Chunk overlap'),
-            min: 0,
-            max: 5000,
-          ),
-          _input(
-            'chunking_config.separators',
-            t('分隔符（JSON 数组）', 'Separators (JSON array)'),
-            json: true,
-            fallback: [],
-            lines: 3,
-          ),
-          _switch(
-            'chunking_config.enable_parent_child',
-            t('启用父子分块', 'Enable parent-child chunking'),
-          ),
-          if (value('chunking_config.enable_parent_child') == true) ...[
-            _input(
-              'chunking_config.parent_chunk_size',
-              t('父块大小', 'Parent chunk size'),
-              min: 1,
-              max: 20000,
-            ),
-            _input(
-              'chunking_config.child_chunk_size',
-              t('子块大小', 'Child chunk size'),
-              min: 1,
-              max: 10000,
-            ),
-          ],
-          _input(
-            'chunking_config.token_limit',
-            t('Token 上限', 'Token limit'),
-            min: 0,
-            max: 100000,
-            fallback: 0,
-          ),
-          _input(
-            'chunking_config.languages',
-            t('语言（JSON 数组）', 'Languages (JSON array)'),
-            json: true,
-            fallback: [],
-          ),
-        ];
+        return _chunkFields();
       case _Panel.image:
+        final enabled = value('vlm_config.enabled') == true;
         return [
-          _switch(
-            'vlm_config.enabled',
-            t('启用图像处理', 'Enable image processing'),
-            extra: (v) {
-              if (!v) _set('vlm_config.model_id', '');
-            },
-          ),
-          _model('vlm_config.model_id', t('视觉模型', 'Vision model'), 'VLLM'),
-          _catalog('image', _imagePipeline),
-          _switch(
-            'image_processing_config.image_vector_enabled',
-            t('图像向量索引', 'Image vector indexing'),
-          ),
-          _input(
-            'vlm_config.description_language',
-            t('图像描述语言', 'Description language'),
-          ),
-          _input(
-            'vlm_config.custom_instructions',
-            t('图像描述要求', 'Image description instructions'),
-            lines: 3,
-            limit: 4000,
-          ),
-          _input(
-            'image_processing_config.image_actions',
-            t('OCR 触发条件（JSON）', 'OCR conditions (JSON)'),
-            json: true,
-            fallback: {},
-            lines: 4,
-          ),
+          _hint(t('配置图像内容理解能力，启用后可解析和检索文档中的图片。',
+              'Parse and search images in your documents.')),
+          const SizedBox(height: 18),
+          SwitchListTile(
+              key: const ValueKey('vlm_config.enabled'),
+              contentPadding: EdgeInsets.zero,
+              title: _fieldLabel(t('多模态功能', 'Multimodal processing'),
+                  t('启用图片等多模态内容的理解能力。', 'Enable visual understanding of images.')),
+              activeTrackColor: KnowledgeBaseStyle.of(context).accent,
+              activeThumbColor: Colors.white,
+              value: enabled,
+              onChanged: (on) {
+                _set('vlm_config.enabled', on);
+                if (!on) {
+                  _discardInvalidImageConditions();
+                  _set('vlm_config.model_id', '');
+                }
+              }),
+          if (enabled) ...[
+            const Divider(height: 36),
+            _model(
+                'vlm_config.model_id', t('VLLM 视觉模型 *', 'Vision model *'), 'VLLM',
+                inline: true,
+                requiredModel: true,
+                help: t('启用多模态时，必须选择用于理解图片的视觉语言模型。',
+                    'Select a vision-language model to enable multimodal processing.')),
+            const Divider(height: 36),
+            _selectField(
+                'vlm_config.description_language',
+                t('图片描述语言', 'Caption language'),
+                {
+                  '': t('自动跟随文档语言', 'Match document language'),
+                  'Chinese': t('中文', 'Chinese'),
+                  'English': t('英语', 'English'),
+                  'Korean': t('韩语', 'Korean'),
+                  'Russian': t('俄语', 'Russian'),
+                },
+                inline: true,
+                help: t('留空时，图片描述跟随文档语言。',
+                    'Leave empty to follow the document language.')),
+            const Divider(height: 36),
+            _input('vlm_config.custom_instructions',
+                t('图片解析要求', 'Image instructions'),
+                help: t('补充需要重点识别的视觉信息，保留 OCR 和 Markdown 输出格式。',
+                    'Specify visual details to focus on while keeping the OCR and Markdown output formats.'),
+                hint: t('例如，重点识别设备铭牌、型号和表格中的单位。',
+                    'For example, focus on equipment labels, model numbers and table units.'),
+                lines: 6,
+                limit: 4000),
+            const Divider(height: 36),
+            _advancedToggle(
+                'image_processing_config.image_vector_enabled',
+                t('图片向量检索', 'Image vector search'),
+                t('为图片单独生成向量，以便检索描述中未提及的内容。需要支持图片输入的向量模型，每张图片增加一次模型调用。仅对之后入库或重新解析的文档生效，扫描件 PDF 页不生成图片向量。',
+                    'Retrieve visual details missing from captions. Each image adds one call to an image-capable embedding model. Applies to new or reprocessed documents and excludes scanned PDF pages.')),
+            const Divider(height: 36),
+            _catalog('image', _imagePipeline),
+          ],
         ];
       case _Panel.audio:
         final enabled = value('asr_config.enabled') == true;
@@ -1090,7 +1550,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                 _switch(
                   'indexing_strategy.graph_enabled',
                   t('图谱索引', 'Graph indexing'),
-                  disabled: _locked,
+                  disabled: _saving,
                   extra: (v) => _set('extract_config.enabled', v),
                 ),
                 _switch(
@@ -1272,26 +1732,20 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         ];
       case _Panel.storage:
         return [
-          _catalog(
-            'storage',
-            (list) => _selectField(
-              'storage_backend_id',
-              t('存储实例', 'Storage instance'),
-              {
-                for (final m in list) m['id'] as String: m['name'] as String,
-              },
-              disabled: _locked,
-            ),
+          Text(
+            t('选择此知识库绑定的具体存储实例。', 'Choose the storage instance for this knowledge base.'),
+            style: KnowledgeBaseStyle.of(context).label,
           ),
-          if (value('storage_provider_config.provider') != null)
-            Text(value('storage_provider_config.provider') as String),
-          if (_locked)
-            _hint(
-              t(
-                '已有内容，存储实例已锁定。',
-                'Storage is locked because the knowledge base contains documents.',
-              ),
+          const SizedBox(height: 20),
+          _settingsRow(
+            t('存储实例', 'Storage instance'),
+            t(
+              '同一种存储类型可以配置多个不同 Endpoint、Bucket 或凭据的实例。',
+              'Instances of the same storage type can use different endpoints, buckets, or credentials.',
             ),
+            _catalog('storage', _storageControl),
+            alignment: CrossAxisAlignment.start,
+          ),
         ];
       case _Panel.activity:
       case _Panel.sources:
@@ -1321,10 +1775,26 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       key: PageStorageKey('${_panel.name}-settings-content'),
       padding: const EdgeInsets.fromLTRB(28, 22, 28, 24),
       children: [
-        Text(
+        if (_panel == _Panel.storage)
+          Row(children: [
+            Expanded(child: Text(t(_panel.zh, _panel.en),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600))),
+            IconButton(
+              tooltip: t('关闭', 'Close'),
+              visualDensity: VisualDensity.compact,
+              color: KnowledgeBaseStyle.of(context).secondary,
+              icon: const Icon(Icons.close, size: 19),
+              onPressed: () => Navigator.pop(context, _changed),
+            ),
+          ])
+        else Text(
           _panel == _Panel.audio
               ? t('音频语音识别', 'Audio speech recognition')
-              : t(_panel.zh, _panel.en),
+              : _panel == _Panel.image
+                  ? t('图像处理配置', 'Image processing settings')
+                  : _panel == _Panel.chunk
+                      ? t('分块处理', 'Chunk processing')
+                      : t(_panel.zh, _panel.en),
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 6),
@@ -1341,7 +1811,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           _Panel.activity,
         ]
       : _Panel.values;
-  Widget _nav(KnowledgeBaseStyle style) => ColoredBox(
+  Widget _nav(KnowledgeBaseStyle style) => Material(
         color: style.fill,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1379,7 +1849,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       selected: panel == _panel,
-                      selectedColor: style.primary,
+                      selectedColor: panel == _Panel.storage ? style.accent : style.primary,
                       selectedTileColor: style.border,
                       leading: Icon(panel.icon, size: 17),
                       title: Text(t(panel.zh, panel.en)),
@@ -1396,7 +1866,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   @override
   Widget build(BuildContext context) {
     final style = KnowledgeBaseStyle.of(context);
-    final saveAndClose = _panel == _Panel.audio || _panel == _Panel.advanced;
+    final buttonShape =
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(8));
     return PopScope(
       canPop: !_saving && !_changed,
       onPopInvokedWithResult: (didPop, result) {
@@ -1461,50 +1932,39 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                               ),
                               textAlign: TextAlign.center,
                             ),
-                          const Divider(height: 1),
+                          Divider(height: 1, thickness: 1, color: style.border),
                           Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            child: Row(
+                                horizontal: 28, vertical: 14),
+                            child: Wrap(
+                              alignment: WrapAlignment.end,
+                              spacing: 16,
+                              runSpacing: 8,
                               children: [
-                                if (!saveAndClose)
-                                  Flexible(
-                                    child: TextButton(
-                                      onPressed: () async {
-                                        if (await widget.onVisibility()) {
-                                          _changed = true;
-                                        }
-                                      },
-                                      child: Text(
-                                        t('可见性', 'Visibility'),
-                                      ),
-                                    ),
+                                OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: style.primary,
+                                    side: BorderSide(color: style.border),
+                                    shape: buttonShape,
+                                    minimumSize: const Size(88, 36),
                                   ),
-                                const Spacer(),
-                                TextButton(
                                   onPressed: () =>
                                       Navigator.pop(context, _changed),
-                                  child: Text(
-                                    saveAndClose
-                                        ? t('取消', 'Cancel')
-                                        : t('关闭', 'Close'),
-                                  ),
+                                  child: Text(t('取消', 'Cancel')),
                                 ),
-                                const SizedBox(width: 6),
                                 FilledButton(
                                   style: FilledButton.styleFrom(
                                     backgroundColor: style.accent,
+                                    foregroundColor: style.isDark
+                                        ? Colors.black
+                                        : Colors.white,
+                                    shape: buttonShape,
+                                    minimumSize: const Size(136, 36),
                                   ),
                                   onPressed: _canSave ? _save : null,
-                                  child: Text(
-                                    _saving
-                                        ? t('保存中…', 'Saving…')
-                                        : saveAndClose
-                                            ? t('保存并关闭', 'Save and close')
-                                            : t('保存', 'Save'),
-                                  ),
+                                  child: Text(_saving
+                                      ? t('保存中…', 'Saving…')
+                                      : t('保存并关闭', 'Save and close')),
                                 ),
                               ],
                             ),

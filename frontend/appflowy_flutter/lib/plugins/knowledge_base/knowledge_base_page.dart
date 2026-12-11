@@ -69,11 +69,10 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
   }
 
   void _onBases(AsyncSnapshot<List<KnowledgeBase>> state) {
-    if (state.hasError) {
-      setState(() => _selected = null);
+    if (!state.hasData) {
+      if (_selected != null) setState(() => _selected = null);
       return;
     }
-    if (!state.hasData) return;
     final bases = state.data!;
     final selected =
         bases.where((base) => base.id == _selected?.id).firstOrNull;

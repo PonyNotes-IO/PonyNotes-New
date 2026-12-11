@@ -111,7 +111,10 @@ class _AIWelcomePageState extends State<AIWelcomePage> {
   @override
   Widget build(BuildContext context) {
     if (agentMode) {
+      final scope = context.select((UserWorkspaceBloc? bloc) =>
+          (bloc?.state.userProfile.id, bloc?.state.currentWorkspace?.workspaceId));
       return AgentConversationsPage(
+        key: ValueKey(scope),
         onLegacy: () => setState(() => agentMode = false),
       );
     }

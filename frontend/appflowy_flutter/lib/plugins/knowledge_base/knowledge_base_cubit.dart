@@ -12,6 +12,21 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
   final documentChanges = ValueNotifier<(String, int)?>(null);
   int _documentChange = 0;
   int _request = 0;
+  bool _workspaceScoped = false;
+  String? _workspaceId;
+  String? get workspaceId => _workspaceId;
+  bool _loadRequested = false;
+
+  void setWorkspace(String? workspaceId) {
+    if (_workspaceScoped && _workspaceId == workspaceId) return;
+    _workspaceScoped = true;
+    _workspaceId = workspaceId;
+    ++_request;
+    dataSourceBaseId.value = null;
+    documentChanges.value = null;
+    emit(const AsyncSnapshot.nothing());
+    if (_loadRequested) unawaited(load());
+  }
 
   void refreshDocuments(String baseId) {
     documentChanges.value = (baseId, ++_documentChange);
@@ -22,12 +37,19 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
   }
 
   Future<void> load({String? action, Map<String, dynamic>? payload}) async {
+    _loadRequested = true;
+    final workspaceId = _workspaceId;
+    if (_workspaceScoped && workspaceId == null) return;
+    if (_workspaceScoped &&
+        action != null &&
+        payload?['workspace_id'] != workspaceId) return;
     final request = ++_request;
     // Keep the current list mounted until the refresh succeeds or fails.
     if (!state.hasData) emit(const AsyncSnapshot.waiting());
     try {
       if (action != null) await service.post(action, payload!);
-      final bases = await service.bases();
+      if (isClosed || request != _request) return;
+      final bases = await service.bases(workspaceId: workspaceId);
       if (!isClosed && request == _request) {
         emit(AsyncSnapshot.withData(ConnectionState.done, bases));
       }

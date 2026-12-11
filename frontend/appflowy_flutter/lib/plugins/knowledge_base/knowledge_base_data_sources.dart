@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_source_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
@@ -27,7 +28,6 @@ class KnowledgeBaseDataSources extends StatefulWidget {
 }
 
 class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
-  static const _green = Color(0xFF07BE78);
   static const _providers = {
     'feishu': (
       '飞书',
@@ -121,6 +121,19 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
   String? _busyId;
   static const _featured = ['feishu', 'notion', 'yuque', 'gitlab'];
 
+  bool _routeCurrent = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    final resumed = current && !_routeCurrent;
+    _routeCurrent = current;
+    if (resumed && _definition == null && _busyId == null) {
+      _data = _load();
+    }
+  }
+
   @override
   void dispose() {
     _poll?.cancel();
@@ -137,13 +150,18 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
         ),
     ]);
     if (mounted &&
-        widget.embedded &&
+        _routeCurrent &&
         _definition == null &&
         (results[1]['sources'] as List)
             .any((s) => s['latest_sync_log']?['status'] == 'running')) {
       _poll?.cancel();
       _poll = Timer(const Duration(seconds: 5), () {
-        if (mounted && _definition == null && _busyId == null) _back();
+        if (mounted &&
+            _routeCurrent &&
+            _definition == null &&
+            _busyId == null) {
+          _back();
+        }
       });
     }
     return {...results[0], ...results[1]};
@@ -219,256 +237,129 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, constraints) => Row(
-          children: [
-            if (!widget.embedded && constraints.maxWidth >= 600) ...[
-              SizedBox(width: 140, child: _sidebar(context)),
-              const VerticalDivider(width: 1),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      20,
-                      widget.embedded ? 24 : 12,
-                      8,
-                      4,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            kbText(
-                              context,
-                              '数据源管理',
-                              'Data source management',
-                            ),
-                            style: TextStyle(
-                              fontSize: widget.embedded ? 20 : 16,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        if (!widget.embedded)
-                          IconButton(
-                            tooltip: kbText(
-                              context,
-                              '关闭数据源设置',
-                              'Close data sources',
-                            ),
-                            onPressed: widget.onClose,
-                            icon: const Icon(Icons.close, size: 18),
-                          ),
-                      ],
-                    ),
+  Widget build(BuildContext context) {
+    final style = KnowledgeBaseStyle.of(context);
+    final inset = widget.embedded ? 32.0 : 20.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding:
+              EdgeInsets.fromLTRB(inset, widget.embedded ? 26 : 12, inset, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  t('数据源管理', 'Data source management'),
+                  style: style.title.copyWith(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w600,
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                    child: Text(
-                      kbText(
-                        context,
-                        '配置外部数据源，自动同步内容到知识库',
-                        'Configure external data sources to sync content to this knowledge base',
-                      ),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: _definition != null
-                        ? KnowledgeBaseDataSourceEditor(
-                            key: ValueKey(
-                              (_source?['id'], _definition!['type']),
-                            ),
-                            base: widget.base,
-                            service: widget.service,
-                            definition: _definition!,
-                            source: _source,
-                            onBack: _back,
-                            onChanged: widget.onChanged,
-                          )
-                        : FutureBuilder<Map<String, dynamic>>(
-                            future: _data,
-                            builder: (context, snapshot) {
-                              if (snapshot.connectionState !=
-                                  ConnectionState.done) {
-                                return const Center(
-                                  child: CircularProgressIndicator(),
-                                );
-                              }
-                              if (snapshot.hasError) {
-                                return Center(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Padding(
-                                        padding: const EdgeInsets.all(20),
-                                        child: Text(
-                                          kbError(
-                                            context,
-                                            snapshot.error,
-                                          ),
-                                        ),
-                                      ),
-                                      TextButton(
-                                        onPressed: _back,
-                                        child: Text(
-                                          kbText(context, '重试', 'Retry'),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }
-                              final types = (snapshot.data!['types'] as List)
-                                  .cast<Map<String, dynamic>>();
-                              final sources =
-                                  (snapshot.data!['sources'] as List)
-                                      .cast<Map<String, dynamic>>();
-                              if (widget.embedded) {
-                                return _settingsCards(types, sources);
-                              }
-                              return ListView(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 20),
-                                children: [
-                                  if (sources.isNotEmpty) ...[
-                                    Text(
-                                      kbText(
-                                        context,
-                                        '已连接的数据源',
-                                        'Connected data sources',
-                                      ),
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    for (final source in sources)
-                                      ListTile(
-                                        key: ValueKey(
-                                          'connected-source-${source['id']}',
-                                        ),
-                                        contentPadding: EdgeInsets.zero,
-                                        title: Text(source['name'] as String),
-                                        subtitle: Text(
-                                          '${_label(source['type'] as String)} · ${source['status'] == 'paused' ? kbText(context, '已暂停', 'Paused') : source['latest_sync_log']?['status'] == 'running' ? kbText(context, '同步中', 'Syncing') : source['status'] == 'error' ? kbText(context, '连接异常', 'Connection error') : kbText(context, '已启用', 'Active')}',
-                                        ),
-                                        trailing:
-                                            const Icon(Icons.chevron_right),
-                                        onTap: () => setState(() {
-                                          _source = source;
-                                          _definition = types
-                                              .where(
-                                                (t) =>
-                                                    t['type'] == source['type'],
-                                              )
-                                              .firstOrNull;
-                                        }),
-                                      ),
-                                    const Divider(height: 28),
-                                  ],
-                                  Row(
-                                    children: [
-                                      Container(
-                                        width: 3,
-                                        height: 14,
-                                        color: _green,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        kbText(context, '选择类型', 'Select type'),
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 16),
-                                  if (types.isEmpty)
-                                    Text(
-                                      kbText(
-                                        context,
-                                        '当前服务没有可用的数据源连接器。',
-                                        'No data source connectors are available.',
-                                      ),
-                                    ),
-                                  LayoutBuilder(
-                                    builder: (context, grid) => GridView(
-                                      shrinkWrap: true,
-                                      physics:
-                                          const NeverScrollableScrollPhysics(),
-                                      gridDelegate:
-                                          SliverGridDelegateWithFixedCrossAxisCount(
-                                        crossAxisCount: grid.maxWidth >= 450
-                                            ? 3
-                                            : grid.maxWidth >= 290
-                                                ? 2
-                                                : 1,
-                                        mainAxisExtent: 110,
-                                        mainAxisSpacing: 10,
-                                        crossAxisSpacing: 10,
-                                      ),
-                                      children: [
-                                        for (final type in types)
-                                          _typeCard(type),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 20),
-                                ],
-                              );
-                            },
-                          ),
-                  ),
-                  const Divider(height: 1),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      children: [
-                        if (widget.embedded) ...[
-                          const Icon(
-                            Icons.info,
-                            size: 16,
-                            color: Colors.deepOrange,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              t(
-                                '此页的更改即时生效，无需保存',
-                                'Changes on this page take effect immediately.',
-                              ),
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ),
-                        ] else
-                          const Spacer(),
-                        OutlinedButton(
-                          onPressed: widget.onClose,
-                          child: Text(kbText(context, '关闭', 'Close')),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ],
+              if (!widget.embedded)
+                IconButton(
+                  tooltip: t('关闭数据源设置', 'Close data sources'),
+                  onPressed: widget.onClose,
+                  icon: const Icon(Icons.close, size: 18),
+                ),
+            ],
+          ),
         ),
-      );
+        Padding(
+          padding: EdgeInsets.fromLTRB(inset, 4, inset, 24),
+          child: Text(
+            t(
+              '配置外部数据源，自动同步内容到知识库',
+              'Configure external data sources to sync content to this knowledge base',
+            ),
+            style: style.label,
+          ),
+        ),
+        Expanded(
+          child: _definition != null
+              ? KnowledgeBaseDataSourceEditor(
+                  key: ValueKey((_source?['id'], _definition!['type'])),
+                  base: widget.base,
+                  service: widget.service,
+                  definition: _definition!,
+                  source: _source,
+                  onBack: _back,
+                  onChanged: widget.onChanged,
+                )
+              : FutureBuilder<Map<String, dynamic>>(
+                  future: _data,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.all(20),
+                              child: Text(kbError(context, snapshot.error)),
+                            ),
+                            TextButton(
+                              onPressed: _back,
+                              child: Text(t('重试', 'Retry')),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    return _settingsCards(
+                      (snapshot.data!['types'] as List)
+                          .cast<Map<String, dynamic>>(),
+                      (snapshot.data!['sources'] as List)
+                          .cast<Map<String, dynamic>>(),
+                      inset,
+                    );
+                  },
+                ),
+        ),
+        Divider(height: 1, color: style.border),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: inset, vertical: 12),
+          child: Row(
+            children: [
+              Icon(Icons.info, size: 17, color: style.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  t(
+                    '此页的更改即时生效，无需保存',
+                    'Changes on this page take effect immediately.',
+                  ),
+                  style: style.label,
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: style.primary,
+                  side: BorderSide(color: style.border),
+                  minimumSize: const Size(84, 34),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onPressed: widget.onClose,
+                child: Text(t('关闭', 'Close')),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _settingsCards(
     List<Map<String, dynamic>> types,
     List<Map<String, dynamic>> sources,
+    double inset,
   ) {
     final definitions = {for (final d in types) d['type'] as String: d};
     final cards = <Widget>[];
@@ -492,19 +383,19 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
       }
     }
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      padding: EdgeInsets.fromLTRB(inset, 8, inset, 20),
       children: [
         if (cards.isEmpty && more.isEmpty)
           Text(t('暂无可用数据源', 'No data source connectors are available.')),
         LayoutBuilder(
           builder: (_, box) => Wrap(
-            spacing: 14,
-            runSpacing: 14,
+            spacing: 16,
+            runSpacing: 16,
             children: [
               for (final card in cards)
                 SizedBox(
                   width: box.maxWidth >= 620
-                      ? (box.maxWidth - 14) / 2
+                      ? (box.maxWidth - 16) / 2
                       : box.maxWidth,
                   child: card,
                 ),
@@ -512,15 +403,21 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
           ),
         ),
         if (more.isNotEmpty)
-          ExpansionTile(
-            title: Text(t('添加其他连接', 'Add another connection')),
-            children: [
-              for (final d in more)
-                ListTile(
-                  title: Text(_label(d['type'] as String)),
-                  onTap: _busyId == null ? () => _edit(d) : null,
-                ),
-            ],
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: PopupMenuButton<Map<String, dynamic>>(
+              tooltip: t('添加其他连接', 'Add another connection'),
+              icon: const Icon(Icons.add_link, size: 19),
+              enabled: _busyId == null,
+              onSelected: (definition) => _edit(definition),
+              itemBuilder: (_) => [
+                for (final d in more)
+                  PopupMenuItem(
+                    value: d,
+                    child: Text(_label(d['type'] as String)),
+                  ),
+              ],
+            ),
           ),
       ],
     );
@@ -531,7 +428,9 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
     Map<String, dynamic>? definition,
     Map<String, dynamic>? source,
   ) {
-    final colors = Theme.of(context).colorScheme;
+    final style = KnowledgeBaseStyle.of(context);
+    final green =
+        style.isDark ? const Color(0xFF88D9AE) : const Color(0xFF347650);
     final provider = _providers[type];
     final connected = source != null;
     final running = source?['latest_sync_log']?['status'] == 'running';
@@ -541,25 +440,43 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
     final description = definition?['description'] as String? ?? '';
     final logo = Theme.of(context).brightness == Brightness.dark ? '_dark' : '';
     Widget action(String label, IconData icon, VoidCallback? onTap) =>
-        IconButton(
-          tooltip: label,
-          icon: Icon(icon, size: 16),
-          onPressed: onTap,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+        SizedBox.square(
+          dimension: 30,
+          child: IconButton(
+            tooltip: label,
+            icon: Icon(icon, size: 17),
+            color: style.secondary,
+            visualDensity: VisualDensity.compact,
+            onPressed: onTap,
+            padding: EdgeInsets.zero,
+          ),
         );
-    Widget pill(String label, {Color? tint}) => Container(
+    Widget pill(
+      String label, {
+      Color? tint,
+      bool outlined = false,
+      bool dot = false,
+      String? result,
+      Color? resultColor,
+    }) =>
+        Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(
-            color: (tint ?? colors.onSurface).withValues(alpha: .06),
-            borderRadius: BorderRadius.circular(12),
+            color: outlined
+                ? style.surface
+                : tint?.withValues(alpha: .12) ?? style.fill,
+            border: outlined ? Border.all(color: style.border) : null,
+            borderRadius: BorderRadius.circular(14),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              color: tint ?? colors.onSurfaceVariant,
+          child: Text.rich(
+            TextSpan(
+              text: '${dot ? '●  ' : ''}$label',
+              children: [
+                if (result != null)
+                  TextSpan(text: result, style: TextStyle(color: resultColor)),
+              ],
             ),
+            style: style.caption.copyWith(color: tint ?? style.secondary),
           ),
         );
     final schedule = switch (source?['sync_schedule']) {
@@ -580,26 +497,31 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
       _ => stamp == null ? t('未同步', 'Never synced') : t('已同步', 'Synced'),
     };
     final local = MaterialLocalizations.of(context);
+    final elapsed = stamp == null ? null : DateTime.now().difference(stamp);
+    final justNow =
+        elapsed != null && !elapsed.isNegative && elapsed.inMinutes == 0;
     final day = stamp == null
         ? ''
         : DateUtils.isSameDay(stamp, DateTime.now())
             ? t('今天', 'Today')
             : local.formatCompactDate(stamp);
-    return Card(
+    return Material(
       key: ValueKey(
         connected ? 'kb-source-${source['id']}' : 'kb-connect-$type',
       ),
-      margin: EdgeInsets.zero,
-      color: colors.surface,
+      color: style.surface,
+      elevation: 2,
+      shadowColor: Colors.black.withValues(alpha: .12),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant.withValues(alpha: .5)),
+        side: BorderSide(color: style.border),
       ),
       child: InkWell(
         onTap: edit,
+        hoverColor: style.primary.withValues(alpha: .025),
         borderRadius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -608,8 +530,8 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
                   if (_featured.contains(type))
                     Image.asset(
                       'assets/images/icons/sync_$type$logo.png',
-                      width: 40,
-                      height: 40,
+                      width: 54,
+                      height: 54,
                     )
                   else
                     Icon(
@@ -617,47 +539,54 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
                       color: provider?.$5,
                       size: 36,
                     ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          connected &&
-                                  source['name'] is String &&
-                                  source['name'] != _label(type)
-                              ? "${_label(type)} · ${source['name']}"
-                              : _label(type),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                connected &&
+                                        source['name'] is String &&
+                                        source['name'] != _label(type)
+                                    ? "${_label(type)} · ${source['name']}"
+                                    : _label(type),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: style.body
+                                    .copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            if (connected) ...[
+                              action(
+                                t('立即同步', 'Sync now'),
+                                Icons.sync,
+                                idle ? () => _operate(source, 'sync') : null,
+                              ),
+                              action(
+                                t('编辑连接', 'Edit connection'),
+                                Icons.edit_outlined,
+                                edit,
+                              ),
+                              action(
+                                t('断开连接', 'Disconnect'),
+                                Icons.link_off,
+                                idle ? () => _operate(source, 'delete') : null,
+                              ),
+                            ],
+                          ],
                         ),
                         Text(
                           t(provider?.$3 ?? description, description),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
+                          style: style.label.copyWith(fontSize: 13),
                         ),
                       ],
                     ),
                   ),
-                  if (connected) ...[
-                    action(
-                      t('立即同步', 'Sync now'),
-                      Icons.sync,
-                      idle ? () => _operate(source, 'sync') : null,
-                    ),
-                    action(
-                      t('编辑连接', 'Edit connection'),
-                      Icons.edit_outlined,
-                      edit,
-                    ),
-                    action(
-                      t('断开连接', 'Disconnect'),
-                      Icons.link_off,
-                      idle ? () => _operate(source, 'delete') : null,
-                    ),
-                  ],
                 ],
               ),
               const SizedBox(height: 14),
@@ -667,20 +596,35 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
                 children: [
                   pill(
                     !connected
-                        ? t('● 未连接', '● Not connected')
+                        ? t('未连接', 'Not connected')
                         : source['status'] == 'paused'
-                            ? t('● 已暂停', '● Paused')
+                            ? t('已暂停', 'Paused')
                             : source['status'] == 'error'
-                                ? t('● 连接异常', '● Connection error')
-                                : t('● 已连接', '● Connected'),
+                                ? t('连接异常', 'Connection error')
+                                : t('已连接', 'Connected'),
+                    dot: true,
                     tint: connected && source['status'] == 'active'
-                        ? _green
+                        ? green
                         : null,
                   ),
-                  if (connected) pill('$schedule · $result'),
+                  if (connected)
+                    pill(
+                      justNow && !running
+                          ? '$schedule · ${t('刚刚', 'Just now')} · '
+                          : '$schedule · ',
+                      result: result,
+                      resultColor: switch (source['latest_sync_log']
+                          ?['status']) {
+                        'running' => style.accent,
+                        'success' => green,
+                        'failed' => Theme.of(context).colorScheme.error,
+                        _ => null,
+                      },
+                    ),
                   if (stamp != null)
                     pill(
-                      '${t('最近同步', 'Last sync')}：$day ${local.formatTimeOfDay(TimeOfDay.fromDateTime(stamp))}',
+                      '${t('最近同步：', 'Last sync: ')}$day ${local.formatTimeOfDay(TimeOfDay.fromDateTime(stamp), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context) || Localizations.localeOf(context).languageCode == 'zh')}',
+                      outlined: true,
                     ),
                 ],
               ),
@@ -690,178 +634,4 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
       ),
     );
   }
-
-  Widget _typeCard(Map<String, dynamic> definition) {
-    final type = definition['type'] as String;
-    final provider = _providers[type];
-    final colors = Theme.of(context).colorScheme;
-    return OutlinedButton(
-      key: ValueKey('data-source-type-${provider?.$2 ?? type}'),
-      onPressed: () => setState(() {
-        _definition = definition;
-        _source = null;
-      }),
-      style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.all(12),
-        alignment: Alignment.topLeft,
-        foregroundColor: colors.onSurface,
-        side: BorderSide(color: colors.outlineVariant),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                provider?.$4 ?? Icons.input,
-                size: 18,
-                color: provider?.$5 ?? _green,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  _label(type),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            kbText(
-              context,
-              provider?.$3 ?? definition['description'] as String,
-              definition['description'] as String,
-            ),
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.4,
-              color: colors.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sidebar(BuildContext context) => ColoredBox(
-        color: Theme.of(context).colorScheme.surfaceContainerLowest,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(
-                kbText(context, '知识库设置', 'Knowledge base settings'),
-                style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(8),
-                children: [
-                  for (final (zh, en, entries) in const [
-                    (
-                      '基础',
-                      'General',
-                      [
-                        ('基本信息', 'Basic info', Icons.info_outline),
-                        ('模型配置', 'Models', Icons.view_in_ar_outlined),
-                        ('向量存储', 'Vector storage', Icons.storage_outlined),
-                      ]
-                    ),
-                    (
-                      '索引与解析',
-                      'Indexing & parsing',
-                      [
-                        ('解析引擎', 'Parser engine', Icons.find_in_page_outlined),
-                        ('分块设置', 'Chunk settings', Icons.content_copy_outlined),
-                        ('图像处理', 'Images', Icons.image_outlined),
-                        ('音频处理', 'Audio', Icons.volume_up_outlined),
-                        ('知识图谱', 'Knowledge graph', Icons.schema_outlined),
-                        ('高级设置', 'Advanced', Icons.settings_outlined),
-                      ]
-                    ),
-                    (
-                      '存储与数据',
-                      'Storage & data',
-                      [
-                        ('存储引擎', 'Storage engine', Icons.cloud_outlined),
-                        ('数据源', 'Data sources', Icons.cloud_upload_outlined),
-                      ]
-                    ),
-                    (
-                      '发布集成',
-                      'Publishing',
-                      [
-                        ('共享管理', 'Sharing', Icons.share_outlined),
-                      ]
-                    ),
-                    (
-                      '管理与审计',
-                      'Audit',
-                      [
-                        ('清理记录', 'Cleanup history', Icons.history_outlined),
-                      ]
-                    ),
-                  ]) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
-                      child: Text(
-                        kbText(context, zh, en),
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: Theme.of(context).hintColor,
-                        ),
-                      ),
-                    ),
-                    for (final (label, english, icon) in entries)
-                      Semantics(
-                        selected: label == '数据源',
-                        child: Container(
-                          decoration: label == '数据源'
-                              ? BoxDecoration(
-                                  color: _green.withValues(alpha: 0.07),
-                                  borderRadius: BorderRadius.circular(4),
-                                )
-                              : null,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 6,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                icon,
-                                size: 14,
-                                color: label == '数据源' ? _green : null,
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  kbText(context, label, english),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: label == '数据源' ? _green : null,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
 }

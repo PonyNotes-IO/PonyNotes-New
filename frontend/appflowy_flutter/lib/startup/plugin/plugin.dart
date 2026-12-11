@@ -34,6 +34,7 @@ enum PluginType {
   knowledgeBase,
   agentArtifacts,
   agentAutomations,
+  workspaceAgents,
 }
 
 typedef PluginId = String;

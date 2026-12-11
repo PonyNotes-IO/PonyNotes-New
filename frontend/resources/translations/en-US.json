@@ -3809,10 +3809,6 @@
   },
   "versionHistory": {
     "title": "Version history",
-    "dialogTitle": "Version history",
-    "body": "Content",
-    "previousToCurrent": "Changes from the previous version",
-    "noRecentChanges": "The previous version matches the current content.",
     "searchDocuments": "Search documents",
     "allWorkspaces": "All workspaces",
     "sharedWorkspace": "Shared documents",

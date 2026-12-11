@@ -26,15 +26,36 @@ class AgentService {
   final Future<List<ViewPB>> Function()? _referenceViews;
   http.Client? _streamClient;
 
-  Future<List<AgentDefinition>> agents(String workspace) async {
-    final before = await identity(workspace);
-    final data = await request('GET', workspace, '', '/agents');
+  Future<List<AgentDefinition>> agents(
+    String workspace, {
+    String? expectedIdentity,
+  }) async {
+    final before = expectedIdentity ?? await identity(workspace);
+    final data = await _sendJson(
+      await _request('GET', workspace, '', '/agents', null, before),
+      agentCatalog: true,
+    );
     if (before != await identity(workspace)) {
       throw StateError('账号或工作区已切换，请重新选择智能体');
     }
     return (data['items'] as List)
         .map((item) => AgentDefinition.fromJson(item as Map))
         .toList();
+  }
+
+  Future<Map<String, dynamic>> workspaceAgents(
+    String workspace,
+    String identity, {
+    String method = 'GET',
+    String path = '',
+    Map<String, dynamic>? body,
+  }) async {
+    final request = await _request(
+      method, workspace, '', '/workspace-agents$path', body, identity,
+    );
+    final response = await _sendJson(request);
+    await accountFor(workspace, identity);
+    return response;
   }
 
   Future<List<AgentReference>> references(

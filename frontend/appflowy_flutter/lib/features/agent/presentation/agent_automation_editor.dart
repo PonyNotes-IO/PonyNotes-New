@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
@@ -23,13 +24,20 @@ const _timezones = [
   'America/Los_Angeles',
 ];
 
-const _cronPresets = {
-  '每天 09:00': '0 9 * * *',
-  '每天 18:00': '0 18 * * *',
-  '工作日 09:00': '0 9 * * 1-5',
-  '每周一 09:00': '0 9 * * 1',
-  '每小时': '0 * * * *',
-};
+enum _Frequency {
+  daily('每天'),
+  weekdays('工作日'),
+  weekly('每周'),
+  monthly('每月'),
+  hourly('每小时'),
+  once('仅一次'),
+  custom('自定义 cron');
+
+  const _Frequency(this.label);
+  final String label;
+}
+
+const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
 enum _Section {
   details('基本信息', Icons.edit_outlined),
@@ -71,10 +79,73 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
   late final cron = TextEditingController(
       text: widget.automation?.triggerExpr.isNotEmpty == true
           ? widget.automation!.triggerExpr
-          : _cronPresets.values.first);
+          : '');
   late final approvalTimeout = TextEditingController(
       text: widget.automation?.approvalTimeoutMinutes?.toString() ?? '');
-  late String triggerType = widget.automation?.triggerType ?? 'cron';
+  _Frequency frequency = _Frequency.daily;
+  bool scheduleEdited = false;
+  TimeOfDay runTime = const TimeOfDay(hour: 9, minute: 0);
+  final days = <int>{1};
+  late final duration = TextEditingController(
+      text: widget.automation?.maxDurationMinutes?.toString() ?? '');
+  final monthDay = TextEditingController(text: '1');
+  final hourMinute = TextEditingController(text: '0');
+
+  bool get once => frequency == _Frequency.once;
+  String get cronExpression {
+    if (editing && !scheduleEdited)
+      return widget.automation!.triggerExpr.trim();
+    final time = '${runTime.minute} ${runTime.hour}';
+    return switch (frequency) {
+      _Frequency.daily => '$time * * *',
+      _Frequency.weekdays => '$time * * 1-5',
+      _Frequency.weekly => '$time * * ${(days.toList()..sort()).join(',')}',
+      _Frequency.monthly => '$time ${int.tryParse(monthDay.text)} * *',
+      _Frequency.hourly => '${int.tryParse(hourMinute.text)} * * * *',
+      _Frequency.custom => cron.text.trim(),
+      _Frequency.once => '',
+    };
+  }
+
+  void _readSavedSchedule() {
+    if (widget.automation?.triggerType == 'once') {
+      frequency = _Frequency.once;
+      return;
+    }
+    if (!editing) return;
+    final expr = cron.text.trim().split(RegExp(r'\s+'));
+    frequency = _Frequency.custom;
+    if (expr.length != 5 || expr[3] != '*') return;
+    final minute = int.tryParse(expr[0]);
+    if (minute == null || minute < 0 || minute > 59) return;
+    if (expr[1] == '*' && expr[2] == '*' && expr[4] == '*') {
+      frequency = _Frequency.hourly;
+      hourMinute.text = '$minute';
+      return;
+    }
+    final hour = int.tryParse(expr[1]);
+    if (hour == null || hour < 0 || hour > 23) return;
+    runTime = TimeOfDay(hour: hour, minute: minute);
+    if (expr[2] == '*') {
+      if (expr[4] == '*') {
+        frequency = _Frequency.daily;
+      } else if (expr[4] == '1-5') {
+        frequency = _Frequency.weekdays;
+      } else if (RegExp(r'^[0-6](,[0-6])*$').hasMatch(expr[4])) {
+        frequency = _Frequency.weekly;
+        days
+          ..clear()
+          ..addAll(expr[4].split(',').map(int.parse));
+      }
+    } else if (expr[4] == '*') {
+      final day = int.tryParse(expr[2]);
+      if (day != null && day >= 1 && day <= 31) {
+        frequency = _Frequency.monthly;
+        monthDay.text = '$day';
+      }
+    }
+  }
+
   late String timezone = widget.automation?.timezone ?? _timezones.first;
   late String sessionMode = widget.automation?.sessionMode ?? 'per_run';
   late String misfirePolicy = widget.automation?.misfirePolicy ?? 'skip';
@@ -103,6 +174,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
   @override
   void initState() {
     super.initState();
+    _readSavedSchedule();
     _loadModels();
     _schedulePreview();
   }
@@ -115,6 +187,9 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
       description,
       instruction,
       cron,
+      monthDay,
+      hourMinute,
+      duration,
       approvalTimeout
     ]) {
       controller.dispose();
@@ -141,8 +216,8 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
     }
   }
 
-  Map<String, dynamic> _trigger() => triggerType == 'cron'
-      ? {'type': 'cron', 'expr': cron.text.trim(), 'timezone': timezone}
+  Map<String, dynamic> _trigger() => !once
+      ? {'type': 'cron', 'expr': cronExpression, 'timezone': timezone}
       : {
           'type': 'once',
           'at': onceAt?.toUtc().toIso8601String(),
@@ -151,18 +226,26 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
         };
 
   String? _scheduleError() {
-    if (triggerType == 'cron') {
-      return cron.text.trim().isEmpty ? '请输入 Cron 表达式' : null;
-    }
-    if (onceAt == null || !onceAt!.isAfter(DateTime.now())) {
-      return '请选择未来的运行时间';
-    }
-    return null;
+    return switch (frequency) {
+      _Frequency.once when onceAt?.isAfter(DateTime.now()) != true =>
+        '请选择未来的运行时间',
+      _Frequency.custom when cron.text.trim().isEmpty => '请输入 Cron 表达式',
+      _Frequency.weekly when days.isEmpty => '请至少选择一天',
+      _Frequency.monthly when !_inRange(monthDay.text, 1, 31) => '请输入 1–31 日',
+      _Frequency.hourly when !_inRange(hourMinute.text, 0, 59) => '请输入 0–59 分钟',
+      _ => null,
+    };
+  }
+
+  bool _inRange(String text, int min, int max) {
+    final value = int.tryParse(text);
+    return value != null && value >= min && value <= max;
   }
 
   void _changeSchedule(VoidCallback change) {
     setState(() {
       change();
+      scheduleEdited = true;
       _schedulePreview();
     });
   }
@@ -208,12 +291,17 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
 
     if (name.text.trim().isEmpty || instruction.text.trim().isEmpty) {
       showError(
-          _Section.details, name.text.trim().isEmpty ? '请填写任务名称' : '请填写任务内容');
+          _Section.details, name.text.trim().isEmpty ? '请填写名称' : '请填写执行内容');
       return;
     }
     final scheduleError = _scheduleError();
     if (scheduleError != null) {
       showError(_Section.schedule, scheduleError);
+      return;
+    }
+    final maxDuration = int.tryParse(duration.text);
+    if (duration.text.isNotEmpty && !_inRange(duration.text, 1, 240)) {
+      showError(_Section.execution, '单次运行时长上限需在 1–240 分钟之间');
       return;
     }
     final minutes = int.tryParse(approvalTimeout.text);
@@ -251,6 +339,8 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
         'misfire_policy': misfirePolicy,
         'overlap_policy': overlapPolicy,
         if (minutes != null) 'approval_timeout_minutes': minutes,
+        if (maxDuration != null)
+          'limits': {'max_duration_minutes': maxDuration},
         'notify_on_success': notifyOnSuccess,
         'enabled': widget.automation?.enabled ?? true,
         if (selected != null)
@@ -274,64 +364,60 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
   @override
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
-    final colors = Theme.of(context).colorScheme;
+    final material = Theme.of(context);
+    final colors = material.colorScheme;
+    final inputBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: _line),
+    );
     return PopScope(
       canPop: !saving,
       child: Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         backgroundColor: theme.surfaceColorScheme.primary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
-          width: 1080,
-          height: 780,
+          width: 1260,
+          height: switch (section) {
+            _Section.details => 800,
+            _Section.schedule when frequency == _Frequency.monthly => 914,
+            _Section.schedule
+                when const [_Frequency.daily, _Frequency.weekdays]
+                    .contains(frequency) =>
+              800,
+            _Section.schedule => 886,
+            _ => 852,
+          },
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 680;
+              final wide = constraints.maxWidth >= 900;
               final navigation = _navigation(wide);
               final content = Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(
-                        wide ? 40 : 20, wide ? 16 : 4, 12, 0),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(section.label,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .headlineSmall
-                                  ?.copyWith(fontWeight: FontWeight.w700)),
-                        ),
-                        IconButton(
-                          tooltip: '关闭',
-                          onPressed:
-                              saving ? null : () => Navigator.pop(context),
-                          icon: const Icon(Icons.close, size: 20),
-                        ),
-                      ],
-                    ),
-                  ),
                   Expanded(
                     child: ListView(
                       key: ValueKey(section),
                       padding: EdgeInsets.fromLTRB(
-                          wide ? 40 : 20, 0, wide ? 40 : 20, 20),
+                          wide ? 40 : 20, wide ? 30 : 16, wide ? 40 : 20, 24),
                       children: [
+                        Text(section.label,
+                            style: _text(24, 32, FontWeight.w600)),
+                        const SizedBox(height: 4),
                         ...switch (section) {
                           _Section.details => _details(wide),
-                          _Section.schedule => _schedule(),
-                          _Section.execution => _execution(),
-                          _Section.approval => _approval(),
+                          _Section.schedule => _schedule(wide),
+                          _Section.execution => _execution(wide),
+                          _Section.approval => _approval(wide),
                         },
                       ],
                     ),
                   ),
-                  Divider(height: 1, color: theme.borderColorScheme.primary),
+                  Divider(height: 1, color: _line),
                   Padding(
                     padding: EdgeInsets.symmetric(
-                        horizontal: wide ? 40 : 16, vertical: 12),
+                        horizontal: wide ? 40 : 16, vertical: 19),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -344,7 +430,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                                     style: TextStyle(color: colors.error))),
                           ),
                         Wrap(
-                          spacing: 8,
+                          spacing: 12,
                           runSpacing: 8,
                           alignment: WrapAlignment.spaceBetween,
                           crossAxisAlignment: WrapCrossAlignment.center,
@@ -355,25 +441,43 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                                   : preview.isEmpty
                                       ? '下次运行 · 未确定'
                                       : '下次运行 · ${_formatPreview(preview.first)}',
-                              style: Theme.of(context).textTheme.bodySmall,
+                              style:
+                                  _text(16, 22, FontWeight.w400, color: _muted),
                             ),
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                AFOutlinedTextButton.normal(
-                                  text: '取消',
-                                  disabled: saving,
-                                  onTap: () => Navigator.pop(context),
+                                OutlinedButton(
+                                  onPressed: saving
+                                      ? null
+                                      : () => Navigator.pop(context),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: _ink,
+                                    minimumSize: const Size(98, 38),
+                                    side: BorderSide(
+                                        color: _muted.withValues(alpha: .38)),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(10)),
+                                  ),
+                                  child: const Text('取消'),
                                 ),
-                                const SizedBox(width: 8),
-                                AFFilledTextButton.primary(
-                                  text: saving
+                                const SizedBox(width: 20),
+                                FilledButton(
+                                  onPressed: saving ? null : _save,
+                                  style: FilledButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    backgroundColor: const Color(0xFFFF3800),
+                                    minimumSize: const Size(98, 38),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(10)),
+                                  ),
+                                  child: Text(saving
                                       ? '正在保存…'
                                       : editing
                                           ? '保存'
-                                          : '创建',
-                                  disabled: saving,
-                                  onTap: _save,
+                                          : '创建'),
                                 ),
                               ],
                             ),
@@ -386,16 +490,53 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
               );
               return FocusTraversalGroup(
                 child: Theme(
-                  data: Theme.of(context).copyWith(
-                    inputDecorationTheme: InputDecorationTheme(
-                      isDense: true,
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(6)),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(6),
-                        borderSide:
-                            BorderSide(color: theme.borderColorScheme.primary),
+                  data: material.copyWith(
+                    colorScheme:
+                        colors.copyWith(primary: _accent, secondary: _accent),
+                    hoverColor: _hover,
+                    focusColor: _focus,
+                    highlightColor: _hover,
+                    splashColor: Colors.transparent,
+                    splashFactory: NoSplash.splashFactory,
+                    textSelectionTheme: TextSelectionThemeData(
+                      cursorColor: _accent,
+                      selectionColor: _accent.withValues(alpha: .20),
+                      selectionHandleColor: _accent,
+                    ),
+                    iconButtonTheme: IconButtonThemeData(
+                      style: ButtonStyle(
+                        overlayColor: WidgetStateProperty.resolveWith(
+                            (states) => states.contains(WidgetState.focused)
+                                ? _focus
+                                : states.contains(WidgetState.hovered) ||
+                                        states.contains(WidgetState.pressed)
+                                    ? _hover
+                                    : Colors.transparent),
                       ),
+                    ),
+                    expansionTileTheme: ExpansionTileThemeData(
+                      iconColor: _muted,
+                      collapsedIconColor: _muted,
+                      textColor: _ink,
+                      collapsedTextColor: _muted,
+                      shape: const Border(),
+                      collapsedShape: const Border(),
+                    ),
+                    textTheme: material.textTheme.copyWith(
+                      bodyLarge: _text(16, 24, FontWeight.w400),
+                    ),
+                    inputDecorationTheme: InputDecorationTheme(
+                      filled: true,
+                      fillColor: _fieldSurface,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 12),
+                      hintStyle: _text(16, 24, FontWeight.w400, color: _muted),
+                      border: inputBorder,
+                      enabledBorder: inputBorder,
+                      focusedBorder: inputBorder.copyWith(
+                          borderSide: BorderSide(
+                              color: _theme.borderColorScheme.primaryHover)),
                     ),
                   ),
                   child: IgnorePointer(
@@ -403,10 +544,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                     child: wide
                         ? Row(
                             children: [
-                              SizedBox(width: 200, child: navigation),
-                              VerticalDivider(
-                                  width: 1,
-                                  color: theme.borderColorScheme.primary),
+                              SizedBox(width: 230, child: navigation),
                               Expanded(child: content),
                             ],
                           )
@@ -422,46 +560,92 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
     );
   }
 
+  AppFlowyThemeData get _theme => AppFlowyTheme.of(context);
+  bool get _dark => Theme.of(context).brightness == Brightness.dark;
+  Color get _ink =>
+      _dark ? _theme.textColorScheme.primary : const Color(0xFF333333);
+  Color get _muted =>
+      _dark ? _theme.textColorScheme.secondary : const Color(0xFF666666);
+  Color get _fieldSurface =>
+      _dark ? _theme.surfaceColorScheme.layer01 : const Color(0xFFF7F7F7);
+  Color get _line =>
+      _dark ? _theme.borderColorScheme.primary : const Color(0xFFF2F2F2);
+  Color get _hover => _theme.fillColorScheme.contentHover;
+  Color get _focus => _ink.withValues(alpha: .14);
+  Color get _accent =>
+      _dark ? const Color(0xFFFF8A69) : const Color(0xFFD83308);
+
+  TextStyle _text(double size, double line, FontWeight weight,
+          {Color? color}) =>
+      Theme.of(context).textTheme.bodyMedium!.copyWith(
+            fontSize: size,
+            height: line / size,
+            fontWeight: weight,
+            color: color ?? _ink,
+            letterSpacing: 0,
+          );
+
   Widget _navigation(bool wide) {
-    final theme = AppFlowyTheme.of(context);
-    Widget item(_Section target) => ListTile(
-          dense: true,
-          selected: section == target,
-          selectedTileColor: theme.fillColorScheme.contentHover,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-          leading: Icon(target.icon, size: 18),
-          minLeadingWidth: 20,
-          title: Text(target.label),
-          onTap: () => setState(() {
-            section = target;
-            error = null;
-          }),
-        );
+    void select(_Section target) => setState(() {
+          section = target;
+          error = null;
+        });
+
+    Widget item(_Section target) {
+      final selected = section == target;
+      final radius = BorderRadius.circular(10);
+      return Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: selected
+              ? (_dark
+                  ? _theme.fillColorScheme.contentHover
+                  : const Color(0xFFEEECEB))
+              : Colors.transparent,
+          borderRadius: radius,
+          child: InkWell(
+            onTap: () => select(target),
+            borderRadius: radius,
+            hoverColor: _hover,
+            focusColor: _focus,
+            splashFactory: NoSplash.splashFactory,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              child: Row(
+                children: [
+                  Icon(target.icon, size: 20, color: selected ? _ink : _muted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: Text(target.label,
+                          style: _text(16, 22,
+                              selected ? FontWeight.w600 : FontWeight.w400))),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     Widget group(String title) => Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-          child: Text(title,
-              style: Theme.of(context)
-                  .textTheme
-                  .labelMedium
-                  ?.copyWith(color: theme.textColorScheme.secondary)),
+          padding: const EdgeInsets.fromLTRB(10, 12, 10, 4),
+          child: _help(title),
         );
+
     return ColoredBox(
-      color: Color.alphaBlend(
-          theme.fillColorScheme.contentHover, theme.surfaceColorScheme.primary),
+      color: _dark ? _fieldSurface : const Color(0xFFF5F5F5),
       child: wide
           ? ListView(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+                  padding: const EdgeInsets.fromLTRB(10, 18, 10, 14),
                   child: Text(editing ? '编辑自动化' : '新建自动化',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w700)),
+                      style: _text(20, 28, FontWeight.w600)),
                 ),
-                Divider(height: 1, color: theme.borderColorScheme.primary),
-                group('任务'),
+                Divider(height: 1, color: _line),
+                group('自动化'),
                 item(_Section.details),
                 item(_Section.schedule),
                 group('运行'),
@@ -476,74 +660,121 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                 runSpacing: 4,
                 children: [
                   for (final target in _Section.values)
-                    ChoiceChip(
-                      label: Text(target.label),
-                      showCheckmark: false,
-                      visualDensity: VisualDensity.compact,
-                      selected: section == target,
-                      onSelected: (_) => setState(() {
-                        section = target;
-                        error = null;
-                      }),
-                    ),
+                    _pill(
+                        target.label, section == target, () => select(target)),
                 ],
               ),
             ),
     );
   }
 
+  Widget _pill(String label, bool selected, VoidCallback onTap) => Semantics(
+        selected: selected,
+        button: true,
+        child: AFBaseButton(
+          onTap: onTap,
+          borderRadius: 24,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+          borderColor: (_, hover, __, focused) => selected
+              ? _accent.withValues(alpha: .75)
+              : hover || focused
+                  ? _theme.borderColorScheme.primaryHover
+                  : _line,
+          ringColor: (_, __, ___, ____) => _focus,
+          backgroundColor: (_, hovering, __) => selected
+              ? Color.alphaBlend(
+                  _accent.withValues(alpha: hovering ? .09 : .055),
+                  _theme.surfaceColorScheme.primary)
+              : hovering
+                  ? Color.alphaBlend(_hover, _fieldSurface)
+                  : _fieldSurface,
+          builder: (_, __, ___) => Text(label,
+              style: _text(16, 22, selected ? FontWeight.w600 : FontWeight.w400,
+                  color: selected ? _accent : _muted)),
+        ),
+      );
+
   List<Widget> _details(bool wide) => [
-        _help('任务由小马助手执行。写清楚要用哪些资料、结果如何输出。'),
-        const SizedBox(height: 20),
+        _help('小马助手会按你的配置运行。写清楚要用哪些资料、结果如何输出。'),
+        const SizedBox(height: 18),
         _field(
-          '名称 *',
+          '名称',
           TextField(
             controller: name,
             maxLength: 100,
             decoration:
                 const InputDecoration(hintText: '例如：每周笔记摘要', counterText: ''),
           ),
-          hint: '显示在任务列表与通知里。',
+          requiredField: true,
+          hint: '显示在自动化列表与通知里。',
           wide: wide,
         ),
-        const Divider(height: 16),
         _field(
           '运行模型',
-          DropdownButtonFormField<AiProviderConfig>(
-            initialValue: model,
-            hint: Text(editing ? '保留已保存的模型' : '使用助手当前默认模型'),
-            isExpanded: true,
-            items: [
-              DropdownMenuItem(
-                  child: Text(editing ? '保留已保存的模型' : '使用助手当前默认模型')),
-              for (final config
-                  in (modelError == null ? models : const <AiProviderConfig>[]))
-                DropdownMenuItem(
-                    value: config,
-                    child: Text(config.label, overflow: TextOverflow.ellipsis)),
-            ],
-            decoration: InputDecoration(
-                helperText: loadingModels ? '正在加载…' : modelError,
-                helperMaxLines: 3),
-            onChanged:
-                loadingModels ? null : (value) => setState(() => model = value),
-          ),
-          hint: editing ? '更换模型只影响后续运行。' : '创建时保存选定的运行模型。',
-          wide: wide,
-        ),
-        const Divider(height: 16),
-        _field(
-          '任务 *',
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
-                controller: instruction,
-                maxLines: 6,
-                maxLength: 20000,
-                decoration:
-                    const InputDecoration(hintText: '写清楚要做什么、用哪些资料、结果如何输出'),
+              _EditorSelect<AiProviderConfig?>(
+                key: const ValueKey('automation-model-select'),
+                value: model,
+                options: {
+                  null: editing ? '保留已保存的模型' : '使用助手当前默认模型',
+                  if (modelError == null)
+                    for (final config in models) config: config.label,
+                },
+                onChanged: loadingModels
+                    ? null
+                    : (value) => setState(() => model = value),
+                textStyle: _text(16, 24, FontWeight.w400),
+                fill: _fieldSurface,
+                border: _line,
               ),
+              if (loadingModels || modelError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: _help(loadingModels ? '正在加载…' : modelError!),
+                ),
+            ],
+          ),
+          hint: '默认沿用助手的模型设置，也可以单独指定。委派给其他智能体时，由对方使用自己的模型。修改仅影响后续运行。',
+          wide: wide,
+        ),
+        _field(
+          '执行内容',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Stack(
+                alignment: AlignmentDirectional.bottomEnd,
+                children: [
+                  TextField(
+                    controller: instruction,
+                    maxLines: 6,
+                    style: _text(16, 24, FontWeight.w400),
+                    maxLength: 20000,
+                    decoration: const InputDecoration(
+                        contentPadding: EdgeInsets.fromLTRB(18, 14, 18, 34),
+                        hintText: '写清楚要做什么、用哪些资料、结果如何输出'),
+                    buildCounter: (_,
+                            {required currentLength,
+                            required isFocused,
+                            maxLength}) =>
+                        null,
+                  ),
+                  PositionedDirectional(
+                    end: 12,
+                    bottom: 8,
+                    child: IgnorePointer(
+                      child: ValueListenableBuilder(
+                        valueListenable: instruction,
+                        builder: (_, value, __) =>
+                            _help('${value.text.characters.length}/20000'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
@@ -557,16 +788,18 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                     '{{run_id}}',
                     '{{automation_name}}'
                   ])
-                    ActionChip(
-                      label:
-                          Text(variable, style: const TextStyle(fontSize: 11)),
-                      side: BorderSide.none,
-                      padding: EdgeInsets.zero,
-                      backgroundColor: AppFlowyTheme.of(context)
-                          .fillColorScheme
-                          .contentHover,
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () {
+                    AFBaseButton(
+                      borderRadius: 6,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 4),
+                      borderColor: (_, __, ___, ____) => Colors.transparent,
+                      ringColor: (_, __, ___, ____) => _focus,
+                      backgroundColor: (_, hover, __) => hover
+                          ? Color.alphaBlend(_hover, _fieldSurface)
+                          : _fieldSurface,
+                      builder: (_, __, ___) => Text(variable,
+                          style: _text(14, 20, FontWeight.w400, color: _muted)),
+                      onTap: () {
                         final selection = instruction.selection;
                         final start = selection.isValid
                             ? selection.start
@@ -586,187 +819,475 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
               ),
             ],
           ),
-          hint: '运行时助手不能向你提问；需要审批的操作会暂停等待确认。',
+          requiredField: true,
+          separator: false,
+          verticalPadding: wide ? 30 : 16,
+          hint: '运行时助手不能向你提问，需要审批的操作会暂停等待确认。',
         ),
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
           initiallyExpanded: description.text.isNotEmpty,
           title: _help('描述（可选）'),
+          visualDensity: VisualDensity.compact,
+          shape: const Border(),
+          collapsedShape: const Border(),
           children: [
             TextField(
               controller: description,
               maxLength: 500,
               maxLines: 2,
-              decoration:
-                  const InputDecoration(hintText: '一句话介绍这个任务', counterText: ''),
+              decoration: const InputDecoration(
+                  hintText: '一句话介绍这项自动化', counterText: ''),
             ),
           ],
         ),
       ];
 
-  List<Widget> _schedule() => [
-        _help('设定什么时候运行。预览会按当前设备的时间显示。'),
-        const SizedBox(height: 20),
+  List<Widget> _schedule(bool wide) => [
+        _help('设置什么时候运行。两次运行至少间隔 5 分钟。'),
+        const SizedBox(height: 18),
         _field(
-            '触发方式',
-            _choose(triggerType, {'cron': '按计划重复', 'once': '只运行一次'},
-                (value) => _changeSchedule(() => triggerType = value))),
-        if (triggerType == 'cron') ...[
+          '重复频率',
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              for (final target in _Frequency.values)
+                _pill(target.label, frequency == target, () {
+                  if (target != frequency) {
+                    _changeSchedule(() => frequency = target);
+                  }
+                }),
+            ],
+          ),
+          requiredField: true,
+          verticalPadding: 24,
+        ),
+        if (frequency == _Frequency.weekly)
           _field(
-            '运行计划',
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            '星期',
+            Wrap(
+              alignment: wide ? WrapAlignment.end : WrapAlignment.start,
+              spacing: 12,
+              runSpacing: 4,
               children: [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final entry in _cronPresets.entries)
-                      ActionChip(
-                          label: Text(entry.key),
-                          onPressed: () =>
-                              _changeSchedule(() => cron.text = entry.value)),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: cron,
-                  onChanged: (_) => _changeSchedule(() {}),
-                  decoration: const InputDecoration(
-                      labelText: 'Cron 表达式',
-                      helperText: '例如 0 17 * * 5 表示每周五 17:00'),
-                ),
+                for (var i = 1; i <= 7; i++)
+                  InkWell(
+                    onTap: () => _toggleDay(i % 7),
+                    borderRadius: BorderRadius.circular(6),
+                    hoverColor: _hover,
+                    focusColor: _focus,
+                    splashFactory: NoSplash.splashFactory,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Checkbox(
+                          value: days.contains(i % 7),
+                          onChanged: (_) => _toggleDay(i % 7),
+                          activeColor: const Color(0xFFFF3800),
+                          hoverColor: _hover,
+                          overlayColor: WidgetStateProperty.resolveWith(
+                              (states) => states.contains(WidgetState.focused)
+                                  ? _focus
+                                  : _hover),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(4)),
+                          side: BorderSide(color: _muted.withValues(alpha: .4)),
+                          semanticLabel: _weekdays[i - 1],
+                        ),
+                        Text(_weekdays[i - 1],
+                            style: _text(16, 24, FontWeight.w400)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            wide: wide,
+            controlFlex: 10,
+          ),
+        if (frequency == _Frequency.monthly)
+          _field('每月第几日', _number(monthDay, min: 1, max: 31),
+              hint: '部分月份没有对应日期时会跳过。', wide: wide),
+        if (frequency == _Frequency.hourly)
+          _field(
+              '每小时的第几分钟', _number(hourMinute, min: 0, max: 59, clockIcon: true),
+              wide: wide),
+        if (frequency == _Frequency.custom)
+          _field(
+            'Cron 表达式',
+            TextField(
+              controller: cron,
+              onChanged: (_) => _changeSchedule(() {}),
+              decoration: const InputDecoration(hintText: '0 9 * * 1-5'),
+            ),
+            hint: '按分钟、小时、日期、月份、星期填写，例如 0 9 * * 1-5 表示工作日 09:00。',
+            wide: wide,
+          )
+        else if (once)
+          _field(
+            '运行时间',
+            _timeControl(
+                onceAt == null ? '选择日期和时间' : _format(onceAt!), _pickOnce,
+                placeholder: onceAt == null),
+            wide: wide,
+          )
+        else if (frequency != _Frequency.hourly)
+          _field(
+            '时间',
+            _AutomationTimePopover(
+              time: runTime,
+              onChanged: (time) => _changeSchedule(() => runTime = time),
+              builder: (onTap) => _timeControl(_timeLabel(runTime), onTap),
+            ),
+            wide: wide,
+          ),
+        _field(
+          '时区',
+          once
+              ? InputDecorator(
+                  decoration: const InputDecoration(),
+                  child: Text(widget.automation?.triggerType == 'once'
+                      ? timezone
+                      : '设备时区'),
+                )
+              : _choose(
+                  timezone,
+                  {
+                    for (final zone in {..._timezones, timezone}) zone: zone
+                  },
+                  (value) => _changeSchedule(() => timezone = value)),
+          hint: once ? '仅一次的运行按所选日期与设备时间保存。' : '按这个时区的钟点运行，夏令时会自动换算。',
+          wide: wide,
+        ),
+        _field(
+          '接下来',
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            decoration: BoxDecoration(
+              color: _fieldSurface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (previewing)
+                  _help('正在查看下次运行时间…')
+                else if (previewError != null && _scheduleError() == null) ...[
+                  Text(previewError!,
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error)),
+                  TextButton(
+                    onPressed: () => setState(_schedulePreview),
+                    child: const Text('重新预览'),
+                  ),
+                ] else if (preview.isEmpty)
+                  _help('设置好时间后，这里会显示接下来几次的运行时间。')
+                else
+                  for (final value in preview)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      child: Row(
+                        children: [
+                          Icon(Icons.schedule_outlined,
+                              size: 20, color: _accent),
+                          const SizedBox(width: 12),
+                          Expanded(
+                              child: Text(_formatPreview(value),
+                                  style: _text(16, 24, FontWeight.w400))),
+                        ],
+                      ),
+                    ),
               ],
             ),
           ),
-          _field(
-            '时区',
-            _choose(
-                timezone,
-                {
-                  for (final zone in {..._timezones, timezone}) zone: zone
-                },
-                (value) => _changeSchedule(() => timezone = value)),
-          ),
-        ] else
-          _field(
-            '运行时间（设备时区）',
-            OutlinedButton.icon(
-              onPressed: _pickOnce,
-              icon: const Icon(Icons.event_outlined, size: 18),
-              label: Text(onceAt == null ? '选择日期和时间' : _format(onceAt!)),
-            ),
-          ),
-        if (previewError != null) ...[
-          Text(previewError!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => _changeSchedule(() {}),
-              child: const Text('重新预览'),
-            ),
-          ),
-        ] else if (preview.isNotEmpty)
-          _help('接下来：${preview.map(_formatPreview).join('、')}'),
+          verticalPadding: wide ? 30 : 16,
+          separator: false,
+        ),
       ];
 
-  List<Widget> _execution() => [
-        _help('决定每次运行是否沿用上下文，以及错过或撞上前一次运行时怎么处理。'),
-        const SizedBox(height: 20),
+  void _toggleDay(int day) => _changeSchedule(() {
+        if (!days.remove(day)) days.add(day);
+      });
+
+  Widget _number(TextEditingController controller,
+          {required int min, required int max, bool clockIcon = false}) =>
+      TextField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(2),
+        ],
+        onChanged: (_) => _changeSchedule(() {}),
+        decoration: InputDecoration(
+          hintText: '$min–$max',
+          suffixIcon: clockIcon
+              ? Icon(Icons.schedule_outlined, size: 20, color: _muted)
+              : null,
+        ),
+      );
+
+  Widget _timeControl(String label, VoidCallback onTap,
+          {bool placeholder = false}) =>
+      Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          hoverColor: _hover,
+          focusColor: _focus,
+          splashFactory: NoSplash.splashFactory,
+          child: InputDecorator(
+            decoration: const InputDecoration(),
+            child: Row(
+              children: [
+                Expanded(
+                    child: Text(label,
+                        style: _text(16, 24, FontWeight.w400,
+                            color: placeholder ? _muted : _ink))),
+                Icon(Icons.schedule_outlined, size: 20, color: _muted),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  List<Widget> _execution(bool wide) => [
+        _help('设置执行权限、对话形式，以及重叠和错过时的处理。'),
+        const SizedBox(height: 18),
         _field(
-            '会话',
-            _choose(sessionMode, {'per_run': '每次新建会话', 'persistent': '沿用同一会话'},
-                (value) => setState(() => sessionMode = value))),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('携带上次运行结果'),
-          value: carryLastResult,
-          onChanged: (value) => setState(() => carryLastResult = value),
+          '执行权限',
+          InputDecorator(
+            decoration: const InputDecoration(),
+            child: Text('修改前确认', style: _text(16, 24, FontWeight.w400)),
+          ),
+          hint: '需要审批的操作会暂停并通知你。',
+          wide: wide,
         ),
         _field(
-            '错过运行时间',
-            _choose(misfirePolicy, {'skip': '跳过这次', 'run_once': '补跑一次'},
-                (value) => setState(() => misfirePolicy = value))),
+          '对话形式',
+          _choose(sessionMode, {'per_run': '每次新建会话', 'persistent': '沿用同一会话'},
+              (value) => setState(() => sessionMode = value)),
+          hint: sessionMode == 'persistent' ? '后续运行会沿用同一对话。' : '每次新建的对话互不影响。',
+          wide: wide,
+        ),
         _field(
-            '上次还没运行完',
-            _choose(overlapPolicy, {'skip': '跳过这次', 'queue': '排队等待'},
-                (value) => setState(() => overlapPolicy = value))),
+          '携带上次运行结果',
+          _switch('携带上次运行结果', carryLastResult,
+              (value) => setState(() => carryLastResult = value)),
+          hint: '将上次的结果提供给本次运行。',
+          onLabelTap: () => setState(() => carryLastResult = !carryLastResult),
+          wide: wide,
+        ),
+        _field(
+          '上次仍在运行',
+          _choose(overlapPolicy, {'skip': '跳过这次', 'queue': '排队等待'},
+              (value) => setState(() => overlapPolicy = value)),
+          wide: wide,
+        ),
+        _field(
+          '错过的运行',
+          _choose(misfirePolicy, {'skip': '跳过这次', 'run_once': '补跑一次'},
+              (value) => setState(() => misfirePolicy = value)),
+          hint: '服务中断恢复后，如何处理错过的运行。',
+          wide: wide,
+        ),
+        _field(
+          '单次运行时长上限',
+          _stepper(duration, '单次运行时长上限', max: 240),
+          hint: '超过上限时，本次运行会终止。留空使用服务端设置。',
+          wide: wide,
+          separator: false,
+        ),
       ];
 
-  List<Widget> _approval() => [
-        _help('需要你批准的操作会暂停等待。'),
-        const SizedBox(height: 20),
+  List<Widget> _approval(bool wide) => [
+        _help('自动化提醒会出现在小马笔记的通知中心。'),
+        const SizedBox(height: 18),
         _field(
-          '审批等待时间',
-          TextField(
-            controller: approvalTimeout,
-            keyboardType: TextInputType.number,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(4)
-            ],
-            decoration: InputDecoration(
-                hintText:
-                    editing && widget.automation?.approvalTimeoutMinutes != null
-                        ? '留空保留原值'
-                        : '留空使用默认值',
-                suffixText: '分钟'),
-          ),
-          hint: '可设置 1–1440 分钟。',
+          '审批等待期限',
+          _stepper(approvalTimeout, '审批等待时间', max: 1440),
+          hint: '超期未审批时本次运行失败，可设置 1–1440 分钟。',
+          wide: wide,
         ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('运行成功后通知我'),
-          value: notifyOnSuccess,
-          onChanged: (value) => setState(() => notifyOnSuccess = value),
+        _field(
+          '成功时也通知',
+          _switch('成功时也通知', notifyOnSuccess,
+              (value) => setState(() => notifyOnSuccess = value)),
+          hint: '失败、等待审批和自动暂停都会通知你。',
+          onLabelTap: () => setState(() => notifyOnSuccess = !notifyOnSuccess),
+          wide: wide,
+          separator: false,
         ),
       ];
+
+  Widget _stepper(TextEditingController controller, String label,
+      {required int max}) {
+    return ValueListenableBuilder(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        final number = int.tryParse(value.text) ?? 0;
+        void step(int delta) =>
+            controller.text = '${(number + delta).clamp(1, max)}';
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            _stepButton(
+                '减少$label', Icons.remove, number <= 1 ? null : () => step(-1)),
+            const SizedBox(width: 10),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 100),
+                child: TextField(
+                  controller: controller,
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.center,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(4),
+                  ],
+                  decoration: const InputDecoration(
+                    hintText: '默认',
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            _stepButton(
+                '增加$label', Icons.add, number >= max ? null : () => step(1)),
+            const SizedBox(width: 16),
+            Text('分钟', style: _text(16, 24, FontWeight.w400)),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _stepButton(String label, IconData icon, VoidCallback? onPressed) =>
+      IconButton(
+        tooltip: label,
+        onPressed: onPressed,
+        icon: Icon(icon, size: 18),
+        style: IconButton.styleFrom(
+          foregroundColor: _accent,
+          backgroundColor: _fieldSurface,
+          disabledBackgroundColor: _fieldSurface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+          hoverColor: _hover,
+          focusColor: _focus,
+          highlightColor: _hover,
+        ),
+      );
+
+  Widget _switch(String label, bool value, ValueChanged<bool> onChanged) =>
+      Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Semantics(
+          label: label,
+          child: CupertinoSwitch(
+            value: value,
+            onChanged: onChanged,
+            thumbColor: Colors.white,
+            activeTrackColor: const Color(0xFFFF3800),
+            inactiveTrackColor: _ink.withValues(alpha: .18),
+          ),
+        ),
+      );
 
   Widget _choose(String value, Map<String, String> options,
           ValueChanged<String> onChanged) =>
-      DropdownButtonFormField<String>(
-        initialValue: value,
-        isExpanded: true,
-        items: [
-          for (final entry in options.entries)
-            DropdownMenuItem(value: entry.key, child: Text(entry.value))
-        ],
-        onChanged: (value) {
-          if (value != null) onChanged(value);
-        },
+      _EditorSelect<String>(
+        value: value,
+        options: options,
+        onChanged: onChanged,
+        textStyle: _text(16, 24, FontWeight.w400),
+        fill: _fieldSurface,
+        border: _line,
       );
 
-  Widget _help(String value) => Text(
-        value,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: AppFlowyTheme.of(context).textColorScheme.secondary),
-      );
+  Widget _help(String value) =>
+      Text(value, style: _text(14, 20, FontWeight.w400, color: _muted));
 
-  Widget _field(String label, Widget child, {String? hint, bool wide = false}) {
-    final heading = Column(
+  Widget _field(
+    String label,
+    Widget child, {
+    String? hint,
+    bool wide = false,
+    bool requiredField = false,
+    bool separator = true,
+    int controlFlex = 4,
+    double? verticalPadding,
+    VoidCallback? onLabelTap,
+  }) {
+    final style = _text(18, 24, FontWeight.w600);
+    Widget heading = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: Theme.of(context).textTheme.titleSmall),
-        if (hint != null) ...[const SizedBox(height: 4), _help(hint)],
+        Text.rich(
+          TextSpan(text: label, children: [
+            if (requiredField)
+              TextSpan(text: ' *', style: TextStyle(color: _accent)),
+          ]),
+          style: style,
+        ),
+        if (hint != null) ...[const SizedBox(height: 6), _help(hint)],
       ],
     );
+    if (onLabelTap != null) {
+      heading = InkWell(
+        onTap: onLabelTap,
+        canRequestFocus: false,
+        hoverColor: Colors.transparent,
+        splashFactory: NoSplash.splashFactory,
+        child: heading,
+      );
+    }
     final field = Semantics(label: label, child: child);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: wide
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: heading),
-                const SizedBox(width: 20),
-                Expanded(child: field)
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [heading, const SizedBox(height: 8), field],
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(
+              vertical: verticalPadding ?? (wide ? 30 : 16)),
+          child: wide
+              ? Row(
+                  children: [
+                    Expanded(flex: 5, child: heading),
+                    const SizedBox(width: 10),
+                    Expanded(flex: controlFlex, child: field),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [heading, const SizedBox(height: 18), field],
+                ),
+        ),
+        if (separator) Divider(height: 1, color: _line),
+      ],
+    );
+  }
+
+  Widget _pickerTheme(BuildContext context, Widget? child) {
+    final material = Theme.of(context);
+    return Theme(
+      data: material.copyWith(
+        colorScheme: material.colorScheme.copyWith(
+          primary: _accent,
+          secondary: _accent,
+          surfaceTint: Colors.transparent,
+        ),
+        hoverColor: _hover,
+        focusColor: _focus,
+        highlightColor: _hover,
+        splashFactory: NoSplash.splashFactory,
+      ),
+      child: child!,
     );
   }
 
@@ -781,10 +1302,21 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
               : now,
       firstDate: now,
       lastDate: last,
+      builder: _pickerTheme,
     );
     if (date == null || !mounted) return;
-    final time = await showTimePicker(
-        context: context, initialTime: TimeOfDay.fromDateTime(onceAt ?? now));
+    final time = await showDialog<TimeOfDay>(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: AppFlowyTheme.of(context).surfaceColorScheme.primary,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: _AutomationTimePanel(
+          time: TimeOfDay.fromDateTime(onceAt ?? now),
+          onCancel: () => Navigator.of(context).pop(),
+          onConfirm: (time) => Navigator.of(context).pop(time),
+        ),
+      ),
+    );
     if (time == null || !mounted) return;
     _changeSchedule(() => onceAt =
         DateTime(date.year, date.month, date.day, time.hour, time.minute));
@@ -796,5 +1328,494 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
   String _formatPreview(String value) {
     final time = DateTime.tryParse(value);
     return time == null ? value : _format(time.toLocal());
+  }
+}
+
+/// Uses the same anchored popover and quiet button feedback as the app menus.
+class _EditorSelect<T> extends StatefulWidget {
+  const _EditorSelect({
+    super.key,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+    required this.textStyle,
+    required this.fill,
+    required this.border,
+  });
+
+  final T value;
+  final Map<T, String> options;
+  final ValueChanged<T>? onChanged;
+  final TextStyle textStyle;
+  final Color fill;
+  final Color border;
+
+  @override
+  State<_EditorSelect<T>> createState() => _EditorSelectState<T>();
+}
+
+class _EditorSelectState<T> extends State<_EditorSelect<T>> {
+  final controller = AFPopoverController();
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppFlowyTheme.of(context);
+    final colors = theme.textColorScheme;
+    final hover = theme.fillColorScheme.contentHover;
+    final focus = colors.primary.withValues(alpha: .16);
+    return LayoutBuilder(
+      builder: (context, constraints) => ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) => AFPopover(
+          controller: controller,
+          anchor: const AFAnchorAuto(offset: Offset(0, 5)),
+          padding: EdgeInsets.zero,
+          decoration: BoxDecoration(
+            color: theme.surfaceColorScheme.primary,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: colors.primary.withValues(alpha: .10)),
+            boxShadow: theme.shadow.small,
+          ),
+          popover: (_) => CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.escape): controller.hide
+            },
+            child: FocusScope(
+              autofocus: true,
+              child: SizedBox(
+                width: constraints.maxWidth,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 288),
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.all(6),
+                    children: [
+                      for (final entry in widget.options.entries)
+                        Semantics(
+                          selected: entry.key == widget.value,
+                          button: true,
+                          child: AFBaseButton(
+                            autofocus: entry.key == widget.value,
+                            onTap: () {
+                              controller.hide();
+                              widget.onChanged?.call(entry.key);
+                            },
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 9),
+                            borderRadius: 6,
+                            borderColor: (_, __, ___, ____) =>
+                                Colors.transparent,
+                            ringColor: (_, __, ___, ____) => focus,
+                            backgroundColor: (_, hovering, __) =>
+                                hovering || entry.key == widget.value
+                                    ? hover
+                                    : Colors.transparent,
+                            builder: (_, __, ___) => Row(
+                              children: [
+                                Expanded(
+                                    child: Text(entry.value,
+                                        style: widget.textStyle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis)),
+                                if (entry.key == widget.value)
+                                  Icon(Icons.check,
+                                      size: 16, color: colors.secondary),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          child: Semantics(
+            button: true,
+            expanded: controller.isOpen,
+            child: AFBaseButton(
+              onTap: () {
+                if (controller.isOpen) {
+                  controller.hide();
+                } else {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  controller.show();
+                }
+              },
+              disabled: widget.onChanged == null,
+              padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 12),
+              borderRadius: 12,
+              borderColor: (_, hovering, disabled, focused) =>
+                  !disabled && (hovering || focused || controller.isOpen)
+                      ? colors.primary.withValues(alpha: .18)
+                      : widget.border,
+              ringColor: (_, __, ___, ____) => focus,
+              backgroundColor: (_, hovering, disabled) =>
+                  !disabled && (hovering || controller.isOpen)
+                      ? Color.alphaBlend(hover, widget.fill)
+                      : widget.fill,
+              builder: (_, __, disabled) => Row(
+                children: [
+                  Expanded(
+                      child: Text(widget.options[widget.value] ?? '',
+                          style: widget.textStyle.copyWith(
+                              color: disabled
+                                  ? colors.tertiary
+                                  : widget.textStyle.color),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis)),
+                  Icon(
+                      controller.isOpen
+                          ? Icons.keyboard_arrow_up
+                          : Icons.keyboard_arrow_down,
+                      size: 19,
+                      color: colors.secondary),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _timeLabel(TimeOfDay time) =>
+    '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+
+class _AutomationTimePopover extends StatefulWidget {
+  const _AutomationTimePopover({
+    required this.time,
+    required this.onChanged,
+    required this.builder,
+  });
+
+  final TimeOfDay time;
+  final ValueChanged<TimeOfDay> onChanged;
+  final Widget Function(VoidCallback) builder;
+
+  @override
+  State<_AutomationTimePopover> createState() => _AutomationTimePopoverState();
+}
+
+class _AutomationTimePopoverState extends State<_AutomationTimePopover> {
+  final controller = AFPopoverController();
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppFlowyTheme.of(context);
+    return AFPopover(
+      controller: controller,
+      anchor: const AFAnchorAuto(offset: Offset(0, 6)),
+      padding: EdgeInsets.zero,
+      decoration: BoxDecoration(
+        color: theme.surfaceColorScheme.primary,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: theme.textColorScheme.primary.withValues(alpha: .12),
+        ),
+        boxShadow: theme.shadow.small,
+      ),
+      popover: (_) => _AutomationTimePanel(
+        time: widget.time,
+        onCancel: controller.hide,
+        onConfirm: (time) {
+          controller.hide();
+          widget.onChanged(time);
+        },
+      ),
+      child: widget.builder(() {
+        if (controller.isOpen) {
+          controller.hide();
+        } else {
+          FocusManager.instance.primaryFocus?.unfocus();
+          controller.show();
+        }
+      }),
+    );
+  }
+}
+
+class _AutomationTimePanel extends StatefulWidget {
+  const _AutomationTimePanel({
+    required this.time,
+    required this.onCancel,
+    required this.onConfirm,
+  });
+
+  final TimeOfDay time;
+  final VoidCallback onCancel;
+  final ValueChanged<TimeOfDay> onConfirm;
+
+  @override
+  State<_AutomationTimePanel> createState() => _AutomationTimePanelState();
+}
+
+class _AutomationTimePanelState extends State<_AutomationTimePanel> {
+  static const _itemHeight = 32.0;
+  static const _listHeight = 160.0;
+  late final hour = TextEditingController(text: _two(widget.time.hour));
+  late final minute = TextEditingController(text: _two(widget.time.minute));
+  late final hourScroll = _scroll(widget.time.hour, 24);
+  late final minuteScroll = _scroll(widget.time.minute, 60);
+
+  String _two(int value) => value.toString().padLeft(2, '0');
+
+  ScrollController _scroll(int value, int count) => ScrollController(
+        initialScrollOffset: ((value - 2) * _itemHeight)
+            .clamp(0.0, count * _itemHeight - _listHeight),
+      );
+
+  int? _value(TextEditingController controller, int count) {
+    final value = int.tryParse(controller.text);
+    return value != null && value >= 0 && value < count ? value : null;
+  }
+
+  TimeOfDay? get _time {
+    final h = _value(hour, 24);
+    final m = _value(minute, 60);
+    return h == null || m == null ? null : TimeOfDay(hour: h, minute: m);
+  }
+
+  void _confirm() {
+    final time = _time;
+    if (time != null) widget.onConfirm(time);
+  }
+
+  @override
+  void dispose() {
+    hour.dispose();
+    minute.dispose();
+    hourScroll.dispose();
+    minuteScroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppFlowyTheme.of(context);
+    final colors = theme.textColorScheme;
+    final primary = colors.primary;
+    final hover = theme.fillColorScheme.contentHover;
+    final muted = colors.secondary;
+    final border = primary.withValues(alpha: .12);
+    final text = Theme.of(context).textTheme.bodyMedium!;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): widget.onCancel,
+        const SingleActivator(LogicalKeyboardKey.enter): _confirm,
+      },
+      child: FocusScope(
+        autofocus: true,
+        child: SizedBox(
+          key: const ValueKey('automation-time-panel'),
+          width: 306,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('选择时间',
+                    style: text.copyWith(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: primary)),
+                const SizedBox(height: 14),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                        child: _column('小时', hour, hourScroll, 24, text,
+                            primary, muted, hover, border)),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 35, 12, 0),
+                      child: Text(':',
+                          style: text.copyWith(
+                              color: muted,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w600)),
+                    ),
+                    Expanded(
+                        child: _column('分钟', minute, minuteScroll, 60, text,
+                            primary, muted, hover, border)),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Divider(height: 1, color: border),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                        child: Text(_time == null ? '请输入有效时间' : '24 小时制',
+                            style: text.copyWith(
+                                fontSize: 12,
+                                color: _time == null ? colors.error : muted))),
+                    AFOutlinedTextButton.normal(
+                      text: '取消',
+                      onTap: widget.onCancel,
+                    ),
+                    const SizedBox(width: 8),
+                    AFFilledTextButton(
+                      text: '确定',
+                      onTap: _confirm,
+                      disabled: _time == null,
+                      backgroundColor: (_, hovering, disabled) => disabled
+                          ? hover
+                          : hovering
+                              ? const Color(0xFFE63100)
+                              : const Color(0xFFFF3800),
+                      textColor: (_, __, disabled) =>
+                          disabled ? muted : Colors.white,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _column(
+    String label,
+    TextEditingController controller,
+    ScrollController scroll,
+    int count,
+    TextStyle text,
+    Color primary,
+    Color muted,
+    Color hover,
+    Color border,
+  ) {
+    final selected = _value(controller, count);
+    final outline = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(8),
+      borderSide: BorderSide(color: border),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: text.copyWith(fontSize: 12, color: muted)),
+        const SizedBox(height: 6),
+        TextField(
+          key: ValueKey('automation-time-$label'),
+          controller: controller,
+          textAlign: TextAlign.center,
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(2),
+          ],
+          style: text.copyWith(
+              fontSize: 20,
+              height: 1.2,
+              fontWeight: FontWeight.w600,
+              color: primary),
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: hover,
+            contentPadding:
+                const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+            isDense: true,
+            border: outline,
+            enabledBorder: outline,
+            focusedBorder: outline.copyWith(
+                borderSide: BorderSide(color: primary.withValues(alpha: .32))),
+          ),
+          onChanged: (_) {
+            setState(() {});
+            final value = _value(controller, count);
+            if (value != null && scroll.hasClients) {
+              scroll.jumpTo(((value - 2) * _itemHeight)
+                  .clamp(0.0, scroll.position.maxScrollExtent));
+            }
+          },
+          onSubmitted: (_) => _confirm(),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: _listHeight,
+          child: ScrollConfiguration(
+            behavior:
+                ScrollConfiguration.of(context).copyWith(scrollbars: false),
+            child: RawScrollbar(
+              controller: scroll,
+              thumbVisibility: true,
+              thumbColor: primary.withValues(alpha: .20),
+              radius: const Radius.circular(3),
+              thickness: 3,
+              child: ListView.builder(
+                controller: scroll,
+                primary: false,
+                padding: const EdgeInsets.only(right: 7),
+                itemExtent: _itemHeight,
+                itemCount: count,
+                itemBuilder: (context, index) {
+                  final active = index == selected;
+                  return Semantics(
+                    label: '$label ${_two(index)}',
+                    selected: active,
+                    button: true,
+                    child: AFBaseButton(
+                      key: ValueKey('automation-time-$label-$index'),
+                      borderRadius: 6,
+                      padding: EdgeInsets.zero,
+                      borderColor: (_, __, ___, ____) => Colors.transparent,
+                      ringColor: (_, __, ___, ____) =>
+                          primary.withValues(alpha: .16),
+                      backgroundColor: (_, hovering, __) => active
+                          ? primary.withValues(alpha: .095)
+                          : hovering
+                              ? hover
+                              : Colors.transparent,
+                      onTap: () => setState(() {
+                        controller.text = _two(index);
+                      }),
+                      builder: (_, __, ___) => Row(
+                        children: [
+                          const SizedBox(width: 20),
+                          Expanded(
+                            child: Text(
+                              _two(index),
+                              textAlign: TextAlign.center,
+                              style: text.copyWith(
+                                fontSize: 14,
+                                color: primary,
+                                fontWeight:
+                                    active ? FontWeight.w600 : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 20,
+                            child: active
+                                ? Icon(Icons.check, size: 14, color: muted)
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }

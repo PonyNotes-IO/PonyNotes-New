@@ -34,10 +34,12 @@ class KnowledgeBaseModelPanel extends StatefulWidget {
 class _KnowledgeBaseModelPanelState extends State<KnowledgeBaseModelPanel> {
   late final _service =
       KnowledgeModelService(widget.service, widget.base.workspaceId);
-  late Future<List<KnowledgeModel>> _catalog = _service.bindingModels();
+  late Future<List<KnowledgeModel>> _catalog =
+      _service.bindingModels(baseId: widget.base.id);
   String t(String zh, String en) => kbText(context, zh, en);
 
-  void _refresh() => setState(() => _catalog = _service.bindingModels());
+  void _refresh() =>
+      setState(() => _catalog = _service.bindingModels(baseId: widget.base.id));
 
   Future<void> _manage(KnowledgeModelType type) async {
     final models = await _catalog;

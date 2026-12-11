@@ -39,6 +39,7 @@ class KnowledgeGraphCanvas extends StatefulWidget {
 class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     with SingleTickerProviderStateMixin {
   final _transform = TransformationController();
+  double _scale = 1;
   late final Ticker _springTicker;
   Map<String, Offset> _positions = {};
   List<List<String>> _groups = const [];
@@ -60,6 +61,7 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
   @override
   void initState() {
     super.initState();
+    _transform.addListener(_updateContourScale);
     _springTicker = createTicker(_animateSprings);
     _layout();
   }
@@ -74,6 +76,14 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     if (!identical(oldWidget.data, widget.data) ||
         oldWidget.layoutCacheKey != widget.layoutCacheKey) {
       _layout();
+    }
+  }
+
+  void _updateContourScale() {
+    // The viewer scales X and Y uniformly, but fit() leaves Z at 1.
+    final scale = _transform.value.entry(0, 0);
+    if (widget.typeColors != null && scale != _scale) {
+      setState(() => _scale = scale);
     }
   }
 
@@ -413,10 +423,11 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
                         data: widget.data,
                         positions: _positions,
                         groups: _groups,
-                        groupFill: Color.alphaBlend(
-                          const Color(0x0CAEB5C0),
-                          Theme.of(context).scaffoldBackgroundColor,
-                        ),
+                        scale: _scale,
+                        groupFill:
+                            Theme.of(context).brightness == Brightness.dark
+                                ? const Color(0x732C2C2C)
+                                : const Color(0xFFF9F9F9),
                         nodeColor:
                             Theme.of(context).brightness == Brightness.dark
                                 ? const Color(0xFFB8B8B8)
@@ -453,6 +464,7 @@ class _GraphPainter extends CustomPainter {
     required this.positions,
     required this.groups,
     required this.groupFill,
+    required this.scale,
     required this.nodeColor,
     required this.textStyle,
     required this.lineColor,
@@ -469,6 +481,7 @@ class _GraphPainter extends CustomPainter {
   final Map<String, Offset> positions;
   final List<List<String>> groups;
   final Color groupFill;
+  final double scale;
   final Map<String, Color>? typeColors;
   final bool showArrows;
   final Color nodeColor;
@@ -480,42 +493,59 @@ class _GraphPainter extends CustomPainter {
   final String unnamed;
   final ValueChanged<GraphNode> onOpen;
 
+  static final _circleSamples = List.generate(
+    24,
+    (i) => Offset.fromDirection(2 * math.pi * i / 24),
+  );
+
+  static double _wikiNodeRadius(int links) =>
+      (4 + 1.8 * math.sqrt(links)).clamp(5.0, 20.0);
+
+  // WeKnora takes the hull of padded node disks and rounds its corners.
+  Path _clusterOutline(List<String> group, Map<String, Set<String>> linked) {
+    final padding = math.min(22 / scale, 60.0);
+    final points = <Offset>[];
+    for (final id in group) {
+      final radius = _wikiNodeRadius(linked[id]?.length ?? 0) + padding;
+      final center = positions[id]!;
+      for (final direction in _circleSamples) {
+        points.add(center + direction * radius);
+      }
+    }
+    points.sort(
+      (a, b) => a.dx == b.dx ? a.dy.compareTo(b.dy) : a.dx.compareTo(b.dx),
+    );
+    List<Offset> half(Iterable<Offset> points) {
+      final hull = <Offset>[];
+      for (final point in points) {
+        while (hull.length >= 2) {
+          final a = hull.last - hull[hull.length - 2];
+          final b = point - hull.last;
+          if (a.dx * b.dy - a.dy * b.dx > 0) break;
+          hull.removeLast();
+        }
+        hull.add(point);
+      }
+      return hull..removeLast();
+    }
+
+    final hull = [...half(points), ...half(points.reversed)];
+    final path = Path()..moveTo(hull.first.dx, hull.first.dy);
+    for (var i = 0; i < hull.length; i++) {
+      final p = hull[i];
+      final next = hull[(i + 1) % hull.length];
+      final reach = (next - p).distance * 0.36;
+      final out = next - hull[(i - 1) % hull.length];
+      final into = hull[(i + 2) % hull.length] - p;
+      final c1 = p + out * (reach / out.distance);
+      final c2 = next - into * (reach / into.distance);
+      path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, next.dx, next.dy);
+    }
+    return path..close();
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
-    for (final group in groups) {
-      if (group.length < 2) continue;
-      final points = group.map((id) => positions[id]!).toList()
-        ..sort(
-          (a, b) => a.dx == b.dx ? a.dy.compareTo(b.dy) : a.dx.compareTo(b.dx),
-        );
-      // The two halves of the convex hull, padded with round stroke joins.
-      List<Offset> half(Iterable<Offset> points) {
-        final hull = <Offset>[];
-        for (final point in points) {
-          while (hull.length >= 2) {
-            final a = hull.last - hull[hull.length - 2];
-            final b = point - hull.last;
-            if (a.dx * b.dy - a.dy * b.dx > 0) break;
-            hull.removeLast();
-          }
-          hull.add(point);
-        }
-        return hull..removeLast();
-      }
-
-      final path = Path()
-        ..addPolygon([...half(points), ...half(points.reversed)], true);
-      final fill = Paint()..color = groupFill;
-      canvas.drawPath(path, fill);
-      canvas.drawPath(
-        path,
-        fill
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 48
-          ..strokeJoin = StrokeJoin.round
-          ..strokeCap = StrokeCap.round,
-      );
-    }
     final neighbors = {hovered};
     final linked = <String, Set<String>>{};
     for (final edge in data.edges) {
@@ -525,6 +555,12 @@ class _GraphPainter extends CustomPainter {
       }
       if (edge.source == hovered) neighbors.add(edge.target);
       if (edge.target == hovered) neighbors.add(edge.source);
+    }
+    final fill = Paint()..color = groupFill;
+    for (final group in groups) {
+      if (group.length > 1) {
+        canvas.drawPath(_clusterOutline(group, linked), fill);
+      }
     }
     final line = Paint()..strokeCap = StrokeCap.round;
     final lanes = <(String, String), int>{};
@@ -643,8 +679,7 @@ class _GraphPainter extends CustomPainter {
           : (typeColors ?? entityColors)[node.entityType] ?? nodeColor;
       final radius = typeColors == null
           ? (node.entityType == null ? 7.0 : 10.0)
-          : (4 + 1.8 * math.sqrt(linked[node.id]?.length ?? 0))
-              .clamp(5.0, 20.0);
+          : _wikiNodeRadius(linked[node.id]?.length ?? 0);
       if (active) {
         canvas.drawCircle(
           position,
