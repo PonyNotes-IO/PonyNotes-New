@@ -409,6 +409,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         : null;
     if (agent.independent) {
       return AgentWelcome(
+        starterPrompts: agent.selectedAgent?.starterPrompts,
         pageHeight: pageHeight,
         input: input,
         inputFocus: inputFocus,
@@ -830,8 +831,10 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                   listenable: controller,
                   builder: (_, __) => Row(
                     children: [
-                      Text('检索完成',
-                          style: TextStyle(fontSize: 13, color: muted)),
+                      Text(
+                        '检索完成',
+                        style: TextStyle(fontSize: 13, color: muted),
+                      ),
                       const SizedBox(width: 4),
                       Icon(
                         controller.isExpanded
