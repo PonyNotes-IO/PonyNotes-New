@@ -1,9 +1,11 @@
+import 'package:appflowy/features/agent/presentation/agent_automations_page.dart';
 import 'package:appflowy/mobile/application/mobile_router.dart';
 import 'package:appflowy/mobile/application/notification/notification_reminder_bloc.dart';
 import 'package:appflowy/mobile/presentation/base/animated_gesture.dart';
 import 'package:appflowy/mobile/presentation/home/mobile_home_page.dart';
 import 'package:appflowy/mobile/presentation/notifications/widgets/widgets.dart';
 import 'package:appflowy/user/application/reminder/reminder_bloc.dart';
+import 'package:appflowy/user/application/reminder/reminder_extension.dart';
 import 'package:appflowy/workspace/application/settings/appearance/appearance_cubit.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/workspace/workspace_notifier.dart';
 import 'package:appflowy/workspace/presentation/notifications/widgets/notification_tab_bar.dart';
@@ -87,6 +89,15 @@ class NotificationItem extends StatelessWidget {
                           ReminderUpdate(id: reminder.id, isRead: true),
                         ),
                       );
+                }
+                final automationId = reminder.completedAutomationId;
+                if (automationId != null) {
+                  await AgentAutomationsPage.openHistory(
+                    context,
+                    workspaceId: reminder.objectId,
+                    automationId: automationId,
+                  );
+                  return;
                 }
                 // 云通知的 objectId 是工作区 ID，交给首页现有的切换流程处理。
                 if (reminder.objectId.isNotEmpty) {

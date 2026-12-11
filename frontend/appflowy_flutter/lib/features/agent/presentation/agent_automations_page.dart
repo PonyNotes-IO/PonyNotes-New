@@ -18,12 +18,28 @@ class AgentAutomationsPage extends StatefulWidget {
     super.key,
     this.service,
     this.workspace,
+    this.initialAutomationId,
     this.embedded = false,
   });
 
   final AgentAutomationService? service;
   final Future<String?> Function()? workspace;
+  final String? initialAutomationId;
   final bool embedded;
+
+  static Future<void> openHistory(
+    BuildContext context, {
+    required String workspaceId,
+    required String automationId,
+  }) =>
+      Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute(
+          builder: (_) => AgentAutomationsPage(
+            workspace: () async => workspaceId,
+            initialAutomationId: automationId,
+          ),
+        ),
+      );
 
   @override
   State<AgentAutomationsPage> createState() => _AgentAutomationsPageState();
@@ -43,8 +59,8 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
   String? _loadedWorkspace;
   int _loadVersion = 0;
   int _detailVersion = 0;
-  String? selectedId;
-  bool showCompactDetail = false;
+  late String? selectedId = widget.initialAutomationId;
+  late bool showCompactDetail = widget.initialAutomationId != null;
   final search = TextEditingController();
   String query = '';
 
@@ -89,7 +105,9 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
       _loadedWorkspace = id;
       setState(() {
         automations = items;
-        if (!items.any((item) => item.id == selectedId)) {
+        if ((widget.initialAutomationId == null ||
+                selectedId != widget.initialAutomationId) &&
+            !items.any((item) => item.id == selectedId)) {
           selectedId = items.firstOrNull?.id;
           showCompactDetail = false;
         }
@@ -220,7 +238,14 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
       ),
       child: ColoredBox(color: theme.surfaceColorScheme.primary, child: body),
     );
-    return widget.embedded ? surface : Scaffold(body: SafeArea(child: surface));
+    return widget.embedded
+        ? surface
+        : Scaffold(
+            appBar: widget.initialAutomationId == null
+                ? null
+                : AppBar(title: const Text('自动化')),
+            body: SafeArea(child: surface),
+          );
   }
 
   Widget _header(BuildContext context) {
@@ -297,7 +322,14 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
     if (loading && automations.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (automations.isEmpty) {
+    final selected =
+        automations.where((item) => item.id == selectedId).firstOrNull;
+    if (selected == null && selectedId != null) {
+      return Center(
+        child: error == null ? const Text('此自动化已不存在或你无权查看。') : null,
+      );
+    }
+    if (selected == null) {
       return ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
@@ -316,7 +348,6 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
       );
     }
 
-    final selected = automations.firstWhere((item) => item.id == selectedId);
     return LayoutBuilder(
       builder: (context, constraints) {
         final split = constraints.maxWidth >= 720;
@@ -340,7 +371,9 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
                   service: service,
                   workspace: _workspace,
                   automation: selected,
-                  onBack: split
+                  onBack: split ||
+                          (!widget.embedded &&
+                              widget.initialAutomationId != null)
                       ? null
                       : () => setState(() => showCompactDetail = false),
                   onEdit: (context, latest) =>

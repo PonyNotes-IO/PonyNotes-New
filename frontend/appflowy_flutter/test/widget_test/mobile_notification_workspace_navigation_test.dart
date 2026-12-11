@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:appflowy/features/agent/presentation/agent_automations_page.dart';
 import 'package:appflowy/mobile/presentation/home/mobile_home_page.dart';
 import 'package:appflowy/mobile/presentation/notifications/mobile_notifications_screen.dart';
 import 'package:appflowy/mobile/presentation/notifications/widgets/notification_item.dart';
@@ -56,18 +57,20 @@ void main() {
     String workspaceId = 'target-workspace',
     bool pushFromHome = false,
     bool legacyPayload = false,
+    String type = 'workspace_joined_via_code',
+    String payload = '{}',
   }) async {
+    final title = type == 'automation.failed' ? '自动化运行失败' : '成功加入工作区';
     final reminder = ReminderPB(
       id: 'joined-notification',
       objectId: workspaceId,
-      title: '成功加入工作区',
+      title: title,
       message: '你已通过邀请链接成功加入工作区',
       scheduledAt: Int64(DateTime.now().millisecondsSinceEpoch ~/ 1000),
       isRead: isRead,
       meta: {
-        if (!legacyPayload)
-          'cloud_notification_type': 'workspace_joined_via_code',
-        'payload': '{}',
+        if (!legacyPayload) 'cloud_notification_type': type,
+        'payload': payload,
       },
     );
     final router = GoRouter(
@@ -114,8 +117,8 @@ void main() {
       unawaited(router.push<void>(MobileNotificationsScreenV2.routeName));
       await tester.pumpAndSettle();
     }
-    expect(find.text('成功加入工作区'), findsOneWidget);
-    await tester.tap(find.text('成功加入工作区'));
+    expect(find.text(title), findsOneWidget);
+    await tester.tap(find.text(title));
     await tester.pumpAndSettle();
     return router;
   }
@@ -169,5 +172,26 @@ void main() {
       MobileHomeScreen.routeName,
     );
     expect(workspaceOnHomeEntry, 'target-workspace');
+  });
+
+  testWidgets('手机点击已读失败通知进入任务，返回到通知列表', (tester) async {
+    await showNotification(
+      tester,
+      isRead: true,
+      type: 'automation.failed',
+      payload: '{"automation_id":"automation-2"}',
+    );
+
+    final page = tester.widget<AgentAutomationsPage>(
+      find.byType(AgentAutomationsPage),
+    );
+    expect(page.initialAutomationId, 'automation-2');
+    expect(await page.workspace!(), 'target-workspace');
+    expect(openWorkspaceNotifier.value, isNull);
+    verifyNever(() => reminderBloc.add(any()));
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('自动化运行失败'), findsOneWidget);
   });
 }

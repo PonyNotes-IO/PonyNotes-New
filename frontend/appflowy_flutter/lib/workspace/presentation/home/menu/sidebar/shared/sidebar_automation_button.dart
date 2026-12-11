@@ -1,3 +1,4 @@
+import 'package:appflowy/features/agent/presentation/agent_automation_plugin.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
@@ -36,12 +37,9 @@ class SidebarAutomationButton extends StatelessWidget {
             ),
             onTap: () =>
                 CalendarUnsavedGuard.instance.maybeConfirmLeave(context, () {
-              context.read<TabsBloc>().add(
-                    TabsEvent.openPlugin(
-                      plugin:
-                          makePlugin(pluginType: PluginType.agentAutomations),
-                    ),
-                  );
+              if (context.mounted) {
+                AgentAutomationPlugin.open(context.read<TabsBloc>());
+              }
             }),
           ),
         ),

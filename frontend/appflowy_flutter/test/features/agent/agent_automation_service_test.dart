@@ -95,6 +95,68 @@ void main() {
     );
   });
 
+  testWidgets('opens the notified task history directly on a phone',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const first = {'id': 'other', 'name': '其他任务'};
+    const target = {'id': 'target', 'name': '收到通知的任务'};
+    final paths = <String>[];
+    final service = AgentAutomationService(
+      account: () async => _account,
+      client: MockClient((request) async {
+        final path = request.url.path;
+        paths.add(path);
+        return switch (path) {
+          '/api/ai/agent/automations/source' =>
+            _json({'automations': [first, target]}),
+          '/api/ai/agent/automations/source/target' =>
+            _json({'automation': target}),
+          '/api/ai/agent/automations/source/target/runs' => _json({
+              'runs': [
+                {'id': 'r1', 'status': 'succeeded', 'answer': '今日汇总已生成'},
+              ],
+              'total': 1,
+            }),
+          _ => _json({}, 404),
+        };
+      }),
+    );
+
+    Widget pageFor(String id) => AppFlowyTheme(
+          data: AppFlowyDefaultTheme().light(),
+          child: MaterialApp(
+            home: AgentAutomationsPage(
+              key: ValueKey(id),
+              service: service,
+              workspace: () async => 'source',
+              initialAutomationId: id,
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(pageFor('target'));
+    await tester.pumpAndSettle();
+    expect(find.text('收到通知的任务'), findsOneWidget);
+    expect(find.textContaining('运行记录', findRichText: true), findsOneWidget);
+    expect(find.text('今日汇总已生成'), findsOneWidget);
+    expect(find.text('其他任务'), findsNothing);
+    expect(paths, contains('/api/ai/agent/automations/source/target/runs'));
+    await tester.tap(find.text('今日汇总已生成'));
+    await tester.pumpAndSettle();
+    expect(find.text('运行结果'), findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+
+    paths.clear();
+    await tester.pumpWidget(pageFor('deleted'));
+    await tester.pumpAndSettle();
+    expect(find.text('此自动化已不存在或你无权查看。'), findsOneWidget);
+    expect(paths, ['/api/ai/agent/automations/source']);
+  });
+
   testWidgets('shows automation list and details with long data at both widths',
       (tester) async {
     const paragraph = '每周生成一份知识库周报，汇总本周知识库新增文档、修改内容、问题反馈、'

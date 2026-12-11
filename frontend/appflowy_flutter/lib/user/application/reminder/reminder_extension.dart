@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 
 class ReminderMetaKeys {
@@ -92,6 +94,23 @@ extension ReminderExtension on ReminderPB {
 
   /// Get workspace ID from system notification meta
   String? get workspaceId => meta[ReminderMetaKeys.workspaceId];
+
+  String? get completedAutomationId {
+    final type = meta['cloud_notification_type'];
+    final payload = meta['payload'];
+    if ((type != 'automation.succeeded' && type != 'automation.failed') ||
+        payload == null ||
+        objectId.isEmpty) {
+      return null;
+    }
+    try {
+      final data = jsonDecode(payload);
+      final id = data is Map ? data['automation_id'] : null;
+      return id is String && id.isNotEmpty ? id : null;
+    } on FormatException {
+      return null;
+    }
+  }
 
   /// Get removed member UID from system notification meta
   String? get removedMemberUid => meta[ReminderMetaKeys.removedMemberUid];
