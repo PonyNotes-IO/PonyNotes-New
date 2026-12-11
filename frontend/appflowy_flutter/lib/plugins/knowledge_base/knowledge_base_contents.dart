@@ -2229,7 +2229,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     if (entry == null) return _fileCards();
     if (id == null) return _sourceDetail(entry);
     return KnowledgeBaseDocumentDetail(
-      key: ValueKey(id),
+      key: ValueKey((widget.base.workspaceId, widget.base.id, id)),
       entry: entry,
       preview: _preview,
       showProperties: !_hiddenFileProperties.contains(id),
@@ -2247,6 +2247,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           : null,
       onRefresh: () => _refreshDetail(id),
       loadChunks: (page) => _document(id, page: page),
+      loadAudio: widget.base.canWrite
+          ? () => _service.downloadDocument(widget.base, id)
+          : null,
       loadImage: (chunkId, reference) => _service.galleryImage(
         widget.base,
         id,

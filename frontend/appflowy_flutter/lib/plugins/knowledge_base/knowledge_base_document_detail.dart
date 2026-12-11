@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:appflowy/plugins/knowledge_base/knowledge_audio_player.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -24,6 +25,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     required this.onGenerateSummary,
     required this.loadChunks,
     required this.loadImage,
+    this.loadAudio,
     this.onEdit,
   });
 
@@ -39,6 +41,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
   final VoidCallback? onEdit;
   final Future<Map<String, dynamic>> Function(int page) loadChunks;
   final Future<Uint8List> Function(String chunkId, String reference) loadImage;
+  final Future<Uint8List> Function()? loadAudio;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -49,7 +52,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
             future: preview,
             builder: (context, snapshot) {
               final ready = snapshot.connectionState == ConnectionState.done;
-              final data = ready ? snapshot.data : null;
+              final data = snapshot.data;
               return SingleChildScrollView(
                 padding:
                     EdgeInsets.fromLTRB(inset, compact ? 20 : 30, inset, 32),
@@ -63,9 +66,13 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (!ready)
-                            const LinearProgressIndicator(minHeight: 2)
-                          else if (snapshot.hasError)
+                          SizedBox(
+                            height: 2,
+                            child: ready
+                                ? null
+                                : const LinearProgressIndicator(minHeight: 2),
+                          ),
+                          if (snapshot.hasError)
                             _panel(
                               context,
                               _message(
@@ -74,7 +81,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                                 retry: onRefresh,
                               ),
                             )
-                          else
+                          else if (data != null || ready)
                             ..._sections(context, data ?? const {}),
                         ],
                       ),
@@ -98,6 +105,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     final type = _text(data?['type']) ?? entry['type'];
     final extension = _fileType(data);
     final note = entry['is_note'] == true || type == 'manual';
+    final audio = _audioType(data) != null;
     final canDownload = onDownload != null &&
         data != null &&
         (data['can_download'] == true ||
@@ -117,9 +125,11 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                 alignment: Alignment.center,
                 children: [
                   Icon(
-                    type == 'url'
-                        ? Icons.language
-                        : Icons.insert_drive_file_outlined,
+                    audio
+                        ? Icons.audio_file_outlined
+                        : type == 'url'
+                            ? Icons.language
+                            : Icons.insert_drive_file_outlined,
                     size: 42,
                     color: tint.withValues(alpha: 0.55),
                   ),
@@ -270,6 +280,8 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                 _ => kbText(context, '文档', 'Document'),
               });
     final metadata = data['custom_metadata'];
+    final audioType = _audioType(data);
+    final audioSource = loadAudio;
     final summary = _text(data['summary']);
     final summaryBusy = generatingSummary ||
         const {'pending', 'processing'}.contains(data['summary_status']);
@@ -373,11 +385,23 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
           ],
         ),
       _DocumentContent(
+        key: const ValueKey('document-content'),
         data: data,
+        isAudio: audioType != null,
+        audio: audioType != null &&
+                audioSource != null &&
+                data['can_download'] == true
+            ? KnowledgeAudioPlayer(extension: audioType, load: audioSource)
+            : null,
         loadChunks: loadChunks,
         loadImage: loadImage,
       ),
     ];
+  }
+
+  String? _audioType(Map<String, dynamic>? data) {
+    final type = _fileType(data)?.toLowerCase();
+    return KnowledgeAudioPlayer.extensions.contains(type) ? type : null;
   }
 
   String? _fileType(Map<String, dynamic>? data) {
@@ -436,12 +460,17 @@ String _summaryFailure(BuildContext context, Object? reason) {
 
 class _DocumentContent extends StatefulWidget {
   const _DocumentContent({
+    super.key,
     required this.data,
+    required this.isAudio,
+    this.audio,
     required this.loadChunks,
     required this.loadImage,
   });
 
   final Map<String, dynamic> data;
+  final bool isAudio;
+  final Widget? audio;
   final Future<Map<String, dynamic>> Function(int page) loadChunks;
   final Future<Uint8List> Function(String chunkId, String reference) loadImage;
 
@@ -461,6 +490,17 @@ class _DocumentContentState extends State<_DocumentContent> {
   void initState() {
     super.initState();
     if (_content == null && _canLoadChunks) _chunks = widget.loadChunks(_page);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DocumentContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.data['has_chunks'] != true &&
+        _canLoadChunks &&
+        _content == null &&
+        _chunks == null) {
+      _chunks = widget.loadChunks(_page);
+    }
   }
 
   void _loadPage(int page) {
@@ -485,28 +525,49 @@ class _DocumentContentState extends State<_DocumentContent> {
           return _section(
             context,
             kbText(context, '文件内容', 'Document content'),
-            _showChunks || _content == null
-                ? _chunkContent(context, snapshot)
-                : _panel(
-                    context,
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        knowledgeBaseMarkdown(context, _content!),
-                        if (widget.data['truncated'] == true) ...[
-                          const SizedBox(height: 12),
-                          _message(
-                            context,
-                            kbText(
-                              context,
-                              '预览仅显示部分正文。',
-                              'This is a partial preview.',
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.audio case final audio?) ...[
+                  Text(
+                    kbText(context, '原音频', 'Original audio'),
+                    style: KnowledgeBaseStyle.of(context).label,
                   ),
+                  const SizedBox(height: 8),
+                  _panel(context, audio),
+                  const SizedBox(height: 16),
+                ],
+                if (widget.isAudio) ...[
+                  Text(
+                    kbText(context, '转写文本', 'Transcript'),
+                    style: KnowledgeBaseStyle.of(context).label,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                _showChunks || _content == null
+                    ? _chunkContent(context, snapshot)
+                    : _panel(
+                        context,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            knowledgeBaseMarkdown(context, _content!),
+                            if (widget.data['truncated'] == true) ...[
+                              const SizedBox(height: 12),
+                              _message(
+                                context,
+                                kbText(
+                                  context,
+                                  '预览仅显示部分正文。',
+                                  'This is a partial preview.',
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+              ],
+            ),
             count: total is int && total > 0
                 ? _badge(
                     context,
@@ -659,6 +720,14 @@ class _DocumentContentState extends State<_DocumentContent> {
   }
 
   Widget _chunkMarkdown(BuildContext context, Map chunk) {
+    if (widget.isAudio &&
+        (chunk['content'] as String).trim() ==
+            '[No speech detected in audio file]') {
+      return _message(
+        context,
+        kbText(context, '未检测到人声。', 'No speech detected.'),
+      );
+    }
     final id = _text(chunk['id']);
     return knowledgeBaseMarkdown(
       context,
