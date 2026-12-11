@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 import 'package:uuid/uuid.dart';
 
+import 'knowledge_markdown_details.dart';
+
 class KnowledgeBaseManualEditor extends StatefulWidget {
   const KnowledgeBaseManualEditor({
     super.key,
@@ -169,7 +171,10 @@ class _KnowledgeBaseManualEditorState extends State<KnowledgeBaseManualEditor> {
                   ),
                   Expanded(
                     child: _preview
-                        ? MarkdownWidget(data: _content.text)
+                        ? MarkdownWidget(
+                            data: _content.text,
+                            markdownGenerator: knowledgeMarkdownGenerator,
+                          )
                         : TextField(
                             controller: _content,
                             enabled: !_saving,
