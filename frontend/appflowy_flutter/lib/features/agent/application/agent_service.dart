@@ -26,9 +26,15 @@ class AgentService {
   final Future<List<ViewPB>> Function()? _referenceViews;
   http.Client? _streamClient;
 
-  Future<List<AgentDefinition>> agents(String workspace) async {
-    final before = await identity(workspace);
-    final data = await request('GET', workspace, '', '/agents');
+  Future<List<AgentDefinition>> agents(
+    String workspace, {
+    String? expectedIdentity,
+  }) async {
+    final before = expectedIdentity ?? await identity(workspace);
+    final data = await _sendJson(
+      await _request('GET', workspace, '', '/agents', null, before),
+      agentCatalog: true,
+    );
     if (before != await identity(workspace)) {
       throw StateError('账号或工作区已切换，请重新选择智能体');
     }

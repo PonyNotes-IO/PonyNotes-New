@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../application/agent_definition.dart';
 import '../application/workspace_agent_catalog.dart';
 import 'ai_mode_button.dart';
+import 'workspace_agent_settings_dialog.dart';
 
 WorkspaceAgentScope? workspaceAgentScope(UserWorkspaceBloc bloc) {
   final state = bloc.state;
@@ -27,16 +28,16 @@ Future<bool> showWorkspaceAgentSettings(
   WorkspaceAgentCatalog catalog,
   String group, {
   AgentDefinition? agent,
+  String? agentWorkspaceId,
 }) async {
   final bloc = context.read<UserWorkspaceBloc>();
   final id = agent?.id.substring('workspace-'.length) ?? const Uuid().v4();
   bool isActive() => isWorkspaceAgentScopeActive(context, catalog.scope);
   if (!isActive()) return false;
-  final Future<AgentDefinition?> settings = agent == null
-      ? Future.value()
-      : catalog
-          .request(path: '/$id', isActive: isActive)
-          .then(AgentDefinition.fromJson);
+  final settings = Future.wait([
+    if (agent != null) catalog.request(path: '/$id', isActive: isActive),
+    catalog.request(path: '/type-presets', isActive: isActive),
+  ]);
   final saved = await showDialog<bool>(
     context: context,
     builder: (dialogContext) =>
@@ -68,14 +69,36 @@ Future<bool> showWorkspaceAgentSettings(
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator.adaptive());
           }
-          return _AgentSettings(
-            label: WorkspaceAgentCatalog.groups[group]!,
-            agent: snapshot.data,
+          final data = snapshot.requireData;
+          return WorkspaceAgentSettingsDialog(
+            agent: agent == null ? null : data.first,
+            presets: (data.last['items'] as List).cast<Map<String, dynamic>>(),
+            loadKnowledgeBases: () async {
+              final result = await catalog.request(
+                path: '/knowledge-bases',
+                isActive: isActive,
+              );
+              return (result['items'] as List).cast<Map<String, dynamic>>();
+            },
+            loadOptions: (kind, {sandboxId}) async {
+              final query = sandboxId == null
+                  ? ''
+                  : '?sandbox_config_id=${Uri.encodeQueryComponent(sandboxId)}';
+              final result = await catalog.request(
+                path: '/settings-options/$kind$query',
+                isActive: isActive,
+              );
+              return (result['items'] as List).cast<Map<String, dynamic>>();
+            },
             save: (settings) async {
               await catalog.request(
                 method: 'PUT',
                 path: '/$id',
-                body: {'visibility': group, ...settings},
+                body: {
+                  'visibility': group,
+                  if (agentWorkspaceId != null) 'folder_id': agentWorkspaceId,
+                  ...settings,
+                },
                 isActive: isActive,
               );
               if (isActive()) catalog.refresh();
@@ -156,152 +179,4 @@ Future<void> openWorkspaceAgentConversation(
           .showSnackBar(SnackBar(content: Text('$error')));
     }
   }
-}
-
-class _AgentSettings extends StatefulWidget {
-  const _AgentSettings({
-    required this.label,
-    required this.agent,
-    required this.save,
-  });
-  final String label;
-  final AgentDefinition? agent;
-  final Future<void> Function(Map<String, dynamic>) save;
-  @override
-  State<_AgentSettings> createState() => _AgentSettingsState();
-}
-
-class _AgentSettingsState extends State<_AgentSettings> {
-  late String name = widget.agent?.name ?? '';
-  late String instructions = widget.agent?.description ?? '';
-  late String mode = widget.agent?.mode ?? 'smart-reasoning';
-  late String scope = widget.agent?.knowledgeScope ?? 'all';
-  late bool multiTurn = widget.agent?.multiTurn ?? true;
-  late bool webSearch = widget.agent?.webSearch ?? false;
-  bool saving = false;
-  String? error;
-
-  Future<void> _save() async {
-    setState(() {
-      saving = true;
-      error = null;
-    });
-    try {
-      await widget.save({
-        'name': name.trim(),
-        'instructions': instructions.trim(),
-        'mode': mode,
-        if (scope != 'selected') 'knowledge_scope': scope,
-        'multi_turn': mode == 'smart-reasoning' || multiTurn,
-        'web_search': webSearch,
-      });
-      if (mounted) Navigator.pop(context, true);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          saving = false;
-          error = '$e';
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-        canPop: !saving,
-        child: AlertDialog(
-          scrollable: true,
-          title: Text('${widget.agent == null ? '创建' : '编辑'}${widget.label}'),
-          content: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  initialValue: name,
-                  autofocus: true,
-                  enabled: !saving,
-                  maxLength: 100,
-                  decoration: const InputDecoration(labelText: '名称'),
-                  onChanged: (v) => setState(() => name = v),
-                ),
-                TextFormField(
-                  initialValue: instructions,
-                  enabled: !saving,
-                  maxLength: 4000,
-                  minLines: 2,
-                  maxLines: 5,
-                  decoration: const InputDecoration(labelText: '智能体指令（选填）'),
-                  onChanged: (v) => instructions = v,
-                ),
-                DropdownButtonFormField<String>(
-                  initialValue: mode,
-                  decoration: const InputDecoration(labelText: '运行模式'),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'smart-reasoning',
-                      child: Text('智能推理'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'quick-answer',
-                      child: Text('快速回答'),
-                    ),
-                  ],
-                  onChanged:
-                      saving ? null : (value) => setState(() => mode = value!),
-                ),
-                DropdownButtonFormField<String>(
-                  initialValue: scope,
-                  decoration: const InputDecoration(labelText: '知识库范围'),
-                  items: [
-                    const DropdownMenuItem(value: 'all', child: Text('全部知识库')),
-                    const DropdownMenuItem(value: 'none', child: Text('无')),
-                    if (widget.agent?.knowledgeScope == 'selected')
-                      const DropdownMenuItem(
-                        value: 'selected',
-                        child: Text('已选知识库'),
-                      ),
-                  ],
-                  onChanged:
-                      saving ? null : (value) => setState(() => scope = value!),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('多轮对话'),
-                  value: mode == 'smart-reasoning' || multiTurn,
-                  onChanged: saving || mode == 'smart-reasoning'
-                      ? null
-                      : (value) => setState(() {
-                            multiTurn = value;
-                          }),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('网络搜索'),
-                  value: webSearch,
-                  onChanged: saving
-                      ? null
-                      : (value) => setState(() => webSearch = value),
-                ),
-                if (error != null)
-                  Text(
-                    error!,
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error),
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: saving ? null : () => Navigator.pop(context),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: saving || name.trim().isEmpty ? null : _save,
-              child: const Text('保存'),
-            ),
-          ],
-        ),
-      );
 }
