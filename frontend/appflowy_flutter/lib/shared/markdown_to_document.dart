@@ -7,14 +7,48 @@ import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
+
+import 'markdown_details.dart';
 
 Document customMarkdownToDocument(
   String markdown, {
   double? tableWidth,
 }) {
   final normalizedMarkdown = _normalizeMathDelimiters(markdown);
+  if (normalizedMarkdown.toLowerCase().contains('<details')) {
+    final elements = md.Document(
+      extensionSet: md.ExtensionSet.gitHubFlavored,
+      encodeHtml: false,
+      blockSyntaxes: const [MarkdownDetailsSyntax()],
+      inlineSyntaxes: [
+        MarkdownInlineMathSyntax(),
+        MarkdownInlineMarkSyntax(),
+      ],
+    ).parse(normalizedMarkdown);
+    final parsers = <CustomMarkdownParser>[
+      const _MarkdownToggleParser(),
+      const MarkdownMathBlockParser(),
+      const MarkdownCodeBlockParser(),
+      MarkdownSimpleTableParser(tableWidth: tableWidth),
+      const MarkdownParagraphParserV2(),
+      const MarkdownHeadingParserV2(),
+      const MarkdownTodoListParserV2(),
+      const MarkdownUnorderedListParserV2(),
+      const MarkdownOrderedListParserV2(),
+      const MarkdownUnorderedListItemParserV2(),
+      const MarkdownOrderedListItemParserV2(),
+      const MarkdownBlockQuoteParserV2(),
+      const MarkdownTableListParserV2(),
+      const MarkdownDividerParserV2(),
+      const MarkdownImageParserV2(),
+    ];
+    return Document(
+      root: pageNode(children: _decodeMarkdownNodes(elements, parsers)),
+    );
+  }
   return markdownToDocument(
     normalizedMarkdown,
     markdownParsers: [
@@ -27,6 +61,49 @@ Document customMarkdownToDocument(
       MarkdownInlineMarkSyntax(),
     ],
   );
+}
+
+List<Node> _decodeMarkdownNodes(
+  Iterable<md.Node> nodes,
+  List<CustomMarkdownParser> parsers,
+) =>
+    [
+      for (final node in nodes) ..._decodeMarkdownNode(node, parsers),
+    ];
+
+List<Node> _decodeMarkdownNode(
+  md.Node node,
+  List<CustomMarkdownParser> parsers,
+) {
+  for (final parser in parsers) {
+    final blocks = parser.transform(node, parsers);
+    if (blocks.isNotEmpty) return blocks;
+  }
+  return node is md.Text ? [paragraphNode(text: node.text)] : [];
+}
+
+class _MarkdownToggleParser extends CustomMarkdownParser {
+  const _MarkdownToggleParser();
+
+  @override
+  List<Node> transform(
+    md.Node element,
+    List<CustomMarkdownParser> parsers, {
+    MarkdownListType listType = MarkdownListType.unknown,
+    int? startNumber,
+  }) {
+    if (element is! md.Element || element.tag != 'details') return [];
+    final children = element.children!;
+    return [
+      toggleListBlockNode(
+        delta: DeltaMarkdownDecoder().convertNodes(
+          (children.first as md.Element).children,
+        ),
+        collapsed: element.attributes['open'] != 'true',
+        children: _decodeMarkdownNodes(children.skip(1), parsers),
+      ),
+    ];
+  }
 }
 
 String _normalizeMathDelimiters(String markdown) {

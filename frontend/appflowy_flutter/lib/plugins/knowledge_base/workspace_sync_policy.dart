@@ -117,14 +117,19 @@ extension on _KnowledgeBaseDataSourceEditorState {
         checkColor: Colors.white,
         checkboxShape: const CircleBorder(),
         value: _deletions,
-        onChanged: _busy
+        onChanged: _busy || !_forWorkspace
             ? null
             : (value) => _updateWorkspace(() => _deletions = value!),
         title: Text(
-          text(
-            '同步删除（源端确认删除后，将未改动的同步副本移到回收站）',
-            'Sync deletions (move unchanged copies to Trash after confirmed source deletion)',
-          ),
+          _forWorkspace
+              ? text(
+                  '同步删除（源端确认删除后，将未改动的同步副本移到回收站）',
+                  'Sync deletions (move unchanged copies to Trash after confirmed source deletion)',
+                )
+              : text(
+                  '同步删除（知识库没有回收站，保留已同步的文档）',
+                  'Sync deletions (this knowledge base has no Trash; synced documents are kept)',
+                ),
           style: _typeStyle(12, color: _muted),
         ),
       ),

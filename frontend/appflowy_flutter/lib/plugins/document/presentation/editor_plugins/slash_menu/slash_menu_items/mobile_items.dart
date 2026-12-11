@@ -12,7 +12,8 @@ final List<SelectionMenuItem> mobileItems = [
   textStyleMobileSlashMenuItem,
   noteReferenceSlashItem,
   listMobileSlashMenuItem,
-  toggleListMobileSlashMenuItem,
+  toggleListSlashMenuItem,
+  toggleHeadingsMobileSlashMenuItem,
   fileAndMediaMobileSlashMenuItem,
   mobileTableSlashMenuItem,
   visualsMobileSlashMenuItem,
@@ -25,7 +26,8 @@ final List<SelectionMenuItem> mobileItemsInTale = [
   textStyleMobileSlashMenuItem,
   noteReferenceSlashItem,
   listMobileSlashMenuItem,
-  toggleListMobileSlashMenuItem,
+  toggleListSlashMenuItem,
+  toggleHeadingsMobileSlashMenuItem,
   fileAndMediaMobileSlashMenuItem,
   visualsMobileSlashMenuItem,
   dateOrReminderSlashMenuItem,
@@ -68,7 +70,8 @@ MobileSelectionMenuItem listMobileSlashMenuItem = MobileSelectionMenuItem(
   ],
 );
 
-MobileSelectionMenuItem toggleListMobileSlashMenuItem = MobileSelectionMenuItem(
+MobileSelectionMenuItem toggleHeadingsMobileSlashMenuItem =
+    MobileSelectionMenuItem(
   getName: LocaleKeys.document_slashMenu_name_toggle.tr,
   handler: _handler,
   icon: (_, isSelected, style) => SelectableSvgWidget(
@@ -78,7 +81,6 @@ MobileSelectionMenuItem toggleListMobileSlashMenuItem = MobileSelectionMenuItem(
   ),
   nameBuilder: slashMenuItemNameBuilder,
   children: [
-    toggleListSlashMenuItem,
     toggleHeading1SlashMenuItem,
     toggleHeading2SlashMenuItem,
     toggleHeading3SlashMenuItem,

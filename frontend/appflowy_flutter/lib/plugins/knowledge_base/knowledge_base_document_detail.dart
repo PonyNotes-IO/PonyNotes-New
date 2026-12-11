@@ -11,6 +11,8 @@ import 'package:intl/intl.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'knowledge_markdown_details.dart';
+
 class KnowledgeBaseDocumentDetail extends StatelessWidget {
   const KnowledgeBaseDocumentDetail({
     super.key,
@@ -974,6 +976,7 @@ Widget knowledgeBaseMarkdown(
   final style = KnowledgeBaseStyle.of(context);
   return MarkdownBlock(
     data: text,
+    generator: knowledgeMarkdownGenerator,
     config: (style.isDark
             ? MarkdownConfig.darkConfig
             : MarkdownConfig.defaultConfig)

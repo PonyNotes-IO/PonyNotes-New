@@ -12,6 +12,11 @@ final _keywords = [
   'toggle list',
   'list',
   'dropdown',
+  '折叠',
+  '折疊',
+  '摺疊',
+  '切换列表',
+  '切換列表',
 ];
 
 // toggle menu item

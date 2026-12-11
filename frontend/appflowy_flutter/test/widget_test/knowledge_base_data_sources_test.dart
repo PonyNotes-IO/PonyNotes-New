@@ -1,9 +1,11 @@
 import 'dart:convert';
 
 import 'package:appflowy/plugins/import_page/import_sync_section.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_activity.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_source_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_sources.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,7 +39,10 @@ void main() {
         locale: const Locale('zh', 'CN'),
         supportedLocales: const [Locale('zh', 'CN')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: Scaffold(body: child),
+        home: AppFlowyTheme(
+          data: AppFlowyDefaultTheme().light(),
+          child: Scaffold(body: child),
+        ),
       );
 
   testWidgets(
@@ -588,211 +593,383 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets(
-      'Notion workspace wizard tests credentials and saves only the selected pages',
+  for (final targetBase in [null, base]) {
+    testWidgets(
+        'Notion ${targetBase?.id ?? 'workspace'} wizard tests credentials and saves only selected pages',
+        (tester) async {
+      final calls = <String>[];
+      Map<String, dynamic>? source;
+      var failResources = true;
+      final service = KnowledgeBaseService(
+        () async => ('https://notes.example', 'user-token'),
+        client: MockClient((request) async {
+          expect(request.url.path,
+              '/api/knowledge/${targetBase == null ? 'workspace_sync' : 'base_sync'}');
+          final data = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(data['workspace_id'], 'workspace');
+          expect(data['base_id'], targetBase?.id);
+          final operation = data['operation'] as String;
+          calls.add(operation);
+          final Map<String, dynamic> response;
+          switch (operation) {
+            case 'list':
+              response = {
+                'sources': [if (source != null) source],
+              };
+            case 'types':
+              response = {
+                'types': [definition],
+              };
+            case 'test':
+              if (data['credentials']['api_key'] == 'invalid-token') {
+                return http.Response('', 400);
+              }
+              expect(data['credentials'], {'api_key': 'notion-token'});
+              response = {'connected': true};
+            case 'create':
+              expect(data['credentials'], {'api_key': 'notion-token'});
+              if (operation == 'create') {
+                expect(data['name'], '项目笔记');
+                source = {
+                  'id': 'notion-source',
+                  'name': data['name'],
+                  'type': 'notion',
+                  'credentials_configured': true,
+                  'config': {'resource_ids': <String>[]},
+                };
+              }
+              response = {'source': source, 'connected': true};
+            case 'credentials':
+              expect(data['source_id'], 'notion-source');
+              expect(data['credentials'], {'api_key': 'new-notion-token'});
+              response = {'updated': true};
+            case 'resources':
+              expect(data['source_id'], 'notion-source');
+              expect(data.containsKey('credentials'), isFalse);
+              if (failResources) {
+                failResources = false;
+                return http.Response('', 503);
+              }
+              response = {
+                'resources': [
+                  {'external_id': 'page', 'name': '项目首页', 'type': 'page'},
+                  {'external_id': 'db', 'name': '数据库', 'type': 'database'},
+                ],
+              };
+            case 'save':
+              expect(data['source_id'], 'notion-source');
+              expect(data['resource_ids'], ['page']);
+              expect(data['sync_interval_minutes'], 30);
+              expect(data['sync_mode'], 'full');
+              expect(data['conflict_strategy'], 'skip');
+              expect(data['sync_deletions'], targetBase == null);
+              source!['config'] = {'resource_ids': data['resource_ids']};
+              source!['sync_interval_minutes'] = 30;
+              response = {'source': source};
+            case 'note_sync':
+              expect(data['source_id'], 'notion-source');
+              source!['note_sync'] = {
+                'status': 'partial',
+                'failed': 1,
+                'issues': [
+                  {'title': '项目首页', 'reason': 'local_edit'},
+                ],
+              };
+              source!['config'] = {
+                'resource_ids': ['page', 'unlisted-id'],
+              };
+              response = {'status': 'running'};
+            default:
+              fail('Unexpected Notion operation: $operation');
+          }
+          return http.Response.bytes(
+            utf8.encode(jsonEncode({'success': true, 'data': response})),
+            200,
+          );
+        }),
+      );
+      addTearDown(service.close);
+      await tester.pumpWidget(
+        app(
+          SingleChildScrollView(
+            child: ImportSyncSection(
+              workspaceId: 'workspace',
+              base: targetBase,
+              service: service,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.byKey(const ValueKey('sync-notion')));
+      await tester.enterText(find.byKey(const ValueKey('source-name')), '项目笔记');
+      await tester.enterText(
+        find.byKey(const ValueKey('source-api_key')),
+        'notion-token',
+      );
+      await tap(find.text('测试连接'));
+      expect(find.text('已连接'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('source-api_key')),
+        'invalid-token',
+      );
+      await tester.pump();
+      expect(find.text('已连接'), findsNothing);
+      await tap(find.text('测试连接'));
+      expect(find.text('请检查数据源凭据和同步范围。'), findsOneWidget);
+      expect(find.text('连接失败'), findsOneWidget);
+      expect(find.text('已连接'), findsNothing);
+      await tester.enterText(
+        find.byKey(const ValueKey('source-api_key')),
+        'notion-token',
+      );
+      await tester.pump();
+      expect(find.text('连接失败'), findsNothing);
+      expect(find.text('请检查数据源凭据和同步范围。'), findsNothing);
+      await tap(find.text('测试连接'));
+      expect(find.text('已连接'), findsOneWidget);
+      await tap(find.text('下一步'));
+      expect(find.byKey(const ValueKey('source-api_key')), findsNothing);
+      await tap(find.text('下一步'));
+      expect(find.text('请至少选择一个同步资源。'), findsOneWidget);
+      await tap(find.text('加载资源'));
+      final boxes = find.byType(Checkbox);
+      expect(tester.widget<Checkbox>(boxes.last).onChanged, isNull);
+      await tap(boxes.first);
+      await tap(find.text('上一步'));
+      expect(find.text('********'), findsOneWidget);
+      expect(find.byKey(const ValueKey('source-api_key')), findsNothing);
+      await tap(find.text('下一步'));
+      expect(find.text('已选1项'), findsOneWidget);
+      await tap(find.text('上一步'));
+      await tap(find.text('更新凭据'));
+      await tester.enterText(
+        find.byKey(const ValueKey('source-api_key')),
+        'new-notion-token',
+      );
+      await tap(find.text('下一步'));
+      expect(find.text('已选0项'), findsOneWidget);
+      await tap(boxes.first);
+      await tap(find.text('下一步'));
+      expect(find.text('每 6 小时'), findsOneWidget);
+      await tap(find.text('上一步'));
+      expect(
+          tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
+      await tap(find.text('下一步'));
+      await tap(find.text('每 6 小时'));
+      await tap(find.text('每 30 分钟'));
+      await tap(find.text('全量同步'));
+      await tap(find.text('跳过已存在'));
+      if (targetBase == null) {
+        await tap(find.byType(CheckboxListTile));
+      } else {
+        expect(
+            tester
+                .widget<CheckboxListTile>(find.byType(CheckboxListTile))
+                .onChanged,
+            isNull);
+      }
+      await tap(find.text('创建并立即同步'));
+      expect(find.byType(Dialog), findsNothing);
+      expect(
+        calls,
+        [
+          'list',
+          'types',
+          'test',
+          'test',
+          'test',
+          'create',
+          'resources',
+          'resources',
+          'credentials',
+          'resources',
+          'save',
+          'note_sync',
+          'list',
+        ],
+      );
+      await tap(find.text('1 项未完成 · 查看详情'));
+      expect(
+        find.text('项目首页\n小马笔记中的内容已修改，为保留改动，未覆盖这篇笔记。', findRichText: true),
+        findsOneWidget,
+      );
+      await tap(find.text('关闭'));
+
+      await tap(find.byTooltip('编辑连接'));
+      expect(calls.sublist(calls.length - 2), ['types', 'resources']);
+      expect(find.text('项目首页'), findsOneWidget);
+      expect(
+        tester.widget<Checkbox>(find.byKey(const ValueKey('scope-page'))).value,
+        isTrue,
+      );
+      expect(find.text('已选2项'), findsOneWidget);
+      expect(find.text('未找到页面 1'), findsOneWidget);
+      expect(find.text('unlisted-id'), findsNothing);
+      await tap(find.text('返回数据源'));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('knowledge pane fits two cards and keeps classic sync usable',
       (tester) async {
-    final calls = <String>[];
-    Map<String, dynamic>? source;
-    var failResources = true;
+    tester.view.physicalSize = const Size(880, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final calls = <(String, String)>[];
     final service = KnowledgeBaseService(
       () async => ('https://notes.example', 'user-token'),
       client: MockClient((request) async {
-        expect(request.url.path, '/api/knowledge/workspace_sync');
+        final action = request.url.pathSegments.last;
         final data = jsonDecode(request.body) as Map<String, dynamic>;
         final operation = data['operation'] as String;
-        calls.add(operation);
-        final Map<String, dynamic> response;
-        switch (operation) {
-          case 'list':
-            response = {
-              'sources': [if (source != null) source],
-            };
-          case 'types':
-            response = {
+        expect(data['workspace_id'], 'workspace');
+        expect(data['base_id'], 'base');
+        calls.add((action, operation));
+        if (action == 'base_sync') return http.Response('', 404);
+        final result = switch (operation) {
+          'list' => {
+              'sources': [
+                {
+                  'id': 'notion-connection',
+                  'name': 'Notion',
+                  'type': 'notion',
+                  'credentials_configured': true,
+                  'status': 'active',
+                  'sync_schedule': '0 0 * * * *',
+                  'config': {
+                    'resource_ids': <String>['one'],
+                    'settings': {}
+                  },
+                },
+              ],
+            },
+          'types' => {
               'types': [definition],
-            };
-          case 'test':
-            if (data['credentials']['api_key'] == 'invalid-token') {
-              return http.Response('', 400);
-            }
-            expect(data['credentials'], {'api_key': 'notion-token'});
-            response = {'connected': true};
-          case 'create':
-            expect(data['credentials'], {'api_key': 'notion-token'});
-            if (operation == 'create') {
-              expect(data['name'], '项目笔记');
-              source = {
-                'id': 'notion-source',
-                'name': data['name'],
-                'type': 'notion',
-                'credentials_configured': true,
-                'config': {'resource_ids': <String>[]},
-              };
-            }
-            response = {'source': source, 'connected': true};
-          case 'credentials':
-            expect(data['source_id'], 'notion-source');
-            expect(data['credentials'], {'api_key': 'new-notion-token'});
-            response = {'updated': true};
-          case 'resources':
-            expect(data['source_id'], 'notion-source');
-            expect(data.containsKey('credentials'), isFalse);
-            if (failResources) {
-              failResources = false;
-              return http.Response('', 503);
-            }
-            response = {
-              'resources': [
-                {'external_id': 'page', 'name': '项目首页', 'type': 'page'},
-                {'external_id': 'db', 'name': '数据库', 'type': 'database'},
-              ],
-            };
-          case 'save':
-            expect(data['source_id'], 'notion-source');
-            expect(data['resource_ids'], ['page']);
-            expect(data['sync_interval_minutes'], 30);
-            expect(data['sync_mode'], 'full');
-            expect(data['conflict_strategy'], 'skip');
-            expect(data['sync_deletions'], true);
-            source!['config'] = {'resource_ids': data['resource_ids']};
-            source!['sync_interval_minutes'] = 30;
-            response = {'source': source};
-          case 'note_sync':
-            expect(data['source_id'], 'notion-source');
-            source!['note_sync'] = {
-              'status': 'partial',
-              'failed': 1,
-              'issues': [
-                {'title': '项目首页', 'reason': 'local_edit'},
-              ],
-            };
-            source!['config'] = {
-              'resource_ids': ['page', 'unlisted-id'],
-            };
-            response = {'status': 'running'};
-          default:
-            fail('Unexpected Notion operation: $operation');
+            },
+          'sync' => {
+              'log': {'status': 'running'},
+            },
+          'validate' => {'connected': true},
+          _ => throw StateError('Unexpected operation: $operation'),
+        };
+        if (operation == 'sync' || operation == 'validate') {
+          expect(data['source_id'], 'notion-connection');
         }
-        return http.Response.bytes(
-          utf8.encode(jsonEncode({'success': true, 'data': response})),
-          200,
-        );
+        return http.Response(
+            jsonEncode({'success': true, 'data': result}), 200);
       }),
     );
     addTearDown(service.close);
-    await tester.pumpWidget(
-      app(
-        SingleChildScrollView(
-          child: ImportSyncSection(workspaceId: 'workspace', service: service),
-        ),
-      ),
-    );
+    await tester.pumpWidget(app(KnowledgeBaseDataSources(
+      base: base,
+      service: service,
+      onClose: () {},
+      onChanged: () {},
+    )));
+    await tester.pumpAndSettle();
+    Finder card(String provider) => find.byKey(ValueKey('sync-$provider'));
+    expect(tester.getTopLeft(card('feishu')).dy,
+        tester.getTopLeft(card('notion')).dy);
+    expect(tester.getTopLeft(card('yuque')).dy,
+        tester.getTopLeft(card('gitlab')).dy);
+    expect(tester.getTopLeft(card('notion')).dx,
+        greaterThan(tester.getTopLeft(card('feishu')).dx));
+    expect(tester.getTopLeft(card('yuque')).dy,
+        greaterThan(tester.getTopLeft(card('feishu')).dy));
+    expect(find.text('状态未知'), findsNothing);
+    expect(find.text('已连接'), findsOneWidget);
+    expect(find.textContaining('定时同步', findRichText: true), findsOneWidget);
+    expect(
+        calls.where((call) => call.$1 == 'base_sync'), [('base_sync', 'list')]);
+
+    await tester.tap(find.byTooltip('测试联通性'));
+    await tester.pumpAndSettle();
+    expect(calls.last, ('data_source', 'validate'));
+    await tester.tap(find.byTooltip('编辑连接'));
+    await tester.pumpAndSettle();
+    expect(find.byType(KnowledgeBaseDataSourceEditor), findsOneWidget);
+    await tester.tap(find.text('返回数据源'));
     await tester.pumpAndSettle();
 
-    Future<void> tap(Finder finder) async {
-      await tester.ensureVisible(finder);
-      await tester.tap(finder);
-      await tester.pumpAndSettle();
-    }
+    tester.view.physicalSize = const Size(560, 720);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(card('feishu')).dx,
+        tester.getTopLeft(card('notion')).dx);
+    expect(tester.takeException(), isNull);
+    final sync = find.byTooltip('立即同步');
+    await tester.ensureVisible(sync);
+    await tester.tap(sync);
+    await tester.pumpAndSettle();
+    expect(calls.last, ('data_source', 'sync'));
+    expect(find.textContaining('同步中', findRichText: true), findsOneWidget);
+  });
 
-    await tap(find.byKey(const ValueKey('sync-notion')));
-    await tester.enterText(find.byKey(const ValueKey('source-name')), '项目笔记');
-    await tester.enterText(
-      find.byKey(const ValueKey('source-api_key')),
-      'notion-token',
+  testWidgets('knowledge sync permission failures do not use the old API',
+      (tester) async {
+    final calls = <String>[];
+    final service = KnowledgeBaseService(
+      () async => ('https://notes.example', 'user-token'),
+      client: MockClient((request) async {
+        calls.add(request.url.pathSegments.last);
+        return http.Response('', 403);
+      }),
     );
-    await tap(find.text('测试连接'));
-    expect(find.text('已连接'), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const ValueKey('source-api_key')),
-      'invalid-token',
-    );
-    await tester.pump();
-    expect(find.text('已连接'), findsNothing);
-    await tap(find.text('测试连接'));
-    expect(find.text('请检查数据源凭据和同步范围。'), findsOneWidget);
-    expect(find.text('连接失败'), findsOneWidget);
-    expect(find.text('已连接'), findsNothing);
-    await tester.enterText(
-      find.byKey(const ValueKey('source-api_key')),
-      'notion-token',
-    );
-    await tester.pump();
-    expect(find.text('连接失败'), findsNothing);
-    expect(find.text('请检查数据源凭据和同步范围。'), findsNothing);
-    await tap(find.text('测试连接'));
-    expect(find.text('已连接'), findsOneWidget);
-    await tap(find.text('下一步'));
-    expect(find.byKey(const ValueKey('source-api_key')), findsNothing);
-    await tap(find.text('下一步'));
-    expect(find.text('请至少选择一个同步资源。'), findsOneWidget);
-    await tap(find.text('加载资源'));
-    final boxes = find.byType(Checkbox);
-    expect(tester.widget<Checkbox>(boxes.last).onChanged, isNull);
-    await tap(boxes.first);
-    await tap(find.text('上一步'));
-    expect(find.text('********'), findsOneWidget);
-    expect(find.byKey(const ValueKey('source-api_key')), findsNothing);
-    await tap(find.text('下一步'));
-    expect(find.text('已选1项'), findsOneWidget);
-    await tap(find.text('上一步'));
-    await tap(find.text('更新凭据'));
-    await tester.enterText(
-      find.byKey(const ValueKey('source-api_key')),
-      'new-notion-token',
-    );
-    await tap(find.text('下一步'));
-    expect(find.text('已选0项'), findsOneWidget);
-    await tap(boxes.first);
-    await tap(find.text('下一步'));
-    expect(find.text('每 6 小时'), findsOneWidget);
-    await tap(find.text('上一步'));
-    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
-    await tap(find.text('下一步'));
-    await tap(find.text('每 6 小时'));
-    await tap(find.text('每 30 分钟'));
-    await tap(find.text('全量同步'));
-    await tap(find.text('跳过已存在'));
-    await tap(find.byType(CheckboxListTile));
-    await tap(find.text('创建并立即同步'));
-    expect(find.byType(Dialog), findsNothing);
-    expect(
-      calls,
-      [
-        'list',
-        'types',
-        'test',
-        'test',
-        'test',
-        'create',
-        'resources',
-        'resources',
-        'credentials',
-        'resources',
-        'save',
-        'note_sync',
-        'list',
-      ],
-    );
-    await tap(find.text('1 项未完成 · 查看详情'));
-    expect(
-      find.text('项目首页\n小马笔记中的内容已修改，为保留改动，未覆盖这篇笔记。', findRichText: true),
-      findsOneWidget,
-    );
-    await tap(find.text('关闭'));
+    addTearDown(service.close);
+    await tester.pumpWidget(app(SingleChildScrollView(
+      child: ImportSyncSection(
+        workspaceId: base.workspaceId,
+        service: service,
+        base: base,
+        onEditLegacy: (_, __) => fail('Permission denied'),
+      ),
+    )));
+    await tester.pumpAndSettle();
+    expect(calls, ['base_sync']);
+    expect(find.text('你没有此知识库的访问或管理权限，请刷新列表。'), findsOneWidget);
+  });
 
-    await tap(find.byTooltip('编辑连接'));
-    expect(calls.sublist(calls.length - 2), ['types', 'resources']);
-    expect(find.text('项目首页'), findsOneWidget);
-    expect(
-      tester.widget<Checkbox>(find.byKey(const ValueKey('scope-page'))).value,
-      isTrue,
-    );
-    expect(find.text('已选2项'), findsOneWidget);
-    expect(find.text('未找到页面 1'), findsOneWidget);
-    expect(find.text('unlisted-id'), findsNothing);
-    await tap(find.text('返回数据源'));
-    await tester.pumpWidget(const SizedBox.shrink());
+  testWidgets('activity shows named and scheduled source sync outcomes',
+      (tester) async {
+    await tester.pumpWidget(app(KnowledgeBaseActivity(
+      onClose: () {},
+      load: (_) async => {
+        'events': [
+          {
+            'action': 'datasource.sync_started',
+            'outcome': 'accepted',
+            'target_type': 'data_source',
+            'target_name': 'GitLab',
+            'actor_user_id': '40377a46-e8db-4219-b99d-73fecf4a112a',
+            'actor_name': '小林',
+          },
+          {
+            'action': 'datasource.sync_completed',
+            'outcome': 'success',
+            'target_type': 'data_source',
+            'target_name': 'Notion',
+            'item_count': 1,
+            'actor_user_id': '',
+          },
+        ],
+      },
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('小林'), findsOneWidget);
+    expect(find.textContaining('40377a46'), findsNothing);
+    expect(find.text('Notion'), findsOneWidget);
+    expect(find.text('数据源同步完成'), findsOneWidget);
+    expect(find.text('共 1 项'), findsOneWidget);
+    expect(find.text('系统触发'), findsOneWidget);
   });
 
   testWidgets('non-managers cannot load source credentials or management APIs',

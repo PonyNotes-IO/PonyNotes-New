@@ -738,7 +738,7 @@ void main() {
                 'sources' => {'status': 'ready', 'sources': []},
                 'folder_imports' => {'folders': []},
                 'wiki' => {'status': 'ready', 'pages': []},
-                'data_source' => payload['operation'] == 'types'
+                'data_source' || 'base_sync' => payload['operation'] == 'types'
                     ? {
                         'types': [
                           for (final (type, name) in const [
@@ -1047,13 +1047,9 @@ void main() {
     expect(tester.getRect(middle), middleBounds);
     expect(tester.getRect(sources).left, greaterThan(middleBounds.right));
     expect(previousContent, findsNothing);
-    expect(find.text('知识库设置'), findsOneWidget);
     expect(find.text('数据源管理'), findsOneWidget);
-    expect(
-      find.descendant(of: sources, matching: find.byType(OutlinedButton)),
-      findsNWidgets(13),
-    );
-    final notion = find.byKey(const ValueKey('data-source-type-Notion'));
+    expect(find.text('连接外部应用'), findsOneWidget);
+    final notion = find.byKey(const ValueKey('sync-notion'));
     await tester.tap(notion);
     await tester.pumpAndSettle();
     expect(find.byType(KnowledgeBaseDataSourceEditor), findsOneWidget);
@@ -1068,7 +1064,7 @@ void main() {
           .obscureText,
       isTrue,
     );
-    await tester.tap(find.text('返回数据源'));
+    await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     if (dataSourceScreenshot.isNotEmpty) {
       await tester.runAsync(() async {
@@ -1084,8 +1080,13 @@ void main() {
     // A narrower right pane keeps all types reachable without overflowing.
     tester.view.physicalSize = const Size(900, 740);
     await tester.pumpAndSettle();
-    await tester
-        .ensureVisible(find.byKey(const ValueKey('data-source-type-Seafile')));
+    final other = find.byTooltip('添加其他连接');
+    await tester.ensureVisible(other);
+    await tester.tap(other);
+    await tester.pumpAndSettle();
+    expect(find.text('Seafile'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await tester.tap(find.widgetWithText(OutlinedButton, '关闭'));
     await tester.pumpAndSettle();

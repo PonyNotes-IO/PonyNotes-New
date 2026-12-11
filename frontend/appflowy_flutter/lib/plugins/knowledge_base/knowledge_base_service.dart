@@ -168,22 +168,49 @@ String kbError(BuildContext context, Object? error) {
     };
     if (message != null) return kbText(context, message.$1, message.$2);
   }
-  if (error is KnowledgeBaseException && error.action == 'workspace_sync') {
+  if (error is KnowledgeBaseException &&
+      (error.action == 'workspace_sync' || error.action == 'base_sync')) {
+    final library = error.action == 'base_sync';
     return switch (status) {
       400 => kbText(
           context,
           '请检查数据源凭据和同步范围。',
           'Check the data source credentials and sync scope.',
         ),
+      409 when library => kbText(
+          context,
+          '数据源正在同步或配置已更改，请刷新后重试。',
+          'The source is syncing or its settings changed. Refresh and try again.',
+        ),
+      426 when library => kbText(
+          context,
+          '知识库服务需要更新才能使用新版同步。',
+          'Update the knowledge service to use the new sync flow.',
+        ),
+      401 || 403 when library => kbText(
+          context,
+          '你没有此知识库的访问或管理权限，请刷新列表。',
+          'Access denied. Refresh your knowledge bases.',
+        ),
       401 || 403 => kbText(
           context,
           '请登录有写入权限的云端工作空间。',
           'Sign in to a cloud workspace you can edit.',
         ),
+      404 when library => kbText(
+          context,
+          '知识库同步接口不可用，请刷新后重试。',
+          'Knowledge base sync is unavailable. Refresh and try again.',
+        ),
       404 => kbText(
           context,
           '工作空间同步接口不可用，请刷新后重试。',
           'Workspace sync is unavailable. Refresh and try again.',
+        ),
+      _ when library => kbText(
+          context,
+          '知识库同步暂不可用，请稍后重试。',
+          'Knowledge base sync is unavailable. Try again shortly.',
         ),
       _ => kbText(
           context,

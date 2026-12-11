@@ -83,7 +83,7 @@ class _KnowledgeBaseDataSourceEditorState
 
   String get _type => widget.definition['type'] as String;
   bool get _forWorkspace => widget.workspaceId != null;
-  bool get _explicitPages => _forWorkspace && _type == 'notion';
+  bool get _explicitPages => _workspaceDialog && _type == 'notion';
   bool get _drive => _type == 'feishu_drive' || _type == 'lark_drive';
   bool get _syncing => _source?['latest_sync_log']?['status'] == 'running';
   List<Map<String, dynamic>> get _fields =>
@@ -111,7 +111,7 @@ class _KnowledgeBaseDataSourceEditorState
         if (mounted) unawaited(_loadResources());
       });
     }
-    if (!_forWorkspace) {
+    if (!_workspaceDialog) {
       _poll = Timer.periodic(const Duration(seconds: 5), (_) {
         if (!_busy && _syncing) unawaited(_run(_refresh));
       });
@@ -139,15 +139,21 @@ class _KnowledgeBaseDataSourceEditorState
     String operation, [
     Map<String, dynamic> data = const {},
   ]) =>
-      widget.service.post(_forWorkspace ? 'workspace_sync' : 'data_source', {
-        if (_forWorkspace)
-          'workspace_id': widget.workspaceId
-        else
-          ...widget.base!.target,
-        'operation': operation,
-        if (_source != null) 'source_id': _source!['id'],
-        ...data,
-      });
+      widget.service.post(
+          _forWorkspace
+              ? 'workspace_sync'
+              : _workspaceDialog
+                  ? 'base_sync'
+                  : 'data_source',
+          {
+            if (_forWorkspace)
+              'workspace_id': widget.workspaceId
+            else
+              ...widget.base!.target,
+            'operation': operation,
+            if (_source != null) 'source_id': _source!['id'],
+            ...data,
+          });
 
   void _adopt(Map<String, dynamic> source) {
     _source = source;
@@ -159,7 +165,8 @@ class _KnowledgeBaseDataSourceEditorState
     _intervalMinutes = source['sync_interval_minutes'] as int? ?? 360;
     _mode = source['sync_mode'] as String? ?? 'incremental';
     _conflict = source['conflict_strategy'] as String? ?? 'overwrite';
-    _deletions = source['sync_deletions'] == true;
+    _deletions = (_forWorkspace || !_workspaceDialog) &&
+        source['sync_deletions'] == true;
     _feed.text = source['config']['settings']?['feed_urls'] as String? ?? '';
     if (_type == 'gitlab') {
       final project = (source['config']['settings']?['projects'] as List?)
@@ -225,7 +232,7 @@ class _KnowledgeBaseDataSourceEditorState
           if (_type == 'confluence')
             for (final key in ['edition', 'base_url', 'username'])
               key: _credentials[key]!.text.trim(),
-          if (!_forWorkspace && _type == 'gitlab')
+          if (!_workspaceDialog && _type == 'gitlab')
             'base_url': _credentials['base_url']!.text.trim(),
           if (_type == 'gitlab')
             // ponytail: one project per connection; add a project list when needed.
@@ -241,7 +248,7 @@ class _KnowledgeBaseDataSourceEditorState
               },
             ],
         },
-        if (!_forWorkspace || _type != 'gitlab')
+        if (!_workspaceDialog || _type != 'gitlab')
           'resource_ids': _drive
               ? [_folderToken]
               : _type == 'gitlab'
@@ -343,12 +350,12 @@ class _KnowledgeBaseDataSourceEditorState
       if (!mounted) return;
       _adopt(result['source'] as Map<String, dynamic>);
       _clearCredentialInputs();
-      _notice = _forWorkspace && _type == 'gitlab'
+      _notice = _workspaceDialog && _type == 'gitlab'
           ? text(
               '连接及同步范围已保存，可返回卡片点击「立即同步」。',
               'Connection and scope saved. Use Sync now on the sync card.',
             )
-          : _forWorkspace
+          : _workspaceDialog
               ? text(
                   '连接已保存。请选择并保存同步范围。',
                   'Connection saved. Select and save its scope.',
