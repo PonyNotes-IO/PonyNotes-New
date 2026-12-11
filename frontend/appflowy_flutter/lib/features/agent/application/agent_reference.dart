@@ -9,6 +9,7 @@ class AgentReference {
     this.available = true,
     this.visibility,
     this.spaceName = '',
+    this.fileType,
   });
 
   factory AgentReference.fromJson(Map value) {
@@ -22,6 +23,9 @@ class AgentReference {
       creatorName: (value['creator_name'] as String? ?? '').trim(),
       visibility: value['visibility'] as String?,
       spaceName: value['space_name'] as String? ?? '',
+      fileType: (value['file_type'] as String?)
+          ?.toLowerCase()
+          .replaceFirst(RegExp(r'^\.+'), ''),
       available: value['kind'] == 'note' ||
           (value['knowledge_ids'] as List? ?? []).isNotEmpty,
     );
@@ -38,6 +42,7 @@ class AgentReference {
   /// Optional catalog metadata. Missing visibility must not imply private access.
   final String? visibility;
   final String spaceName;
+  final String? fileType;
 
   String get noteSection => switch (visibility) {
         'private' => '私有笔记',

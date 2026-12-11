@@ -423,7 +423,18 @@ class AgentController extends ChangeNotifier {
         (_identity != null && !await _isCurrent())) {
       throw StateError('账号或工作区已切换，请重新选择引用');
     }
-    return items;
+    final agent = selectedAgent;
+    if (agent == null ||
+        !agent.id.startsWith('workspace-') ||
+        agent.supportedFileTypes.isEmpty) {
+      return items;
+    }
+    return items.where((item) {
+      final type = item.fileType;
+      return type == null ||
+          type.isEmpty ||
+          agent.supportedFileTypes.contains(type);
+    }).toList();
   }
 
   Future<Map<String, dynamic>> loadReferenceFile(String id, int page) async {

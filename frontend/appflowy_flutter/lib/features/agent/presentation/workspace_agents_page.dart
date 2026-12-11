@@ -1,4 +1,6 @@
+import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -16,6 +18,7 @@ class WorkspaceAgentsPage extends StatefulWidget {
 
 class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
   String _query = '';
+  String? _queryWorkspaceId;
   WorkspaceAgentCatalog get catalog => widget.catalog;
 
   @override
@@ -28,7 +31,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
       child: ListenableBuilder(
         listenable: catalog,
         builder: (context, _) => FutureBuilder(
-          future: catalog.items,
+          future: catalog.pageItems,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return const Center(child: CircularProgressIndicator.adaptive());
@@ -42,19 +45,88 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
               );
             }
             final agents = snapshot.requireData;
-            final explicitlySelected = agents
-                .where((agent) => agent.id == catalog.selectedId)
-                .firstOrNull;
+            final workspace = catalog.agentWorkspace;
+            if (_queryWorkspaceId != workspace?.id) {
+              _queryWorkspaceId = workspace?.id;
+              _query = '';
+            }
+            final accessible = {
+              for (final agent in agents)
+                if (agent.group == 'builtin' ||
+                    (agent.id.startsWith('workspace-') &&
+                        (workspace == null ||
+                            agent.agentWorkspaceId == workspace.id ||
+                            agent.agentWorkspaceId == null)))
+                  agent.id: agent,
+            };
+            final builtins =
+                accessible.values.where((agent) => agent.group == 'builtin');
+            final own = accessible.values.where(
+              (agent) => agent.id.startsWith('workspace-') && agent.canEdit,
+            );
+            final all = [...builtins, ...own];
+            final favorites =
+                catalog.favoriteIds.map((id) => accessible[id]).nonNulls;
+            final recent =
+                catalog.recentIds.map((id) => accessible[id]).nonNulls;
+            final filter = catalog.filter;
+            final shown = switch (filter) {
+              WorkspaceAgentFilter.all => all,
+              WorkspaceAgentFilter.favorites => favorites,
+              WorkspaceAgentFilter.recent => recent,
+            };
+            final explicitlySelected = filter == WorkspaceAgentFilter.all
+                ? accessible[catalog.selectedId]
+                : shown
+                    .where((agent) => agent.id == catalog.selectedId)
+                    .firstOrNull;
+            final workspaceOwn = workspace == null
+                ? null
+                : own
+                    .where((agent) => agent.agentWorkspaceId == workspace.id)
+                    .firstOrNull;
             final selected = explicitlySelected ??
-                agents.where((agent) => agent.group == 'private').firstOrNull ??
-                agents.firstOrNull;
+                (filter == WorkspaceAgentFilter.all
+                    ? workspaceOwn ??
+                        own
+                            .where((agent) => agent.group == 'private')
+                            .firstOrNull ??
+                        own.firstOrNull ??
+                        builtins.firstOrNull
+                    : shown.firstOrNull);
             return LayoutBuilder(
               builder: (context, constraints) {
                 final compact = constraints.maxWidth < 560;
-                final list = _list(context, agents, selected);
-                final detail = _detail(context, selected, compact);
+                final sections = switch (filter) {
+                  WorkspaceAgentFilter.all => {
+                      '内置智能体': builtins,
+                      '我创建的智能体': own,
+                    },
+                  WorkspaceAgentFilter.favorites => {'收藏': shown},
+                  WorkspaceAgentFilter.recent => {'最近': shown},
+                };
+                final list = _list(context, workspace, sections, selected);
+                final tabs =
+                    _tabs(context, all.length, favorites.length, recent.length);
+                final detail = _detail(
+                  context,
+                  selected,
+                  compact,
+                  tabs: compact ? null : tabs,
+                );
                 if (compact) {
-                  return explicitlySelected == null ? list : detail;
+                  return explicitlySelected != null
+                      ? detail
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                              child: tabs,
+                            ),
+                            Expanded(child: list),
+                          ],
+                        );
                 }
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -93,16 +165,61 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
           ? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7)
           : const Color(0xFF666666);
 
+  Widget _tabs(BuildContext context, int all, int favorites, int recent) {
+    return Material(
+      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.055),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Wrap(
+          children: [
+            for (final (filter, label, count) in [
+              (WorkspaceAgentFilter.all, '全部', all),
+              (WorkspaceAgentFilter.favorites, '收藏', favorites),
+              (WorkspaceAgentFilter.recent, '最近', recent),
+            ])
+              Semantics(
+                selected: catalog.filter == filter,
+                child: TextButton(
+                  onPressed: () => catalog.setFilter(filter),
+                  style: TextButton.styleFrom(
+                    foregroundColor: catalog.filter == filter
+                        ? _accent(context)
+                        : _muted(context),
+                    backgroundColor: catalog.filter == filter
+                        ? homeContentBackgroundColor(context)
+                        : Colors.transparent,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(76, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                  child: Text('$label $count'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _list(
     BuildContext context,
-    List<AgentDefinition> agents,
+    AgentWorkspaceEntry? workspace,
+    Map<String, Iterable<AgentDefinition>> groups,
     AgentDefinition? selected,
   ) {
     final query = _query.trim().toLowerCase();
-    final filtered = agents.where((agent) {
+    bool matches(AgentDefinition agent) {
       return agent.name.toLowerCase().contains(query) ||
           agent.description.toLowerCase().contains(query);
-    }).toList();
+    }
+
+    final sections = groups.map(
+      (label, agents) => MapEntry(label, agents.where(matches).toList()),
+    );
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(10),
       borderSide: BorderSide(color: _border(context), width: 0.5),
@@ -114,10 +231,12 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
-                  '智能体',
-                  style: TextStyle(
+                  workspace?.name ?? '智能体',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
                     fontSize: 18,
                     height: 25 / 18,
                     fontWeight: FontWeight.w600,
@@ -127,24 +246,37 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
               SizedBox(
                 width: 36,
                 height: 36,
-                child: PopupMenuButton<String>(
-                  tooltip: '创建智能体',
-                  icon: const Icon(Icons.add, size: 20),
-                  onSelected: (group) =>
-                      showWorkspaceAgentSettings(context, catalog, group),
-                  itemBuilder: (_) => [
-                    for (final group in WorkspaceAgentCatalog.groups.entries)
-                      PopupMenuItem(
-                        value: group.key,
-                        child: Text('创建${group.value}'),
+                child: workspace != null
+                    ? IconButton(
+                        tooltip: '在此工作区创建智能体',
+                        icon: const Icon(Icons.add, size: 20),
+                        onPressed: () => showWorkspaceAgentSettings(
+                          context,
+                          catalog,
+                          workspace.group,
+                          agentWorkspaceId: workspace.id,
+                        ),
+                      )
+                    : PopupMenuButton<String>(
+                        tooltip: '创建智能体',
+                        icon: const Icon(Icons.add, size: 20),
+                        onSelected: (group) =>
+                            showWorkspaceAgentSettings(context, catalog, group),
+                        itemBuilder: (_) => [
+                          for (final group
+                              in WorkspaceAgentCatalog.groups.entries)
+                            PopupMenuItem(
+                              value: group.key,
+                              child: Text('创建${group.value}'),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
               ),
             ],
           ),
           const SizedBox(height: 13),
           TextFormField(
+            key: ValueKey(workspace?.id),
             initialValue: _query,
             onChanged: (query) => setState(() => _query = query),
             style: const TextStyle(fontSize: 16, height: 22 / 16),
@@ -168,11 +300,11 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
           Expanded(
             child: ListView(
               children: [
-                for (final group in WorkspaceAgentCatalog.groups.entries) ...[
+                for (final section in sections.entries) ...[
                   Padding(
                     padding: const EdgeInsets.only(top: 6, bottom: 10),
                     child: Text(
-                      '${group.value}（${filtered.where((agent) => agent.group == group.key).length}）',
+                      '${section.key}（${section.value.length}）',
                       style: TextStyle(
                         fontSize: 14,
                         height: 20 / 14,
@@ -181,10 +313,9 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                       ),
                     ),
                   ),
-                  for (final agent
-                      in filtered.where((agent) => agent.group == group.key))
+                  for (final agent in section.value)
                     _card(context, agent, selected?.id == agent.id),
-                  if (!filtered.any((agent) => agent.group == group.key))
+                  if (section.value.isEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: Text(
@@ -337,62 +468,114 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
         ),
       );
 
-  String _mode(AgentDefinition agent) => agent.smart ? '智能推理' : '快速回答';
+  String _mode(AgentDefinition agent) => agent.smart ? '智能推理' : '快速问答';
 
-  Widget _detail(BuildContext context, AgentDefinition? agent, bool compact) {
-    if (agent == null) {
-      return Center(
-        child: Text('选择或创建智能体', style: TextStyle(color: _muted(context))),
-      );
-    }
-    final rows = <(String, String)>[
-      ('运行模式', _mode(agent)),
-      ('可见范围', WorkspaceAgentCatalog.groups[agent.group] ?? agent.group),
-      (
-        '知识库范围',
-        switch (agent.knowledgeScope) {
-          'all' => '全部知识库',
-          'none' => '无',
-          'selected' => '已选知识库',
-          _ => agent.knowledgeScope,
+  Widget _moveMenu(BuildContext context, AgentDefinition agent) {
+    return FutureBuilder(
+      future: catalog.directory,
+      builder: (context, snapshot) {
+        final workspaces = snapshot.data?.workspaces.where(
+          (workspace) =>
+              workspace.group == agent.group &&
+              workspace.id != agent.agentWorkspaceId,
+        );
+        if (workspaces == null ||
+            (workspaces.isEmpty && agent.agentWorkspaceId == null)) {
+          return const SizedBox.shrink();
         }
-      ),
-      ('网络搜索', agent.webSearch ? '已开启' : '未开启'),
-      ('多轮对话', agent.multiTurn ? '已开启' : '未开启'),
-      ('图片上传', agent.imageUpload ? '已开启' : '未开启'),
-    ];
+        return PopupMenuButton<String>(
+          tooltip: '移动到智能体工作区',
+          icon: const Icon(Icons.drive_file_move_outline, size: 18),
+          itemBuilder: (_) => [
+            if (agent.agentWorkspaceId != null)
+              const PopupMenuItem(value: '', child: Text('取消工作区归属')),
+            for (final workspace in workspaces)
+              PopupMenuItem(value: workspace.id, child: Text(workspace.name)),
+          ],
+          onSelected: (workspaceId) async {
+            bool isActive() =>
+                isWorkspaceAgentScopeActive(context, catalog.scope);
+            try {
+              await catalog.moveAgent(
+                agent,
+                workspaceId.isEmpty ? null : workspaceId,
+                isActive,
+              );
+            } catch (error) {
+              if (isActive() && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('移动智能体失败：$error')),
+                );
+              }
+            }
+          },
+        );
+      },
+    );
+  }
+
+  Widget _detail(
+    BuildContext context,
+    AgentDefinition? agent,
+    bool compact, {
+    Widget? tabs,
+  }) {
     final inset = compact ? 18.0 : 39.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: inset),
-          child: SizedBox(
-            height: 62,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                if (compact)
-                  TextButton.icon(
-                    onPressed: () => catalog.select(null),
-                    icon: const Icon(Icons.arrow_back, size: 17),
-                    label: const Text('智能体列表'),
-                  ),
-                const Spacer(),
+          padding:
+              EdgeInsets.symmetric(horizontal: compact ? 12 : 24, vertical: 7),
+          child: Wrap(
+            spacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (tabs != null) tabs,
+              if (compact)
                 TextButton.icon(
-                  onPressed: () =>
-                      openWorkspaceAgentConversation(context, catalog, agent),
-                  icon: const Icon(Icons.add_comment_outlined, size: 17),
-                  label: const Text('新建对话'),
-                  style:
-                      TextButton.styleFrom(foregroundColor: _accent(context)),
+                  onPressed: () => catalog.select(null),
+                  icon: const Icon(Icons.arrow_back, size: 17),
+                  label: const Text('智能体列表'),
                 ),
-              ],
-            ),
+              if (agent != null)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (agent.canEdit) _moveMenu(context, agent),
+                    TextButton.icon(
+                      onPressed: () => openWorkspaceAgentConversation(
+                        context,
+                        catalog,
+                        agent,
+                      ),
+                      icon: const Icon(Icons.add_comment_outlined, size: 17),
+                      label: const Text('新建对话'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: _accent(context),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
           ),
         ),
         Divider(height: 1, color: _border(context)),
-        Expanded(child: _agentProperties(context, agent, inset, rows)),
+        Expanded(
+          child: agent == null
+              ? Center(
+                  child: Text(
+                    switch (catalog.filter) {
+                      WorkspaceAgentFilter.all => '选择或创建智能体',
+                      WorkspaceAgentFilter.favorites => '暂无收藏的智能体',
+                      WorkspaceAgentFilter.recent => '暂无最近查看的智能体',
+                    },
+                    style: TextStyle(color: _muted(context)),
+                  ),
+                )
+              : _agentProperties(context, agent, inset),
+        ),
       ],
     );
   }
@@ -401,8 +584,155 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     BuildContext context,
     AgentDefinition agent,
     double inset,
-    List<(String, String)> rows,
   ) {
+    final user = context.read<UserWorkspaceBloc>().state.userProfile;
+    final creator = agent.creatorName?.trim();
+    final avatar = Uri.tryParse(
+      agent.creatorAvatarUrl ?? (agent.canEdit ? user.iconUrl : ''),
+    );
+    final creatorName = switch (creator) {
+      final name? when name.isNotEmpty => name,
+      _ when agent.group == 'builtin' => '系统内置',
+      _ when agent.canEdit && user.name.isNotEmpty => user.name,
+      _ => '未提供',
+    };
+    final favorite = catalog.favoriteIds.contains(agent.id);
+    final starter = agent.starterSuggestions ?? 0;
+    final followUp = agent.followUpSuggestions ?? 0;
+    final valueStyle = DefaultTextStyle.of(context).style.copyWith(
+          color: Theme.of(context).colorScheme.onSurface,
+          fontSize: 16,
+          height: 24 / 16,
+          fontWeight: FontWeight.w500,
+        );
+    final rows = <(String, Widget)>[
+      (
+        '创建人',
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            if (creatorName != '未提供' && agent.group != 'builtin') ...[
+              AFAvatar(
+                name: creatorName,
+                url: avatar != null &&
+                        avatar.hasAuthority &&
+                        (avatar.scheme == 'https' || avatar.scheme == 'http')
+                    ? avatar.toString()
+                    : null,
+              ),
+              const SizedBox(width: 10),
+            ],
+            Flexible(child: Text(creatorName, textAlign: TextAlign.end)),
+          ],
+        ),
+      ),
+      (
+        '收藏',
+        TextButton.icon(
+          onPressed: () async {
+            try {
+              await catalog.toggleFavorite(agent.id);
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('保存收藏失败，请重试')),
+                );
+              }
+            }
+          },
+          icon: Icon(favorite ? Icons.star : Icons.star_border, size: 18),
+          label: Text(favorite ? '已收藏' : '加入收藏'),
+          style: TextButton.styleFrom(
+            foregroundColor: favorite ? _accent(context) : _muted(context),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            minimumSize: const Size(0, 36),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            textStyle: valueStyle.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
+      ('运行模式', Text(_mode(agent))),
+      (
+        '智能体类型',
+        Text(
+          switch (agent.agentType) {
+            _ when !agent.smart => 'RAG 问答',
+            'rag-qa' => 'RAG 问答',
+            'wiki-qa' => 'Wiki 问答',
+            'hybrid-rag-wiki' => 'Wiki + RAG 混合',
+            'data-analysis' => '数据分析',
+            'custom' => '自定义',
+            final type => type ?? '未设置',
+          },
+        ),
+      ),
+      (
+        '对话模型',
+        Tooltip(
+          message: '显示智能体的模型配置，实际对话使用会话内选择的模型',
+          child: Text(
+            agent.modelName ??
+                (agent.modelConfigured ? '已配置 · 名称不可用' : '随会话选择'),
+          ),
+        ),
+      ),
+      (
+        '知识库范围',
+        Text(
+          switch (agent.knowledgeScope) {
+            'all' => '全部知识库',
+            'none' => '无',
+            'selected' => '指定知识库',
+            _ => agent.knowledgeScope,
+          },
+        ),
+      ),
+      ('网络搜索', _statusBadge(context, agent.webSearch)),
+      (
+        '多轮对话',
+        Text(
+          !agent.multiTurn
+              ? '未开启'
+              : [
+                  '开启',
+                  if (agent.smart) '按模型上下文保留',
+                  if (!agent.smart && (agent.historyTurns ?? 0) > 0)
+                    '保留 ${agent.historyTurns} 轮',
+                  if (!agent.smart && agent.rewriteQuestions) '问题改写',
+                ].join(' · '),
+        ),
+      ),
+      (
+        '长期记忆',
+        Tooltip(
+          message: '显示 WeKnora 的长期记忆配置，小马笔记会话当前停用此能力',
+          child: agent.memoryEnabled == null
+              ? const Text('跟随空间设置')
+              : _statusBadge(context, agent.memoryEnabled!),
+        ),
+      ),
+      (
+        '问题推荐',
+        Text(
+          starter > 0 || followUp > 0
+              ? [
+                  '开启',
+                  if (starter > 0) '$starter 条',
+                  if (followUp > 0) '追问 $followUp 条',
+                ].join(' · ')
+              : agent.starterSuggestions == null &&
+                      agent.followUpSuggestions == null
+                  ? '未提供'
+                  : '未开启',
+        ),
+      ),
+      if (agent.group != 'builtin')
+        (
+          '可见范围',
+          Text(WorkspaceAgentCatalog.groups[agent.group] ?? agent.group),
+        ),
+      ('图片上传', _statusBadge(context, agent.imageUpload)),
+    ];
     return SingleChildScrollView(
       key: ValueKey('workspace-agent-detail:${agent.id}'),
       padding: EdgeInsets.fromLTRB(inset, 17, inset, 24),
@@ -441,8 +771,6 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                       const SizedBox(height: 4),
                       Text(
                         agent.description,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 14,
                           height: 20 / 14,
@@ -487,32 +815,36 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
           const SizedBox(height: 18),
           Divider(height: 1, color: _border(context)),
           for (final (label, value) in rows) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 30),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 18,
-                        height: 25 / 18,
-                        color: _muted(context),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 79),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 16,
+                          height: 24 / 16,
+                          color: _muted(context),
+                        ),
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      value,
-                      textAlign: TextAlign.end,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        height: 25 / 18,
-                        fontWeight: FontWeight.w500,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: DefaultTextStyle(
+                        style: valueStyle,
+                        textAlign: TextAlign.end,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: value,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             Divider(height: 1, color: _border(context)),
@@ -528,13 +860,36 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                 ),
                 const SizedBox(height: 12),
                 SelectableText(
-                  agent.description.isEmpty ? '暂无指令' : agent.description,
+                  (agent.instructions ?? agent.description).isEmpty
+                      ? '暂无指令'
+                      : agent.instructions ?? agent.description,
                   style: const TextStyle(fontSize: 14, height: 1.55),
                 ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _statusBadge(BuildContext context, bool enabled) {
+    final color = enabled
+        ? Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF86D8AB)
+            : const Color(0xFF25734E)
+        : _muted(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        child: Text(
+          enabled ? '● 开启' : '● 未开启',
+          style: TextStyle(fontSize: 13, height: 1.25, color: color),
+        ),
       ),
     );
   }

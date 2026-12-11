@@ -186,7 +186,8 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       attachments: send ? files.toList() : [],
       references: send ? selectedReferences.toList() : [],
       smartMode: forAutomation || smart,
-      useSelectedAgent: !forAutomation && !(row.shared && selectedAgent?.privateWorkspaceAgent == true),
+      useSelectedAgent: !forAutomation &&
+          !(row.shared && selectedAgent?.privateWorkspaceAgent == true),
     );
     if (send) {
       input.clear();
@@ -329,7 +330,8 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       onDelete: _delete,
       deletingId: sessions.deletingId,
       onCreate: (visibility) => _create(visibility: visibility),
-      footer: PlatformInfo.isDesktop ? const SizedBox.shrink() : _historyFooter(),
+      footer:
+          PlatformInfo.isDesktop ? const SizedBox.shrink() : _historyFooter(),
     );
   }
 
@@ -392,6 +394,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
           children: [
             Expanded(
               child: AgentWelcome(
+                starterPrompts: selectedAgent?.starterPrompts,
                 pageHeight: constraints.maxHeight,
                 input: input,
                 inputFocus: inputFocus,

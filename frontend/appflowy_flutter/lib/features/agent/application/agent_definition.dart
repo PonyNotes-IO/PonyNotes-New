@@ -5,9 +5,23 @@ class AgentDefinition {
     required this.name,
     required this.mode,
     this.description = '',
+    this.instructions,
     this.group = 'builtin',
+    this.agentWorkspaceId,
+    this.creatorName,
+    this.creatorAvatarUrl,
+    this.agentType,
+    this.modelName,
+    this.modelConfigured = false,
+    this.historyTurns,
+    this.rewriteQuestions = false,
+    this.memoryEnabled,
+    this.starterSuggestions,
+    this.starterPrompts,
+    this.followUpSuggestions,
     this.sourceTenantId,
     this.knowledgeScope = 'all',
+    this.supportedFileTypes = const [],
     this.multiTurn = true,
     this.webSearch = false,
     this.canEdit = false,
@@ -19,9 +33,30 @@ class AgentDefinition {
         name: value['name'] as String,
         mode: value['mode'] as String,
         description: value['description'] as String? ?? '',
+        instructions: value['instructions'] as String?,
         group: value['group'] as String? ?? 'private',
+        agentWorkspaceId: value['folder_id'] as String?,
+        creatorName: value['creator_name'] as String?,
+        creatorAvatarUrl: value['creator_avatar_url'] as String?,
+        agentType: value['agent_type'] as String?,
+        modelName: value['model_name'] as String?,
+        modelConfigured: value['model_configured'] == true,
+        historyTurns: (value['history_turns'] as num?)?.toInt(),
+        rewriteQuestions: value['rewrite_questions'] == true,
+        memoryEnabled: value['memory_enabled'] as bool?,
+        starterSuggestions: (value['starter_suggestions'] as num?)?.toInt(),
+        starterPrompts:
+            (value['starter_prompts'] as List?)?.whereType<String>().toList(),
+        followUpSuggestions: (value['follow_up_suggestions'] as num?)?.toInt(),
         sourceTenantId: (value['source_tenant_id'] as num?)?.toInt(),
         knowledgeScope: value['knowledge_scope'] as String? ?? 'none',
+        supportedFileTypes: (value['supported_file_types'] as List? ?? [])
+            .whereType<String>()
+            .map(
+              (type) =>
+                  type.trim().toLowerCase().replaceFirst(RegExp(r'^\.+'), ''),
+            )
+            .toList(),
         multiTurn: value['multi_turn'] == true,
         webSearch: value['web_search'] == true,
         canEdit: value['can_edit'] == true,
@@ -32,9 +67,23 @@ class AgentDefinition {
   final String name;
   final String mode;
   final String description;
+  final String? instructions;
   final String group;
+  final String? agentWorkspaceId;
+  final String? creatorName;
+  final String? creatorAvatarUrl;
+  final String? agentType;
+  final String? modelName;
+  final bool modelConfigured;
+  final int? historyTurns;
+  final bool rewriteQuestions;
+  final bool? memoryEnabled;
+  final int? starterSuggestions;
+  final List<String>? starterPrompts;
+  final int? followUpSuggestions;
   final int? sourceTenantId;
   final String knowledgeScope;
+  final List<String> supportedFileTypes;
   final bool multiTurn;
   final bool webSearch;
   final bool canEdit;
@@ -50,6 +99,7 @@ class AgentDefinition {
         'mode': mode,
         'description': description,
         'group': group,
+        if (agentWorkspaceId != null) 'folder_id': agentWorkspaceId,
         if (sourceTenantId != null) 'source_tenant_id': sourceTenantId,
         'knowledge_scope': knowledgeScope,
         'multi_turn': multiTurn,

@@ -5,6 +5,7 @@ import 'package:appflowy/features/agent/presentation/workspace_agent_actions.dar
 import 'package:appflowy/features/agent/presentation/workspace_agents_plugin.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -33,7 +34,11 @@ class _SidebarAgentsState extends State<SidebarAgents> {
           .where((plugin) => plugin.catalog.scope == scope)
           .firstOrNull;
 
-  Future<void> _show(WorkspaceAgentCatalog catalog, [String? agentId]) async {
+  Future<void> _show(
+    WorkspaceAgentCatalog catalog, {
+    String? agentId,
+    AgentWorkspaceEntry? agentWorkspace,
+  }) async {
     final tabs = context.read<TabsBloc?>();
     if (tabs == null ||
         !await CalendarUnsavedGuard.instance.maybeConfirmLeaveAsync(context) ||
@@ -43,7 +48,10 @@ class _SidebarAgentsState extends State<SidebarAgents> {
     }
     final plugin =
         _findPlugin(tabs, catalog.scope) ?? WorkspaceAgentsPlugin(catalog);
-    plugin.catalog.select(agentId);
+    plugin.catalog.openDirectory(
+      agentId: agentId,
+      agentWorkspace: agentWorkspace,
+    );
     tabs.add(TabsEvent.openPlugin(plugin: plugin, setLatest: false));
   }
 
@@ -88,7 +96,10 @@ class _SidebarAgentsState extends State<SidebarAgents> {
           _SidebarAgentDirectory(
             key: ValueKey(catalog.scope),
             catalog: catalog,
-            onSelect: (agent) => _show(catalog, agent.id),
+            onSelect: (agent, workspace) =>
+                _show(catalog, agentId: agent.id, agentWorkspace: workspace),
+            onWorkspace: (workspace) =>
+                _show(catalog, agentWorkspace: workspace),
           ),
       ],
     );
@@ -100,9 +111,11 @@ class _SidebarAgentDirectory extends StatefulWidget {
     super.key,
     required this.catalog,
     required this.onSelect,
+    required this.onWorkspace,
   });
   final WorkspaceAgentCatalog catalog;
-  final ValueChanged<AgentDefinition> onSelect;
+  final void Function(AgentDefinition, AgentWorkspaceEntry?) onSelect;
+  final ValueChanged<AgentWorkspaceEntry> onWorkspace;
 
   @override
   State<_SidebarAgentDirectory> createState() => _SidebarAgentDirectoryState();
@@ -112,28 +125,46 @@ class _SidebarAgentDirectoryState extends State<_SidebarAgentDirectory> {
   final expanded = {'private', 'shared'};
   WorkspaceAgentCatalog get catalog => widget.catalog;
 
-  Future<void> _edit(String group, [AgentDefinition? agent]) async {
-    if (await showWorkspaceAgentSettings(
-          context,
-          catalog,
-          group,
-          agent: agent,
-        ) &&
-        mounted) {
+  Future<void> _createWorkspace(String group, String label) async {
+    final name = await showAFTextFieldDialog(
+      context: context,
+      title: '创建$label工作区',
+      initialValue: '',
+      hintText: '工作区名称',
+      maxLength: 100,
+    );
+    bool isActive() =>
+        mounted && isWorkspaceAgentScopeActive(context, catalog.scope);
+    if (name == null || !isActive()) return;
+    try {
+      final workspace =
+          await catalog.createAgentWorkspace(group, name, isActive);
+      if (!isActive()) return;
       setState(() => expanded.add(group));
+      widget.onWorkspace(workspace);
+    } catch (error) {
+      if (mounted && isWorkspaceAgentScopeActive(context, catalog.scope)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('创建智能体工作区失败：$error')),
+        );
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: catalog,
-        builder: (context, _) => FutureBuilder<List<AgentDefinition>>(
-          future: catalog.items,
+        builder: (context, _) => FutureBuilder(
+          future: catalog.directory,
           builder: (context, snapshot) {
             final ready = snapshot.connectionState == ConnectionState.done &&
                 snapshot.hasData;
-            final agents =
-                ready ? snapshot.requireData : const <AgentDefinition>[];
+            final agents = snapshot.data?.agents ?? const <AgentDefinition>[];
+            final workspaces =
+                snapshot.data?.workspaces ?? const <AgentWorkspaceEntry>[];
+            final rootAgents =
+                agents.where((agent) => agent.agentWorkspaceId == null);
+            final activeWorkspace = catalog.agentWorkspace;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -144,7 +175,7 @@ class _SidebarAgentDirectoryState extends State<_SidebarAgentDirectory> {
                     onPressed: catalog.refresh,
                     child: Tooltip(
                       message: '${snapshot.error}',
-                      child: const Text('智能体加载失败，重试'),
+                      child: const Text('智能体目录加载失败，重试'),
                     ),
                   ),
                 for (final group in WorkspaceAgentCatalog.groups.entries) ...[
@@ -163,22 +194,54 @@ class _SidebarAgentDirectoryState extends State<_SidebarAgentDirectory> {
                       ),
                       if (ready)
                         _action(
-                          '创建${group.value}',
+                          '创建${group.value}工作区',
                           Icons.add,
-                          () => _edit(group.key),
+                          () => _createWorkspace(group.key, group.value),
                         ),
                     ],
                   ),
                   if (expanded.contains(group.key)) ...[
-                    for (final agent
-                        in agents.where((a) => a.group == group.key))
+                    for (final workspace in workspaces
+                        .where((workspace) => workspace.group == group.key))
+                      ListTile(
+                        key: ValueKey('agent-workspace:${workspace.id}'),
+                        title: Text(
+                          workspace.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: sidebarEntryTextStyle(context),
+                        ),
+                        leading: const Icon(Icons.workspaces_outline, size: 16),
+                        minLeadingWidth: 16,
+                        minTileHeight: 28,
+                        horizontalTitleGap: 5,
+                        contentPadding:
+                            const EdgeInsets.only(left: 16, right: 6),
+                        visualDensity: VisualDensity.compact,
+                        selected: catalog.agentWorkspace?.id == workspace.id,
+                        onTap: () => widget.onWorkspace(workspace),
+                      ),
+                    for (final agent in [
+                      if (activeWorkspace != null &&
+                          activeWorkspace.group == group.key)
+                        ...agents.where(
+                          (agent) =>
+                              !agent.canEdit &&
+                              agent.agentWorkspaceId == activeWorkspace.id,
+                        ),
+                      ...rootAgents.where((agent) => agent.group == group.key),
+                    ])
                       Row(
                         children: [
                           Expanded(
                             child: Tooltip(
                               message: agent.name,
                               child: InkWell(
-                                onTap: () => widget.onSelect(agent),
+                                onTap: () => widget.onSelect(
+                                  agent,
+                                  agent.agentWorkspaceId == null
+                                      ? null
+                                      : activeWorkspace,
+                                ),
                                 child: Padding(
                                   padding: const EdgeInsets.fromLTRB(
                                     16,
@@ -215,7 +278,12 @@ class _SidebarAgentDirectoryState extends State<_SidebarAgentDirectory> {
                             _action(
                               '编辑智能体',
                               Icons.more_horiz,
-                              () => _edit(group.key, agent),
+                              () => showWorkspaceAgentSettings(
+                                context,
+                                catalog,
+                                group.key,
+                                agent: agent,
+                              ),
                             ),
                           _action(
                             '新建对话',
@@ -228,7 +296,10 @@ class _SidebarAgentDirectoryState extends State<_SidebarAgentDirectory> {
                           ),
                         ],
                       ),
-                    if (ready && !agents.any((a) => a.group == group.key))
+                    if (ready &&
+                        !rootAgents.any((agent) => agent.group == group.key) &&
+                        !workspaces
+                            .any((workspace) => workspace.group == group.key))
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 2, 0, 6),
                         child: Text('暂无智能体', style: sidebarTextStyle(context)),

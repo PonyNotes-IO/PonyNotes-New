@@ -1,0 +1,1199 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../application/agent_definition.dart';
+
+part 'workspace_agent_settings_sections.dart';
+
+enum _Section {
+  basic('基本信息', Icons.info_outline),
+  prompt('提示词', Icons.description_outlined),
+  model('模型配置', Icons.view_in_ar_outlined),
+  multiTurn('多轮对话', Icons.chat_bubble_outline),
+  questions('问题推荐', Icons.help_outline),
+  knowledge('知识库', Icons.folder_outlined),
+  web('网络搜索', Icons.language),
+  attachments('附件上传', Icons.attach_file),
+  tools('工具配置', Icons.build_outlined),
+  mcp('MCP 服务', Icons.dns_outlined),
+  skills('技能', Icons.terminal_outlined);
+
+  const _Section(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+}
+
+class WorkspaceAgentSettingsDialog extends StatefulWidget {
+  const WorkspaceAgentSettingsDialog({
+    super.key,
+    required this.agent,
+    required this.presets,
+    required this.loadKnowledgeBases,
+    required this.loadOptions,
+    required this.save,
+  });
+
+  final Map<String, dynamic>? agent;
+  final List<Map<String, dynamic>> presets;
+  final Future<List<Map<String, dynamic>>> Function() loadKnowledgeBases;
+  final Future<List<Map<String, dynamic>>> Function(
+    String kind, {
+    String? sandboxId,
+  }) loadOptions;
+  final Future<void> Function(Map<String, dynamic>) save;
+
+  @override
+  State<WorkspaceAgentSettingsDialog> createState() =>
+      _WorkspaceAgentSettingsDialogState();
+}
+
+class _WorkspaceAgentSettingsDialogState
+    extends State<WorkspaceAgentSettingsDialog> {
+  static const _accent = Color(0xFFFF3800);
+  static const _quick = 'quick-answer';
+  static const _smart = 'smart-reasoning';
+
+  final _basePicker = GlobalKey();
+  final _basePickerFocus = FocusNode();
+
+  late final agent =
+      widget.agent == null ? null : AgentDefinition.fromJson(widget.agent!);
+  late final presets = {
+    for (final preset in widget.presets) preset['id'] as String: preset,
+  };
+  late final originalType = widget.agent?['agent_type'] as String? ?? 'custom';
+  late String type =
+      agent == null && presets.containsKey('rag-qa') ? 'rag-qa' : originalType;
+  late final originalMemory = widget.agent?['memory_enabled'] as bool? ?? true;
+  late bool memory = originalMemory;
+  late final name = TextEditingController(
+    text: agent?.name ?? (type == 'rag-qa' ? '我的${_presetLabel(type)}' : ''),
+  );
+  late final description = TextEditingController(
+    text: agent == null
+        ? _presetDescription(type)
+        : agent!.instructions == null
+            ? ''
+            : agent!.description,
+  );
+  late final instructions = TextEditingController(
+    text: agent?.instructions ?? agent?.description ?? '',
+  );
+  late String mode = agent?.mode ?? _smart;
+  late String scope = agent?.knowledgeScope ?? 'all';
+  late final Set<String> originalBases =
+      _strings(widget.agent?['knowledge_base_ids']);
+  late Set<String> knowledgeBases = {...originalBases};
+  late final Set<String> originalFileTypes =
+      agent?.supportedFileTypes.toSet() ?? <String>{};
+  late Set<String> fileTypes = {...originalFileTypes};
+  late final originalMentionOnly =
+      widget.agent?['retrieve_kb_only_when_mentioned'] == true;
+  late bool mentionOnly = originalMentionOnly;
+  Future<List<Map<String, dynamic>>>? baseChoices;
+  late bool multiTurn = agent?.multiTurn ?? true;
+  late bool webSearch = agent?.webSearch ?? false;
+  late final advanced = _map(widget.agent?['advanced_settings']);
+  final changes = <String, dynamic>{};
+  final options = <String, Future<List<Map<String, dynamic>>>>{};
+  final invalidNumbers = <String>{};
+  var promptTemplateRevision = 0;
+  bool followUp = false;
+  late final starterQuestions = [
+    for (final question in _questionList) TextEditingController(text: question),
+  ];
+  var section = _Section.basic;
+  var presetChanged = false;
+  var saving = false;
+  String? error;
+
+  bool get _light => Theme.of(context).brightness == Brightness.light;
+  Color get _surface =>
+      _light ? Colors.white : Theme.of(context).colorScheme.surface;
+  Color get _sidebar => _light
+      ? const Color(0xFFF5F5F5)
+      : Theme.of(context).colorScheme.surfaceContainerLow;
+  Color get _field => _light
+      ? const Color(0xFFF7F7F7)
+      : Theme.of(context).colorScheme.surfaceContainer;
+  Color get _line => _light
+      ? const Color(0xFFF0F0F0)
+      : Theme.of(context).colorScheme.outlineVariant;
+  Color get _ink => _light
+      ? const Color(0xFF333333)
+      : Theme.of(context).colorScheme.onSurface;
+  Color get _muted => _light
+      ? const Color(0xFF737373)
+      : Theme.of(context).colorScheme.onSurfaceVariant;
+
+  @override
+  void dispose() {
+    _basePickerFocus.dispose();
+    name.dispose();
+    description.dispose();
+    instructions.dispose();
+    for (final controller in starterQuestions) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  String? _localizedPreset(String id, String field) {
+    final translations = presets[id]?['i18n'] as Map?;
+    return (translations?['zh-CN']?[field] ?? translations?['default']?[field])
+        as String?;
+  }
+
+  String _presetLabel(String id) =>
+      _localizedPreset(id, 'label') ?? (id == 'custom' ? '自定义' : id);
+
+  String _presetDescription(String id) =>
+      _localizedPreset(id, 'description') ?? '';
+
+  Set<String> _strings(Object? values) =>
+      values is List ? values.whereType<String>().toSet() : <String>{};
+
+  Map<String, dynamic> _map(Object? value) =>
+      value is Map<String, dynamic> ? value : <String, dynamic>{};
+
+  void _edit(VoidCallback edit) => setState(edit);
+
+  T _value<T>(String field, T fallback) {
+    final value = changes[field] ?? advanced[field];
+    return value is T ? value : fallback;
+  }
+
+  void _change(String key, Object value) =>
+      setState(() => changes[key] = value);
+
+  bool _sameChoices(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.containsAll(b);
+
+  bool get _saveKnowledgeScope =>
+      agent?.knowledgeScope != scope ||
+      (scope == 'selected' && !_sameChoices(knowledgeBases, originalBases));
+
+  void _selectPreset(String value) {
+    final config = presets[value]?['config'] as Map?;
+    setState(() {
+      if (name.text.isEmpty || name.text == '我的${_presetLabel(type)}') {
+        name.text = '我的${_presetLabel(value)}';
+      }
+      if (description.text.isEmpty ||
+          description.text == _presetDescription(type)) {
+        description.text = _presetDescription(value);
+      }
+      type = value;
+      presetChanged = true;
+      if (config != null) {
+        if (config['system_prompt_id'] != null) {
+          instructions.clear();
+          changes['system_prompt_id'] = config['system_prompt_id'];
+        }
+        if (config['allowed_tools'] is List) {
+          changes['allowed_tools'] = config['allowed_tools'];
+        }
+        scope = config['kb_selection_mode'] as String? ?? scope;
+        fileTypes = _strings(config['supported_file_types']);
+        mentionOnly =
+            config['retrieve_kb_only_when_mentioned'] as bool? ?? mentionOnly;
+        webSearch = config['web_search_enabled'] as bool? ?? webSearch;
+      }
+    });
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    try {
+      await widget.save({
+        'name': name.text.trim(),
+        'description': description.text.trim(),
+        'instructions': instructions.text.trim(),
+        'mode': mode,
+        if (presets.containsKey(type) &&
+            (agent == null ? mode == _smart : presetChanged))
+          'agent_type': type,
+        if (agent == null || memory != originalMemory) 'memory_enabled': memory,
+        if (_saveKnowledgeScope) 'knowledge_scope': scope,
+        if (scope == 'selected' && _saveKnowledgeScope)
+          'knowledge_base_ids': knowledgeBases.toList(),
+        if (!_sameChoices(fileTypes, originalFileTypes) || presetChanged)
+          'supported_file_types': fileTypes.toList(),
+        if (mentionOnly != originalMentionOnly || presetChanged)
+          'retrieve_kb_only_when_mentioned': mentionOnly,
+        'multi_turn': mode == _smart || multiTurn,
+        'web_search': webSearch,
+        if (changes.isNotEmpty) 'advanced_settings': changes,
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        saving = false;
+        error = '$e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: !saving,
+        child: Dialog(
+          key: const ValueKey('workspace-agent-settings'),
+          insetPadding: const EdgeInsets.all(16),
+          constraints: const BoxConstraints(maxWidth: 1261, maxHeight: 837),
+          backgroundColor: _surface,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: 1261,
+            height: 837,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final compact = constraints.maxWidth < 780;
+                final content = _content(compact ? 20 : 40);
+                return compact
+                    ? Column(
+                        children: [
+                          _navigation(compact),
+                          Expanded(child: content),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          _navigation(compact),
+                          Expanded(child: content),
+                        ],
+                      );
+              },
+            ),
+          ),
+        ),
+      );
+
+  Widget _navigation(bool compact) {
+    Widget heading(String text) => Padding(
+          padding: const EdgeInsets.fromLTRB(10, 16, 10, 4),
+          child: Text(text, style: TextStyle(fontSize: 14, color: _muted)),
+        );
+    Widget item(_Section target) {
+      final selected = target == section;
+      final color = selected ? _accent : _muted;
+      final button = TextButton.icon(
+        key: ValueKey('workspace-agent-section-${target.name}'),
+        onPressed: saving
+            ? null
+            : () {
+                setState(() => section = target);
+                if (target == _Section.knowledge &&
+                    scope != 'none' &&
+                    baseChoices == null) {
+                  _loadBases();
+                }
+              },
+        icon: Icon(target.icon, size: compact ? 15 : 18),
+        label: Text(target.label),
+        style: TextButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 10),
+          minimumSize: Size(0, compact ? 32 : 40),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          foregroundColor: color,
+          disabledForegroundColor: _muted,
+          backgroundColor:
+              selected ? (_light ? const Color(0xFFEEECEB) : _field) : null,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                fontSize: compact ? 14 : 16,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+        ),
+      );
+      return Semantics(
+        selected: selected,
+        child: button,
+      );
+    }
+
+    if (compact) {
+      return ColoredBox(
+        color: _sidebar,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 112),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [for (final target in _Section.values) item(target)],
+            ),
+          ),
+        ),
+      );
+    }
+    return ColoredBox(
+      key: const ValueKey('workspace-agent-settings-sidebar'),
+      color: _sidebar,
+      child: SizedBox(
+        width: 230,
+        child: ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 18, 0, 14),
+              child: Text(
+                '智能体设置',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                  color: _ink,
+                ),
+              ),
+            ),
+            Divider(height: 1, color: _line),
+            heading('基础'),
+            for (final target in _Section.values.take(5)) item(target),
+            heading('知识检索'),
+            item(_Section.knowledge),
+            item(_Section.web),
+            heading('能力扩展'),
+            for (final target in _Section.values.skip(7)) item(target),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _content(double inset) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: ListView(
+              key: ValueKey(section),
+              padding: EdgeInsets.symmetric(horizontal: inset),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 30, bottom: 9),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        section == _Section.questions
+                            ? '对话问题推荐'
+                            : section.label,
+                        style: TextStyle(
+                          fontSize: 24,
+                          height: 32 / 24,
+                          fontWeight: FontWeight.w600,
+                          color: _ink,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        switch (section) {
+                          _Section.basic => '配置智能体的名称、描述与运行模式',
+                          _Section.prompt => '配置系统提示词，定义智能体的行为和角色',
+                          _Section.model => '配置对话模型、ReRank 等辅助模型及生成参数',
+                          _Section.multiTurn => mode == _smart
+                              ? '智能推理始终保留历史对话，超出模型上下文窗口时会压缩较早的内容。'
+                              : '配置对话历史保留与问题改写',
+                          _Section.questions => '配置开场问题与回答后的上下文追问',
+                          _Section.knowledge => '配置智能体可访问的知识库范围与 FAQ 策略',
+                          _Section.web => '配置智能体的联网搜索能力',
+                          _Section.attachments => '配置对话中图片、语音及其他附件的上传和解析',
+                          _Section.tools => '配置智能体可以使用的工具',
+                          _Section.mcp => '选择智能体可以调用的 MCP 服务',
+                          _Section.skills => '选择智能体可以使用的技能',
+                        },
+                        style: TextStyle(
+                          fontSize: 16,
+                          height: 22 / 16,
+                          color: _muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                ...switch (section) {
+                  _Section.basic => _basic(),
+                  _Section.prompt => _prompt(),
+                  _Section.model => _model(),
+                  _Section.multiTurn => _multiTurn(),
+                  _Section.questions => _questions(),
+                  _Section.knowledge => _knowledge(),
+                  _Section.web => _web(),
+                  _Section.attachments => _attachments(),
+                  _Section.tools => _tools(),
+                  _Section.mcp => _mcp(),
+                  _Section.skills => _skills(),
+                },
+              ],
+            ),
+          ),
+          Divider(height: 1, thickness: 1, color: _line),
+          if (error != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(inset, 8, inset, 0),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  error!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset, vertical: 20),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 20,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: saving ? null : () => Navigator.pop(context),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _ink,
+                    side: BorderSide(
+                      color: _light ? const Color(0xFFD0D0D0) : _line,
+                    ),
+                    minimumSize: const Size(99, 38),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: saving ||
+                          invalidNumbers.isNotEmpty ||
+                          name.text.trim().isEmpty ||
+                          (scope == 'selected' &&
+                              _saveKnowledgeScope &&
+                              knowledgeBases.isEmpty)
+                      ? null
+                      : _save,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _accent,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(157, 38),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: Text(
+                    saving
+                        ? '正在保存…'
+                        : agent == null
+                            ? '创建智能体'
+                            : '保存',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+
+  static const _fileLabels = {
+    'pdf': 'PDF',
+    'docx': 'Word',
+    'txt': '文本',
+    'md': 'Markdown',
+    'csv': 'CSV',
+    'xlsx': 'Excel',
+    'jpg': '图片',
+  };
+
+  List<Widget> _knowledge() => [
+        _row(
+          '关联知识库',
+          '选择智能体可访问的知识库范围',
+          _segmented(
+            scope,
+            const [
+              ('all', '全部知识库'),
+              ('selected', '指定知识库'),
+              ('none', '不使用知识库'),
+            ],
+            _selectKnowledgeScope,
+          ),
+          height: 122,
+          controlWidth: 408,
+        ),
+        if (scope == 'selected')
+          _row(
+            '选择知识库',
+            '可多选当前工作空间中有权访问的知识库。',
+            _picker(
+              label: '选择知识库',
+              anchorKey: _basePicker,
+              focusNode: _basePickerFocus,
+              value: Text(
+                knowledgeBases.isEmpty
+                    ? '选择知识库'
+                    : '已选择 ${knowledgeBases.length} 个知识库',
+              ),
+              onOpen: () {
+                if (baseChoices == null) _loadBases();
+              },
+              options: [_baseOptions()],
+              menuWidth: 500,
+            ),
+            height: 115,
+            controlWidth: 423,
+          ),
+        if (scope != 'none') ...[
+          _row(
+            '支持的文件类型',
+            '限制可选择的文件类型，留空表示支持所有类型',
+            _picker(
+              label: '支持的文件类型',
+              value: fileTypes.isEmpty ? const Text('所有文件类型') : _fileChips(),
+              options: [
+                for (final type in {..._fileLabels.keys, ...fileTypes})
+                  _option(
+                    _fileLabels[type] ?? type,
+                    fileTypes.contains(type),
+                    () => _toggleChoice(fileTypes, type),
+                  ),
+              ],
+            ),
+            height: 115,
+            controlWidth: 423,
+          ),
+          _row(
+            '仅在 @ 提及时检索',
+            '关闭时自动检索已配置的知识库，开启后仅在用户 @ 提及时检索',
+            _toggle(
+              '仅在 @ 提及时检索',
+              mentionOnly,
+              (value) => setState(() => mentionOnly = value),
+            ),
+            height: 115,
+          ),
+          FutureBuilder(
+            future: baseChoices,
+            builder: (context, snapshot) {
+              final bases = snapshot.data ?? const [];
+              final hasFaq = bases.any(
+                (base) =>
+                    base['faq_enabled'] == true &&
+                    (scope == 'all' || knowledgeBases.contains(base['id'])),
+              );
+              if (!hasFaq) return const SizedBox.shrink();
+              return Column(children: _faqSettings());
+            },
+          ),
+        ],
+      ];
+
+  List<Widget> _faqSettings() => [
+        _switchSetting('FAQ 优先', '', 'faq_priority_enabled', fallback: true),
+        if (_value('faq_priority_enabled', true)) ...[
+          _sliderSetting(
+            'FAQ 直接回答阈值',
+            '相似度达到阈值时直接使用 FAQ 答案。',
+            'faq_direct_answer_threshold',
+            0.9,
+            0.7,
+            1,
+            step: 0.05,
+          ),
+          _sliderSetting(
+            'FAQ 分数加权',
+            '',
+            'faq_score_boost',
+            1.2,
+            1,
+            2,
+            step: 0.1,
+          ),
+        ],
+      ];
+
+  void _selectKnowledgeScope(String value) {
+    setState(() => scope = value);
+    if (value != 'none' && baseChoices == null) _loadBases();
+    if (value != 'selected') return;
+
+    // The scope change inserts the menu anchor into the next layout.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final anchor = _basePicker.currentContext;
+      if (anchor == null || saving || scope != 'selected') return;
+      Scrollable.ensureVisible(
+        anchor,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+      final controller = MenuController.maybeOf(anchor);
+      if (controller != null && !controller.isOpen) controller.open();
+    });
+  }
+
+  void _loadBases() {
+    final request = widget.loadKnowledgeBases();
+    setState(() {
+      baseChoices = request;
+    });
+  }
+
+  void _toggleChoice(Set<String> choices, String value) => setState(() {
+        if (!choices.remove(value)) choices.add(value);
+      });
+
+  Widget _picker({
+    required String label,
+    required Widget value,
+    required List<Widget> options,
+    Key? anchorKey,
+    FocusNode? focusNode,
+    VoidCallback? onOpen,
+    double? menuWidth,
+  }) =>
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final width = (menuWidth ?? constraints.maxWidth)
+              .clamp(0.0, MediaQuery.sizeOf(context).width - 44)
+              .toDouble();
+          return MenuAnchor(
+            childFocusNode: focusNode,
+            onOpen: onOpen,
+            alignmentOffset: Offset(constraints.maxWidth - width, 10),
+            style: MenuStyle(
+              alignment: AlignmentDirectional.bottomStart,
+              backgroundColor: WidgetStatePropertyAll(_surface),
+              elevation: const WidgetStatePropertyAll(2),
+              shadowColor: WidgetStatePropertyAll(
+                Colors.black.withValues(alpha: .12),
+              ),
+              side: WidgetStatePropertyAll(BorderSide(color: _line, width: .5)),
+              surfaceTintColor:
+                  const WidgetStatePropertyAll(Colors.transparent),
+              padding: const WidgetStatePropertyAll(EdgeInsets.all(8)),
+              shape: WidgetStatePropertyAll(
+                RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+            menuChildren: [
+              SizedBox(
+                width: width - 16,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: options,
+                ),
+              ),
+            ],
+            builder: (context, controller, _) => Actions(
+              actions: {
+                if (controller.isOpen)
+                  DismissIntent: DismissMenuAction(controller: controller),
+              },
+              child: Semantics(
+                key: anchorKey,
+                label: label,
+                expanded: controller.isOpen,
+                child: TextButton(
+                  key: ValueKey('workspace-agent-picker-$label'),
+                  focusNode: focusNode,
+                  onPressed: saving
+                      ? null
+                      : () => controller.isOpen
+                          ? controller.close()
+                          : controller.open(),
+                  style: TextButton.styleFrom(
+                    foregroundColor: _muted,
+                    backgroundColor: _field,
+                    side: BorderSide(color: _fieldOutline, width: .5),
+                    fixedSize: const Size.fromHeight(48),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(child: value),
+                      const Icon(Icons.keyboard_arrow_down, size: 18),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+
+  Widget _fileChips() => LayoutBuilder(
+        builder: (context, constraints) {
+          final limit = constraints.maxWidth >= 300 ? 3 : 1;
+          return Row(
+            children: [
+              for (final type in fileTypes.take(limit))
+                Flexible(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: InputChip(
+                      label: Text(
+                        _fileLabels[type] ?? type,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onDeleted:
+                          saving ? null : () => _toggleChoice(fileTypes, type),
+                      backgroundColor: _surface,
+                      side: BorderSide.none,
+                      deleteIcon: const Icon(Icons.close, size: 14),
+                      deleteButtonTooltipMessage:
+                          '移除 ${_fileLabels[type] ?? type}',
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ),
+              if (fileTypes.length > limit)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _surface,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text('+${fileTypes.length - limit}'),
+                ),
+            ],
+          );
+        },
+      );
+
+  Widget _baseOptions() => FutureBuilder(
+        future: baseChoices,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return TextButton(
+              onPressed: _loadBases,
+              child: const Text('加载知识库失败，点击重试'),
+            );
+          }
+          if (!snapshot.hasData) {
+            return const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('正在加载知识库…'),
+            );
+          }
+          final items = snapshot.requireData;
+          if (items.isEmpty) {
+            return const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('当前工作空间暂无可用知识库'),
+            );
+          }
+          return ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: (MediaQuery.sizeOf(context).height * .45)
+                  .clamp(120.0, 344.0)
+                  .toDouble(),
+            ),
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (group, title) in const [
+                    ('private', '私有知识库'),
+                    ('shared', '协作知识库'),
+                  ])
+                    if (items.any((base) => base['visibility'] == group)) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+                        child: Text(
+                          title,
+                          style: TextStyle(color: _muted, fontSize: 13),
+                        ),
+                      ),
+                      for (final base
+                          in items.where((base) => base['visibility'] == group))
+                        _option(
+                          base['name'] as String,
+                          knowledgeBases.contains(base['id']),
+                          () => _toggleChoice(
+                            knowledgeBases,
+                            base['id'] as String,
+                          ),
+                          base: base,
+                        ),
+                    ],
+                ],
+              ),
+            ),
+          );
+        },
+      );
+
+  Widget _option(
+    String name,
+    bool selected,
+    VoidCallback onPressed, {
+    Map<String, dynamic>? base,
+  }) =>
+      Semantics(
+        checked: selected,
+        child: MenuItemButton(
+          closeOnActivate: false,
+          onPressed: onPressed,
+          style: MenuItemButton.styleFrom(
+            minimumSize: const Size(0, 42),
+            backgroundColor: selected ? _field : null,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+          ),
+          leadingIcon: SizedBox(
+            width: 16,
+            child: selected
+                ? const Icon(Icons.check_circle, color: _accent, size: 16)
+                : null,
+          ),
+          child: Row(
+            children: [
+              if (base != null) ...[
+                Icon(Icons.menu_book_outlined, color: _ink, size: 16),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              if (base?['rag_enabled'] == true)
+                _baseBadge('RAG', const Color(0xFF3C68DC)),
+              if (base?['wiki_enabled'] == true)
+                _baseBadge('Wiki', const Color(0xFF258448)),
+              if (base?['knowledge_count'] case final int count)
+                _baseBadge('$count', _muted),
+            ],
+          ),
+        ),
+      );
+
+  Widget _baseBadge(String value, Color color) => Container(
+        margin: const EdgeInsets.only(left: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: .10),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(value, style: TextStyle(fontSize: 12, color: color)),
+      );
+
+  List<Widget> _basic() => [
+        _row(
+          '运行模式',
+          mode == _smart ? '多步思考，深度分析复杂问题' : '基于知识库检索，快速回答问题',
+          _segmented(
+            mode,
+            const [(_quick, '快速问答'), (_smart, '智能推理')],
+            (value) => setState(() => mode = value),
+          ),
+          height: 122,
+          controlWidth: 230,
+          requiredField: true,
+        ),
+        if (mode == _smart)
+          _row(
+            '智能体类型',
+            '选择预设将自动填充系统提示词、工具列表和推荐的知识库范围。\n${_presetDescription(type)}',
+            _dropdown(
+              '智能体类型',
+              type,
+              {
+                if (!presets.containsKey(type)) type: _presetLabel(type),
+                for (final id in presets.keys) id: _presetLabel(id),
+              },
+              _selectPreset,
+            ),
+            height: 135,
+            controlWidth: 423,
+          ),
+        _row(
+          '名称',
+          '为智能体设置一个易于识别的名称',
+          Row(
+            children: [
+              ExcludeSemantics(
+                child: Container(
+                  width: 47,
+                  height: 47,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF12BFEA),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: name.text.trim().isEmpty
+                      ? const Icon(
+                          Icons.smart_toy_outlined,
+                          color: Colors.white,
+                          size: 24,
+                        )
+                      : Text(
+                          name.text.trim().characters.first,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SizedBox(
+                  height: 48,
+                  child: _fieldInput('名称', name, 100),
+                ),
+              ),
+            ],
+          ),
+          height: 115,
+          controlWidth: 480,
+          requiredField: true,
+        ),
+        _row(
+          '描述',
+          '简要描述智能体的用途和特点',
+          SizedBox(
+            height: 72,
+            child: _fieldInput('描述', description, 1000, lines: 2),
+          ),
+          height: 134,
+          controlWidth: 423,
+        ),
+        _row(
+          '长期记忆',
+          '允许该智能体在 WeKnora 中读取并补充你的长期记忆。关闭后，与它在 WeKnora 中的对话将停止读写记忆。空间或个人设置关闭时，此开关不会生效。',
+          _toggle('长期记忆', memory, (value) => setState(() => memory = value)),
+          height: 154,
+          divider: false,
+        ),
+      ];
+
+  Widget _row(
+    String title,
+    String subtitle,
+    Widget control, {
+    required double height,
+    double? controlWidth,
+    bool requiredField = false,
+    bool divider = true,
+  }) =>
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked = constraints.maxWidth < 680;
+          final label = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text.rich(
+                TextSpan(
+                  text: title,
+                  children: [
+                    if (requiredField)
+                      const TextSpan(
+                        text: ' *',
+                        style: TextStyle(color: _accent),
+                      ),
+                  ],
+                ),
+                style: TextStyle(
+                  color: _ink,
+                  fontSize: 18,
+                  height: 25 / 18,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                subtitle.trimRight(),
+                style: TextStyle(color: _muted, fontSize: 14, height: 20 / 14),
+              ),
+            ],
+          );
+          final input = SizedBox(width: controlWidth, child: control);
+          return Column(
+            children: [
+              Container(
+                constraints: BoxConstraints(
+                  minHeight: stacked ? 0 : height - (divider ? 1 : 0),
+                ),
+                padding: EdgeInsets.symmetric(vertical: stacked ? 14 : 10),
+                alignment: Alignment.centerLeft,
+                child: stacked
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [label, const SizedBox(height: 10), input],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 440),
+                                child: label,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          input,
+                        ],
+                      ),
+              ),
+              if (divider) Divider(height: 1, thickness: 1, color: _line),
+            ],
+          );
+        },
+      );
+
+  Widget _segmented(
+    String selected,
+    List<(String, String)> choices,
+    ValueChanged<String> onChanged,
+  ) =>
+      Container(
+        height: 46,
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: _light ? const Color(0xFFF4F3F3) : _field,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            for (final (value, label) in choices)
+              Expanded(
+                child: Semantics(
+                  selected: selected == value,
+                  child: TextButton(
+                    onPressed: saving ? null : () => onChanged(value),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      backgroundColor: selected == value ? _surface : null,
+                      foregroundColor: selected == value ? _accent : _muted,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      textStyle:
+                          Theme.of(context).textTheme.bodyLarge?.copyWith(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                              ),
+                    ),
+                    child: Text(label),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+
+  OutlineInputBorder _fieldBorder(Color color) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: color, width: 0.5),
+      );
+
+  Color get _fieldOutline => _light ? const Color(0xFFE9E9E9) : _line;
+
+  Widget _fieldInput(
+    String label,
+    TextEditingController controller,
+    int maxLength, {
+    int lines = 1,
+    String? hint,
+  }) =>
+      Semantics(
+        label: label,
+        child: TextFormField(
+          key: ValueKey('workspace-agent-$label'),
+          controller: controller,
+          enabled: !saving,
+          maxLength: maxLength,
+          maxLines: lines,
+          minLines: lines,
+          onChanged: controller == name ? (_) => setState(() {}) : null,
+          style: TextStyle(color: _ink, fontSize: 16, height: 22 / 16),
+          decoration: InputDecoration(
+            hintText: hint ?? label,
+            counterText: '',
+            filled: true,
+            fillColor: _field,
+            isDense: true,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            border: _fieldBorder(_fieldOutline),
+            enabledBorder: _fieldBorder(_fieldOutline),
+            focusedBorder: _fieldBorder(_accent),
+          ),
+        ),
+      );
+
+  Widget _dropdown(
+    String label,
+    String value,
+    Map<String, String> choices,
+    ValueChanged<String> onChanged,
+  ) =>
+      Semantics(
+        label: label,
+        child: Container(
+          key: ValueKey('workspace-agent-$label'),
+          height: 48,
+          padding: const EdgeInsets.only(left: 20, right: 12),
+          decoration: BoxDecoration(
+            color: _field,
+            border: Border.all(color: _fieldOutline, width: 0.5),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: value,
+              icon: Icon(Icons.keyboard_arrow_down, size: 20, color: _muted),
+              borderRadius: BorderRadius.circular(12),
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    fontSize: 16,
+                    color: _ink,
+                  ),
+              items: [
+                for (final entry in choices.entries)
+                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+              ],
+              onChanged: saving ? null : (value) => onChanged(value!),
+            ),
+          ),
+        ),
+      );
+
+  Widget _toggle(String label, bool value, ValueChanged<bool>? onChanged) =>
+      Semantics(
+        label: label,
+        child: Switch(
+          key: ValueKey('workspace-agent-$label'),
+          value: value,
+          onChanged: saving ? null : onChanged,
+          activeThumbColor: Colors.white,
+          activeTrackColor: _accent,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      );
+}
