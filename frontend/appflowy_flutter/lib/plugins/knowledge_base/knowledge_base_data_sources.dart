@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:appflowy/plugins/import_page/import_sync_section.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_source_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
@@ -29,13 +30,6 @@ class KnowledgeBaseDataSources extends StatefulWidget {
 
 class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
   static const _providers = {
-    'feishu': (
-      '飞书',
-      'Feishu',
-      '同步飞书知识库中的文档、表格、文件',
-      Icons.cloud,
-      Color(0xFF14B8A6)
-    ),
     'lark': (
       'Lark（飞书国际版）',
       'Lark',
@@ -57,26 +51,12 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
       Icons.send_rounded,
       Color(0xFF557DF5)
     ),
-    'notion': (
-      'Notion',
-      'Notion',
-      '同步 Notion 中的页面和数据库',
-      Icons.article_outlined,
-      Color(0xFF383838)
-    ),
     'confluence': (
       'Confluence',
       'Confluence',
       '将 Confluence 空间和页面同步为 Markdown',
       FontAwesomeIcons.confluence,
       Color(0xFF1868DB)
-    ),
-    'yuque': (
-      '语雀',
-      'Yuque',
-      '同步语雀知识库中的文档',
-      Icons.eco_rounded,
-      Color(0xFF4CB571)
     ),
     'dingtalk': (
       '钉钉文档',
@@ -99,13 +79,6 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
       Icons.rss_feed_rounded,
       Color(0xFFF28B37)
     ),
-    'gitlab': (
-      'GitLab',
-      'GitLab',
-      '同步 GitLab 项目中的文件',
-      FontAwesomeIcons.gitlab,
-      Color(0xFFEB6D35)
-    ),
     'seafile': (
       'Seafile',
       'Seafile',
@@ -119,7 +92,6 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
   Map<String, dynamic>? _source;
   Timer? _poll;
   String? _busyId;
-  static const _featured = ['feishu', 'notion', 'yuque', 'gitlab'];
 
   bool _routeCurrent = true;
 
@@ -141,7 +113,8 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
   }
 
   Future<Map<String, dynamic>> _load() async {
-    if (!widget.base.canManage) throw const KnowledgeBaseException(403);
+    if (!widget.base.canManage || !widget.base.canWrite)
+      throw const KnowledgeBaseException(403);
     final results = await Future.wait([
       for (final operation in ['types', 'list'])
         widget.service.post(
@@ -152,8 +125,9 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
     if (mounted &&
         _routeCurrent &&
         _definition == null &&
-        (results[1]['sources'] as List)
-            .any((s) => s['latest_sync_log']?['status'] == 'running')) {
+        (results[1]['sources'] as List).any((s) =>
+            !importSyncProviders.contains(s['type']) &&
+            s['latest_sync_log']?['status'] == 'running')) {
       _poll?.cancel();
       _poll = Timer(const Duration(seconds: 5), () {
         if (mounted &&
@@ -363,58 +337,45 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
   ) {
     final definitions = {for (final d in types) d['type'] as String: d};
     final cards = <Widget>[];
-    final more = <Map<String, dynamic>>[];
-    for (final type in {
-      ..._featured,
-      ...definitions.keys,
-      for (final s in sources) s['type'] as String,
-    }) {
-      final definition = definitions[type];
-      final connections = sources.where((s) => s['type'] == type);
-      for (final source in connections) {
-        cards.add(_connectionCard(type, definition, source));
-      }
-      if (definition != null) {
-        if (connections.isEmpty && _featured.contains(type)) {
-          cards.add(_connectionCard(type, definition, null));
-        } else {
-          more.add(definition);
-        }
+    for (final source in sources) {
+      final type = source['type'] as String;
+      if (!importSyncProviders.contains(type)) {
+        cards.add(_connectionCard(type, definitions[type], source));
       }
     }
     return ListView(
       padding: EdgeInsets.fromLTRB(inset, 8, inset, 20),
       children: [
-        if (cards.isEmpty && more.isEmpty)
-          Text(t('暂无可用数据源', 'No data source connectors are available.')),
-        LayoutBuilder(
-          builder: (_, box) => Wrap(
-            spacing: 16,
-            runSpacing: 16,
-            children: [
-              for (final card in cards)
-                SizedBox(
-                  width: box.maxWidth >= 620
-                      ? (box.maxWidth - 16) / 2
-                      : box.maxWidth,
-                  child: card,
+        ImportSyncSection(
+          key: ValueKey((widget.base.workspaceId, widget.base.id)),
+          workspaceId: widget.base.workspaceId,
+          base: widget.base,
+          service: widget.service,
+          onChanged: widget.onChanged,
+          onEditLegacy: _edit,
+          otherConnectors: [
+            for (final definition in types)
+              if (!importSyncProviders.contains(definition['type']))
+                PopupMenuItem<VoidCallback>(
+                  enabled: _busyId == null,
+                  value: () => _edit(definition),
+                  child: Text(_label(definition['type'] as String)),
                 ),
-            ],
-          ),
+          ],
         ),
-        if (more.isNotEmpty)
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: PopupMenuButton<Map<String, dynamic>>(
-              tooltip: t('添加其他连接', 'Add another connection'),
-              icon: const Icon(Icons.add_link, size: 19),
-              enabled: _busyId == null,
-              onSelected: (definition) => _edit(definition),
-              itemBuilder: (_) => [
-                for (final d in more)
-                  PopupMenuItem(
-                    value: d,
-                    child: Text(_label(d['type'] as String)),
+        if (cards.isNotEmpty) const SizedBox(height: 16),
+        if (cards.isNotEmpty)
+          LayoutBuilder(
+            builder: (_, box) => Wrap(
+              spacing: 16,
+              runSpacing: 16,
+              children: [
+                for (final card in cards)
+                  SizedBox(
+                    width: box.maxWidth >= 620
+                        ? (box.maxWidth - 16) / 2
+                        : box.maxWidth,
+                    child: card,
                   ),
               ],
             ),
@@ -438,7 +399,6 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
     final edit =
         definition != null && idle ? () => _edit(definition, source) : null;
     final description = definition?['description'] as String? ?? '';
-    final logo = Theme.of(context).brightness == Brightness.dark ? '_dark' : '';
     Widget action(String label, IconData icon, VoidCallback? onTap) =>
         SizedBox.square(
           dimension: 30,
@@ -527,18 +487,8 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
             children: [
               Row(
                 children: [
-                  if (_featured.contains(type))
-                    Image.asset(
-                      'assets/images/icons/sync_$type$logo.png',
-                      width: 54,
-                      height: 54,
-                    )
-                  else
-                    Icon(
-                      provider?.$4 ?? Icons.input,
-                      color: provider?.$5,
-                      size: 36,
-                    ),
+                  Icon(provider?.$4 ?? Icons.input,
+                      color: provider?.$5, size: 36),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(

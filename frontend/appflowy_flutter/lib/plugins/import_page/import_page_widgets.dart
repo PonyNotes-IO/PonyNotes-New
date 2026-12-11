@@ -217,24 +217,36 @@ class _ImportPageContentState extends State<ImportPageContent> {
 }
 
 class ImportCardGrid extends StatelessWidget {
-  const ImportCardGrid({super.key, required this.cards});
+  const ImportCardGrid({super.key, required this.cards, this.fitPane = false});
 
   static const _cardWidth = 510.0;
   static const _gap = 12.0;
   static const twoColumnWidth = _cardWidth * 2 + _gap;
 
   final List<Widget> cards;
+  final bool fitPane;
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: twoColumnWidth),
-        child: Wrap(
-          spacing: _gap,
-          runSpacing: _gap,
-          children: [
-            for (final card in cards) SizedBox(width: _cardWidth, child: card),
-          ],
-        ),
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.constrainWidth(twoColumnWidth);
+          final cardWidth = !fitPane
+              ? _cardWidth
+              : width >= 620
+                  ? (width - _gap) / 2
+                  : width;
+          return ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: twoColumnWidth),
+            child: Wrap(
+              spacing: _gap,
+              runSpacing: _gap,
+              children: [
+                for (final card in cards)
+                  SizedBox(width: cardWidth, child: card),
+              ],
+            ),
+          );
+        },
       );
 }
 

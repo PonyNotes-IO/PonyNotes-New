@@ -226,6 +226,7 @@ class _KnowledgeBaseActivityState extends State<KnowledgeBaseActivity> {
         DateTime.tryParse(row['created_at'] as String? ?? '')?.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
     final actor = row['actor_user_id'] as String?;
+    final actorName = (row['actor_name'] as String?)?.trim();
     final outcome = row['outcome'] as String? ?? '';
     final style = KnowledgeBaseStyle.of(context);
     final count = row['item_count'];
@@ -249,11 +250,15 @@ class _KnowledgeBaseActivityState extends State<KnowledgeBaseActivity> {
         ],
       ),
       Text(
-        actor == null
-            ? '—'
-            : actor.isEmpty
+        actorName != null && actorName.isNotEmpty
+            ? actorName
+            : actor == ''
                 ? t('系统触发', 'System')
-                : actor.substring(0, math.min(actor.length, 8)),
+                : actor == null
+                    ? '—'
+                    : t('未知用户', 'Unknown user'),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
       _badge(
         _label(_outcomes, outcome),

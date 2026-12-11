@@ -7,6 +7,7 @@ import 'package:appflowy/features/ai_internal/presentation/knowledge_model_bindi
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
+import 'package:appflowy/plugins/import_page/import_sync_section.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_sources.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_document_detail.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_folder_import_dialog.dart';
@@ -543,6 +544,13 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     bool source = false,
     String? folderId,
   }) {
+    if (source &&
+        widget.base.canManage &&
+        widget.base.canWrite &&
+        importSyncProviders.contains(entry['type'])) {
+      _dataSourceBaseId.value = widget.base.id;
+      return;
+    }
     _dataSourceBaseId.value = null;
     if (_selected?['id'] == entry['id'] && _isSource == source) return;
     setState(() {
@@ -1730,7 +1738,17 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         : _selectedFolderId == task.id;
     final name = (source ? entry['name'] : entry['title']) as String;
     final folder = entry['folder_path'] as String? ?? '';
-    final status = _status(entry['status'] as String?);
+    final status = source
+        ? switch (entry['sync_status'] ?? entry['status']) {
+            'running' => kbText(context, '同步中', 'Syncing'),
+            'success' => kbText(context, '成功', 'Succeeded'),
+            'partial' => kbText(context, '部分完成', 'Partial'),
+            'error' || 'failed' => kbText(context, '同步失败', 'Failed'),
+            'canceled' => kbText(context, '已取消', 'Canceled'),
+            'paused' => kbText(context, '已暂停', 'Paused'),
+            _ => '',
+          }
+        : _status(entry['status'] as String?);
     String? fileType;
     if (section == _Section.files) {
       final declaredType = (entry['file_type'] as String?)?.trim() ?? '';

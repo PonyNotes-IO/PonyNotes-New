@@ -69,6 +69,9 @@ enum _Provider {
   }
 }
 
+final importSyncProviders =
+    Set.unmodifiable(_Provider.values.map((p) => p.name));
+
 String? _syncStatus(Map<String, dynamic> source) =>
     source['note_sync']?['status'] as String?;
 
@@ -77,10 +80,19 @@ class ImportSyncSection extends StatefulWidget {
     super.key,
     required this.workspaceId,
     required this.service,
+    this.base,
+    this.onChanged,
+    this.otherConnectors = const [],
+    this.onEditLegacy,
   });
 
   final String? workspaceId;
   final KnowledgeBaseService? service;
+  final KnowledgeBase? base;
+  final VoidCallback? onChanged;
+  final List<PopupMenuEntry<VoidCallback>> otherConnectors;
+  final void Function(Map<String, dynamic>, Map<String, dynamic>?)?
+      onEditLegacy;
 
   @override
   State<ImportSyncSection> createState() => _ImportSyncSectionState();
@@ -91,6 +103,7 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
   Object? _error;
   bool _loading = false;
   bool _working = false;
+  bool _usingLegacy = false;
   _Provider? _testingProvider;
   final _checkErrors = <Object?, String>{};
   Timer? _poll;
@@ -112,7 +125,9 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
                 (item) =>
                     _syncStatus(item) == 'running' ||
                     (timer.tick % 12 == 0 &&
-                        item['sync_interval_minutes'] != null),
+                        (item['sync_interval_minutes'] != null ||
+                            (item['sync_schedule'] as String?)?.isNotEmpty ==
+                                true)),
               ) ==
               true) {
         unawaited(_load());
@@ -127,32 +142,79 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
   }
 
   Future<Map<String, dynamic>> _call(String operation, {Object? sourceId}) =>
-      _service.post('workspace_sync', {
-        'workspace_id': widget.workspaceId,
-        'operation': operation,
-        if (sourceId != null) 'source_id': sourceId,
+      _service.post(
+          _usingLegacy
+              ? 'data_source'
+              : widget.base == null
+                  ? 'workspace_sync'
+                  : 'base_sync',
+          {
+            if (widget.base case final base?)
+              ...base.target
+            else
+              'workspace_id': widget.workspaceId,
+            'operation':
+                _usingLegacy && operation == 'note_sync' ? 'sync' : operation,
+            if (sourceId != null) 'source_id': sourceId,
+          });
+
+  Map<String, dynamic> _legacyStatus(Object? value, {Object? lastSync}) {
+    final log = value as Map<String, dynamic>?;
+    return {
+      'status': log?['status'] ?? (lastSync == null ? 'idle' : 'success'),
+      if ((log?['finished_at'] ?? lastSync) case final stamp?)
+        'finished_at': stamp,
+      'deleted': log?['items_deleted'],
+    };
+  }
+
+  Future<Map<String, dynamic>> _list() async {
+    try {
+      return await _call('list');
+    } on KnowledgeBaseException catch (error) {
+      if (error.status != 404 ||
+          error.action != 'base_sync' ||
+          widget.onEditLegacy == null) {
+        rethrow;
+      }
+      final result = await _service.post('data_source', {
+        ...widget.base!.target,
+        'operation': 'list',
       });
+      _usingLegacy = true;
+      return result;
+    }
+  }
 
   Future<void> _load() async {
     if (_loading) return;
     setState(() => _loading = true);
     try {
-      final result = await _call('list');
+      final result = await _list();
       if (!mounted) return;
+      final sources = (result['sources'] as List).cast<Map<String, dynamic>>();
+      final previous = {
+        for (final item in _connections ?? <Map<String, dynamic>>[])
+          item['id']: item['note_sync'],
+      };
       setState(() {
-        final previous = {
-          for (final item in _connections ?? <Map<String, dynamic>>[])
-            item['id']: item['note_sync']?['finished_at'],
-        };
         _connections = [
-          for (final item
-              in (result['sources'] as List).cast<Map<String, dynamic>>())
-            if (_syncStatus(item) == 'running' && previous[item['id']] != null)
+          for (final item in sources)
+            if (_usingLegacy)
+              {
+                ...item,
+                'note_sync': _legacyStatus(
+                  item['latest_sync_log'],
+                  lastSync: item['last_sync_at'],
+                ),
+              }
+            else if (_syncStatus(item) == 'running' &&
+                previous[item['id']]?['finished_at'] != null)
               {
                 ...item,
                 'note_sync': {
                   ...(item['note_sync'] as Map<String, dynamic>),
-                  'finished_at': previous[item['id']],
+                  'finished_at': previous[item['id']]['finished_at'],
                 },
               }
             else
@@ -160,6 +222,15 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
         ];
         _error = null;
       });
+      if (widget.onChanged != null &&
+          _connections!.any((item) =>
+              _syncStatus(item) != null &&
+              _syncStatus(item) != 'running' &&
+              (previous[item['id']]?['status'] != _syncStatus(item) ||
+                  previous[item['id']]?['finished_at'] !=
+                      item['note_sync']?['finished_at']))) {
+        widget.onChanged?.call();
+      }
     } catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {
@@ -220,6 +291,10 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
       );
       return;
     }
+    if (_usingLegacy) {
+      widget.onEditLegacy!(definition, source);
+      return;
+    }
     final provider = _Provider.values.byName(type);
     var changed = false;
     await showDialog<void>(
@@ -244,7 +319,8 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
             width: 686,
             height: 686,
             child: KnowledgeBaseDataSourceEditor(
-              workspaceId: widget.workspaceId,
+              workspaceId: widget.base == null ? widget.workspaceId : null,
+              base: widget.base,
               workspaceLogo: provider.logo(context, 44),
               workspaceGuide: Uri.parse(provider.guide),
               service: _service,
@@ -258,6 +334,7 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
       },
     );
     if (mounted && changed) {
+      widget.onChanged?.call();
       if (source != null) {
         setState(() => _checkErrors.remove(source['id']));
       }
@@ -305,8 +382,12 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
               content: Text(
                 kbText(
                   context,
-                  '已同步的页面会保留在「私有」。',
-                  'Synced pages will remain in Private.',
+                  widget.base == null
+                      ? '已同步的页面会保留在「私有」。'
+                      : '已同步的文档会保留在「${widget.base!.name}」。',
+                  widget.base == null
+                      ? 'Synced pages will remain in Private.'
+                      : 'Synced documents will remain in ${widget.base!.name}.',
                 ),
               ),
               actions: [
@@ -336,7 +417,7 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
                   'note_sync': {
                     if (source['note_sync']?['finished_at'] case final stamp?)
                       'finished_at': stamp,
-                    ...result,
+                    ...(_usingLegacy ? _legacyStatus(result['log']) : result),
                   },
                 },
           ];
@@ -344,12 +425,22 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
             _checkErrors.remove(source['id']);
           }
         });
+        widget.onChanged?.call();
       });
 
   @override
   Widget build(BuildContext context) {
     final initialized = _connections != null;
     final actionable = initialized && _error == null && !_working && !_loading;
+    final additional = widget.base == null
+        ? const <_Provider>[]
+        : _Provider.values
+            .where((provider) =>
+                _connections?.any(
+                  (item) => item['type'] == provider.name,
+                ) ==
+                true)
+            .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -388,12 +479,41 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
               ],
             ),
           ),
+        if (_usingLegacy && _error == null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(kbText(
+              context,
+              '当前服务使用旧版同步设置。更新服务后可使用新版向导。',
+              'This server uses classic sync settings. Update it to use the new setup wizard.',
+            )),
+          ),
         ImportCardGrid(
+          fitPane: widget.base != null,
           cards: [
             for (final provider in _Provider.values)
               _buildCard(provider, actionable: actionable),
           ],
         ),
+        if (additional.isNotEmpty || widget.otherConnectors.isNotEmpty)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: PopupMenuButton<VoidCallback>(
+              tooltip: kbText(context, '添加其他连接', 'Add another connection'),
+              icon: const Icon(Icons.add_link, size: 19),
+              enabled: actionable || widget.otherConnectors.isNotEmpty,
+              onSelected: (open) => open(),
+              itemBuilder: (context) => [
+                for (final provider in additional)
+                  PopupMenuItem(
+                    enabled: actionable,
+                    value: () => _run(() => _edit(provider.name)),
+                    child: Text(provider.label(context)),
+                  ),
+                ...widget.otherConnectors,
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -410,6 +530,7 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
     return _SyncCard(
       key: ValueKey('sync-${provider.name}'),
       provider: provider,
+      base: widget.base,
       connections: options,
       loading: _connections == null && _loading,
       unknown: _error != null,
@@ -439,6 +560,7 @@ class _SyncCard extends StatelessWidget {
   const _SyncCard({
     super.key,
     required this.provider,
+    required this.base,
     required this.connections,
     required this.loading,
     required this.unknown,
@@ -453,6 +575,7 @@ class _SyncCard extends StatelessWidget {
   });
 
   final _Provider provider;
+  final KnowledgeBase? base;
   final List<Map<String, dynamic>> connections;
   final bool loading;
   final bool unknown;
@@ -563,8 +686,15 @@ class _SyncCard extends StatelessWidget {
               Text(
                 kbText(
                   context,
-                  provider.descriptionZh,
-                  provider.descriptionEn,
+                  base == null
+                      ? provider.descriptionZh
+                      : provider == _Provider.gitlab
+                          ? '${provider.descriptionZh}到「${base!.name}」'
+                          : provider.descriptionZh
+                              .replaceFirst('私有', base!.name),
+                  base == null
+                      ? provider.descriptionEn
+                      : '${provider.descriptionEn.split(' to Private').first} to ${base!.name}',
                 ),
                 style: TextStyle(
                   fontSize: 14,
@@ -696,6 +826,10 @@ class _SyncCard extends StatelessWidget {
           kbText(context, '同步中', 'Syncing'),
           dark ? const Color(0xFFFFB084) : const Color(0xFFAD3B14)
         ),
+      (_, 'canceled') => (
+          kbText(context, '已取消', 'Canceled'),
+          colors.onSurfaceVariant
+        ),
       (_, 'failed') => (kbText(context, '同步失败', 'Failed'), colors.error),
       (_, 'success') => (kbText(context, '成功', 'Succeeded'), green),
       (_, 'partial') => (
@@ -759,12 +893,17 @@ class _SyncCard extends StatelessWidget {
         ),
       if (source != null)
         _SyncPill(
-          switch (source['sync_interval_minutes']) {
-            30 => kbText(context, '每 30 分钟', 'Every 30 minutes'),
-            60 => kbText(context, '每 1 小时', 'Every hour'),
-            360 => kbText(context, '每 6 小时', 'Every 6 hours'),
-            720 => kbText(context, '每 12 小时', 'Every 12 hours'),
-            1440 => kbText(context, '每天（24 小时）', 'Every 24 hours'),
+          switch ((source['sync_interval_minutes'], source['sync_schedule'])) {
+            (30, _) => kbText(context, '每 30 分钟', 'Every 30 minutes'),
+            (60, _) => kbText(context, '每 1 小时', 'Every hour'),
+            (360, _) => kbText(context, '每 6 小时', 'Every 6 hours'),
+            (720, _) => kbText(context, '每 12 小时', 'Every 12 hours'),
+            (1440, _) => kbText(context, '每天（24 小时）', 'Every 24 hours'),
+            (_, final String schedule)
+                when schedule.isNotEmpty && source['status'] == 'paused' =>
+              kbText(context, '定时同步已暂停', 'Scheduled sync paused'),
+            (_, final String schedule) when schedule.isNotEmpty =>
+              kbText(context, '定时同步', 'Scheduled sync'),
             _ => kbText(context, '手动同步', 'Manual sync'),
           },
           suffix: label,
@@ -775,7 +914,9 @@ class _SyncCard extends StatelessWidget {
       if (source?['note_sync']?['deleted'] case final int deleted
           when deleted > 0)
         _SyncPill(
-          kbText(context, '$deleted 篇移到回收站', '$deleted moved to Trash'),
+          base == null
+              ? kbText(context, '$deleted 篇移到回收站', '$deleted moved to Trash')
+              : kbText(context, '已删除 $deleted 项', '$deleted deleted'),
         ),
       if (source?['note_sync']?['failed'] case final int failed when failed > 0)
         TextButton(
@@ -870,6 +1011,10 @@ class _SyncCard extends StatelessWidget {
           '无法确定或同步父页面。请检查 Notion 页面权限后重试。',
           'The parent page could not be located or synced. Check Notion page access and retry.'
         ),
+      'delete_failed' => (
+          '无法删除知识库文档，请重试。',
+          'Could not delete the knowledge base document. Try syncing again.'
+        ),
       'read_failed' => (
           '无法读取来源内容，请重试。',
           'Could not read the source content. Try syncing again.'
@@ -877,6 +1022,10 @@ class _SyncCard extends StatelessWidget {
       'trash_failed' => (
           '无法将笔记移到回收站，请重试。',
           'Could not move the note to Trash. Try syncing again.'
+        ),
+      _ when base != null => (
+          '无法保存到知识库，请重试。',
+          'Could not save to the knowledge base. Try syncing again.'
         ),
       _ => ('无法保存笔记，请重试。', 'Could not save the note. Try syncing again.'),
     };
