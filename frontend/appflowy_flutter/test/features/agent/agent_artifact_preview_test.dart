@@ -9,6 +9,40 @@ const _rels =
     'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 void main() {
+  test('EPUB follows the spine and renders static chapters only', () {
+    final result = extractOfficeArtifact(
+      (
+        office({
+          'META-INF/container.xml':
+              '<container><rootfile full-path="book/content.opf"/></container>',
+          'book/content.opf': '<package><manifest>'
+              '<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>'
+              '<item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>'
+              '</manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>',
+          'book/a.xhtml': '<p>末章</p>',
+          'book/b.xhtml': '<h1>开篇</h1><script>hidden</script>',
+        }),
+        '.epub',
+      ),
+    );
+    expect(result, contains('开篇'));
+    expect(result.indexOf('开篇'), lessThan(result.indexOf('末章')));
+    expect(result, isNot(contains('hidden')));
+  });
+
+  test('Delimited tables stay bounded and cannot bypass Office ZIP checks', () {
+    final bytes = utf8.encode('编号,姓名\n001,小马');
+    expect(prepareFormattedOffice((bytes, '.csv')), base64Encode(bytes));
+    expect(prepareFormattedOffice((bytes, '.tsv')), base64Encode(bytes));
+    expect(
+      prepareFormattedOffice(
+        (utf8.encode('a' * (delimitedPreviewLimit + 1)), '.csv'),
+      ),
+      isNull,
+    );
+    expect(prepareFormattedOffice((bytes, '.xlsx')), isNull);
+  });
+
   test(
       'Office previews preserve Chinese text, spreadsheet references and slide order',
       () {

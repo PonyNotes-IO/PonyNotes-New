@@ -396,7 +396,7 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
                         if (!source && _rich) {
                           return data.data!.isEmpty
                               ? _notice('文件没有可预览的静态内容，请打开原文件')
-                              : _ArtifactRichPreview(
+                              : ArtifactRichPreview(
                                   html: data.data!,
                                   note: note,
                                 );
@@ -508,8 +508,8 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
       );
 }
 
-class _ArtifactRichPreview extends StatelessWidget {
-  const _ArtifactRichPreview({required this.html, this.note});
+class ArtifactRichPreview extends StatelessWidget {
+  const ArtifactRichPreview({super.key, required this.html, this.note});
   final String html;
   final String? note;
 
@@ -532,8 +532,11 @@ class _ArtifactRichPreview extends StatelessWidget {
               ),
             HtmlWidget(
               html,
-              textStyle:
-                  TextStyle(color: scheme.onSurface, fontSize: 14, height: 1.5),
+              textStyle: TextStyle(
+                color: scheme.onSurface,
+                fontSize: 16,
+                height: 1.65,
+              ),
               factoryBuilder: _OfflineArtifactFactory.new,
               onTapUrl: (_) => true,
               customStylesBuilder: (element) => switch (element.localName) {
@@ -543,6 +546,8 @@ class _ArtifactRichPreview extends StatelessWidget {
                     'border': '1px solid ${css(scheme.outlineVariant)}',
                     'border-radius': '8px',
                   },
+                'article' => {'margin': '0 0 24px'},
+                'img' => {'max-width': '100%', 'height': 'auto'},
                 'table' => {'border-spacing': '0'},
                 'p' when element.parent?.localName == 'td' => {'margin': '0'},
                 'td' || 'th' => {
@@ -562,6 +567,20 @@ class _ArtifactRichPreview extends StatelessWidget {
 }
 
 class _OfflineArtifactFactory extends WidgetFactory {
+  @override
+  Widget? buildImageWidget(BuildTree tree, ImageSource src) {
+    final image = super.buildImageWidget(tree, src);
+    if (image is! Image) return image;
+    return Image(
+      image: image.image,
+      fit: BoxFit.contain,
+      semanticLabel: image.semanticLabel,
+      excludeFromSemantics: image.excludeFromSemantics,
+      errorBuilder: image.errorBuilder,
+      loadingBuilder: image.loadingBuilder,
+    );
+  }
+
   @override
   ImageProvider? imageProviderFromAsset(String url) => null;
 

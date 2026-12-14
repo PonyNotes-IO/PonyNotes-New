@@ -75,6 +75,7 @@ const artifactOfficeExtensions = {'.docx', '.xlsx', '.pptx'};
 
 const _textLimit = 256 * 1024;
 const officePreviewLimit = 16 * 1024 * 1024;
+const delimitedPreviewLimit = 1024 * 1024;
 const _escape = HtmlEscape();
 
 Future<(String, bool)> _readText(File file, {int limit = _textLimit}) async {
@@ -84,19 +85,20 @@ Future<(String, bool)> _readText(File file, {int limit = _textLimit}) async {
   }
   final buffer = bytes.takeBytes();
   final truncated = buffer.length > limit;
-  final text =
-      _decodeText(truncated ? Uint8List.sublistView(buffer, 0, limit) : buffer);
+  final text = decodeArtifactText(
+    truncated ? Uint8List.sublistView(buffer, 0, limit) : buffer,
+  );
   return (text, truncated);
 }
 
 Future<String> readArtifactText(File file, {bool formatJson = false}) async {
   final (text, truncated) = await _readText(file);
   if (truncated) return '$text\n\n… 仅预览前 256 KB，完整内容请打开文件。';
-  if (formatJson) return compute(_formatJson, text);
+  if (formatJson) return compute(formatArtifactJson, text);
   return text;
 }
 
-String _formatJson(String text) {
+String formatArtifactJson(String text) {
   if (text.length > 32 * 1024) return text;
   // Keep number spellings and duplicate keys intact; format tokens, not values.
   final tokens = RegExp(r'"(?:[^"\\]|\\.)*"|[{}\[\],:]|[^\s{}\[\],:"]+')
@@ -239,7 +241,7 @@ dom.Element _svgImage(dom.Element svg) {
     });
 }
 
-String _decodeText(Uint8List bytes) {
+String decodeArtifactText(Uint8List bytes, {bool allowMalformed = true}) {
   if (bytes.length >= 2) {
     final bom = (bytes[0] << 8) | bytes[1];
     if (bom == 0xfffe || bom == 0xfeff) {
@@ -252,7 +254,7 @@ String _decodeText(Uint8List bytes) {
       ]);
     }
   }
-  return utf8.decode(bytes, allowMalformed: true);
+  return utf8.decode(bytes, allowMalformed: allowMalformed);
 }
 
 Future<String> readArtifactRich(File file, String extension) async {
@@ -277,6 +279,11 @@ Future<String?> readFormattedOffice(File file, String extension) async {
 
 String? prepareFormattedOffice((Uint8List, String) input) {
   if (input.$1.length > officePreviewLimit) return null;
+  if (input.$2 == '.csv' || input.$2 == '.tsv') {
+    return input.$1.length <= delimitedPreviewLimit
+        ? base64Encode(input.$1)
+        : null;
+  }
   final directory = ZipDirectory()..read(InputMemoryStream(input.$1));
   final mainPart = switch (input.$2) {
     '.docx' => 'word/document.xml',
@@ -320,7 +327,7 @@ String? prepareFormattedOffice((Uint8List, String) input) {
         part.compressedSize != header.compressedSize) {
       throw const FormatException('文件较复杂或已损坏，请使用外部应用打开');
     }
-    final length = _readOfficePart(part, limit).length;
+    final length = _inflateOfficePart(part, limit).length;
     if (length != part.uncompressedSize) {
       throw const FormatException('Office 文件结构无效，请打开原文件');
     }
@@ -379,6 +386,9 @@ String sanitizeArtifactHtml(String source) {
     if (rules != null) {
       node.attributes['style'] = '$rules;${node.attributes['style'] ?? ''}';
     }
+    if (node.localName == 'img' && node.attributes.containsKey('width')) {
+      node.attributes.remove('height');
+    }
     final source = node.attributes['src'];
     if (source != null &&
         (node.localName != 'img' || !isEmbeddedArtifactImage(source))) {
@@ -419,7 +429,7 @@ String extractOfficeArtifact((Uint8List, String) input) {
       if (header.file case final ZipFile part) part.filename: part,
   };
   var budget = officePreviewLimit;
-  XmlElement? read(String path) {
+  String? readText(String path) {
     final entry = parts[path];
     if (entry == null) return null;
     final limit =
@@ -429,7 +439,12 @@ String extractOfficeArtifact((Uint8List, String) input) {
     }
     final bytes = _readOfficePart(entry, limit);
     budget -= bytes.length;
-    return XmlDocument.parse(_decodeText(bytes)).rootElement;
+    return decodeArtifactText(bytes);
+  }
+
+  XmlElement? read(String path) {
+    final text = readText(path);
+    return text == null ? null : XmlDocument.parse(text).rootElement;
   }
 
   final output = StringBuffer();
@@ -485,6 +500,41 @@ String extractOfficeArtifact((Uint8List, String) input) {
   }
 
   switch (input.$2) {
+    case '.epub':
+      final container = read('META-INF/container.xml');
+      final path = container == null
+          ? null
+          : _elements(container, 'rootfile')
+              .firstOrNull
+              ?.getAttribute('full-path');
+      final book = path == null ? null : read(path);
+      if (book == null || path == null) break;
+      final chapters = {
+        for (final item in _elements(book, 'item'))
+          if (item.getAttribute('media-type') == 'application/xhtml+xml' &&
+              item.getAttribute('id') != null)
+            item.getAttribute('id')!: item.getAttribute('href'),
+      };
+      for (final item in _elements(book, 'itemref')) {
+        final href = chapters[item.getAttribute('idref')];
+        if (href == null) continue;
+        final uri = Uri.parse(href);
+        if (uri.hasScheme || uri.hasAuthority) continue;
+        final chapter = readText(
+          _officePartPath(
+            p.posix.dirname(path),
+            Uri.decodeComponent(uri.path),
+          ),
+        );
+        if (chapter == null) continue;
+        if (chapter.length > _textLimit - output.length) {
+          partial = true;
+          break;
+        }
+        final body = sanitizeArtifactHtml(chapter);
+        if (body.isNotEmpty) append('<article>$body</article>');
+        if (partial) break;
+      }
     case '.docx':
       final document = read('word/document.xml');
       final body =
@@ -540,19 +590,26 @@ String extractOfficeArtifact((Uint8List, String) input) {
         );
       }
   }
-  if (output.isEmpty && !partial) {
+  if (output.isEmpty && (!partial || input.$2 == '.epub')) {
     throw const FormatException('未提取到可预览的内容，请使用外部应用打开');
   }
   if (partial) output.write('<p>仅显示部分内容，完整内容请打开原文件。</p>');
   return output.toString();
 }
 
-Uint8List _readOfficePart(ZipFile entry, int limit) {
+Uint8List _readOfficePart(ZipFile entry, int limit) =>
+    _inflateOfficePart(entry, limit, collect: true).bytes!.takeBytes();
+
+_OfficePartSink _inflateOfficePart(
+  ZipFile entry,
+  int limit, {
+  bool collect = false,
+}) {
   if (entry.flags & 1 != 0) {
     throw const FormatException('此文件已加密，请用 Office 或 WPS 打开');
   }
   final data = entry.getRawContent();
-  final sink = _OfficePartSink(limit);
+  final sink = _OfficePartSink(limit, collect);
   switch (entry.compressionMethod) {
     case CompressionType.none:
       sink.add(data);
@@ -563,20 +620,23 @@ Uint8List _readOfficePart(ZipFile entry, int limit) {
     case CompressionType.bzip2:
       throw const FormatException('不支持此 Office 文件的压缩方式');
   }
-  return sink.bytes.takeBytes();
+  return sink;
 }
 
 class _OfficePartSink implements Sink<List<int>> {
-  _OfficePartSink(this.limit);
+  _OfficePartSink(this.limit, bool collect)
+      : bytes = collect ? BytesBuilder() : null;
   final int limit;
-  final bytes = BytesBuilder();
+  final BytesBuilder? bytes;
+  int length = 0;
 
   @override
   void add(List<int> data) {
-    if (bytes.length + data.length > limit) {
+    length += data.length;
+    if (length > limit) {
       throw const FormatException('文件较复杂，请使用外部应用打开');
     }
-    bytes.add(data);
+    bytes?.add(data);
   }
 
   @override

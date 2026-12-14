@@ -63,7 +63,8 @@ class _AgentOfficePreviewState extends State<AgentOfficePreview> {
     if (_started || !mounted || _failed) return;
     _started = true;
     try {
-      const chunkSize = 512 * 1024;
+      const chunkSize = 1024 * 1024;
+      final language = Localizations.localeOf(context).languageCode;
       for (var offset = 0; offset < data.length; offset += chunkSize) {
         final part =
             data.substring(offset, min(data.length, offset + chunkSize));
@@ -77,8 +78,9 @@ class _AgentOfficePreviewState extends State<AgentOfficePreview> {
         if (!mounted || _failed) return;
       }
       final result = await controller.callAsyncJavaScript(
-        functionBody: 'return await window.ponyOffice.render(extension);',
-        arguments: {'extension': widget.extension},
+        functionBody:
+            'return await window.ponyOffice.render(extension, language);',
+        arguments: {'extension': widget.extension, 'language': language},
       );
       if (!mounted || _failed) return;
       if (result?.value == true) {
@@ -188,10 +190,10 @@ Future<String> _loadViewer(String extension, String canvas) async {
   final nonce =
       base64Encode(List.generate(18, (_) => _secureRandom.nextInt(256)));
   final scripts = [
-    'jszip.min.js',
+    if (artifactOfficeExtensions.contains(extension)) 'jszip.min.js',
     ...switch (extension) {
       '.docx' => ['docx-preview.min.js'],
-      '.xlsx' => ['xlsx.mini.min.js', 'xlsx-render.js'],
+      '.xlsx' || '.csv' || '.tsv' => ['xlsx.mini.min.js', 'xlsx-render.js'],
       '.pptx' => ['pptx-to-html.js'],
       _ => throw ArgumentError.value(extension),
     },
