@@ -110,8 +110,9 @@ void main() {
         final path = request.url.path;
         paths.add(path);
         return switch (path) {
-          '/api/ai/agent/automations/source' =>
-            _json({'automations': [first, target]}),
+          '/api/ai/agent/automations/source' => _json({
+              'automations': [first, target]
+            }),
           '/api/ai/agent/automations/source/target' =>
             _json({'automation': target}),
           '/api/ai/agent/automations/source/target/runs' => _json({
@@ -147,7 +148,7 @@ void main() {
     await tester.tap(find.text('今日汇总已生成'));
     await tester.pumpAndSettle();
     expect(find.text('运行结果'), findsOneWidget);
-    await tester.tap(find.text('关闭'));
+    await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
 
     paths.clear();
@@ -165,7 +166,19 @@ void main() {
     final fullError =
         'LLM call failed: create chat completion stream: API request failed with status 402: ' *
             5;
-    const result = '早上好！今天记得喝水。';
+    const result = '''早上好！今天是 **2026 年 12 月 5 日**，这是本周的知识库摘要。
+
+## 本周重点
+
+| 日期 | 内容 |
+| --- | --- |
+| 12 月 3 日 | **产品设计**：整理桌面端与移动端的交互反馈，补充笔记详情页的设计方案。 |
+| 12 月 4 日 | **研发进展**：完成自动化的端到端验证。 |
+
+### 下周计划
+
+1. 确认新版发布计划。
+2. 汇总测试反馈。''';
     final longTitle = '需要在狭窄列表中截断的超长标题' * 8;
     final controls = <String>[];
     final updates = <Map<String, dynamic>>[];
@@ -239,7 +252,7 @@ void main() {
               {
                 'id': 'r1',
                 'status': 'succeeded',
-                'answer': result * 10,
+                'answer': result,
                 'started_at': '2026-12-05T08:00:00',
                 'finished_at': '2026-12-05T08:00:14',
                 'trigger_kind': 'schedule',
@@ -432,9 +445,41 @@ void main() {
         find.descendant(
             of: find.byType(SelectionArea), matching: find.text(fullError)),
         findsOneWidget);
-    await tester.tap(find.text('关闭'));
+    await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
     expect(controls, ['resume', 'run']);
+    final preview = find.textContaining('早上好！今天是 2026 年');
+    await tester.ensureVisible(preview);
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+    expect(find.byType(Table), findsOneWidget);
+    expect(find.text('本周重点', findRichText: true), findsOneWidget);
+    await screenshot('result-light');
+    String? clipboard;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clipboard = (call.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    await tester.tap(find.byTooltip('复制结果'));
+    await tester.pump();
+    expect(clipboard, result);
+    expect(find.byTooltip('已复制'), findsOneWidget);
+    messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+    await tester.pump(const Duration(seconds: 2));
+    dark.value = true;
+    tester.view.physicalSize = const Size(390, 600);
+    await tester.pumpAndSettle();
+    await screenshot('result-dark-narrow');
+    await tester.drag(find.byType(Table), const Offset(0, -350));
+    await tester.pumpAndSettle();
+    expect(find.text('运行结果').hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(1079, 1008);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
 
     dark.value = true;
     await tester.pumpAndSettle();

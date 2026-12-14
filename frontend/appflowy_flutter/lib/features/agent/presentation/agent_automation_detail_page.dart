@@ -1,10 +1,12 @@
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:markdown/markdown.dart' as md;
 
 import '../application/agent_automation.dart';
 import '../application/agent_automation_service.dart';
 import '../application/agent_permissions.dart';
+import 'agent_automation_result_dialog.dart';
 
 /// The saved instructions and run history for one workspace automation.
 class AgentAutomationDetailPage extends StatefulWidget {
@@ -461,7 +463,7 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
             : colors.secondary;
     final at =
         DateTime.tryParse(run.startedAt ?? run.scheduledAt ?? '')?.toLocal();
-    final meta = [
+    final details = [
       switch (run.triggerKind) {
         'manual' => '手动',
         'schedule' => '按计划',
@@ -469,6 +471,9 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
         _ => '',
       },
       run.durationLabel,
+    ].where((part) => part.isNotEmpty).join(' · ');
+    final meta = [
+      details,
       if (!failed && !succeeded) run.statusLabel,
     ].where((part) => part.isNotEmpty).join(' · ');
     final hasOutput = run.error.isNotEmpty || run.answer.isNotEmpty;
@@ -520,7 +525,19 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
                 borderRadius: BorderRadius.circular(12),
                 hoverColor: colors.primary.withValues(alpha: .04),
                 focusColor: colors.primary.withValues(alpha: .12),
-                onTap: () => _showRun(run),
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => AgentAutomationResultDialog(
+                    name: automation.name,
+                    run: run,
+                    icon: icon,
+                    statusColor: statusColor,
+                    metadata: [
+                      if (at != null) DateFormat('yyyy-MM-dd HH:mm').format(at),
+                      if (details.isNotEmpty) details,
+                    ].join(' · '),
+                  ),
+                ),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(18, 19, 12, 19),
                   child: Row(
@@ -528,7 +545,9 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
                     children: [
                       Expanded(
                         child: Text(
-                            run.error.isNotEmpty ? run.error : run.answer,
+                            run.error.isNotEmpty
+                                ? run.error
+                                : _preview(run.answer),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: resultStyle),
@@ -564,26 +583,17 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
     );
   }
 
-  Future<void> _showRun(AgentAutomationRun run) => showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('运行结果'),
-          scrollable: true,
-          content: SelectionArea(
-            child: Text(
-              [run.error, run.answer]
-                  .where((part) => part.isNotEmpty)
-                  .join('\n\n'),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('关闭'),
-            ),
-          ],
-        ),
-      );
+  String _preview(String answer) {
+    // Only parse enough for the two-line history preview.
+    final excerpt = answer.characters.take(320).toString();
+    return md.Document(
+      encodeHtml: false,
+      extensionSet: md.ExtensionSet.gitHubFlavored,
+    )
+        .parseLines(excerpt.split('\n'))
+        .map((node) => node.textContent.trim())
+        .firstWhere((text) => text.isNotEmpty, orElse: () => excerpt);
+  }
 
   Widget _banner(BuildContext context, String message) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
