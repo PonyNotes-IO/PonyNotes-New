@@ -29,10 +29,18 @@ class AgentService {
   Future<List<AgentDefinition>> agents(
     String workspace, {
     String? expectedIdentity,
+    bool sharedBuiltins = false,
   }) async {
     final before = expectedIdentity ?? await identity(workspace);
     final data = await _sendJson(
-      await _request('GET', workspace, '', '/agents', null, before),
+      await _request(
+        'GET',
+        workspace,
+        '',
+        sharedBuiltins ? '/agents?visibility=shared' : '/agents',
+        null,
+        before,
+      ),
       agentCatalog: true,
     );
     if (before != await identity(workspace)) {

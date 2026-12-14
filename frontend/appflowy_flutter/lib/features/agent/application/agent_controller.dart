@@ -327,7 +327,7 @@ class AgentController extends ChangeNotifier {
     }
     if (!_modeSelected && data['selected_agent'] is Map) {
       final restored = AgentDefinition.fromJson(data['selected_agent'] as Map);
-      if (restored.id.startsWith('workspace-') &&
+      if (restored.hasWorkspaceSettings &&
           restored.id != selectedAgent?.id) {
         webSearch = restored.webSearch;
       }
@@ -425,7 +425,7 @@ class AgentController extends ChangeNotifier {
     }
     final agent = selectedAgent;
     if (agent == null ||
-        !agent.id.startsWith('workspace-') ||
+        !agent.hasWorkspaceSettings ||
         agent.supportedFileTypes.isEmpty) {
       return items;
     }
@@ -572,6 +572,7 @@ class AgentController extends ChangeNotifier {
       'client_id': _clientId,
       'mode': mode,
       if (selectedAgent != null) 'agent': selectedAgent!.toJson(),
+      if (selectedAgent?.builtinScope == 'shared') 'builtin_scope': 'shared',
       'model': {
         'model_name': config.modelName,
         'is_internal': config.isInternal,
@@ -1167,7 +1168,7 @@ class AgentController extends ChangeNotifier {
     _modeSelected = true;
     selectedAgent = agent;
     mode = agent.mode;
-    if (agent.sourceTenantId != null || agent.id.startsWith('workspace-')) {
+    if (agent.sourceTenantId != null || agent.hasWorkspaceSettings) {
       webSearch = agent.webSearch;
     }
     changed();
@@ -1176,7 +1177,10 @@ class AgentController extends ChangeNotifier {
   Future<List<AgentDefinition>> loadAgents() async {
     final workspace = await _workspace();
     if (workspace == null) throw StateError('请先打开工作区');
-    final agents = await service.agents(workspace);
+    final agents = await service.agents(
+      workspace,
+      sharedBuiltins: !independent || collaborative,
+    );
     if (workspace != await _workspace()) {
       throw StateError('工作区已切换，请重新选择智能体');
     }

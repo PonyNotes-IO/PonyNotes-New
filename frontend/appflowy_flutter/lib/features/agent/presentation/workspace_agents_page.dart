@@ -39,7 +39,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             if (snapshot.hasError) {
               return Center(
                 child: TextButton(
-                  onPressed: catalog.refresh,
+                  onPressed: () => catalog.refresh(),
                   child: const Text('智能体加载失败，点击重试'),
                 ),
               );
@@ -383,16 +383,11 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                           ),
                         ),
                       ),
-                      if (agent.canEdit)
+                      if (agent.canEdit || agent.isBuiltin)
                         _smallAction(
                           '编辑智能体',
-                          Icons.more_horiz,
-                          () => showWorkspaceAgentSettings(
-                            context,
-                            catalog,
-                            agent.group,
-                            agent: agent,
-                          ),
+                          Icons.more_vert,
+                          () => _editAgent(context, agent),
                         ),
                     ],
                   ),
@@ -454,6 +449,35 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _editAgent(BuildContext context, AgentDefinition agent) async {
+    final group = agent.isBuiltin ? catalog.agentWorkspace?.group : agent.group;
+    final visibility = group ??
+        await showDialog<String>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: const Text('设置生效范围'),
+            children: [
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'private'),
+                child: const Text('私有 · 仅自己'),
+              ),
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'shared'),
+                child: const Text('协作 · 当前工作空间成员'),
+              ),
+            ],
+          ),
+        );
+    if (visibility != null && context.mounted) {
+      await showWorkspaceAgentSettings(
+        context,
+        catalog,
+        visibility,
+        agent: agent,
+      );
+    }
   }
 
   Widget _smallAction(String tooltip, IconData icon, VoidCallback onPressed) =>
@@ -543,7 +567,8 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (agent.canEdit) _moveMenu(context, agent),
+                    if (agent.canEdit && !agent.isBuiltin)
+                      _moveMenu(context, agent),
                     TextButton.icon(
                       onPressed: () => openWorkspaceAgentConversation(
                         context,
@@ -781,14 +806,9 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                   ],
                 ),
               ),
-              if (agent.canEdit) ...[
+              if (agent.canEdit || agent.isBuiltin)
                 OutlinedButton.icon(
-                  onPressed: () => showWorkspaceAgentSettings(
-                    context,
-                    catalog,
-                    agent.group,
-                    agent: agent,
-                  ),
+                  onPressed: () => _editAgent(context, agent),
                   icon: const Icon(Icons.edit_outlined, size: 16),
                   label: const Text('编辑'),
                   style: OutlinedButton.styleFrom(
@@ -803,13 +823,13 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                     ),
                   ),
                 ),
+              if (agent.canEdit && !agent.isBuiltin)
                 IconButton(
                   tooltip: '删除智能体',
                   onPressed: () =>
                       deleteWorkspaceAgent(context, catalog, agent),
                   icon: const Icon(Icons.delete_outline, size: 18),
                 ),
-              ],
             ],
           ),
           const SizedBox(height: 18),
