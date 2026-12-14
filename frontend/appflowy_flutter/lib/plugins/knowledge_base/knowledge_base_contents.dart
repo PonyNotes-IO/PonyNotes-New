@@ -180,6 +180,8 @@ class KnowledgeBaseContents extends StatefulWidget {
 class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   Future<Map<String, dynamic>>? _files;
   Timer? _documentsPoll;
+  Timer? _highlightTimer;
+  Set<String> _highlighted = const {};
   final _submittedDocuments = <String, DateTime>{};
   Timer? _folderPoll;
   AsyncSnapshot<List<KnowledgeBaseFolderTask>> _folders =
@@ -238,6 +240,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
 
   @override
   void dispose() {
+    _highlightTimer?.cancel();
     _documentsPoll?.cancel();
     _folderPoll?.cancel();
     _documentChanges.removeListener(_onDocumentsChanged);
@@ -368,6 +371,18 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   void _documentsUpdated(List<Map<String, dynamic>> entries) {
+    final uploaded =
+        context.read<KnowledgeBaseCubit>().takeUploaded(widget.base.id);
+    if (uploaded.isNotEmpty) {
+      _highlightTimer?.cancel();
+      setState(() {
+        _highlighted = uploaded;
+        _collapsedSections.remove(_Section.files);
+      });
+      _highlightTimer = Timer(const Duration(seconds: 2), () {
+        setState(() => _highlighted = const {});
+      });
+    }
     final id = _documentId;
     if (id != null) {
       final entry = entries.firstWhereOrNull((entry) => entry['id'] == id);
@@ -470,6 +485,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       _folders = const AsyncSnapshot.waiting();
     }
     if (changedBase) {
+      _highlightTimer?.cancel();
+      _highlighted = const {};
       _submittedDocuments.clear();
       _hiddenFileProperties.clear();
       _libraryTab = null;
@@ -1774,6 +1791,10 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
               child: ListTile(
                 dense: true,
                 selected: selected,
+                tileColor: section == _Section.files &&
+                        _highlighted.contains(entry['id'])
+                    ? style.accent.withValues(alpha: 0.12)
+                    : null,
                 selectedTileColor: style.fill,
                 hoverColor: theme.fillColorScheme.contentHover,
                 shape: RoundedRectangleBorder(
@@ -1827,7 +1848,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                             child: Text(label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: style.caption),
+                                style: const {'failed', 'error'}.contains(entry['status'])
+                                    ? style.caption.copyWith(color: Theme.of(context).colorScheme.error)
+                                    : style.caption),
                           ),
                         _documentMenu(entry, hovered),
                       ]),
@@ -2148,13 +2171,22 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final tags = (entry['tags'] as List? ?? const []).whereType<String>();
     final created = DateTime.tryParse(entry['created_at'] as String? ?? '');
     final id = entry['id'] as String;
+    final failed = const {'failed', 'error'}.contains(entry['status']);
+    final progress = switch (entry['status']) {
+      'pending' || 'queued' => kbText(context, '等待解析', 'Queued'),
+      'processing' || 'finalizing' => kbText(context, '解析中', 'Parsing'),
+      'failed' || 'error' => kbText(context, '解析失败', 'Parsing failed'),
+      _ => null,
+    };
     return MouseHoverBuilder(
         key: ValueKey(entry['id']),
         builder: (_, hovered) => Material(
               color: style.surface,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: style.border),
+                side: BorderSide(
+                  color: _highlighted.contains(id) ? style.accent : style.border,
+                ),
               ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
@@ -2180,10 +2212,14 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       ]),
                       const SizedBox(height: 6),
                       Expanded(
-                          child: Text(entry['summary'] as String? ?? '',
+                          child: Text(failed && widget.base.canWrite
+                                  ? kbText(context, '解析失败', 'Parsing failed')
+                                  : entry['summary'] as String? ?? '',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: style.label)),
+                              style: failed
+                                  ? style.label.copyWith(color: Theme.of(context).colorScheme.error)
+                                  : style.label)),
                       Row(children: [
                         Expanded(
                             child: tags.isEmpty && widget.base.canWrite
@@ -2203,7 +2239,28 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: style.caption)),
-                        if (created != null)
+                        if (failed && widget.base.canWrite)
+                          AFGhostButton.normal(
+                            padding: EdgeInsets.zero,
+                            onTap: () => _runDocumentAction(
+                              entry,
+                              KnowledgeDocumentAction.rebuild,
+                            ),
+                            builder: (_, __, ___) => Text(
+                              kbText(context, '重新解析', 'Retry parsing'),
+                              style: style.caption.copyWith(color: style.accent),
+                            ),
+                          )
+                        else if (progress != null)
+                          Text(
+                            progress,
+                            style: style.caption.copyWith(
+                              color: failed
+                                  ? Theme.of(context).colorScheme.error
+                                  : style.accent,
+                            ),
+                          )
+                        else if (created != null)
                           Text(
                               DateFormat('yy-MM-dd HH:mm')
                                   .format(created.toLocal()),

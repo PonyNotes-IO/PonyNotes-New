@@ -9,8 +9,8 @@ class KnowledgeBaseStyle {
   final AppFlowyThemeData _theme;
   final bool isDark;
 
-  Color get accent =>
-      isDark ? const Color(0xFFFF967A) : const Color(0xFFFF3800);
+  static const orange = Color(0xFFFF3800);
+  Color get accent => isDark ? const Color(0xFFFF967A) : orange;
   Color get primary =>
       isDark ? _theme.textColorScheme.primary : const Color(0xFF333333);
   Color get secondary =>

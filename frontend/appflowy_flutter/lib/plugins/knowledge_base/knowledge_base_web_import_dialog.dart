@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart';
@@ -20,6 +21,7 @@ class KnowledgeBaseFileImportDialog extends _ImportConfirmation {
     super.key,
     required super.base,
     required super.service,
+    super.onFilesClosed,
   }) : super(files: true);
 }
 
@@ -29,10 +31,13 @@ class _ImportConfirmation extends StatefulWidget {
     required this.base,
     required this.service,
     required this.files,
+    this.onFilesClosed,
   });
   final KnowledgeBase base;
   final KnowledgeBaseService service;
   final bool files;
+  final void Function(Map<String, String> uploaded, bool complete)?
+      onFilesClosed;
 
   @override
   State<_ImportConfirmation> createState() => _ImportConfirmationState();
@@ -72,7 +77,13 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
   final _submitted = <PlatformFile, String>{};
   final _uploadErrors = <PlatformFile, String>{};
   final _engines = <String, String>{};
-  bool _changed = false;
+  final _duplicates = <PlatformFile>{};
+  int _total = 0;
+  int _completed = 0;
+  PlatformFile? _current;
+  final _uploaded = <String, String>{};
+  int get _successes => _uploaded.length;
+  bool _results = false;
   bool get _fileMode => widget.files;
   bool get _ready => _process.isNotEmpty;
   int get _maxFileBytes => _options['max_file_bytes'] as int;
@@ -232,13 +243,16 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
 
   Future<void> _uploadFiles() async {
     final batch = _pending;
+    _total = batch.length;
+    _completed = 0;
     for (final file in batch) {
       if (!mounted) return;
+      setState(() => _current = file);
       try {
         final path = kIsWeb ? null : file.path;
         final source = path == null ? null : File(path);
         final ext = extension(file);
-        await widget.service.uploadFile(
+        final id = await widget.service.uploadFile(
           widget.base,
           name: file.name,
           size: source == null ? file.bytes!.length : await source.length(),
@@ -258,14 +272,15 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
           },
         );
         if (!mounted) return;
+        _uploaded[id] = file.name;
         setState(() {
-          _changed = true;
           _submitted[file] = text('已提交解析', 'Submitted for indexing');
         });
       } catch (error) {
         if (!mounted) return;
         setState(() {
           if (error is KnowledgeBaseException && error.status == 409) {
+            _duplicates.add(file);
             _submitted[file] = kbError(context, error);
           } else {
             _uploadErrors[file] = error is FileSystemException
@@ -273,8 +288,23 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                 : kbError(context, error);
           }
         });
+      } finally {
+        _completed++;
+        _current = null;
       }
     }
+    if (!mounted) return;
+    if (_successes == _files.length) {
+      _close();
+    } else {
+      setState(() => _results = true);
+    }
+  }
+
+  void _close() {
+    if (_fileMode)
+      widget.onFilesClosed?.call(_uploaded, _successes == _files.length);
+    Navigator.of(context).pop(_fileMode ? _successes > 0 : null);
   }
 
   @override
@@ -831,6 +861,9 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
         (_submitted.containsKey(file) ? null : audioModelProblem(file)) ??
         _uploadErrors[file];
     final done = _submitted[file];
+    final duplicate = _duplicates.contains(file);
+    final uploading = _current == file;
+    final waiting = _current != null && done == null && error == null;
     final size = file.size < 1024
         ? '${file.size} B'
         : file.size < 1024 * 1024
@@ -850,23 +883,41 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       ),
       title: Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        error ?? done ?? size,
+        error ??
+            done ??
+            (uploading
+                ? text('正在上传…', 'Uploading…')
+                : waiting
+                    ? text('等待上传', 'Waiting')
+                    : size),
         style: TextStyle(
-            color: error == null ? null : Theme.of(context).colorScheme.error),
+            color: error == null && !duplicate
+                ? null
+                : Theme.of(context).colorScheme.error),
       ),
       trailing: done != null
-          ? const Icon(Icons.check, size: 18)
-          : IconButton(
-              tooltip: text('移除文件', 'Remove file'),
-              visualDensity: VisualDensity.compact,
-              onPressed: _busy
-                  ? null
-                  : () => setState(() {
-                        _files.remove(file);
-                        _uploadErrors.remove(file);
-                      }),
-              icon: const Icon(Icons.close, size: 16),
-            ),
+          ? duplicate
+              ? Icon(Icons.info_outline,
+                  color: Theme.of(context).colorScheme.error, size: 18)
+              : const Icon(Icons.check_circle, color: Colors.green, size: 18)
+          : uploading
+              ? const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : IconButton(
+                  tooltip: text('移除文件', 'Remove file'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                            _files.remove(file);
+                            _uploadErrors.remove(file);
+                            if (_results && _files.length == _successes) {
+                              _close();
+                            }
+                          }),
+                  icon: const Icon(Icons.close, size: 16),
+                ),
     );
   }
 
@@ -995,6 +1046,23 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
         },
       );
 
+  String _submitLabel(bool parsing) {
+    if (_busy) {
+      if (_current == null) return text('处理中…', 'Processing…');
+      final progress = '${_completed + 1}/$_total';
+      return text('正在上传 $progress', 'Uploading $progress');
+    }
+    if (_fileMode) {
+      final count = _pending.length;
+      return _results
+          ? text('重试失败文件 ($count)', 'Retry failed ($count)')
+          : text('上传并解析 ($count)', 'Upload and parse ($count)');
+    }
+    return parsing
+        ? text('确认上传并解析', 'Upload and parse')
+        : text('下一步：解析配置', 'Next: parsing settings');
+  }
+
   @override
   Widget build(BuildContext context) {
     final parsing = _fileMode || _confirmedUrl != null;
@@ -1004,7 +1072,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
         (!needs('image') || modelReady('vlm_config')) &&
         (!needs('audio') || _audioReady);
     final theme = AppFlowyTheme.maybeOf(context);
-    void close() => Navigator.of(context).pop(_fileMode ? _changed : null);
+    final missing = _files.length - _successes;
     return PopScope(
       canPop: !_busy && !_fileMode,
       child: AlertDialog(
@@ -1016,10 +1084,12 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
           children: [
             Expanded(
               child: Text(
-                text(
-                  parsing ? '上传文档确认' : '导入网页',
-                  parsing ? 'Confirm document upload' : 'Import web page',
-                ),
+                _results
+                    ? text('上传结果', 'Upload results')
+                    : text(
+                        parsing ? '上传文档确认' : '导入网页',
+                        parsing ? 'Confirm document upload' : 'Import web page',
+                      ),
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -1028,14 +1098,18 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             ),
             IconButton(
               tooltip: text('关闭', 'Close'),
-              onPressed: _busy ? null : close,
+              onPressed: _busy ? null : _close,
               icon: const Icon(Icons.close, size: 18),
             ),
           ],
         ),
         contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
         content: SizedBox(
-          width: parsing ? 980 : 436,
+          width: _results
+              ? 500
+              : parsing
+                  ? 980
+                  : 436,
           child: Form(
             key: _form,
             child: Column(
@@ -1051,6 +1125,29 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                       child: Text(
                           text('重试加载解析选项', 'Retry loading parsing options')),
                     ),
+                ] else if (_results) ...[
+                  if (_busy)
+                    LinearProgressIndicator(value: _completed / _total)
+                  else
+                    Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          text('$_successes 个文件上传成功，$missing 个未上传',
+                              '$_successes uploaded, $missing not uploaded'),
+                          style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: Theme.of(context).colorScheme.error),
+                        )),
+                  const SizedBox(height: 12),
+                  Flexible(
+                      child: ListView(shrinkWrap: true, children: [
+                    for (final file in _files.where((f) =>
+                        !_submitted.containsKey(f) || _duplicates.contains(f)))
+                      _fileRow(file),
+                    for (final file in _files.where((f) =>
+                        _submitted.containsKey(f) && !_duplicates.contains(f)))
+                      _fileRow(file),
+                  ])),
                 ] else if (parsing) ...[
                   Text(
                     text(
@@ -1063,7 +1160,9 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  if (_fileMode && _busy) const LinearProgressIndicator(),
+                  if (_fileMode && _busy)
+                    LinearProgressIndicator(
+                        value: _total == 0 ? null : _completed / _total),
                   Flexible(
                     child: SizedBox(
                       height: 540,
@@ -1142,31 +1241,28 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
               child: Text(text('上一步', 'Back')),
             ),
           TextButton(
-            onPressed: _busy ? null : close,
-            child: Text(_fileMode && _submitted.isNotEmpty
+            onPressed: _busy ? null : _close,
+            child: Text(_results || (_fileMode && _submitted.isNotEmpty)
                 ? text('关闭', 'Close')
                 : text('取消', 'Cancel')),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF07C05F),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(3),
+          if (_results && _pending.isNotEmpty)
+            TextButton(
+                onPressed:
+                    _busy ? null : () => setState(() => _results = false),
+                child: Text(text('修改设置', 'Edit settings'))),
+          if (!_results || _busy || _pending.isNotEmpty)
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: KnowledgeBaseStyle.orange,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(3),
+                ),
               ),
+              onPressed: _busy || (_fileMode && !canUpload) ? null : _confirm,
+              child: Text(_submitLabel(parsing)),
             ),
-            onPressed: _busy || (_fileMode && !canUpload) ? null : _confirm,
-            child: Text(
-              _busy
-                  ? text('处理中…', 'Processing…')
-                  : _fileMode
-                      ? text('上传并解析 (${_pending.length})',
-                          'Upload and parse (${_pending.length})')
-                      : parsing
-                          ? text('确认上传并解析', 'Upload and parse')
-                          : text('下一步：解析配置', 'Next: parsing settings'),
-            ),
-          ),
         ],
       ),
     );

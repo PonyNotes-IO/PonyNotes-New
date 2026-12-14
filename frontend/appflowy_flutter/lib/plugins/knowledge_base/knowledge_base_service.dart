@@ -392,7 +392,7 @@ class KnowledgeBaseService {
     return result['data'] as Map<String, dynamic>;
   }
 
-  Future<void> uploadFile(
+  Future<String> uploadFile(
     KnowledgeBase base, {
     required String name,
     required int size,
@@ -422,7 +422,7 @@ class KnowledgeBaseService {
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 120));
     _checkResponse(response, action);
-    _result(response);
+    return _result(response)['document_id'] as String;
   }
 
   Future<List<KnowledgeBaseFolderTag>> folderImportOptions(
