@@ -2322,7 +2322,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           : null,
       onRefresh: () => _refreshDetail(id),
       loadChunks: (page) => _document(id, page: page),
-      loadAudio: widget.base.canWrite
+      loadOriginal: widget.base.canWrite
           ? () => _service.downloadDocument(widget.base, id)
           : null,
       loadImage: (chunkId, reference) => _service.galleryImage(

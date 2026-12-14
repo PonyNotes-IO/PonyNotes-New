@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:appflowy/startup/tasks/webview2_task.dart';
+import 'package:flutter/foundation.dart' show compute, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -13,12 +14,20 @@ import '../application/agent_artifact_preview.dart';
 class AgentOfficePreview extends StatefulWidget {
   const AgentOfficePreview({
     super.key,
-    required this.file,
+    required File this.file,
     required this.extension,
     required this.fallback,
-  });
+  }) : bytes = null;
 
-  final File file;
+  const AgentOfficePreview.memory({
+    super.key,
+    required Uint8List this.bytes,
+    required this.extension,
+    required this.fallback,
+  }) : file = null;
+
+  final File? file;
+  final Uint8List? bytes;
   final String extension;
   final Widget fallback;
 
@@ -27,7 +36,9 @@ class AgentOfficePreview extends StatefulWidget {
 }
 
 class _AgentOfficePreviewState extends State<AgentOfficePreview> {
-  late final _data = readFormattedOffice(widget.file, widget.extension);
+  late final _data = widget.bytes == null
+      ? readFormattedOffice(widget.file!, widget.extension)
+      : compute(prepareFormattedOffice, (widget.bytes!, widget.extension));
   late final _page = _loadViewer(widget.extension, _canvas);
   late final _canvas =
       Theme.of(context).brightness == Brightness.dark ? '#202225' : '#edf0f3';
@@ -89,15 +100,17 @@ class _AgentOfficePreviewState extends State<AgentOfficePreview> {
 
   @override
   Widget build(BuildContext context) {
-    final webViewAvailable = Platform.isWindows ||
-        Platform.isMacOS ||
-        Platform.isAndroid ||
-        Platform.isIOS;
+    final webViewAvailable = !kIsWeb &&
+        (Platform.isWindows ||
+            Platform.isMacOS ||
+            Platform.isAndroid ||
+            Platform.isIOS);
     if (!webViewAvailable || _failed) return widget.fallback;
     return FutureBuilder<String?>(
       future: _data,
       builder: (context, data) {
         if (data.hasError) {
+          if (widget.bytes != null) return widget.fallback;
           return _OfficeMessage(
             data.error is FormatException
                 ? (data.error! as FormatException).message

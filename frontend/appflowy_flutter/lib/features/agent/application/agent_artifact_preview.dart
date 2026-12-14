@@ -74,7 +74,7 @@ const artifactTextExtensions = {
 const artifactOfficeExtensions = {'.docx', '.xlsx', '.pptx'};
 
 const _textLimit = 256 * 1024;
-const _officeLimit = 16 * 1024 * 1024;
+const officePreviewLimit = 16 * 1024 * 1024;
 const _escape = HtmlEscape();
 
 Future<(String, bool)> _readText(File file, {int limit = _textLimit}) async {
@@ -261,7 +261,7 @@ Future<String> readArtifactRich(File file, String extension) async {
     final body = await compute(sanitizeArtifactHtml, text);
     return truncated ? '$body<p>仅预览前 256 KB，完整内容请打开文件。</p>' : body;
   }
-  if (await file.length() > _officeLimit) {
+  if (await file.length() > officePreviewLimit) {
     throw const FormatException('文件较大，请使用外部应用打开');
   }
   return compute(extractOfficeArtifact, (await file.readAsBytes(), extension));
@@ -269,13 +269,14 @@ Future<String> readArtifactRich(File file, String extension) async {
 
 /// Applies the same size policy before handing a package to an Office engine.
 Future<String?> readFormattedOffice(File file, String extension) async {
-  if (await file.length() > _officeLimit) {
+  if (await file.length() > officePreviewLimit) {
     throw const FormatException('文件较大，请使用外部应用打开');
   }
   return compute(prepareFormattedOffice, (await file.readAsBytes(), extension));
 }
 
 String? prepareFormattedOffice((Uint8List, String) input) {
+  if (input.$1.length > officePreviewLimit) return null;
   final directory = ZipDirectory()..read(InputMemoryStream(input.$1));
   final mainPart = switch (input.$2) {
     '.docx' => 'word/document.xml',
@@ -311,7 +312,8 @@ String? prepareFormattedOffice((Uint8List, String) input) {
       CompressionType.deflate => 8,
       CompressionType.bzip2 => 12,
     };
-    final limit = remaining < _officeLimit ? remaining : _officeLimit;
+    final limit =
+        remaining < officePreviewLimit ? remaining : officePreviewLimit;
     if (part.uncompressedSize > limit ||
         header.compressionMethod != method ||
         part.uncompressedSize != header.uncompressedSize ||
@@ -416,11 +418,12 @@ String extractOfficeArtifact((Uint8List, String) input) {
     for (final header in directory.fileHeaders)
       if (header.file case final ZipFile part) part.filename: part,
   };
-  var budget = _officeLimit;
+  var budget = officePreviewLimit;
   XmlElement? read(String path) {
     final entry = parts[path];
     if (entry == null) return null;
-    final limit = budget < _officeLimit ~/ 2 ? budget : _officeLimit ~/ 2;
+    final limit =
+        budget < officePreviewLimit ~/ 2 ? budget : officePreviewLimit ~/ 2;
     if (entry.uncompressedSize > limit) {
       throw const FormatException('文件较复杂，请使用外部应用打开');
     }

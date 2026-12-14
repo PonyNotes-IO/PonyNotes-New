@@ -17,7 +17,21 @@ class KnowledgeAudioPlayer extends StatefulWidget {
     this.createPlayer,
   });
 
-  static const extensions = {'mp3', 'wav', 'm4a', 'flac', 'ogg'};
+  static const extensions = {
+    'mp3',
+    'wav',
+    'm4a',
+    'flac',
+    'ogg',
+    'aac',
+    'opus',
+    'oga',
+    'aif',
+    'aiff',
+    'wma',
+    'weba',
+    'amr',
+  };
   final String extension;
   final Future<Uint8List> Function() load;
   final Player Function()? createPlayer;
