@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart'
     show KnowledgeBaseSearchField;
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_gallery_viewer.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:flutter/material.dart';
@@ -36,6 +37,42 @@ class _KnowledgeBaseGalleryState extends State<KnowledgeBaseGallery> {
   String? _document;
   int _captionFilter = 0;
   bool _sortByName = false;
+
+  // Share requests with visible tiles without retaining every original image.
+  final _requests = <String, WeakReference<Future<Uint8List>>>{};
+
+  Future<Uint8List> _loadImage(Map<String, dynamic> image) {
+    final id = image['id'] as String;
+    final existing = _requests[id]?.target;
+    if (existing != null) return existing;
+    Future<Uint8List> fetch() async {
+      try {
+        return await widget.service
+            .galleryImage(widget.base, image['document_id'] as String, id);
+      } catch (_) {
+        _requests.remove(id);
+        rethrow;
+      }
+    }
+
+    final request = fetch();
+    _requests[id] = WeakReference(request);
+    return request;
+  }
+
+  Future<void> _open(List<Map<String, dynamic>> images, int index) async {
+    final document = await showDialog<String>(
+      context: context,
+      useSafeArea: false,
+      barrierColor: Colors.black54,
+      builder: (_) => KnowledgeBaseGalleryViewer(
+        images: images,
+        initialIndex: index,
+        load: _loadImage,
+      ),
+    );
+    if (mounted && document != null) widget.onOpenDocument(document);
+  }
 
   @override
   void initState() {
@@ -253,8 +290,8 @@ class _KnowledgeBaseGalleryState extends State<KnowledgeBaseGallery> {
                       return _GalleryTile(
                         key: ValueKey((document, id)),
                         image: image,
-                        load: () => widget.service
-                            .galleryImage(widget.base, document, id),
+                        load: () => _loadImage(image),
+                        onOpen: () => _open(images, index),
                         onOpenDocument: () => widget.onOpenDocument(document),
                       );
                     },
@@ -316,11 +353,13 @@ class _GalleryTile extends StatefulWidget {
     super.key,
     required this.image,
     required this.load,
+    required this.onOpen,
     required this.onOpenDocument,
   });
 
   final Map<String, dynamic> image;
   final Future<Uint8List> Function() load;
+  final VoidCallback onOpen;
   final VoidCallback onOpenDocument;
 
   @override
@@ -332,67 +371,6 @@ class _GalleryTileState extends State<_GalleryTile> {
 
   String get _title => widget.image['title'] as String;
   String get _caption => widget.image['caption'] as String;
-
-  Future<void> _open(Uint8List bytes) async {
-    final ocr = widget.image['ocr_text'] as String? ?? '';
-    final openDocument = await showDialog<bool>(
-      context: context,
-      builder: (context) => Dialog(
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 800, maxHeight: 640),
-          child: Column(
-            children: [
-              ListTile(
-                title:
-                    Text(_title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: IconButton(
-                  tooltip: kbText(context, '关闭', 'Close'),
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                ),
-              ),
-              Expanded(
-                child: InteractiveViewer(
-                  maxScale: 5,
-                  child: Center(
-                    child: Image.memory(
-                      bytes,
-                      fit: BoxFit.contain,
-                      semanticLabel: _caption.isEmpty ? _title : _caption,
-                      errorBuilder: (_, __, ___) => _unavailable(context, null),
-                    ),
-                  ),
-                ),
-              ),
-              if (_caption.isNotEmpty || ocr.isNotEmpty)
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (_caption.isNotEmpty) SelectableText(_caption),
-                        if (ocr.isNotEmpty) ...[
-                          Text(kbText(context, '识别文字', 'Recognized text')),
-                          SelectableText(ocr),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              TextButton.icon(
-                onPressed: () => Navigator.pop(context, true),
-                icon: const Icon(Icons.description_outlined, size: 16),
-                label: Text(kbText(context, '查看来源文档', 'Open source document')),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (openDocument == true && mounted) widget.onOpenDocument();
-  }
 
   Widget _unavailable(BuildContext context, Object? error) {
     final status = error is KnowledgeBaseException ? error.status : null;
@@ -437,7 +415,7 @@ class _GalleryTileState extends State<_GalleryTile> {
                           ? () => setState(() {
                                 _image = widget.load();
                               })
-                          : () => _open(bytes),
+                          : widget.onOpen,
                   child: busy
                       ? const Center(child: CircularProgressIndicator())
                       : bytes == null
@@ -459,7 +437,7 @@ class _GalleryTileState extends State<_GalleryTile> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     InkWell(
-                      onTap: bytes == null ? null : () => _open(bytes),
+                      onTap: bytes == null ? null : widget.onOpen,
                       child: Text(
                         _caption.trim().isEmpty
                             ? kbText(
