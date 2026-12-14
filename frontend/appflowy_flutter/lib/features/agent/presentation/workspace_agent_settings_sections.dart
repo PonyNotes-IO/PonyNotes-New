@@ -170,11 +170,12 @@ extension on _WorkspaceAgentSettingsDialogState {
     String defaultLabel,
     ValueChanged<String> onChanged, {
     bool Function(Map<String, dynamic>)? include,
+    String? currentLabel,
   }) =>
       _catalog(kind, (items) {
         final choices = {
           '': defaultLabel,
-          if (current.isNotEmpty) current: '当前配置不可用',
+          if (current.isNotEmpty) current: currentLabel ?? '当前配置不可用',
           for (final item in items)
             if (include == null || include(item))
               item['id'] as String:
@@ -194,7 +195,7 @@ extension on _WorkspaceAgentSettingsDialogState {
         title,
         description,
         _catalogDropdown(
-          'models',
+          type == 'Rerank' ? 'rerank-models' : 'models',
           title,
           _value(key, ''),
           defaultLabel,
@@ -204,107 +205,179 @@ extension on _WorkspaceAgentSettingsDialogState {
       );
 
   List<Widget> _prompt() => [
-        const SizedBox(height: 21),
-        _heading('系统提示词'),
-        const SizedBox(height: 8),
-        Text(
-          '定义智能体的角色、回答规则和工作要求。留空时使用默认提示词。',
-          style: TextStyle(color: _muted, fontSize: 14),
+        SliverList.list(
+          children: [
+            const SizedBox(height: 34),
+            Row(
+              children: [
+                _heading('系统提示词'),
+                const ExcludeSemantics(
+                  child: Text(
+                    ' *',
+                    style: TextStyle(
+                      color: _WorkspaceAgentSettingsDialogState._accent,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '自定义系统提示词，定义智能体的角色、回答规则和工作要求。\n'
+              '留空时使用默认提示词，也可以从模板开始编辑。智能推理模式下，工具权限与本轮来源由系统单独控制。',
+              style: TextStyle(color: _muted, fontSize: 14, height: 20 / 14),
+            ),
+            const SizedBox(height: 20),
+          ],
         ),
-        const SizedBox(height: 16),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: _field,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              _fieldInput(
-                '系统提示词',
-                instructions,
-                4000,
-                lines: 19,
-                hint: '输入系统提示词，或从模板开始',
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-                child: Wrap(
-                  spacing: 8,
-                  children: [
-                    TextButton.icon(
-                      style: TextButton.styleFrom(foregroundColor: _muted),
-                      onPressed: saving
-                          ? null
-                          : () => _edit(() {
-                                instructions.clear();
-                                final preset = _map(presets[type]?['config']);
-                                changes['system_prompt_id'] = mode ==
-                                        _WorkspaceAgentSettingsDialogState
-                                            ._smart
-                                    ? preset['system_prompt_id'] as String? ??
-                                        ''
-                                    : '';
-                              }),
-                      icon: const Icon(Icons.undo),
-                      label: const Text('恢复默认'),
-                    ),
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        backgroundColor: _surface,
-                        foregroundColor: _ink,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      onPressed: saving ? null : _chooseSystemPromptTemplate,
-                      icon: const Icon(Icons.dashboard_customize_outlined),
-                      label: const Text('使用模板'),
-                    ),
-                  ],
+        SliverLayoutBuilder(
+          builder: (context, constraints) {
+            const bottomGap = 32.0;
+            final availableHeight = constraints.viewportMainAxisExtent -
+                constraints.precedingScrollExtent;
+            return SliverPadding(
+              padding: const EdgeInsets.only(bottom: bottomGap),
+              sliver: SliverToBoxAdapter(
+                child: SizedBox(
+                  height: (availableHeight - bottomGap).clamp(160.0, 504.0),
+                  child: _systemPromptEditor(),
                 ),
               ),
-            ],
-          ),
+            );
+          },
         ),
-        if (mode == _WorkspaceAgentSettingsDialogState._quick) ...[
+        if (mode == _WorkspaceAgentSettingsDialogState._quick)
+          SliverList.list(children: _quickAnswerPrompts()),
+      ];
+
+  Widget _systemPromptEditor() => DecoratedBox(
+        decoration: BoxDecoration(
+          color: _field,
+          border: Border.all(color: _fieldOutline, width: 0.5),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Semantics(
+                label: '系统提示词',
+                child: TextFormField(
+                  key: const ValueKey('workspace-agent-系统提示词'),
+                  controller: instructions,
+                  enabled: !saving,
+                  maxLength: 4000,
+                  maxLines: null,
+                  expands: true,
+                  textAlignVertical: TextAlignVertical.top,
+                  style: TextStyle(color: _ink, fontSize: 16, height: 22 / 16),
+                  decoration: InputDecoration(
+                    hintText: '输入系统提示词，或从模板开始',
+                    hintStyle: TextStyle(
+                      color: _muted,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w400,
+                    ),
+                    counterText: '',
+                    border: InputBorder.none,
+                    focusedBorder: _fieldBorder(
+                      _WorkspaceAgentSettingsDialogState._accent,
+                    ),
+                    contentPadding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: _muted,
+                      minimumSize: const Size(0, 42),
+                    ),
+                    onPressed: saving
+                        ? null
+                        : () => _edit(() {
+                              instructions.clear();
+                              final preset = _map(presets[type]?['config']);
+                              changes['system_prompt_id'] = mode ==
+                                      _WorkspaceAgentSettingsDialogState._smart
+                                  ? preset['system_prompt_id'] as String? ?? ''
+                                  : '';
+                            }),
+                    icon: const Icon(Icons.undo, size: 18),
+                    label: const Text('恢复默认'),
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      backgroundColor: _surface,
+                      foregroundColor: _ink,
+                      minimumSize: const Size(0, 42),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      textStyle:
+                          Theme.of(context).textTheme.bodyLarge?.copyWith(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    onPressed: saving ? null : _chooseSystemPromptTemplate,
+                    icon: const Icon(Icons.grid_view_outlined, size: 18),
+                    label: const Text('使用模板'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+
+  List<Widget> _quickAnswerPrompts() => [
+        _nativePromptField(
+          '上下文模板',
+          'context_template',
+          templateGroup: 'context_template',
+        ),
+        if (multiTurn && _value('enable_rewrite', true)) ...[
           _nativePromptField(
-            '上下文模板',
-            'context_template',
-            templateGroup: 'context_template',
+            '改写系统提示词',
+            'rewrite_prompt_system',
+            templateGroup: 'rewrite',
           ),
-          if (multiTurn && _value('enable_rewrite', true)) ...[
-            _nativePromptField(
-              '改写系统提示词',
-              'rewrite_prompt_system',
-              templateGroup: 'rewrite',
-            ),
-            _nativePromptField('改写用户提示词', 'rewrite_prompt_user'),
-          ],
-          if (scope != 'none') ...[
-            _setting(
+          _nativePromptField('改写用户提示词', 'rewrite_prompt_user'),
+        ],
+        if (scope != 'none') ...[
+          _setting(
+            '兜底策略',
+            '知识库检索未找到可用结果时采用的回答方式。',
+            _dropdown(
               '兜底策略',
-              '知识库检索未找到可用结果时采用的回答方式。',
-              _dropdown(
-                '兜底策略',
-                _value('fallback_strategy', 'model'),
-                const {'model': '模型回答', 'fixed': '固定回复'},
-                (value) => _change('fallback_strategy', value),
-              ),
+              _value('fallback_strategy', 'model'),
+              const {'model': '模型回答', 'fixed': '固定回复'},
+              (value) => _change('fallback_strategy', value),
             ),
-            if (_value('fallback_strategy', 'model') == 'fixed')
-              _nativePromptField(
-                '固定回复',
-                'fallback_response',
-                templateGroup: 'fallback',
-              )
-            else
-              _nativePromptField(
-                '兜底提示词',
-                'fallback_prompt',
-                templateGroup: 'fallback',
-              ),
-          ],
+          ),
+          if (_value('fallback_strategy', 'model') == 'fixed')
+            _nativePromptField(
+              '固定回复',
+              'fallback_response',
+              templateGroup: 'fallback',
+            )
+          else
+            _nativePromptField(
+              '兜底提示词',
+              'fallback_prompt',
+              templateGroup: 'fallback',
+            ),
         ],
       ];
 
@@ -441,11 +514,17 @@ extension on _WorkspaceAgentSettingsDialogState {
     final defaultTokens =
         mode == _WorkspaceAgentSettingsDialogState._smart ? 24576 : 2048;
     return [
-      _modelSetting(
+      _setting(
         '模型',
-        '配置 WeKnora 原生智能体使用的模型。小马笔记会话使用会话中选择的模型。',
-        'model_id',
-        'KnowledgeQA',
+        '从小马笔记设置中选择对话模型。',
+        _catalogDropdown(
+          'chat-models',
+          '模型',
+          _value('model_id', ''),
+          '使用默认模型',
+          (value) => _change('model_id', value),
+          currentLabel: agent?.modelName,
+        ),
       ),
       _sliderSetting(
         '温度',
@@ -470,6 +549,7 @@ extension on _WorkspaceAgentSettingsDialogState {
                 changes['max_completion_tokens'] =
                     value == 'default' ? 0 : defaultTokens;
               }),
+              prominentSelection: true,
             ),
             const SizedBox(height: 8),
             if (tokens > 0)
@@ -481,7 +561,15 @@ extension on _WorkspaceAgentSettingsDialogState {
                 (value) => _change('max_completion_tokens', value),
               )
             else
-              Text('$defaultTokens', style: TextStyle(color: _muted)),
+              Text(
+                '$defaultTokens',
+                style: TextStyle(
+                  color: _muted,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                  height: 20 / 16,
+                ),
+              ),
           ],
         ),
         width: 198,
@@ -543,6 +631,7 @@ extension on _WorkspaceAgentSettingsDialogState {
                   invalidNumbers.remove('迭代次数');
                   changes['max_iterations'] = value == 'none' ? -1 : 10;
                 }),
+                prominentSelection: true,
               ),
               if (iterations >= 0) ...[
                 const SizedBox(height: 8),
@@ -635,28 +724,105 @@ extension on _WorkspaceAgentSettingsDialogState {
     final kind = _recommendation;
     final current = _recommendationValues(kind);
     final title = followUp ? '生成回答后推荐' : '展示开场问题';
+    const accent = _WorkspaceAgentSettingsDialogState._accent;
     final categories =
         _strings(current['categories'] ?? ['clarify', 'deepen', 'action']);
-    return [
-      Align(
-        alignment: Alignment.centerLeft,
-        child: SizedBox(
-          width: 310,
-          child: _segmented(
-            kind,
-            const [('starters', '开场推荐'), ('follow_ups', '回答后推荐')],
-            (value) => _edit(() => followUp = value == 'follow_ups'),
+    final instruction = current['additional_instruction'] as String? ?? '';
+    const instructionLimit = 2000;
+
+    Widget checkbox(String label, bool value, ValueChanged<bool>? onChanged) =>
+        ListTileTheme.merge(
+          horizontalTitleGap: 0,
+          minLeadingWidth: 0,
+          child: CheckboxListTile(
+            title: Text(
+              label,
+              style: TextStyle(
+                fontSize: 18,
+                color: value && !saving ? _ink : null,
+              ),
+            ),
+            value: value,
+            onChanged: saving || onChanged == null
+                ? null
+                : (checked) => onChanged(checked!),
+            fillColor: WidgetStateProperty.resolveWith(
+              (states) => !saving && states.contains(WidgetState.selected)
+                  ? accent
+                  : null,
+            ),
+            checkColor: Colors.white,
+            checkboxShape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+            ),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            visualDensity: VisualDensity.compact,
+            dense: true,
           ),
+        );
+
+    Widget tab(bool isFollowUp, String label) {
+      final selected = followUp == isFollowUp;
+      return Semantics(
+        selected: selected,
+        child: TextButton(
+          onPressed: saving ? null : () => _edit(() => followUp = isFollowUp),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 46),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: LinearBorder.bottom(),
+            side: selected
+                ? const BorderSide(color: accent, width: 2)
+                : BorderSide.none,
+            foregroundColor: selected ? accent : _muted,
+            textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  fontSize: 18,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+          ),
+          child: Text(label),
         ),
+      );
+    }
+
+    final enabledToggle = _toggle(
+      title,
+      current['enabled'] as bool? ?? !followUp,
+      (value) => _setRecommendation(kind, 'enabled', value),
+    );
+    return [
+      const SizedBox(height: 20),
+      Stack(
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Divider(height: 1, thickness: 1, color: _line),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              spacing: 52,
+              children: [tab(false, '开场推荐'), tab(true, '回答后推荐')],
+            ),
+          ),
+        ],
       ),
       _row(
         title,
-        followUp ? '在 WeKnora 原生对话的完整回答后生成建议问题。' : '在用户首次提问前展示建议问题。',
-        _toggle(
-          title,
-          current['enabled'] as bool? ?? !followUp,
-          (value) => _setRecommendation(kind, 'enabled', value),
-        ),
+        followUp ? 'WeKnora 完整回答后异步生成，不阻塞主回答，可能增加模型调用。' : '在用户首次提问前展示建议问题。',
+        followUp
+            ? Theme(
+                data: ThemeData.from(
+                  colorScheme: Theme.of(context).colorScheme,
+                  useMaterial3: true,
+                ),
+                child: enabledToggle,
+              )
+            : enabledToggle,
         height: 115,
       ),
       _setting(
@@ -672,6 +838,7 @@ extension on _WorkspaceAgentSettingsDialogState {
           },
           (value) => _setRecommendation(kind, 'mode', value),
         ),
+        height: followUp ? 110 : 115,
       ),
       _setting(
         '展示数量',
@@ -684,38 +851,32 @@ extension on _WorkspaceAgentSettingsDialogState {
           (value) => _setRecommendation(kind, 'count', value),
         ),
         width: 198,
+        height: followUp ? 110 : 115,
       ),
       if (followUp) ...[
         _setting(
-          '推荐模型',
-          '用于生成回答后的追问。',
+          '生成模型',
+          '留空时使用本轮对话模型。',
           _catalogDropdown(
             'models',
-            '推荐模型',
+            '生成模型',
             current['model_id'] as String? ?? '',
             '使用对话模型',
             (value) => _setRecommendation(kind, 'model_id', value),
             include: (item) => item['type'] == 'KnowledgeQA',
           ),
         ),
-        const SizedBox(height: 16),
-        for (final (key, label, fallback) in const [
-          ('suppress_on_fallback', '兜底回答后不推荐', true),
-          ('suppress_when_answer_asks_question', '回答已含提问时不推荐', true),
-          ('knowledge_fallback', '生成失败时使用知识库推荐', true),
-          ('allow_regenerate', '允许重新生成推荐', false),
-        ])
-          _setting(
-            label,
-            '',
-            _toggle(
-              label,
-              current[key] as bool? ?? fallback,
-              (value) => _setRecommendation(kind, key, value),
+        Padding(
+          padding: const EdgeInsets.only(top: 28),
+          child: Text(
+            '高级生成设置',
+            style: TextStyle(
+              color: _muted,
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
             ),
           ),
-        const SizedBox(height: 16),
-        _heading('高级生成设置'),
+        ),
         _setting(
           '上下文轮数',
           '',
@@ -727,55 +888,101 @@ extension on _WorkspaceAgentSettingsDialogState {
             (value) => _setRecommendation(kind, 'max_context_turns', value),
           ),
           width: 198,
+          height: 78,
         ),
         _setting(
           '问题类型',
           '',
           Wrap(
-            spacing: 8,
+            alignment: WrapAlignment.end,
             children: [
               for (final (id, label) in const [
                 ('clarify', '澄清'),
                 ('deepen', '深入'),
                 ('action', '下一步'),
               ])
-                FilterChip(
-                  label: Text(label),
-                  selected: categories.contains(id),
-                  onSelected: saving ||
-                          (categories.length == 1 && categories.contains(id))
-                      ? null
-                      : (checked) {
-                          checked ? categories.add(id) : categories.remove(id);
-                          _setRecommendation(
-                            kind,
-                            'categories',
-                            categories.toList(),
-                          );
-                        },
+                SizedBox(
+                  width: id == 'action' ? 100 : 84,
+                  child: checkbox(
+                    label,
+                    categories.contains(id),
+                    categories.length == 1 && categories.contains(id)
+                        ? null
+                        : (checked) => _setRecommendation(
+                              kind,
+                              'categories',
+                              checked
+                                  ? [...categories, id]
+                                  : categories
+                                      .where((item) => item != id)
+                                      .toList(),
+                            ),
+                  ),
                 ),
             ],
           ),
+          width: 268,
+          height: 86,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 28),
         _heading('附加生成要求'),
-        const SizedBox(height: 12),
-        TextFormField(
-          key: const ValueKey('workspace-agent-follow-up-instructions'),
-          initialValue: current['additional_instruction'] as String?,
-          enabled: !saving,
-          maxLength: 2000,
-          minLines: 3,
-          maxLines: 4,
-          decoration: InputDecoration(
-            hintText: '例如：优先推荐帮助用户落实行动的问题',
-            filled: true,
-            fillColor: _field,
-            border: _fieldBorder(_fieldOutline),
-          ),
-          onChanged: (value) =>
-              _setRecommendation(kind, 'additional_instruction', value),
+        const SizedBox(height: 20),
+        Stack(
+          children: [
+            Semantics(
+              label: '附加生成要求',
+              child: TextFormField(
+                key: const ValueKey('workspace-agent-follow-up-instructions'),
+                initialValue: instruction,
+                enabled: !saving,
+                maxLength: instructionLimit,
+                maxLines: 5,
+                style: TextStyle(color: _ink, fontSize: 16, height: 22 / 16),
+                decoration: InputDecoration(
+                  hintText: '例如：优先推荐能帮助用户落地执行的问题，避免宽泛问题或重复当前回答…',
+                  hintStyle: TextStyle(color: _muted),
+                  counterText: '',
+                  filled: true,
+                  fillColor: _field,
+                  contentPadding: const EdgeInsets.fromLTRB(20, 18, 20, 38),
+                  border: _fieldBorder(_fieldOutline),
+                  enabledBorder: _fieldBorder(_fieldOutline),
+                  focusedBorder: _fieldBorder(accent),
+                ),
+                onChanged: (value) =>
+                    _setRecommendation(kind, 'additional_instruction', value),
+              ),
+            ),
+            PositionedDirectional(
+              end: 12,
+              bottom: 12,
+              child: IgnorePointer(
+                child: Text(
+                  '${instruction.characters.length}/$instructionLimit',
+                  style: TextStyle(fontSize: 16, color: _muted),
+                ),
+              ),
+            ),
+          ],
         ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 30),
+          child: Divider(height: 1, thickness: 1, color: _line),
+        ),
+        _heading('展示与兜底规则'),
+        const SizedBox(height: 10),
+        for (final (key, label, fallback) in const [
+          ('suppress_on_fallback', '兜底回答后不展示', true),
+          ('suppress_when_answer_asks_question', '回答本身以提问结尾时不展示', true),
+          ('knowledge_fallback', '模型生成失败时使用知识库候选', true),
+          ('allow_regenerate', '允许用户换一批', false),
+        ])
+          checkbox(
+            label,
+            current[key] as bool? ?? fallback,
+            (value) => _setRecommendation(kind, key, value),
+          ),
+        const SizedBox(height: 36),
       ] else ...[
         const SizedBox(height: 20),
         _heading('运营配置问题  ${starterQuestions.length}/8'),

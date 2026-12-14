@@ -28,6 +28,7 @@ class WorkspaceAgentSettingsDialog extends StatefulWidget {
   const WorkspaceAgentSettingsDialog({
     super.key,
     required this.agent,
+    this.scopeLabel,
     required this.presets,
     required this.loadKnowledgeBases,
     required this.loadOptions,
@@ -35,6 +36,7 @@ class WorkspaceAgentSettingsDialog extends StatefulWidget {
   });
 
   final Map<String, dynamic>? agent;
+  final String? scopeLabel;
   final List<Map<String, dynamic>> presets;
   final Future<List<Map<String, dynamic>>> Function() loadKnowledgeBases;
   final Future<List<Map<String, dynamic>>> Function(
@@ -376,65 +378,35 @@ class _WorkspaceAgentSettingsDialogState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: ListView(
+            child: CustomScrollView(
               key: ValueKey(section),
-              padding: EdgeInsets.symmetric(horizontal: inset),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 30, bottom: 9),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        section == _Section.questions
-                            ? '对话问题推荐'
-                            : section.label,
-                        style: TextStyle(
-                          fontSize: 24,
-                          height: 32 / 24,
-                          fontWeight: FontWeight.w600,
-                          color: _ink,
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: inset),
+                  sliver: SliverMainAxisGroup(
+                    slivers: [
+                      SliverToBoxAdapter(child: _sectionHeader()),
+                      if (section == _Section.prompt)
+                        ..._prompt()
+                      else
+                        SliverList.list(
+                          children: switch (section) {
+                            _Section.basic => _basic(),
+                            _Section.model => _model(),
+                            _Section.multiTurn => _multiTurn(),
+                            _Section.questions => _questions(),
+                            _Section.knowledge => _knowledge(),
+                            _Section.web => _web(),
+                            _Section.attachments => _attachments(),
+                            _Section.tools => _tools(),
+                            _Section.mcp => _mcp(),
+                            _Section.skills => _skills(),
+                            _Section.prompt => const [],
+                          },
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        switch (section) {
-                          _Section.basic => '配置智能体的名称、描述与运行模式',
-                          _Section.prompt => '配置系统提示词，定义智能体的行为和角色',
-                          _Section.model => '配置对话模型、ReRank 等辅助模型及生成参数',
-                          _Section.multiTurn => mode == _smart
-                              ? '智能推理始终保留历史对话，超出模型上下文窗口时会压缩较早的内容。'
-                              : '配置对话历史保留与问题改写',
-                          _Section.questions => '配置开场问题与回答后的上下文追问',
-                          _Section.knowledge => '配置智能体可访问的知识库范围与 FAQ 策略',
-                          _Section.web => '配置智能体的联网搜索能力',
-                          _Section.attachments => '配置对话中图片、语音及其他附件的上传和解析',
-                          _Section.tools => '配置智能体可以使用的工具',
-                          _Section.mcp => '选择智能体可以调用的 MCP 服务',
-                          _Section.skills => '选择智能体可以使用的技能',
-                        },
-                        style: TextStyle(
-                          fontSize: 16,
-                          height: 22 / 16,
-                          color: _muted,
-                        ),
-                      ),
                     ],
                   ),
                 ),
-                ...switch (section) {
-                  _Section.basic => _basic(),
-                  _Section.prompt => _prompt(),
-                  _Section.model => _model(),
-                  _Section.multiTurn => _multiTurn(),
-                  _Section.questions => _questions(),
-                  _Section.knowledge => _knowledge(),
-                  _Section.web => _web(),
-                  _Section.attachments => _attachments(),
-                  _Section.tools => _tools(),
-                  _Section.mcp => _mcp(),
-                  _Section.skills => _skills(),
-                },
               ],
             ),
           ),
@@ -459,6 +431,11 @@ class _WorkspaceAgentSettingsDialogState
               spacing: 20,
               runSpacing: 8,
               children: [
+                if (widget.scopeLabel case final scopeLabel?)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    child: Text('生效范围 · $scopeLabel'),
+                  ),
                 OutlinedButton(
                   onPressed: saving ? null : () => Navigator.pop(context),
                   style: OutlinedButton.styleFrom(
@@ -504,6 +481,43 @@ class _WorkspaceAgentSettingsDialogState
             ),
           ),
         ],
+      );
+
+  Widget _sectionHeader() => Padding(
+        padding: const EdgeInsets.only(top: 30, bottom: 9),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              section == _Section.questions ? '对话问题推荐' : section.label,
+              style: TextStyle(
+                fontSize: 24,
+                height: 32 / 24,
+                fontWeight: FontWeight.w600,
+                color: _ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              switch (section) {
+                _Section.basic => '配置智能体的名称、描述与运行模式',
+                _Section.prompt => '配置系统提示词，定义智能体的行为和角色',
+                _Section.model => '配置对话模型、ReRank 等辅助模型及生成参数',
+                _Section.multiTurn => mode == _smart
+                    ? '智能推理始终保留历史对话，超出模型上下文窗口时会压缩较早的内容。'
+                    : '配置对话历史保留与问题改写',
+                _Section.questions => '配置开场问题与回答后的上下文追问',
+                _Section.knowledge => '配置智能体可访问的知识库范围与 FAQ 策略',
+                _Section.web => '配置智能体的联网搜索能力',
+                _Section.attachments => '配置对话中图片、语音及其他附件的上传和解析',
+                _Section.tools => '配置智能体可以使用的工具',
+                _Section.mcp => '选择智能体可以调用的 MCP 服务',
+                _Section.skills => '选择智能体可以使用的技能',
+              },
+              style: TextStyle(fontSize: 16, height: 22 / 16, color: _muted),
+            ),
+          ],
+        ),
       );
 
   static const _fileLabels = {
@@ -904,6 +918,7 @@ class _WorkspaceAgentSettingsDialogState
             mode,
             const [(_quick, '快速问答'), (_smart, '智能推理')],
             (value) => setState(() => mode = value),
+            prominentSelection: true,
           ),
           height: 122,
           controlWidth: 230,
@@ -1021,11 +1036,14 @@ class _WorkspaceAgentSettingsDialogState
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                subtitle.trimRight(),
-                style: TextStyle(color: _muted, fontSize: 14, height: 20 / 14),
-              ),
+              if (subtitle.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  subtitle.trimRight(),
+                  style:
+                      TextStyle(color: _muted, fontSize: 14, height: 20 / 14),
+                ),
+              ],
             ],
           );
           final input = SizedBox(width: controlWidth, child: control);
@@ -1068,8 +1086,9 @@ class _WorkspaceAgentSettingsDialogState
   Widget _segmented(
     String selected,
     List<(String, String)> choices,
-    ValueChanged<String> onChanged,
-  ) =>
+    ValueChanged<String> onChanged, {
+    bool prominentSelection = false,
+  }) =>
       Container(
         height: 46,
         padding: const EdgeInsets.all(3),
@@ -1078,6 +1097,9 @@ class _WorkspaceAgentSettingsDialogState
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
+          crossAxisAlignment: prominentSelection
+              ? CrossAxisAlignment.stretch
+              : CrossAxisAlignment.center,
           children: [
             for (final (value, label) in choices)
               Expanded(
@@ -1093,11 +1115,15 @@ class _WorkspaceAgentSettingsDialogState
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      textStyle:
-                          Theme.of(context).textTheme.bodyLarge?.copyWith(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w500,
-                              ),
+                      textStyle: Theme.of(context)
+                          .textTheme
+                          .bodyLarge
+                          ?.copyWith(
+                            fontSize: 16,
+                            fontWeight: prominentSelection && selected == value
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
                     ),
                     child: Text(label),
                   ),

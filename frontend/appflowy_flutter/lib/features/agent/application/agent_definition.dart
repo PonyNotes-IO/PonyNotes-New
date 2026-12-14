@@ -8,6 +8,8 @@ class AgentDefinition {
     this.instructions,
     this.group = 'builtin',
     this.agentWorkspaceId,
+    this.builtinScope,
+    this.builtinConfigured = false,
     this.creatorName,
     this.creatorAvatarUrl,
     this.agentType,
@@ -36,6 +38,8 @@ class AgentDefinition {
         instructions: value['instructions'] as String?,
         group: value['group'] as String? ?? 'private',
         agentWorkspaceId: value['folder_id'] as String?,
+        builtinScope: value['builtin_scope'] as String?,
+        builtinConfigured: value['builtin_configured'] == true,
         creatorName: value['creator_name'] as String?,
         creatorAvatarUrl: value['creator_avatar_url'] as String?,
         agentType: value['agent_type'] as String?,
@@ -70,6 +74,11 @@ class AgentDefinition {
   final String? instructions;
   final String group;
   final String? agentWorkspaceId;
+  final String? builtinScope;
+  final bool builtinConfigured;
+  bool get hasWorkspaceSettings =>
+      id.startsWith('workspace-') || builtinConfigured;
+  bool get isBuiltin => group == 'builtin';
   final String? creatorName;
   final String? creatorAvatarUrl;
   final String? agentType;

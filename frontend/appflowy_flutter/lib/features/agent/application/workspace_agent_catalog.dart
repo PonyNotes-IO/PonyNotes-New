@@ -52,6 +52,10 @@ class WorkspaceAgentCatalog extends ChangeNotifier {
         _filter == WorkspaceAgentFilter.all) {
       return;
     }
+    if ((_agentWorkspace?.group == 'shared') !=
+        (agentWorkspace?.group == 'shared')) {
+      _pageItems = null;
+    }
     _agentWorkspace = agentWorkspace;
     _filter = WorkspaceAgentFilter.all;
     _selectedId = agentId;
@@ -114,19 +118,22 @@ class WorkspaceAgentCatalog extends ChangeNotifier {
     if (_opening) return null;
     _opening = true;
     try {
+      final sharedBuiltin =
+          agent.isBuiltin && _agentWorkspace?.group == 'shared';
+      final retryKey = sharedBuiltin ? '${agent.id}:shared' : agent.id;
       final pending =
-          _pendingChats.putIfAbsent(agent.id, () => const Uuid().v4());
-      final id = agent.group == 'builtin'
-          ? agent.id
-          : agent.id.substring('workspace-'.length);
+          _pendingChats.putIfAbsent(retryKey, () => const Uuid().v4());
+      final id =
+          agent.isBuiltin ? agent.id : agent.id.substring('workspace-'.length);
+      final query = sharedBuiltin ? '?visibility=shared' : '';
       final identity = await _identity(isActive);
       final row = await service.workspaceAgents(
         scope.workspace,
         identity,
         method: 'PUT',
-        path: '/$id/conversations/$pending',
+        path: '/$id/conversations/$pending$query',
       );
-      _pendingChats.remove(agent.id);
+      _pendingChats.remove(retryKey);
       await _loadActivity(identity);
       await _recordRecent(agent.id);
       notifyListeners();
@@ -136,8 +143,8 @@ class WorkspaceAgentCatalog extends ChangeNotifier {
     }
   }
 
-  void refresh() {
-    _directory = null;
+  void refresh({bool builtinsOnly = false}) {
+    if (!builtinsOnly) _directory = null;
     _pageItems = null;
     notifyListeners();
   }
@@ -193,9 +200,13 @@ class WorkspaceAgentCatalog extends ChangeNotifier {
   }
 
   Future<List<AgentDefinition>> _loadPage() async {
+    final sharedBuiltins = _agentWorkspace?.group == 'shared';
     final identity = await _identity();
-    final agents =
-        await service.agents(scope.workspace, expectedIdentity: identity);
+    final agents = await service.agents(
+      scope.workspace,
+      expectedIdentity: identity,
+      sharedBuiltins: sharedBuiltins,
+    );
     final initializing = _preferences == null;
     await _loadActivity(identity);
     final id = _selectedId;

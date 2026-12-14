@@ -31,11 +31,15 @@ Future<bool> showWorkspaceAgentSettings(
   String? agentWorkspaceId,
 }) async {
   final bloc = context.read<UserWorkspaceBloc>();
-  final id = agent?.id.substring('workspace-'.length) ?? const Uuid().v4();
+  final builtin = agent?.isBuiltin == true;
+  final path = builtin
+      ? '/builtins/${agent!.id}'
+      : '/${agent?.id.substring('workspace-'.length) ?? const Uuid().v4()}';
+  final query = builtin ? '?visibility=$group' : '';
   bool isActive() => isWorkspaceAgentScopeActive(context, catalog.scope);
   if (!isActive()) return false;
   final settings = Future.wait([
-    if (agent != null) catalog.request(path: '/$id', isActive: isActive),
+    if (agent != null) catalog.request(path: '$path$query', isActive: isActive),
     catalog.request(path: '/type-presets', isActive: isActive),
   ]);
   final saved = await showDialog<bool>(
@@ -72,18 +76,31 @@ Future<bool> showWorkspaceAgentSettings(
           final data = snapshot.requireData;
           return WorkspaceAgentSettingsDialog(
             agent: agent == null ? null : data.first,
+            scopeLabel:
+                builtin ? (group == 'shared' ? '当前工作空间成员' : '仅自己') : null,
             presets: (data.last['items'] as List).cast<Map<String, dynamic>>(),
             loadKnowledgeBases: () async {
               final result = await catalog.request(
                 path: '/knowledge-bases',
                 isActive: isActive,
               );
-              return (result['items'] as List).cast<Map<String, dynamic>>();
+              return (result['items'] as List)
+                  .cast<Map<String, dynamic>>()
+                  .where(
+                    (base) =>
+                        !builtin ||
+                        group != 'shared' ||
+                        base['visibility'] != 'private',
+                  )
+                  .toList();
             },
             loadOptions: (kind, {sandboxId}) async {
-              final query = sandboxId == null
-                  ? ''
-                  : '?sandbox_config_id=${Uri.encodeQueryComponent(sandboxId)}';
+              final query = switch (kind) {
+                'chat-models' => '?visibility=$group',
+                _ when sandboxId != null =>
+                  '?sandbox_config_id=${Uri.encodeQueryComponent(sandboxId)}',
+                _ => '',
+              };
               final result = await catalog.request(
                 path: '/settings-options/$kind$query',
                 isActive: isActive,
@@ -93,7 +110,7 @@ Future<bool> showWorkspaceAgentSettings(
             save: (settings) async {
               await catalog.request(
                 method: 'PUT',
-                path: '/$id',
+                path: path,
                 body: {
                   'visibility': group,
                   if (agentWorkspaceId != null) 'folder_id': agentWorkspaceId,
@@ -101,7 +118,7 @@ Future<bool> showWorkspaceAgentSettings(
                 },
                 isActive: isActive,
               );
-              if (isActive()) catalog.refresh();
+              if (isActive()) catalog.refresh(builtinsOnly: builtin);
             },
           );
         },
