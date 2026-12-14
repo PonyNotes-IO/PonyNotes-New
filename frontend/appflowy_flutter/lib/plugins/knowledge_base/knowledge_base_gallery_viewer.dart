@@ -41,7 +41,8 @@ class _KnowledgeBaseGalleryViewerState
     });
   }
 
-  late bool _info = MediaQuery.sizeOf(context).width >= 820;
+  late bool _info =
+      _asset['document_id'] != null && MediaQuery.sizeOf(context).width >= 820;
   GalleryAsset get _asset => widget.images[_index];
   late Future<Uint8List> _bytes = widget.load(_asset);
   late Future<String> _size = _dimensions(_bytes);
@@ -263,14 +264,16 @@ class _KnowledgeBaseGalleryViewerState
                             ],
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        _control(
-                          _button(
-                            _info ? Icons.info : Icons.info_outline,
-                            t('图片信息', 'Image information'),
-                            () => setState(() => _info = !_info),
+                        if (_asset['document_id'] != null) ...[
+                          const SizedBox(width: 10),
+                          _control(
+                            _button(
+                              _info ? Icons.info : Icons.info_outline,
+                              t('图片信息', 'Image information'),
+                              () => setState(() => _info = !_info),
+                            ),
                           ),
-                        ),
+                        ],
                         const SizedBox(width: 10),
                         _control(
                           _button(

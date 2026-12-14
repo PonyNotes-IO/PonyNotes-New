@@ -31,11 +31,15 @@ class DocumentMoreButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return SizedBox.square(
+    final button = SizedBox.square(
       dimension: 28,
       child: PopupMenuButton<KnowledgeDocumentAction>(
-        tooltip: kbText(context, '更多操作', 'More actions'),
-        icon: const Icon(Icons.more_horiz, size: 19),
+        tooltip: '',
+        icon: Icon(
+          Icons.more_horiz,
+          size: 19,
+          semanticLabel: kbText(context, '更多操作', 'More actions'),
+        ),
         padding: EdgeInsets.zero,
         position: PopupMenuPosition.under,
         constraints: const BoxConstraints(minWidth: 196, maxWidth: 260),
@@ -103,6 +107,10 @@ class DocumentMoreButton extends StatelessWidget {
           return items;
         },
       ),
+    );
+    return Theme(
+      data: theme.copyWith(hoverColor: Colors.transparent),
+      child: button,
     );
   }
 }
