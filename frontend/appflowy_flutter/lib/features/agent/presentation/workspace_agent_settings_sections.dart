@@ -724,28 +724,105 @@ extension on _WorkspaceAgentSettingsDialogState {
     final kind = _recommendation;
     final current = _recommendationValues(kind);
     final title = followUp ? '生成回答后推荐' : '展示开场问题';
+    const accent = _WorkspaceAgentSettingsDialogState._accent;
     final categories =
         _strings(current['categories'] ?? ['clarify', 'deepen', 'action']);
-    return [
-      Align(
-        alignment: Alignment.centerLeft,
-        child: SizedBox(
-          width: 310,
-          child: _segmented(
-            kind,
-            const [('starters', '开场推荐'), ('follow_ups', '回答后推荐')],
-            (value) => _edit(() => followUp = value == 'follow_ups'),
+    final instruction = current['additional_instruction'] as String? ?? '';
+    const instructionLimit = 2000;
+
+    Widget checkbox(String label, bool value, ValueChanged<bool>? onChanged) =>
+        ListTileTheme.merge(
+          horizontalTitleGap: 0,
+          minLeadingWidth: 0,
+          child: CheckboxListTile(
+            title: Text(
+              label,
+              style: TextStyle(
+                fontSize: 18,
+                color: value && !saving ? _ink : null,
+              ),
+            ),
+            value: value,
+            onChanged: saving || onChanged == null
+                ? null
+                : (checked) => onChanged(checked!),
+            fillColor: WidgetStateProperty.resolveWith(
+              (states) => !saving && states.contains(WidgetState.selected)
+                  ? accent
+                  : null,
+            ),
+            checkColor: Colors.white,
+            checkboxShape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+            ),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            visualDensity: VisualDensity.compact,
+            dense: true,
           ),
+        );
+
+    Widget tab(bool isFollowUp, String label) {
+      final selected = followUp == isFollowUp;
+      return Semantics(
+        selected: selected,
+        child: TextButton(
+          onPressed: saving ? null : () => _edit(() => followUp = isFollowUp),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 46),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: LinearBorder.bottom(),
+            side: selected
+                ? const BorderSide(color: accent, width: 2)
+                : BorderSide.none,
+            foregroundColor: selected ? accent : _muted,
+            textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  fontSize: 18,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+          ),
+          child: Text(label),
         ),
+      );
+    }
+
+    final enabledToggle = _toggle(
+      title,
+      current['enabled'] as bool? ?? !followUp,
+      (value) => _setRecommendation(kind, 'enabled', value),
+    );
+    return [
+      const SizedBox(height: 20),
+      Stack(
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Divider(height: 1, thickness: 1, color: _line),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              spacing: 52,
+              children: [tab(false, '开场推荐'), tab(true, '回答后推荐')],
+            ),
+          ),
+        ],
       ),
       _row(
         title,
-        followUp ? '在 WeKnora 原生对话的完整回答后生成建议问题。' : '在用户首次提问前展示建议问题。',
-        _toggle(
-          title,
-          current['enabled'] as bool? ?? !followUp,
-          (value) => _setRecommendation(kind, 'enabled', value),
-        ),
+        followUp ? 'WeKnora 完整回答后异步生成，不阻塞主回答，可能增加模型调用。' : '在用户首次提问前展示建议问题。',
+        followUp
+            ? Theme(
+                data: ThemeData.from(
+                  colorScheme: Theme.of(context).colorScheme,
+                  useMaterial3: true,
+                ),
+                child: enabledToggle,
+              )
+            : enabledToggle,
         height: 115,
       ),
       _setting(
@@ -761,6 +838,7 @@ extension on _WorkspaceAgentSettingsDialogState {
           },
           (value) => _setRecommendation(kind, 'mode', value),
         ),
+        height: followUp ? 110 : 115,
       ),
       _setting(
         '展示数量',
@@ -773,38 +851,32 @@ extension on _WorkspaceAgentSettingsDialogState {
           (value) => _setRecommendation(kind, 'count', value),
         ),
         width: 198,
+        height: followUp ? 110 : 115,
       ),
       if (followUp) ...[
         _setting(
-          '推荐模型',
-          '用于生成回答后的追问。',
+          '生成模型',
+          '留空时使用本轮对话模型。',
           _catalogDropdown(
             'models',
-            '推荐模型',
+            '生成模型',
             current['model_id'] as String? ?? '',
             '使用对话模型',
             (value) => _setRecommendation(kind, 'model_id', value),
             include: (item) => item['type'] == 'KnowledgeQA',
           ),
         ),
-        const SizedBox(height: 16),
-        for (final (key, label, fallback) in const [
-          ('suppress_on_fallback', '兜底回答后不推荐', true),
-          ('suppress_when_answer_asks_question', '回答已含提问时不推荐', true),
-          ('knowledge_fallback', '生成失败时使用知识库推荐', true),
-          ('allow_regenerate', '允许重新生成推荐', false),
-        ])
-          _setting(
-            label,
-            '',
-            _toggle(
-              label,
-              current[key] as bool? ?? fallback,
-              (value) => _setRecommendation(kind, key, value),
+        Padding(
+          padding: const EdgeInsets.only(top: 28),
+          child: Text(
+            '高级生成设置',
+            style: TextStyle(
+              color: _muted,
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
             ),
           ),
-        const SizedBox(height: 16),
-        _heading('高级生成设置'),
+        ),
         _setting(
           '上下文轮数',
           '',
@@ -816,55 +888,101 @@ extension on _WorkspaceAgentSettingsDialogState {
             (value) => _setRecommendation(kind, 'max_context_turns', value),
           ),
           width: 198,
+          height: 78,
         ),
         _setting(
           '问题类型',
           '',
           Wrap(
-            spacing: 8,
+            alignment: WrapAlignment.end,
             children: [
               for (final (id, label) in const [
                 ('clarify', '澄清'),
                 ('deepen', '深入'),
                 ('action', '下一步'),
               ])
-                FilterChip(
-                  label: Text(label),
-                  selected: categories.contains(id),
-                  onSelected: saving ||
-                          (categories.length == 1 && categories.contains(id))
-                      ? null
-                      : (checked) {
-                          checked ? categories.add(id) : categories.remove(id);
-                          _setRecommendation(
-                            kind,
-                            'categories',
-                            categories.toList(),
-                          );
-                        },
+                SizedBox(
+                  width: id == 'action' ? 100 : 84,
+                  child: checkbox(
+                    label,
+                    categories.contains(id),
+                    categories.length == 1 && categories.contains(id)
+                        ? null
+                        : (checked) => _setRecommendation(
+                              kind,
+                              'categories',
+                              checked
+                                  ? [...categories, id]
+                                  : categories
+                                      .where((item) => item != id)
+                                      .toList(),
+                            ),
+                  ),
                 ),
             ],
           ),
+          width: 268,
+          height: 86,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 28),
         _heading('附加生成要求'),
-        const SizedBox(height: 12),
-        TextFormField(
-          key: const ValueKey('workspace-agent-follow-up-instructions'),
-          initialValue: current['additional_instruction'] as String?,
-          enabled: !saving,
-          maxLength: 2000,
-          minLines: 3,
-          maxLines: 4,
-          decoration: InputDecoration(
-            hintText: '例如：优先推荐帮助用户落实行动的问题',
-            filled: true,
-            fillColor: _field,
-            border: _fieldBorder(_fieldOutline),
-          ),
-          onChanged: (value) =>
-              _setRecommendation(kind, 'additional_instruction', value),
+        const SizedBox(height: 20),
+        Stack(
+          children: [
+            Semantics(
+              label: '附加生成要求',
+              child: TextFormField(
+                key: const ValueKey('workspace-agent-follow-up-instructions'),
+                initialValue: instruction,
+                enabled: !saving,
+                maxLength: instructionLimit,
+                maxLines: 5,
+                style: TextStyle(color: _ink, fontSize: 16, height: 22 / 16),
+                decoration: InputDecoration(
+                  hintText: '例如：优先推荐能帮助用户落地执行的问题，避免宽泛问题或重复当前回答…',
+                  hintStyle: TextStyle(color: _muted),
+                  counterText: '',
+                  filled: true,
+                  fillColor: _field,
+                  contentPadding: const EdgeInsets.fromLTRB(20, 18, 20, 38),
+                  border: _fieldBorder(_fieldOutline),
+                  enabledBorder: _fieldBorder(_fieldOutline),
+                  focusedBorder: _fieldBorder(accent),
+                ),
+                onChanged: (value) =>
+                    _setRecommendation(kind, 'additional_instruction', value),
+              ),
+            ),
+            PositionedDirectional(
+              end: 12,
+              bottom: 12,
+              child: IgnorePointer(
+                child: Text(
+                  '${instruction.characters.length}/$instructionLimit',
+                  style: TextStyle(fontSize: 16, color: _muted),
+                ),
+              ),
+            ),
+          ],
         ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 30),
+          child: Divider(height: 1, thickness: 1, color: _line),
+        ),
+        _heading('展示与兜底规则'),
+        const SizedBox(height: 10),
+        for (final (key, label, fallback) in const [
+          ('suppress_on_fallback', '兜底回答后不展示', true),
+          ('suppress_when_answer_asks_question', '回答本身以提问结尾时不展示', true),
+          ('knowledge_fallback', '模型生成失败时使用知识库候选', true),
+          ('allow_regenerate', '允许用户换一批', false),
+        ])
+          checkbox(
+            label,
+            current[key] as bool? ?? fallback,
+            (value) => _setRecommendation(kind, key, value),
+          ),
+        const SizedBox(height: 36),
       ] else ...[
         const SizedBox(height: 20),
         _heading('运营配置问题  ${starterQuestions.length}/8'),
