@@ -2,16 +2,24 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:appflowy/features/agent/application/agent_artifact_preview.dart';
+import 'package:appflowy/features/agent/presentation/agent_artifact_panel.dart'
+    show ArtifactRichPreview;
 import 'package:appflowy/features/agent/presentation/agent_office_preview.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_audio_player.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_gallery_viewer.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:appflowy_ui/platform_font.dart';
 import 'package:dotted_border/dotted_border.dart';
+import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
 import 'package:markdown_widget/markdown_widget.dart';
-import 'package:pdfrx/pdfrx.dart' show PdfViewer, PdfViewerParams;
+import 'package:pdfrx/pdfrx.dart'
+    show PdfViewer, PdfViewerController, PdfViewerParams, PdfViewerScrollThumb;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'knowledge_markdown_details.dart';
@@ -520,6 +528,7 @@ class _DocumentContent extends StatefulWidget {
 class _DocumentContentState extends State<_DocumentContent> {
   Future<Map<String, dynamic>>? _chunks;
   Future<Uint8List>? _original;
+  late final _pdfController = PdfViewerController();
   int _page = 1;
   bool _showChunks = false;
 
@@ -584,33 +593,36 @@ class _DocumentContentState extends State<_DocumentContent> {
                   ),
                   const SizedBox(height: 8),
                 ],
-                if (_showChunks)
-                  _chunkContent(context, snapshot)
-                else if (widget.loadOriginal != null &&
+                if (widget.loadOriginal != null &&
                     _knowledgePreviewLimit(widget.extension) != null)
-                  _KnowledgeFilePreview(
-                    extension: widget.extension!,
-                    size: widget.data['file_size'] as int?,
-                    load: () => _original ??= widget.loadOriginal!(),
-                    retry: () => setState(() => _original = null),
-                    fallback: _textPreview(context, snapshot),
-                    referencedImage: (url, attributes) {
-                      final chunks =
-                          snapshot.data?['chunks'] as List? ?? const [];
-                      for (final chunk in chunks.whereType<Map>()) {
-                        if (_text(chunk['content'])?.contains(url) == true) {
-                          return _referencedImage(
-                            _text(chunk['id']),
-                            url,
-                            attributes,
-                          );
-                        }
-                      }
-                      return Text(attributes['alt'] ?? '');
-                    },
+                  Offstage(
+                    offstage: _showChunks,
+                    child: _KnowledgeFilePreview(
+                      name: _text(widget.data['file_name']) ??
+                          _text(widget.data['title']),
+                      extension: widget.extension!,
+                      size: widget.data['file_size'] as int?,
+                      load: () => _original ??= _loadPreview(
+                        widget.loadOriginal!,
+                        widget.extension!,
+                      ),
+                      pdfController:
+                          widget.extension == 'pdf' ? _pdfController : null,
+                      retry: () => setState(() => _original = null),
+                      fallback: _showChunks
+                          ? const SizedBox.shrink()
+                          : _textPreview(context, snapshot),
+                      referencedImage: (url, attrs) => _imageInChunks(
+                        snapshot.data?['chunks'] as List? ?? const [],
+                        url,
+                        attrs,
+                      ),
+                    ),
                   )
-                else
-                  _textPreview(context, snapshot),
+                else if (!_showChunks)
+                  _scrollingDocument(context, _textPreview(context, snapshot)),
+                if (_showChunks)
+                  _scrollingDocument(context, _chunkContent(context, snapshot)),
               ],
             ),
             count: total is int && total > 0
@@ -643,12 +655,12 @@ class _DocumentContentState extends State<_DocumentContent> {
   ) =>
       _content == null
           ? _chunkContent(context, snapshot)
-          : _panel(
+          : _readingPanel(
               context,
               Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  knowledgeBaseMarkdown(context, _content!),
+                  _previewText(context, _content!),
                   if (widget.data['truncated'] == true) ...[
                     const SizedBox(height: 12),
                     _message(
@@ -663,6 +675,23 @@ class _DocumentContentState extends State<_DocumentContent> {
                 ],
               ),
             );
+
+  Widget _previewText(
+    BuildContext context,
+    String text, {
+    ImgBuilder? imageBuilder,
+  }) {
+    if (widget.isAudio ||
+        widget.extension == 'txt' ||
+        widget.extension == 'json') {
+      return _literalText(context, text, widget.extension!);
+    }
+    if (!_showChunks && _spreadsheetTypes.contains(widget.extension)) {
+      final table = _parsedSheet(context, text);
+      if (table != null) return table;
+    }
+    return knowledgeBaseMarkdown(context, text, imageBuilder: imageBuilder);
+  }
 
   Widget _modeButton(BuildContext context, String label, bool chunks) {
     final selected = _showChunks == chunks;
@@ -681,7 +710,9 @@ class _DocumentContentState extends State<_DocumentContent> {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           minimumSize: const Size(0, 30),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          textStyle: style.label,
+          textStyle: style.label.copyWith(
+            fontFamily: DefaultTextStyle.of(context).style.fontFamily,
+          ),
         ),
         child: Text(label),
       ),
@@ -757,18 +788,7 @@ class _DocumentContentState extends State<_DocumentContent> {
               ),
             )
         else
-          _panel(
-            context,
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final (i, chunk) in chunks.indexed) ...[
-                  if (i != 0) const SizedBox(height: 12),
-                  _chunkMarkdown(context, chunk),
-                ],
-              ],
-            ),
-          ),
+          _readingPanel(context, _parsedPreview(context, chunks)),
         if (_page > 1 || hasNext)
           Wrap(
             alignment: WrapAlignment.end,
@@ -791,6 +811,38 @@ class _DocumentContentState extends State<_DocumentContent> {
     );
   }
 
+  Widget _parsedPreview(BuildContext context, List<Map> chunks) {
+    if (chunks.length == 1) return _chunkMarkdown(context, chunks.first);
+    if (widget.isAudio ||
+        widget.extension == null ||
+        widget.extension == 'txt') {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (i, chunk) in chunks.indexed) ...[
+            if (i != 0) const SizedBox(height: 12),
+            _chunkMarkdown(context, chunk),
+          ],
+        ],
+      );
+    }
+    final text = _joinPreviewBlocks(chunks);
+    return _previewText(
+      context,
+      text,
+      imageBuilder: (url, attrs) => _imageInChunks(chunks, url, attrs),
+    );
+  }
+
+  Widget _imageInChunks(List chunks, String url, Map<String, String> attrs) {
+    for (final chunk in chunks.whereType<Map>()) {
+      if (_text(chunk['content'])?.contains(url) == true) {
+        return _referencedImage(_text(chunk['id']), url, attrs);
+      }
+    }
+    return Text(attrs['alt'] ?? '');
+  }
+
   Widget _chunkMarkdown(BuildContext context, Map chunk) {
     if (widget.isAudio &&
         (chunk['content'] as String).trim() ==
@@ -801,7 +853,7 @@ class _DocumentContentState extends State<_DocumentContent> {
       );
     }
     final id = _text(chunk['id']);
-    return knowledgeBaseMarkdown(
+    return _previewText(
       context,
       chunk['content'] as String,
       imageBuilder: (url, attributes) => _referencedImage(id, url, attributes),
@@ -864,7 +916,7 @@ class _DocumentImageState extends State<_DocumentImage> {
               ? fallback
               : Image.memory(
                   bytes,
-                  fit: BoxFit.contain,
+                  fit: BoxFit.scaleDown,
                   cacheWidth: 1440,
                   semanticLabel: widget.label,
                   errorBuilder: (_, __, ___) => fallback,
@@ -1049,39 +1101,56 @@ Widget knowledgeBaseMarkdown(
 }) {
   final theme = AppFlowyTheme.of(context);
   final style = KnowledgeBaseStyle.of(context);
-  return MarkdownBlock(
-    data: text,
-    generator: knowledgeMarkdownGenerator,
-    config: (style.isDark
-            ? MarkdownConfig.darkConfig
-            : MarkdownConfig.defaultConfig)
-        .copy(
-      configs: [
-        PConfig(
-          textStyle: style.body.copyWith(height: 28 / 16),
-        ),
-        TableConfig(
-          wrapper: (table) => SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: table,
+  return SelectionArea(
+    child: MarkdownBlock(
+      data: text,
+      generator: knowledgeMarkdownGenerator,
+      config: (style.isDark
+              ? MarkdownConfig.darkConfig
+              : MarkdownConfig.defaultConfig)
+          .copy(
+        configs: [
+          PConfig(
+            textStyle: style.body.copyWith(height: 28 / 16),
           ),
-        ),
-        ImgConfig(
-          builder:
-              imageBuilder ?? (_, attributes) => Text(attributes['alt'] ?? ''),
-        ),
-        LinkConfig(
-          style: TextStyle(color: theme.textColorScheme.action),
-          onTap: (value) async {
-            final uri = Uri.tryParse(value);
-            if (uri != null &&
-                uri.host.isNotEmpty &&
-                (uri.scheme == 'https' || uri.scheme == 'http')) {
-              await launchUrl(uri);
-            }
-          },
-        ),
-      ],
+          H1Config(
+            style:
+                style.title.copyWith(fontSize: 24, fontWeight: FontWeight.w600),
+          ),
+          H2Config(
+            style:
+                style.title.copyWith(fontSize: 20, fontWeight: FontWeight.w600),
+          ),
+          H3Config(style: style.title.copyWith(fontWeight: FontWeight.w600)),
+          const ListConfig(marginLeft: 22),
+          TableConfig(
+            defaultColumnWidth: _columnWidth,
+            border: TableBorder.all(color: style.border),
+            headerRowDecoration: BoxDecoration(color: style.fill),
+            headPadding: _cellPadding,
+            bodyPadding: _cellPadding,
+            wrapper: (table) => SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: table,
+            ),
+          ),
+          ImgConfig(
+            builder: imageBuilder ??
+                (_, attributes) => Text(attributes['alt'] ?? ''),
+          ),
+          LinkConfig(
+            style: TextStyle(color: theme.textColorScheme.action),
+            onTap: (value) async {
+              final uri = Uri.tryParse(value);
+              if (uri != null &&
+                  uri.host.isNotEmpty &&
+                  (uri.scheme == 'https' || uri.scheme == 'http')) {
+                await launchUrl(uri);
+              }
+            },
+          ),
+        ],
+      ),
     ),
   );
 }
