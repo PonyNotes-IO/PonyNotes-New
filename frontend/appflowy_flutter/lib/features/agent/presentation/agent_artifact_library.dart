@@ -335,7 +335,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
   }
 
   Widget _browser(List<AgentArtifact> files, AppFlowyThemeData tokens) {
-    final all = files.where((f) => f.mine != members).toList();
+    final all = files.where((f) => f.shared == members).toList();
     final kinds = {
       LibraryFileKind.all,
       LibraryFileKind.document,
@@ -400,7 +400,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
               if (all.isEmpty && !cloudUnavailable) ...[
                 const SizedBox(height: 6),
                 Text(
-                  members ? '成员在共享会话中生成的文件会出现在这里' : '问 AI 生成的文件会出现在这里',
+                  members ? '协作对话中生成的文件会出现在这里' : '私有对话中生成的文件会出现在这里',
                   textAlign: TextAlign.center,
                   style: style.label,
                 ),
@@ -591,11 +591,14 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
   ) {
     final extension =
         p.extension(item.name).replaceFirst('.', '').toLowerCase();
-    Widget property(String name, Widget value) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5),
+    Widget property(String name, Widget value) => ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
           child: Row(
             children: [
-              SizedBox(width: 64, child: Text(name, style: style.label)),
+              SizedBox(
+                width: wide ? 112 : 80,
+                child: Text(name, style: style.label),
+              ),
               Expanded(
                 child: DefaultTextStyle.merge(
                   style: style.label.copyWith(
@@ -757,17 +760,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
                   knowledgeDocumentSection(
                     context,
                     '基本信息',
-                    LayoutBuilder(
-                      builder: (_, box) {
-                        if (box.maxWidth < 600) return Column(children: facts);
-                        return Wrap(
-                          children: [
-                            for (final fact in facts)
-                              SizedBox(width: box.maxWidth / 2, child: fact),
-                          ],
-                        );
-                      },
-                    ),
+                    Column(children: facts),
                     dense: true,
                   ),
                   knowledgeDocumentSection(

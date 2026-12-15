@@ -10,8 +10,12 @@ import 'package:appflowy/plugins/document/presentation/editor_plugins/file/file_
     show FileBlockKeys;
 import 'package:appflowy_backend/protobuf/flowy-document/entities.pb.dart';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import 'package:mime/mime.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'upload_names.dart';
 
 class CloudFile {
   const CloudFile._(
@@ -188,9 +192,17 @@ class CloudLibraryService {
             ) ??
         const <Map>[];
     final names = await _attachmentNames(workspace, rows, views);
+    final prefs = await _available(SharedPreferences.getInstance());
     for (final blob in rows) {
       final file = _attachment(blob, location, root, views, names);
-      if (file != null) files[file._path!] = file;
+      if (file == null) continue;
+      final path = file._path!;
+      final cached = prefs?.getString(
+        UploadNames.key(account.userId, Uri.parse('${account.baseUrl}$path')),
+      );
+      files[path] = cached == null || names.containsKey(blob['file_id'])
+          ? file
+          : CloudFile._(cached, file.location, file.size, file.modified, path);
     }
 
     for (final item in artifacts?.whereType<Map>() ?? const <Map>[]) {
@@ -299,22 +311,33 @@ class CloudLibraryService {
       final doc = await _available(_readDocument(workspace, parent));
       if (doc == null) return;
       for (final block in doc.blocks.values) {
-        if (block.ty != FileBlockKeys.type) continue;
+        if (!const {
+          FileBlockKeys.type,
+          'image',
+          'multi_image',
+          'video',
+          'audio',
+        }.contains(block.ty)) {
+          continue;
+        }
         try {
           final data = jsonDecode(block.data);
           if (data is! Map) continue;
-          final name = data[FileBlockKeys.name];
-          final url = data[FileBlockKeys.url];
-          if (name is! String || name.trim().isEmpty || url is! String) {
-            continue;
-          }
-          final parts = Uri.tryParse(url)?.pathSegments;
-          if (parts == null || parts.length < 7) continue;
-          final key = parts.last;
-          if (parts.skip(parts.length - 7).take(6).join('/') ==
-              'api/file_storage/$workspace/v1/blob/$parent') {
-            names['${parent}_$key'] =
-                p.posix.basename(name.replaceAll('\\', '/'));
+          final images = data['images'];
+          for (final entry
+              in images is List ? images.whereType<Map>() : [data]) {
+            final raw = entry[FileBlockKeys.name] ??
+                entry['file_name'] ??
+                entry['fileName'];
+            final url = entry[FileBlockKeys.url] ?? entry['src'];
+            if (raw is! String || url is! String) continue;
+            final name = UploadNames.basename(raw);
+            final parts = Uri.tryParse(url)?.pathSegments;
+            if (name == null || parts == null || parts.length < 7) continue;
+            if (parts.skip(parts.length - 7).take(6).join('/') ==
+                'api/file_storage/$workspace/v1/blob/$parent') {
+              names['${parent}_${parts.last}'] = name;
+            }
           }
         } on FormatException {
           continue;
@@ -348,8 +371,16 @@ class CloudLibraryService {
     final stamp = DateTime.tryParse('${row['modified_at']}');
     final parts = _multipart.firstMatch(id);
     if (parts == null) {
+      final generated = _generatedAsset.firstMatch(id);
+      final label = switch (
+          generated == null ? null : id.substring(0, id.lastIndexOf('_'))) {
+        'whiteboard_image' => '白板图片',
+        'handwriting' || 'handwriting_pdf' => '手写笔记',
+        'document' => '导入文档',
+        _ => null,
+      };
       return CloudFile._(
-        id,
+        label == null ? id : _fallbackName(label, stamp, p.extension(id)),
         location,
         size,
         stamp,
@@ -371,19 +402,30 @@ class CloudLibraryService {
         : mime is String && mime != 'application/octet-stream'
             ? extensionFromMime(mime)
             : null;
-    final base = title != null && title.isNotEmpty
-        ? title
-        : parent == 'user_icon'
-            ? '用户头像'
+    final avatar = parent == 'user_icon' || RegExp(r'^\d+$').hasMatch(parent);
+    final image = lookupMimeType('file.$suffix')?.startsWith('image/') == true;
+    final base = avatar
+        ? '用户头像'
+        : image
+            ? '图片'
             : '附件';
+    final source = title != null && title.isNotEmpty ? title : '笔记附件';
     return CloudFile._(
-      names[id] ?? '$base${suffix == null ? '' : '.$suffix'}',
-      parent == 'user_icon' ? '个人设置' : '$location / 笔记附件',
+      names[id] ?? _fallbackName(base, stamp, suffix == null ? '' : '.$suffix'),
+      avatar ? '个人设置' : '$location / $source',
       size,
       stamp,
       '$root/v1/blob/${Uri.encodeComponent(parent)}/${Uri.encodeComponent(key)}',
     );
   }
+
+  static final _generatedAsset = RegExp(
+    r'^(?:(?:whiteboard_image|handwriting)_[a-f0-9]{40,64}|handwriting(?:_pdf)?_[a-f0-9]{8}|document_\d{13})\.[a-zA-Z0-9]+$',
+  );
+  static final _date = DateFormat(' yyyy-MM-dd HH-mm-ss');
+
+  static String _fallbackName(String label, DateTime? stamp, String ext) =>
+      '$label${stamp == null ? '' : _date.format(stamp.toLocal())}$ext';
 
   static CloudFile? _artifact(
     Map item,

@@ -216,7 +216,11 @@ Future<({ImageBlockData? image, String? errorMessage})> _extractAndUploadImage({
   return (
     image: path == null
         ? null
-        : ImageBlockData(url: path, type: CustomImageType.internal),
+        : ImageBlockData(
+            url: path,
+            name: p.basename(url),
+            type: CustomImageType.internal,
+          ),
     errorMessage: errorMessage,
   );
 }

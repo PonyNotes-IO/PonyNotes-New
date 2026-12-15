@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:appflowy/plugins/import_page/file_upload_request.dart';
+import 'package:appflowy/plugins/file_library/application/upload_names.dart';
 import 'package:appflowy/plugins/import_page/file_upload_service.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:appflowy_backend/log.dart';
@@ -230,7 +231,11 @@ class HandwritingAssetSync {
           } else if (pdfPath.isNotEmpty && await File(pdfPath).exists()) {
             background['pdfUrl'] = await pdfUploads.putIfAbsent(
               pdfPath,
-              () async => upload(await File(pdfPath).readAsBytes(), '.pdf'),
+              () async {
+                final url = await upload(await File(pdfPath).readAsBytes(), '.pdf');
+                await UploadNames.remember(url, pdfPath, userId: userId);
+                return url;
+              },
             );
             changed = true;
           } else {

@@ -150,6 +150,14 @@ void main() {
       );
       expect(find.text('下载'), findsOneWidget);
       expect(find.text('数据整理'), findsWidgets);
+      final labels = [
+        for (final label in ['生成', '大小', '类型', '成员'])
+          tester.getTopLeft(find.text(label)),
+      ];
+      for (var i = 1; i < labels.length; i++) {
+        expect(labels[i].dx, labels.first.dx);
+        expect(labels[i].dy, greaterThan(labels[i - 1].dy));
+      }
       await capture('detail');
       if (variant.name.startsWith('desktop')) {
         await tester.tap(find.byTooltip('放大预览'));
@@ -322,14 +330,19 @@ void main() {
   });
 
   testWidgets(
-      'cloud action only uploads the selected file and member entries are read-only',
+      'conversation visibility groups artifacts regardless of author or upload',
       (tester) async {
     tester.view.physicalSize = const Size(1180, 740);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final boundary = GlobalKey();
     final calls = <String>[];
-    AgentArtifact cloud(AgentArtifact item, bool mine) => AgentArtifact(
+    AgentArtifact cloud(
+      AgentArtifact item, {
+      required bool shared,
+      bool mine = true,
+    }) =>
+        AgentArtifact(
           document: item.document,
           message: item.message,
           index: item.index,
@@ -340,7 +353,7 @@ void main() {
           documentName: item.documentName,
           cloudUrl: 'https://cloud.test/a',
           mine: mine,
-          shared: !mine,
+          shared: shared,
           member: mine ? '我' : '小东',
         );
     Widget library(bool members) => MaterialApp(
@@ -353,8 +366,12 @@ void main() {
               embedded: true,
               members: members,
               load: () async => [
-                if (calls.isEmpty) files.first else cloud(files.first, true),
-                cloud(files[1], false),
+                if (calls.isEmpty)
+                  files.first
+                else
+                  cloud(files.first, shared: false),
+                cloud(files[1], shared: true, mine: false),
+                cloud(files.last, shared: true),
               ],
               sync: (item) async {
                 calls.add(item.key);
@@ -364,19 +381,30 @@ void main() {
         );
     await tester.pumpWidget(library(false));
     await settleArtifactFiles(tester);
+    expect(find.text('共 1 个文件'), findsOneWidget);
+    expect(find.text(files.last.name), findsNothing);
     expect(find.text('分析结果.json'), findsNothing);
     await tester.tap(find.byIcon(Icons.cloud_upload_outlined));
     await settleArtifactFiles(tester);
     expect(calls, [files.first.key]);
+    expect(find.text('共 1 个文件'), findsOneWidget);
+    expect(find.text('项目会议记录'), findsOneWidget);
     expect(find.byTooltip('已同步到云端'), findsOneWidget);
     await tester.pumpWidget(library(true));
     await settleArtifactFiles(tester);
+    expect(find.text('共 2 个文件'), findsOneWidget);
     expect(find.text('小东'), findsOneWidget);
     expect(find.text('数据整理'), findsOneWidget);
     expect(find.text('项目行动清单.md'), findsNothing);
     expect(find.byIcon(Icons.cloud_upload_outlined), findsNothing);
     expect(find.byTooltip('已同步到云端'), findsOneWidget);
     await captureLibrary(tester, boundary, 'artifact-members');
+    await tester.tap(find.widgetWithText(ListTile, files.last.name));
+    await settleArtifactFiles(tester);
+    expect(find.text('我'), findsOneWidget);
+    expect(find.text(files.last.documentName), findsOneWidget);
+    expect(find.byTooltip('已同步到云端'), findsOneWidget);
+    expect(calls, [files.first.key]);
   });
 
   testWidgets('row download saves the original bytes with the file name',

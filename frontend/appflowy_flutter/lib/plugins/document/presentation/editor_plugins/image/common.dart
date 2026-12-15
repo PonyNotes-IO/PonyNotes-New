@@ -36,20 +36,26 @@ class ImageBlockData {
   factory ImageBlockData.fromJson(Map<String, dynamic> json) {
     return ImageBlockData(
       url: json['url'] as String? ?? '',
+      name: json['name'] is String ? json['name'] as String : null,
       type: CustomImageType.fromIntValue(json['type'] as int),
     );
   }
 
-  ImageBlockData({required this.url, required this.type});
+  ImageBlockData({required this.url, required this.type, this.name});
 
   final String url;
+  final String? name;
   final CustomImageType type;
 
   bool get isLocal => type == CustomImageType.local;
   bool get isNotInternal => type != CustomImageType.internal;
 
   Map<String, dynamic> toJson() {
-    return {'url': url, 'type': type.toIntValue()};
+    return {
+      'url': url,
+      'type': type.toIntValue(),
+      if (name != null) 'name': name,
+    };
   }
 
   ImageProvider toImageProvider() {

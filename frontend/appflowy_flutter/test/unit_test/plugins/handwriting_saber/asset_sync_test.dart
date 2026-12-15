@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:appflowy/plugins/handwriting_saber/application/handwriting_asset_sync.dart';
+import 'package:appflowy/plugins/file_library/application/upload_names.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-handwriting-saber/entities.pb.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   Log.shared.disableLog = true;
   const identity = (userId: '1', workspaceId: 'workspace');
   test(
@@ -64,6 +67,9 @@ void main() {
         result['pages'][1]['backgroundImage']['pdfUrl'],
       );
       expect(commits.last.userId, identity.userId);
+      final prefs = await SharedPreferences.getInstance();
+      final uri = Uri.parse(result['pages'][0]['backgroundImage']['pdfUrl']);
+      expect(prefs.getString(UploadNames.key(identity.userId, uri)), 'original.pdf');
     } finally {
       dir.deleteSync(recursive: true);
     }

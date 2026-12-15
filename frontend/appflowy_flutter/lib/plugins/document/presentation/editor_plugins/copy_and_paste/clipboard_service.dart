@@ -41,6 +41,7 @@ class ClipboardServiceData {
     this.plainText,
     this.html,
     this.image,
+    this.imageName,
     this.imageSize,
     this.inAppJson,
     this.tableJson,
@@ -49,6 +50,7 @@ class ClipboardServiceData {
   final String? plainText;
   final String? html;
   final (String, Uint8List?)? image;
+  final String? imageName;
   final ({double? width, double? height})? imageSize;
   final String? inAppJson;
   final String? tableJson;
@@ -119,6 +121,7 @@ class ClipboardService {
     String? plainText;
     String? html;
     (String, Uint8List?)? image;
+    String? imageName;
     ({double? width, double? height})? imageSize;
 
     try {
@@ -135,8 +138,10 @@ class ClipboardService {
     }
 
     try {
-      image = await _getImageFromClipboard();
-      if (image != null) {
+      final file = await _getImageFromClipboard();
+      if (file != null) {
+        image = (file.$1, file.$2);
+        imageName = file.$3;
         imageSize = await readImageSizeFromClipboard();
       }
     } catch (e) {
@@ -147,6 +152,7 @@ class ClipboardService {
       plainText: plainText,
       html: html,
       image: image,
+      imageName: imageName,
       imageSize: imageSize,
     );
   }
@@ -164,11 +170,11 @@ class ClipboardService {
     return null;
   }
 
-  Future<(String, Uint8List?)?> _getImageFromClipboard() async {
+  Future<(String, Uint8List, String?)?> _getImageFromClipboard() async {
     if (UniversalPlatform.isWeb) {
       return null;
     }
-    return readImageFromClipboard();
+    return readNamedImageFromClipboard();
   }
 }
 

@@ -136,6 +136,7 @@ Future<void> doPaste(EditorState editorState) async {
         format,
         image.$2!,
         documentId,
+        name: data.imageName,
         selection: selection,
         width: data.imageSize?.width,
         height: data.imageSize?.height,

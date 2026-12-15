@@ -47,6 +47,7 @@ class CustomImageBlockKeys {
   /// The value is a String.
   /// It can be a url or a base64 string(web).
   static const String url = 'url';
+  static const String name = 'name';
 
   /// The height of a image block.
   ///
@@ -66,6 +67,7 @@ class CustomImageBlockKeys {
 
 Node customImageNode({
   required String url,
+  String? name,
   String align = 'center',
   double? height,
   double? width,
@@ -75,6 +77,7 @@ Node customImageNode({
     type: CustomImageBlockKeys.type,
     attributes: {
       CustomImageBlockKeys.url: url,
+      if (name != null) CustomImageBlockKeys.name: name,
       CustomImageBlockKeys.align: align,
       CustomImageBlockKeys.height: height,
       CustomImageBlockKeys.width: width,

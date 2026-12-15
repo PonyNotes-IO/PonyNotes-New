@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:appflowy/plugins/file_library/application/upload_names.dart';
 
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/application/document_bloc.dart';
@@ -81,6 +82,7 @@ extension PasteFromImage on EditorState {
           dropPath,
           customImageNode(
             url: path,
+            name: file.name,
             type: type,
             width: targetWidth,
             height: targetHeight,
@@ -94,6 +96,7 @@ extension PasteFromImage on EditorState {
     String format,
     Uint8List imageBytes,
     String documentId, {
+    String? name,
     Selection? selection,
     double? width,
     double? height,
@@ -178,6 +181,7 @@ extension PasteFromImage on EditorState {
       if (path != null) {
         await insertImageNode(
           path,
+          name: UploadNames.imageName(name, format),
           selection: selection,
           type: type,
           width: targetWidth,
@@ -200,6 +204,7 @@ extension PasteFromImage on EditorState {
 
   Future<void> insertImageNode(
     String src, {
+    String? name,
     Selection? selection,
     required CustomImageType type,
     double? width,
@@ -222,6 +227,7 @@ extension PasteFromImage on EditorState {
           node.path,
           customImageNode(
             url: src,
+            name: name,
             type: type,
             width: width,
             height: height,
@@ -233,6 +239,7 @@ extension PasteFromImage on EditorState {
         node.path.next,
         customImageNode(
           url: src,
+          name: name,
           type: type,
           width: width,
           height: height,

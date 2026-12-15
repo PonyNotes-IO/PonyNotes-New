@@ -12,6 +12,11 @@ const imageSizeClipboardFormat = CustomValueFormat<String>(
 );
 
 Future<(String, Uint8List?)?> readImageFromClipboard() async {
+  final image = await readNamedImageFromClipboard();
+  return image == null ? null : (image.$1, image.$2);
+}
+
+Future<(String, Uint8List, String?)?> readNamedImageFromClipboard() async {
   try {
     final clipboard = SystemClipboard.instance;
     if (clipboard == null) {
@@ -31,10 +36,12 @@ Future<(String, Uint8List?)?> readImageFromClipboard() async {
       for (final (format, formatName) in imageFormats) {
         if (item.canProvide(format)) {
           final completer = Completer<Uint8List?>();
+          String? name;
           final progress = item.getFile(
             format,
             (file) async {
               try {
+                name = file.fileName;
                 completer.complete(await file.readAll());
               } catch (_) {
                 completer.complete(null);
@@ -50,7 +57,7 @@ Future<(String, Uint8List?)?> readImageFromClipboard() async {
             if (bytes != null && bytes.isNotEmpty) {
               final detectedFormat = detectImageFormat(bytes);
               if (detectedFormat != null) {
-                return (detectedFormat, bytes);
+                return (detectedFormat, bytes, name);
               }
               Log.debug(
                 'Ignored invalid $formatName data from the system clipboard',

@@ -4,6 +4,10 @@ import 'dart:io';
 import 'package:appflowy/features/agent/application/agent_controller.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/plugins/file_library/application/cloud_library_service.dart';
+import 'package:appflowy/plugins/file_library/application/upload_names.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/image/common.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/image/custom_image_block_component/custom_image_block_component.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:appflowy/plugins/file_library/presentation/cloud_library_page.dart';
 import 'package:appflowy/plugins/file_library/presentation/library_file.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_document_detail.dart';
@@ -44,6 +48,9 @@ class _Cloud {
   var malformedAgent = false;
   var deep = false;
   var switchDuringRead = false;
+  var gallery = false;
+  var generated = false;
+  var unnamed = false;
 
   late final service = CloudLibraryService(
     client: MockClient(_send),
@@ -51,6 +58,15 @@ class _Cloud {
       expect(workspace, _workspace);
       expect(id, _view);
       notes.add(id);
+      final url =
+          'https://cloud.test/pony/api/file_storage/$workspace/v1/blob/$id/$_asset';
+      final image = ImageBlockData(
+        url: url,
+        type: CustomImageType.internal,
+        name: unnamed ? null : '山海 日落.原图.jpg',
+      );
+      final single =
+          customImageNode(url: url, type: image.type, name: image.name);
       BlockPB file(String ws, String name) => BlockPB(
             ty: 'file',
             data: jsonEncode({
@@ -62,6 +78,18 @@ class _Cloud {
       return DocumentDataPB()
         ..blocks.addAll({
           'zip': file(workspace, '通天之路1.4.2.zip'),
+          'photo': BlockPB(
+            ty: gallery ? 'multi_image' : single.type,
+            data: jsonEncode(
+              gallery
+                  ? {
+                      'images': [
+                        ImageBlockData.fromJson(image.toJson()).toJson(),
+                      ],
+                    }
+                  : single.attributes,
+            ),
+          ),
           'other': file(_other, '错误附件.zip'),
         });
     },
@@ -143,6 +171,12 @@ class _Cloud {
         return data([
           if (!empty) ...[
             blob('演示文稿.pptx', 1200000, 30),
+            if (generated) ...[
+              blob('handwriting_pdf_abcd1234.pdf', 113, 22),
+              blob('whiteboard_image_${'a' * 40}.png', 114, 22),
+              blob('document_1700000000000.docx', 115, 22),
+              blob('document_2026.docx', 116, 22),
+            ],
             blob('十二月_项目预算.xlsx', 56000, 28),
             blob('${_view}_$_asset', 256000, 27),
             blob('${_view}_$_zip', 78014054, 26),
@@ -257,6 +291,49 @@ class _Cloud {
 
 void main() {
   setUpAll(loadLibraryFonts);
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  test('generated storage IDs never replace a known original name', () async {
+    final cloud = _Cloud()..generated = true;
+    addTearDown(cloud.service.close);
+    await UploadNames.remember(
+      'https://cloud.test/pony/api/file_storage/$_workspace/blob/handwriting_pdf_abcd1234.pdf',
+      '手写讲义.pdf',
+      userId: '7',
+    );
+    final library = await cloud.service.load();
+    String name(int size) =>
+        library.files.singleWhere((f) => f.size == size).name;
+    expect(name(113), '手写讲义.pdf');
+    expect(name(114), startsWith('白板图片 '));
+    expect(name(115), startsWith('导入文档 '));
+    expect(name(116), 'document_2026.docx');
+  });
+
+  test(
+      'gallery names survive serialization and take precedence over local names',
+      () async {
+    final cloud = _Cloud()..gallery = true;
+    addTearDown(cloud.service.close);
+    final uri = Uri.parse(
+      'https://cloud.test/pony/api/file_storage/$_workspace/v1/blob/$_view/$_asset',
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await UploadNames.remember(uri.toString(), r'C:\相册\本机备份.jpg', userId: '7');
+    expect(UploadNames.imageName('原始照片.JPG', 'jpeg'), '原始照片.JPG');
+    expect(UploadNames.imageName('来自网页.jpg', 'png'), '来自网页.png');
+    Future<String> photo() async => (await cloud.service.load())
+        .files
+        .singleWhere((file) => file.size == 256000)
+        .name;
+    expect(await photo(), '山海 日落.原图.jpg');
+    cloud.unnamed = true;
+    expect(await photo(), '本机备份.jpg');
+    await prefs.remove(UploadNames.key('7', uri));
+    await prefs.setString(UploadNames.key('8', uri), '其他用户.jpg');
+    expect(await photo(), startsWith('图片 '));
+    expect(UploadNames.basename(r'C:\私有目录\拍摄.原图.png'), '拍摄.原图.png');
+    expect(UploadNames.basename('tmp_$_view.png'), isNull);
+  });
   test('only charged, accessible files across owned workspaces, once per key',
       () async {
     final cloud = _Cloud();
@@ -268,7 +345,7 @@ void main() {
     expect(library.files, hasLength(11));
     expect(cloud.notes, [_view]);
     expect(library.files.map((f) => f.name), contains('通天之路1.4.2.zip'));
-    expect(library.files.map((f) => f.name), contains('首页设计.jpg'));
+    expect(library.files.map((f) => f.name), contains('山海 日落.原图.jpg'));
     expect(
       library.files.where((f) => f.name == _file).single.location,
       '设计笔记 / 季度规划',
@@ -279,7 +356,7 @@ void main() {
       isFalse,
     );
     expect(cloud.requests.any((p) => p.contains('/blob/')), isFalse);
-    for (final entry in [('首页设计', 1), ('十二月_项目预算', 2), ('账号头像', 3)]) {
+    for (final entry in [('山海 日落', 1), ('十二月_项目预算', 2), ('账号头像', 3)]) {
       final file =
           library.files.singleWhere((f) => f.name.startsWith(entry.$1));
       final bytes = await cloud.service.preview(file);
@@ -304,7 +381,7 @@ void main() {
     final partial = await cloud.service.load();
     expect(partial.incomplete, isTrue);
     expect(partial.files.any((f) => f.name.endsWith(_asset)), isFalse);
-    expect(partial.files.any((f) => f.name.startsWith('首页设计')), isFalse);
+    expect(partial.files.any((f) => f.size == 256000), isFalse);
     expect(partial.files.any((f) => f.name == _file), isTrue);
     cloud.unavailable = 'ai/agent/conversations/$_workspace/artifacts';
     final noAgent = await cloud.service.load();
@@ -324,7 +401,10 @@ void main() {
     addTearDown(cloud.service.close);
     final library = await cloud.service.load();
     expect(library.incomplete, isFalse);
-    expect(library.files.where((f) => f.name.startsWith('深层笔记')), hasLength(1));
+    expect(
+      library.files.singleWhere((f) => f.size == 256000).location,
+      '设计笔记 / 深层笔记',
+    );
     expect(
       cloud.requests.where((p) => p == 'workspace/$_workspace/folder'),
       hasLength(2),

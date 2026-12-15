@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:appflowy/plugins/import_page/file_upload_service.dart';
+import 'package:appflowy/plugins/file_library/application/upload_names.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy_backend/log.dart';
@@ -490,6 +491,7 @@ class PdfEditorImage {
       );
 
       final url = await FileUploadService.uploadFile(bytes, fileName);
+      await UploadNames.remember(url, pdfFilePath);
       pdfUrl = url;
       // ⚡ 导入上传后立即写入工作区持久缓存，首次切换视图回来即命中、无需联网
       await HandwritingPdfCacheService().put(url, bytes);

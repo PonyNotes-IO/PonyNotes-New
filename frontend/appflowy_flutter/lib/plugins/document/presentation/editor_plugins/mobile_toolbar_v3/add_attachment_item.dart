@@ -183,7 +183,7 @@ class _AddAttachmentMenu extends StatelessWidget {
     }
 
     if (path != null) {
-      final node = customImageNode(url: path, type: type);
+      final node = customImageNode(url: path, name: image.name, type: type);
       await _insertNode(node);
     }
   }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:appflowy/plugins/file_library/application/upload_names.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:crypto/crypto.dart';
 import 'package:uuid/uuid.dart';
@@ -198,6 +199,7 @@ class WhiteboardImageUploadService {
         'whiteboard_image_$fileId$ext',
         exactFileName: true,
       );
+      await UploadNames.remember(metadata.url, parsed.originalFileName);
 
       // ⚡ 写入本地磁盘缓存：导入图片上传成功后立即落盘，
       // 这样首次切换视图回来即可命中本地缓存，无需回源云端下载。
