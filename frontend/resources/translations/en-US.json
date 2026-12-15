@@ -3822,6 +3822,7 @@
     "offline": "You’re offline. Reconnect and try again.",
     "untitled": "Untitled",
     "currentVersion": "Current version",
+    "snapshotTime": "Latest snapshot",
     "latestVersion": "Latest snapshot · {time}",
     "automatic": "Automatic",
     "manual": "Manual",

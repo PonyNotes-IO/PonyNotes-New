@@ -3889,6 +3889,7 @@
     "offline": "网络连接不可用，请联网后重试。",
     "untitled": "无标题",
     "currentVersion": "当前版本",
+    "snapshotTime": "最近快照时间",
     "latestVersion": "最近一次快照 · {time}",
     "automatic": "自动生成",
     "manual": "手动编辑",

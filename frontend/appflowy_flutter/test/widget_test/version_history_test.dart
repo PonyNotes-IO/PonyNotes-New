@@ -12,6 +12,7 @@ import 'package:appflowy/workspace/application/settings/appearance/appearance_cu
 import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
 import 'package:appflowy/workspace/application/settings/appearance/desktop_appearance.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart';
+import 'package:appflowy_backend/protobuf/flowy-error/code.pbenum.dart';
 import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
@@ -34,6 +35,7 @@ class _Appearance extends Mock implements AppearanceSettingsCubit {}
 
 class _HistoryIndex extends VersionHistoryService {
   final requests = <(String, String, String?)>[];
+  Future<DocumentHistoryIndexPB>? response;
 
   @override
   Future<DocumentHistoryIndexPB> listDocuments({
@@ -42,6 +44,7 @@ class _HistoryIndex extends VersionHistoryService {
     DocumentHistorySummaryPB? after,
   }) async {
     requests.add((search, workspace, after?.documentId));
+    if (response != null) return response!;
     if (search.isNotEmpty) return DocumentHistoryIndexPB();
     return DocumentHistoryIndexPB(
       items: [
@@ -420,9 +423,105 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.requests.last, ('missing', 'team', null));
     expect(find.text('No matching documents.'), findsOneWidget);
+    await tester.tap(find.text('Clear input'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(service.requests.last, ('', 'team', null));
+    expect(find.text('Weekly notes'), findsOneWidget);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.text('Open history'), findsOneWidget);
+    await tester.tap(find.text('Open history'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Open history'), findsOneWidget);
+  });
+
+  testWidgets('history catalog retries failed pages without losing documents',
+      (tester) async {
+    final service = _HistoryIndex();
+    await mount(
+      tester,
+      _History(),
+      home: VersionHistoryIndexPage(workspaces: const {}, service: service),
+    );
+    final pending = Completer<DocumentHistoryIndexPB>();
+    service.response = pending.future;
+    await tester.tap(find.text('Load more'));
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Load more'), findsNothing);
+    pending.completeError(FlowyError(code: ErrorCode.NetworkError));
+    await tester.pumpAndSettle();
+    expect(find.text('Weekly notes'), findsOneWidget);
+    expect(
+      find.text('You’re offline. Reconnect and try again.'),
+      findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(find.text('Retry')).dy,
+      greaterThan(tester.getBottomLeft(find.text('Weekly notes')).dy),
+    );
+    service.response = null;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(service.requests.last, ('', '', 'weekly'));
+    expect(find.text('Plans'), findsOneWidget);
+    expect(find.text('Weekly notes'), findsOneWidget);
+  });
+
+  testWidgets('history catalog reflows and recovers from initial failure',
+      (tester) async {
+    final service = _HistoryIndex()
+      ..response = Future.value(DocumentHistoryIndexPB());
+    await mount(
+      tester,
+      _History(),
+      size: const Size(320, 520),
+      home: VersionHistoryIndexPage(workspaces: const {}, service: service),
+    );
+    expect(
+      find.text('There are no available versions in this view.'),
+      findsOneWidget,
+    );
+    final pending = Completer<DocumentHistoryIndexPB>();
+    service.response = pending.future;
+    await tester.enterText(find.byType(TextField), 'weekly');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Loading'), findsOneWidget);
+    pending.completeError(FlowyError());
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Could not load documents with version history. Try again.'),
+      findsOneWidget,
+    );
+    service.response = Future.value(
+      DocumentHistoryIndexPB(
+        items: [
+          DocumentHistorySummaryPB(
+            documentId: 'weekly',
+            name: 'Weekly notes ' * 10,
+            workspaceId: 'team',
+            workspaceName: 'Team ' * 20,
+            path: ['Projects ' * 20],
+            latestVersionAt: Int64(1793840400000),
+          ),
+        ],
+      ),
+    );
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(service.requests.last, ('weekly', '', null));
+    expect(find.textContaining('Latest snapshot ·'), findsOneWidget);
+    tester.view.physicalSize = const Size(960, 300);
+    await tester.pumpAndSettle();
+    expect(find.text('Latest snapshot'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'weekly',
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
