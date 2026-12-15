@@ -4,7 +4,8 @@ import 'colorscheme.dart';
 
 class ColorSchemeConstants {
   static const white = Color(0xFFFFFFFF);
-  static const lightHover = Color(0xFFe0f8FF);
+  static const lightHover = Color(0x0F302B26);
+  static const darkHover = Color(0x14FFF9F2);
   static const lightSelector = Color(0xFFf2fcFF);
   static const lightBg1 = Color(0xFFf9f9f9);
   static const lightBg2 = Color(0x0Dff3800);
@@ -91,7 +92,7 @@ class DefaultColorScheme extends FlowyColorScheme {
   const DefaultColorScheme.dark()
       : super(
           surface: ColorSchemeConstants.darkShader1,
-          hover: ColorSchemeConstants.darkMain1,
+          hover: ColorSchemeConstants.darkHover,
           selector: ColorSchemeConstants.darkShader2,
           red: const Color(0xFFfb006d),
           yellow: const Color(0xFFF7CF46),
@@ -131,7 +132,7 @@ class DefaultColorScheme extends FlowyColorScheme {
           primary: ColorSchemeConstants.darkMain2,
           onPrimary: ColorSchemeConstants.darkShader1,
           hoverBG1: const Color(0x0Dff3800),
-          hoverBG2: ColorSchemeConstants.darkMain1,
+          hoverBG2: ColorSchemeConstants.darkHover,
           hoverBG3: ColorSchemeConstants.darkShader3,
           hoverFG: const Color(0xE5FFFFFF),
           questionBubbleBG: ColorSchemeConstants.darkShader3,
