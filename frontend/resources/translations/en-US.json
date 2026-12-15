@@ -1441,8 +1441,8 @@
       "fontFamily": {
         "label": "Font Family",
         "search": "Search",
-        "defaultFont": "System",
-        "resetSuccess": "Font reset to system default"
+        "defaultFont": "Source Han Sans CN (Default)",
+        "resetSuccess": "Font reset to Source Han Sans CN"
       },
       "themeMode": {
         "label": "Theme Mode",

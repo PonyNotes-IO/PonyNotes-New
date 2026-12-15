@@ -88,6 +88,7 @@ class MobileAppearance extends BaseAppearance {
         backgroundColor: background,
         centerTitle: false,
         titleTextStyle: TextStyle(
+          fontFamily: fontStyle.fontFamily,
           color: onBackground,
           fontSize: 18,
           fontWeight: FontWeight.w600,

@@ -2,7 +2,6 @@ import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/mobile/presentation/base/app_bar/mobile_app_bar.dart';
 import 'package:appflowy/mobile/presentation/widgets/flowy_mobile_search_text_field.dart';
 import 'package:appflowy/mobile/presentation/widgets/widgets.dart';
-import 'package:appflowy/shared/google_fonts_extension.dart';
 import 'package:appflowy/util/font_family_extension.dart';
 import 'package:appflowy/workspace/application/settings/appearance/appearance_cubit.dart';
 import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
@@ -101,17 +100,13 @@ class _FontSelectorState extends State<FontSelector> {
           return _buildSearchBar(context);
         }
 
-        final fontFamilyName = availableFonts[index - 1];
-        final usingDefaultFontFamily = fontFamilyName == defaultFontFamily;
-        final fontFamily = !usingDefaultFontFamily
-            ? getGoogleFontSafely(fontFamilyName).fontFamily
-            : defaultFontFamily;
+        final font = availableFonts[index - 1];
         return FlowyOptionTile.checkbox(
-          text: fontFamilyName.fontFamilyDisplayName,
-          isSelected: widget.selectedFontFamilyName == fontFamilyName,
+          text: font.fontFamilyDisplayName,
+          isSelected: widget.selectedFontFamilyName == font,
           showTopBorder: false,
-          onTap: () => widget.onFontFamilySelected(fontFamilyName),
-          fontFamily: fontFamily,
+          onTap: () => widget.onFontFamilySelected(font),
+          fontFamily: font.fontFamilyName,
           backgroundColor: Colors.transparent,
         );
       },

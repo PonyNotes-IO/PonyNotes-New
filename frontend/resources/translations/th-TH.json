@@ -1129,7 +1129,7 @@
       "fontFamily": {
         "label": "แบบตัวอักษร",
         "search": "ค้นหา",
-        "defaultFont": "ระบบ"
+        "defaultFont": "Source Han Sans CN"
       },
       "themeMode": {
         "label": "โหมดธีม",

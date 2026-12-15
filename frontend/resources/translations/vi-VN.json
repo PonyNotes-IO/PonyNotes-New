@@ -1026,7 +1026,7 @@
       "fontFamily": {
         "label": "Phông chữ",
         "search": "Tìm kiếm",
-        "defaultFont": "Hệ thống"
+        "defaultFont": "Source Han Sans CN"
       },
       "themeMode": {
         "label": "Chế độ Theme",

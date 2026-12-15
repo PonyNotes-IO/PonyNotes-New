@@ -1248,7 +1248,7 @@
       "fontFamily": {
         "label": "Famille de polices",
         "search": "Recherche",
-        "defaultFont": "Système"
+        "defaultFont": "Source Han Sans CN"
       },
       "themeMode": {
         "label": " Mode du Thème",

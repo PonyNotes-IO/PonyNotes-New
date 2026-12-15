@@ -1402,8 +1402,8 @@
       "fontFamily": {
         "label": "字体系列",
         "search": "搜索",
-        "defaultFont": "系统",
-        "resetSuccess": "字体已重置为系统默认"
+        "defaultFont": "思源黑体（默认）",
+        "resetSuccess": "已恢复默认字体：思源黑体"
       },
       "themeMode": {
         "label": "主题模式",

@@ -1274,7 +1274,7 @@
       "fontFamily": {
         "label": "الخط",
         "search": "يبحث",
-        "defaultFont": "نظام"
+        "defaultFont": "Source Han Sans CN"
       },
       "themeMode": {
         "label": "مظهر السمة",

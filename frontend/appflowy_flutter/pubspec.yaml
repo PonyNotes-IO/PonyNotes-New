@@ -349,6 +349,12 @@ flutter:
   uses-material-design: true
 
   fonts:
+    - family: SourceHanSansCN
+      fonts:
+        - asset: assets/source_han_sans_cn/SourceHanSansCN-Regular.otf
+          weight: 400
+        - asset: assets/source_han_sans_cn/SourceHanSansCN-Medium.otf
+          weight: 500
     - family: Poppins
       fonts:
         - asset: assets/google_fonts/Poppins/Poppins-ExtraLight.ttf
@@ -397,6 +403,7 @@ flutter:
     - assets/translations/
     - assets/icons/icons.json
     - assets/fonts/
+    - assets/source_han_sans_cn/LICENSE.txt
     - assets/built_in_prompts.json
     - assets/excalidraw/
     - assets/excalidraw/assets/

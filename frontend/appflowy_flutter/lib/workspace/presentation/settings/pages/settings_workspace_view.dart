@@ -6,7 +6,6 @@ import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/application/document_appearance_cubit.dart';
 import 'package:appflowy/plugins/document/presentation/editor_style.dart';
 import 'package:appflowy/shared/af_role_pb_extension.dart';
-import 'package:appflowy/shared/google_fonts_extension.dart';
 import 'package:appflowy/util/font_family_extension.dart';
 import 'package:appflowy/workspace/application/appearance_defaults.dart';
 import 'package:appflowy/workspace/application/settings/appearance/appearance_cubit.dart';
@@ -1180,8 +1179,7 @@ class _FontListPopupState extends State<_FontListPopup> {
           )
           .toList();
 
-      // Default font family is "", but the display name is "System",
-      // which means it's hard compared to other font families to find this one.
+      // Keep the old English search term for the renamed default option.
       if (!_filteredOptions.contains(defaultFontFamily) &&
           'system'.contains(value.trim().toLowerCase())) {
         _filteredOptions.insert(0, defaultFontFamily);
@@ -1261,7 +1259,7 @@ class _FontListPopupState extends State<_FontListPopup> {
                         font.fontFamilyDisplayName,
                         style: TextStyle(
                           color: AFThemeExtension.of(context).textColor,
-                          fontFamily: getGoogleFontSafely(font).fontFamily,
+                          fontFamily: font.fontFamilyName,
                         ),
                       ),
                     ),

@@ -223,7 +223,7 @@ class _FontFamilyDropDownState extends State<FontFamilyDropDown> {
           onHover: (_) => FocusScope.of(context).unfocus(),
           text: FlowyText(
             displayName,
-            fontFamily: fontKey.isEmpty ? null : fontKey,
+            fontFamily: style.fontFamily ?? defaultFontFamily.fontFamilyName,
             figmaLineHeight: 20,
             fontWeight: FontWeight.w400,
           ),

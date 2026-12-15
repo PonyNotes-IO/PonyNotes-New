@@ -4,11 +4,7 @@ import 'package:flowy_infra/size.dart';
 import 'package:flowy_infra/theme.dart';
 import 'package:flutter/material.dart';
 
-// the default font family is empty, so we can use the default font family of the platform
-// the system will choose the default font family of the platform
-// iOS: San Francisco
-// Android: Roboto
-// Desktop: Based on the OS
+// An empty setting follows the bundled UI font without overriding user choices.
 const defaultFontFamily = '';
 
 const builtInCodeFontFamily = 'RobotoMono';
@@ -91,9 +87,8 @@ abstract class BaseAppearance {
     fontWeight = fontWeight ?? FontWeight.w400;
     letterSpacing = fontSize * (letterSpacing ?? 0.005);
 
-    final resolvedFamily = resolvePlatformFontFamily(fontFamily);
     final textStyle = TextStyle(
-      fontFamily: resolvedFamily.isEmpty ? null : resolvedFamily,
+      fontFamily: resolvePlatformFontFamily(fontFamily),
       fontFamilyFallback: platformFontFamilyFallback,
       fontSize: fontSize,
       color: fontColor,

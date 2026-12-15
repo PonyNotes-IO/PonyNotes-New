@@ -1173,7 +1173,7 @@
       "fontFamily": {
         "label": "Schriftfamilie",
         "search": "Suchen",
-        "defaultFont": "Standardschriftart"
+        "defaultFont": "Source Han Sans CN"
       },
       "themeMode": {
         "label": "Design",

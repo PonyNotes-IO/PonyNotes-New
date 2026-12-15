@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:appflowy/plugins/document/presentation/editor_style.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/font/customize_font_toolbar_item.dart';
 import 'package:appflowy/shared/adaptive_display.dart';
@@ -5,18 +7,40 @@ import 'package:appflowy/shared/google_fonts_extension.dart';
 import 'package:appflowy/util/font_family_extension.dart';
 import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
 import 'package:appflowy/workspace/application/settings/appearance/desktop_appearance.dart';
+import 'package:appflowy/workspace/application/settings/appearance/mobile_appearance.dart';
 import 'package:appflowy/workspace/application/settings/settings_dialog_bloc.dart';
 import 'package:appflowy/workspace/presentation/settings/widgets/settings_menu_element.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flowy_infra/theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 void main() {
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  test('Default UI font bundles both Source Han Sans CN weights', () async {
+    final manifest =
+        jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;
+    final family = manifest.singleWhere(
+      (entry) => entry['family'] == defaultFontFamily.fontFamilyName,
+    );
+    final fonts = family['fonts'] as List;
+    expect(
+      {for (final font in fonts) font['weight']: font['asset']},
+      {
+        400: 'assets/source_han_sans_cn/SourceHanSansCN-Regular.otf',
+        500: 'assets/source_han_sans_cn/SourceHanSansCN-Medium.otf',
+      },
+    );
+    for (final font in fonts) {
+      final data = await rootBundle.load(font['asset'] as String);
+      expect(data.getUint32(0), 0x4F54544F); // OpenType 'OTTO'
+    }
   });
 
   test('Windows default agrees across Material and AppFlowy themes', () {
@@ -28,7 +52,7 @@ void main() {
       builtInCodeFontFamily,
     );
 
-    expect(defaultFontFamily.fontFamilyName, 'Microsoft YaHei UI');
+    expect(defaultFontFamily.fontFamilyName, 'SourceHanSansCN');
     expect(
       theme.textTheme.bodyMedium!.fontFamily,
       defaultFontFamily.fontFamilyName,
@@ -130,7 +154,7 @@ void main() {
   );
 
   testWidgets(
-    'Settings menu preserves navigation and platform-specific font behavior',
+    'Settings menu follows the selected font and preserves navigation',
     (tester) async {
       SettingsPage? selected;
       var enabled = true;
@@ -154,12 +178,11 @@ void main() {
           );
       await tester.pumpWidget(menu());
       final label = tester.widget<Text>(find.text('工作区设置'));
-      final isWindows = defaultTargetPlatform == TargetPlatform.windows;
-      expect(label.style!.fontFamily, isWindows ? 'SimSun' : 'SimHei');
+      expect(label.style!.fontFamily, 'SimSun');
       expect(label.strutStyle!.fontFamily, label.style!.fontFamily);
       expect(
-        label.style!.fontFamilyFallback!.first,
-        isWindows ? 'Microsoft YaHei UI' : 'SimHei',
+        label.strutStyle!.fontFamilyFallback,
+        label.style!.fontFamilyFallback,
       );
       await tester.tap(find.text('工作区设置'));
       expect(selected, SettingsPage.workspace);
@@ -175,7 +198,9 @@ void main() {
     }),
   );
 
-  test('Other platforms retain their default and explicit font choices', () {
+  test(
+      'Other platforms also use the bundled default and respect explicit fonts',
+      () {
     for (final platform in [
       TargetPlatform.macOS,
       TargetPlatform.android,
@@ -183,20 +208,24 @@ void main() {
       TargetPlatform.linux,
     ]) {
       debugDefaultTargetPlatformOverride = platform;
-      expect(defaultFontFamily.fontFamilyName, defaultFontFamily);
+      expect(defaultFontFamily.fontFamilyName, 'SourceHanSansCN');
       expect(getGoogleFontSafely(defaultFontFamily).fontFamily, isNull);
       expect(getGoogleFontSafely('SimSun').fontFamily, 'SimSun');
       expect(getGoogleFontSafely('SimSun').fontFamilyFallback, isNull);
-      final theme = DesktopAppearance().getThemeData(
+      final mobile =
+          platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+      final appearance = mobile ? MobileAppearance() : DesktopAppearance();
+      final theme = appearance.getThemeData(
         AppTheme.fallback,
-        Brightness.light,
+        Brightness.dark,
         defaultFontFamily,
         builtInCodeFontFamily,
       );
-      expect(
-        theme.textTheme.labelLarge!.fontFamily,
-        ThemeData(useMaterial3: false).textTheme.labelLarge!.fontFamily,
-      );
+      expect(theme.textTheme.bodyMedium!.fontFamily, 'SourceHanSansCN');
+      expect(theme.textTheme.labelLarge!.fontFamily, 'SourceHanSansCN');
+      if (mobile) {
+        expect(theme.appBarTheme.titleTextStyle!.fontFamily, 'SourceHanSansCN');
+      }
     }
   });
 
@@ -239,7 +268,7 @@ void main() {
         context: tester.element(find.byType(SizedBox)),
         padding: EdgeInsets.zero,
       );
-      expect(editor.baseTextStyle('').fontFamily, 'Microsoft YaHei UI');
+      expect(editor.baseTextStyle('').fontFamily, 'SourceHanSansCN');
       expect(editor.baseTextStyle('SimSun').fontFamily, 'SimSun');
       expect(
         editor.baseTextStyle(builtInCodeFontFamily).fontFamily,
@@ -284,7 +313,7 @@ void main() {
       );
       expect(
         editor.baseTextStyle(defaultFontFamily).fontFamily,
-        defaultFontFamily,
+        'SourceHanSansCN',
       );
       expect(editor.baseTextStyle(null).fontFamily, isNull);
       expect(

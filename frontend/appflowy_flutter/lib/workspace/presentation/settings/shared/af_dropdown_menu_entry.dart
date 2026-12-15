@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:appflowy/generated/flowy_svgs.g.dart';
-import 'package:appflowy/shared/google_fonts_extension.dart';
-import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
+import 'package:appflowy/util/font_family_extension.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 
 DropdownMenuEntry<T> buildDropdownMenuEntry<T>(
@@ -16,9 +15,6 @@ DropdownMenuEntry<T> buildDropdownMenuEntry<T>(
   String? fontFamily,
   double maximumHeight = 29,
 }) {
-  final fontFamilyUsed = fontFamily != null
-      ? getGoogleFontSafely(fontFamily).fontFamily ?? defaultFontFamily
-      : defaultFontFamily;
   Widget? labelWidget;
   if (subLabel.isNotEmpty) {
     labelWidget = Column(
@@ -40,7 +36,7 @@ DropdownMenuEntry<T> buildDropdownMenuEntry<T>(
       label,
       fontSize: 14,
       textAlign: TextAlign.start,
-      fontFamily: fontFamilyUsed,
+      fontFamily: fontFamily?.fontFamilyName,
     );
   }
 

@@ -1178,7 +1178,7 @@
       "fontFamily": {
         "label": "Yazı Tipi Ailesi",
         "search": "Ara",
-        "defaultFont": "Sistem"
+        "defaultFont": "Source Han Sans CN"
       },
       "themeMode": {
         "label": "Tema Modu",
