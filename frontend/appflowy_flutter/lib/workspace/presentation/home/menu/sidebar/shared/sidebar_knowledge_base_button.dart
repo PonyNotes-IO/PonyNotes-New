@@ -109,7 +109,6 @@ class _SidebarKnowledgeBaseButtonState
 
   @override
   Widget build(BuildContext context) {
-    final appearance = KnowledgeBaseStyle.of(context);
     final activePlugin = context.select((TabsBloc bloc) {
       final plugin = bloc.state.currentPageManager.plugin;
       return plugin is KnowledgeBasePlugin ? plugin : null;
@@ -128,9 +127,7 @@ class _SidebarKnowledgeBaseButtonState
         _sectionHeader(
           label: kbText(context, '知识库', 'Knowledge bases'),
           expanded: expanded,
-          style: appearance.label.copyWith(
-            color: sidebarTextStyle(context).color,
-          ),
+          style: sidebarTextStyle(context),
           onTap: () {
             setState(() => _expanded = !expanded);
             if (expanded) return;
