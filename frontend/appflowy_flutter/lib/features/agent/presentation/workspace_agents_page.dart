@@ -111,8 +111,8 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                       '协作智能体': all,
                     },
                   WorkspaceAgentFilter.all => {
-                      '内置智能体': builtins,
-                      '我创建的智能体': own,
+                      '内置': builtins,
+                      '我创建的': own,
                     },
                   WorkspaceAgentFilter.favorites => {'收藏': shown},
                   WorkspaceAgentFilter.recent => {'最近': shown},
