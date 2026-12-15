@@ -18,7 +18,7 @@ class WorkspaceAgentsPage extends StatefulWidget {
 
 class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
   String _query = '';
-  String? _queryWorkspaceId;
+  String? _queryDirectory;
   WorkspaceAgentCatalog get catalog => widget.catalog;
 
   @override
@@ -46,25 +46,34 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             }
             final agents = snapshot.requireData;
             final workspace = catalog.agentWorkspace;
-            if (_queryWorkspaceId != workspace?.id) {
-              _queryWorkspaceId = workspace?.id;
+            final group = catalog.directoryGroup;
+            final directory = workspace?.id ?? group;
+            if (_queryDirectory != directory) {
+              _queryDirectory = directory;
               _query = '';
             }
             final accessible = {
               for (final agent in agents)
-                if (agent.group == 'builtin' ||
-                    (agent.id.startsWith('workspace-') &&
-                        (workspace == null ||
-                            agent.agentWorkspaceId == workspace.id ||
-                            agent.agentWorkspaceId == null)))
+                if (switch (group) {
+                  'private' => agent.isBuiltin ||
+                      (agent.group == 'private' && agent.canEdit),
+                  'shared' => agent.group == 'shared',
+                  _ => agent.isBuiltin ||
+                      (agent.id.startsWith('workspace-') &&
+                          (workspace == null ||
+                              agent.agentWorkspaceId == workspace.id ||
+                              agent.agentWorkspaceId == null)),
+                })
                   agent.id: agent,
             };
             final builtins =
-                accessible.values.where((agent) => agent.group == 'builtin');
+                accessible.values.where((agent) => agent.isBuiltin);
             final own = accessible.values.where(
               (agent) => agent.id.startsWith('workspace-') && agent.canEdit,
             );
-            final all = [...builtins, ...own];
+            final all = group == 'shared'
+                ? accessible.values.toList()
+                : [...builtins, ...own];
             final favorites =
                 catalog.favoriteIds.map((id) => accessible[id]).nonNulls;
             final recent =
@@ -92,12 +101,15 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                             .where((agent) => agent.group == 'private')
                             .firstOrNull ??
                         own.firstOrNull ??
-                        builtins.firstOrNull
+                        all.firstOrNull
                     : shown.firstOrNull);
             return LayoutBuilder(
               builder: (context, constraints) {
                 final compact = constraints.maxWidth < 560;
                 final sections = switch (filter) {
+                  WorkspaceAgentFilter.all when group == 'shared' => {
+                      '协作智能体': all,
+                    },
                   WorkspaceAgentFilter.all => {
                       '内置智能体': builtins,
                       '我创建的智能体': own,
@@ -105,7 +117,8 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                   WorkspaceAgentFilter.favorites => {'收藏': shown},
                   WorkspaceAgentFilter.recent => {'最近': shown},
                 };
-                final list = _list(context, workspace, sections, selected);
+                final list =
+                    _list(context, workspace, group, sections, selected);
                 final tabs =
                     _tabs(context, all.length, favorites.length, recent.length);
                 final detail = _detail(
@@ -208,6 +221,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
   Widget _list(
     BuildContext context,
     AgentWorkspaceEntry? workspace,
+    String? group,
     Map<String, Iterable<AgentDefinition>> groups,
     AgentDefinition? selected,
   ) {
@@ -233,7 +247,9 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             children: [
               Expanded(
                 child: Text(
-                  workspace?.name ?? '智能体',
+                  workspace?.name ??
+                      WorkspaceAgentCatalog.groups[group] ??
+                      '智能体',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -246,15 +262,15 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
               SizedBox(
                 width: 36,
                 height: 36,
-                child: workspace != null
+                child: workspace != null || group != null
                     ? IconButton(
-                        tooltip: '在此工作区创建智能体',
+                        tooltip: workspace != null ? '在此工作区创建智能体' : '创建智能体',
                         icon: const Icon(Icons.add, size: 20),
                         onPressed: () => showWorkspaceAgentSettings(
                           context,
                           catalog,
-                          workspace.group,
-                          agentWorkspaceId: workspace.id,
+                          workspace?.group ?? group!,
+                          agentWorkspaceId: workspace?.id,
                         ),
                       )
                     : PopupMenuButton<String>(
@@ -276,7 +292,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
           ),
           const SizedBox(height: 13),
           TextFormField(
-            key: ValueKey(workspace?.id),
+            key: ValueKey(workspace?.id ?? group),
             initialValue: _query,
             onChanged: (query) => setState(() => _query = query),
             style: const TextStyle(fontSize: 16, height: 22 / 16),
@@ -452,7 +468,9 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
   }
 
   Future<void> _editAgent(BuildContext context, AgentDefinition agent) async {
-    final group = agent.isBuiltin ? catalog.agentWorkspace?.group : agent.group;
+    final group = agent.isBuiltin
+        ? catalog.agentWorkspace?.group ?? catalog.directoryGroup
+        : agent.group;
     final visibility = group ??
         await showDialog<String>(
           context: context,

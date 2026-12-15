@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:appflowy/features/ai_internal/application/knowledge_model_service.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/workspace/application/sidebar/space/space_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
@@ -71,6 +73,33 @@ class AgentService {
     final response = await _sendJson(request);
     await accountFor(workspace, identity);
     return response;
+  }
+
+  Future<List<Map<String, dynamic>>> libraryModelOptions(
+    String workspace,
+    String identity,
+  ) async {
+    final knowledge = KnowledgeBaseService(
+      () async {
+        final account = await accountFor(workspace, identity);
+        return (account.baseUrl, account.accessToken);
+      },
+      client: _client,
+    );
+    try {
+      final models =
+          await KnowledgeModelService(knowledge, workspace).bindingModels();
+      await accountFor(workspace, identity);
+      return [
+        for (final model in models)
+          if (model.canEdit &&
+              !model.builtin &&
+              (model.data['status'] ?? 'active') == 'active')
+            {'id': model.id, 'name': model.label, 'type': model.data['type']},
+      ];
+    } finally {
+      if (_client == null) knowledge.close();
+    }
   }
 
   Future<List<AgentReference>> references(

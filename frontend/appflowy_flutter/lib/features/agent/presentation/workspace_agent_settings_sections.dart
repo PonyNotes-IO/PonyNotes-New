@@ -145,8 +145,11 @@ extension on _WorkspaceAgentSettingsDialogState {
           return Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
-              onPressed:
-                  saving ? null : () => _edit(() => options.remove(cacheKey)),
+              onPressed: saving
+                  ? null
+                  : () => _edit(() {
+                        options.remove(cacheKey);
+                      }),
               icon: const Icon(Icons.refresh, size: 18),
               label: const Text('加载失败，重试'),
             ),
@@ -175,32 +178,37 @@ extension on _WorkspaceAgentSettingsDialogState {
       _catalog(kind, (items) {
         final choices = {
           '': defaultLabel,
-          if (current.isNotEmpty) current: currentLabel ?? '当前配置不可用',
           for (final item in items)
             if (include == null || include(item))
               item['id'] as String:
                   item['name'] as String? ?? item['id'] as String,
         };
-        return _dropdown(title, current, choices, onChanged);
+        return _dropdown(
+          title,
+          choices.containsKey(current) ? current : null,
+          choices,
+          onChanged,
+          hint: currentLabel ?? '当前配置不可用',
+        );
       });
 
   Widget _modelSetting(
     String title,
     String description,
-    String key,
-    String type, {
+    String key, {
+    String? type,
     String defaultLabel = '使用默认模型',
   }) =>
       _setting(
         title,
         description,
         _catalogDropdown(
-          type == 'Rerank' ? 'rerank-models' : 'models',
+          type == null ? 'chat-models' : 'library-models',
           title,
           _value(key, ''),
           defaultLabel,
           (value) => _change(key, value),
-          include: (item) => item['type'] == type,
+          include: type == null ? null : (item) => item['type'] == type,
         ),
       );
 
@@ -516,7 +524,7 @@ extension on _WorkspaceAgentSettingsDialogState {
     return [
       _setting(
         '模型',
-        '从小马笔记设置中选择对话模型。',
+        '从「设置 → 模型管理 → 对话」中选择可用模型。',
         _catalogDropdown(
           'chat-models',
           '模型',
@@ -605,7 +613,7 @@ extension on _WorkspaceAgentSettingsDialogState {
         'ReRank 模型',
         '对知识库检索结果重新排序。',
         'rerank_model_id',
-        'Rerank',
+        type: 'Rerank',
         defaultLabel: '使用默认 ReRank 模型',
       ),
       if (mode == _WorkspaceAgentSettingsDialogState._quick &&
@@ -615,7 +623,6 @@ extension on _WorkspaceAgentSettingsDialogState {
           '问题理解模型',
           '用于多轮对话中的问题改写。',
           'query_understand_model_id',
-          'KnowledgeQA',
           defaultLabel: '使用对话模型',
         ),
       if (mode == _WorkspaceAgentSettingsDialogState._smart)
@@ -858,12 +865,11 @@ extension on _WorkspaceAgentSettingsDialogState {
           '生成模型',
           '留空时使用本轮对话模型。',
           _catalogDropdown(
-            'models',
+            'chat-models',
             '生成模型',
             current['model_id'] as String? ?? '',
             '使用对话模型',
             (value) => _setRecommendation(kind, 'model_id', value),
-            include: (item) => item['type'] == 'KnowledgeQA',
           ),
         ),
         Padding(
@@ -1084,7 +1090,7 @@ extension on _WorkspaceAgentSettingsDialogState {
 
   List<Widget> _attachments() => [
         _switchSetting('图片上传', '允许在对话中上传图片并由视觉模型理解。', 'image_upload_enabled'),
-        _modelSetting('VLM 模型', '用于图片分析和扫描件识别。', 'vlm_model_id', 'VLLM'),
+        _modelSetting('VLM 模型', '用于图片分析和扫描件识别。', 'vlm_model_id', type: 'VLLM'),
         _switchSetting(
           '附件图片理解 / 扫描件 OCR',
           '在文件缺少可提取的文字时，尝试通过视觉模型识别。',
@@ -1110,7 +1116,7 @@ extension on _WorkspaceAgentSettingsDialogState {
           ),
         ),
         _switchSetting('语音上传', '允许上传音频并使用 ASR 模型转写。', 'audio_upload_enabled'),
-        _modelSetting('ASR 模型', '用于音频转文字。', 'asr_model_id', 'ASR'),
+        _modelSetting('ASR 模型', '用于音频转文字。', 'asr_model_id', type: 'ASR'),
         _numberSetting(
           '附件解析等待超时（秒）',
           '超时后跳过未完成的附件，0 使用系统默认。',
@@ -1351,6 +1357,7 @@ extension on _WorkspaceAgentSettingsDialogState {
           selection,
           const [('all', '全部'), ('selected', '指定'), ('none', '禁用')],
           (value) => _change(modeKey, value),
+          prominentSelection: kind == 'mcp',
         ),
         width: 250,
       ),

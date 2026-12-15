@@ -5,7 +5,6 @@ import 'package:appflowy/features/agent/presentation/workspace_agent_actions.dar
 import 'package:appflowy/features/agent/presentation/workspace_agents_plugin.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
-import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -38,6 +37,7 @@ class _SidebarAgentsState extends State<SidebarAgents> {
     WorkspaceAgentCatalog catalog, {
     String? agentId,
     AgentWorkspaceEntry? agentWorkspace,
+    String? directoryGroup,
   }) async {
     final tabs = context.read<TabsBloc?>();
     if (tabs == null ||
@@ -51,6 +51,7 @@ class _SidebarAgentsState extends State<SidebarAgents> {
     plugin.catalog.openDirectory(
       agentId: agentId,
       agentWorkspace: agentWorkspace,
+      directoryGroup: directoryGroup,
     );
     tabs.add(TabsEvent.openPlugin(plugin: plugin, setLatest: false));
   }
@@ -96,8 +97,13 @@ class _SidebarAgentsState extends State<SidebarAgents> {
           _SidebarAgentDirectory(
             key: ValueKey(catalog.scope),
             catalog: catalog,
-            onSelect: (agent, workspace) =>
-                _show(catalog, agentId: agent.id, agentWorkspace: workspace),
+            onSelect: (agent, workspace) => _show(
+              catalog,
+              agentId: agent.id,
+              agentWorkspace: workspace,
+              directoryGroup: workspace == null ? agent.group : null,
+            ),
+            onGroup: (group) => _show(catalog, directoryGroup: group),
             onWorkspace: (workspace) =>
                 _show(catalog, agentWorkspace: workspace),
           ),
@@ -111,10 +117,12 @@ class _SidebarAgentDirectory extends StatefulWidget {
     super.key,
     required this.catalog,
     required this.onSelect,
+    required this.onGroup,
     required this.onWorkspace,
   });
   final WorkspaceAgentCatalog catalog;
   final void Function(AgentDefinition, AgentWorkspaceEntry?) onSelect;
+  final ValueChanged<String> onGroup;
   final ValueChanged<AgentWorkspaceEntry> onWorkspace;
 
   @override
@@ -124,32 +132,6 @@ class _SidebarAgentDirectory extends StatefulWidget {
 class _SidebarAgentDirectoryState extends State<_SidebarAgentDirectory> {
   final expanded = {'private', 'shared'};
   WorkspaceAgentCatalog get catalog => widget.catalog;
-
-  Future<void> _createWorkspace(String group, String label) async {
-    final name = await showAFTextFieldDialog(
-      context: context,
-      title: '创建$label工作区',
-      initialValue: '',
-      hintText: '工作区名称',
-      maxLength: 100,
-    );
-    bool isActive() =>
-        mounted && isWorkspaceAgentScopeActive(context, catalog.scope);
-    if (name == null || !isActive()) return;
-    try {
-      final workspace =
-          await catalog.createAgentWorkspace(group, name, isActive);
-      if (!isActive()) return;
-      setState(() => expanded.add(group));
-      widget.onWorkspace(workspace);
-    } catch (error) {
-      if (mounted && isWorkspaceAgentScopeActive(context, catalog.scope)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('创建智能体工作区失败：$error')),
-        );
-      }
-    }
-  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -185,7 +167,8 @@ class _SidebarAgentDirectoryState extends State<_SidebarAgentDirectory> {
                         child: _Header(
                           label: group.value,
                           expanded: expanded.contains(group.key),
-                          onTap: () => setState(() {
+                          onTap: () => widget.onGroup(group.key),
+                          onToggle: () => setState(() {
                             if (!expanded.remove(group.key)) {
                               expanded.add(group.key);
                             }
@@ -194,9 +177,13 @@ class _SidebarAgentDirectoryState extends State<_SidebarAgentDirectory> {
                       ),
                       if (ready)
                         _action(
-                          '创建${group.value}工作区',
+                          '创建${group.value}',
                           Icons.add,
-                          () => _createWorkspace(group.key, group.value),
+                          () => showWorkspaceAgentSettings(
+                            context,
+                            catalog,
+                            group.key,
+                          ),
                         ),
                     ],
                   ),
@@ -329,36 +316,39 @@ class _Header extends StatelessWidget {
     required this.label,
     required this.expanded,
     required this.onTap,
+    required this.onToggle,
   });
   final String label;
   final bool expanded;
   final VoidCallback onTap;
+  final VoidCallback onToggle;
   @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        expanded: expanded,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(13, 6, 4, 6),
-            child: Row(
-              children: [
-                Flexible(
+  Widget build(BuildContext context) => Row(
+        children: [
+          Flexible(
+            child: Semantics(
+              button: true,
+              child: InkWell(
+                onTap: onTap,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(13, 6, 0, 6),
                   child: Text(
                     label,
                     overflow: TextOverflow.ellipsis,
                     style: sidebarEntryTextStyle(context),
                   ),
                 ),
-                const SizedBox(width: 4),
-                Icon(
-                  expanded ? Icons.expand_more : Icons.chevron_right,
-                  size: 14,
-                  color: sidebarTextStyle(context).color,
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+          Semantics(
+            expanded: expanded,
+            child: _action(
+              '${expanded ? '折叠' : '展开'}$label',
+              expanded ? Icons.expand_more : Icons.chevron_right,
+              onToggle,
+            ),
+          ),
+        ],
       );
 }

@@ -40,7 +40,12 @@ Future<bool> showWorkspaceAgentSettings(
   if (!isActive()) return false;
   final settings = Future.wait([
     if (agent != null) catalog.request(path: '$path$query', isActive: isActive),
-    catalog.request(path: '/type-presets', isActive: isActive),
+    catalog.request(
+      path: builtin
+          ? '/type-presets'
+          : '/type-presets?template_id=${path.substring(1)}',
+      isActive: isActive,
+    ),
   ]);
   final saved = await showDialog<bool>(
     context: context,
@@ -81,28 +86,31 @@ Future<bool> showWorkspaceAgentSettings(
             presets: (data.last['items'] as List).cast<Map<String, dynamic>>(),
             loadKnowledgeBases: () async {
               final result = await catalog.request(
-                path: '/knowledge-bases',
+                path: '/knowledge-bases?visibility=$group',
                 isActive: isActive,
               );
               return (result['items'] as List)
                   .cast<Map<String, dynamic>>()
                   .where(
                     (base) =>
-                        !builtin ||
-                        group != 'shared' ||
-                        base['visibility'] != 'private',
+                        group != 'shared' || base['visibility'] == 'shared',
                   )
                   .toList();
             },
             loadOptions: (kind, {sandboxId}) async {
-              final query = switch (kind) {
-                'chat-models' => '?visibility=$group',
-                _ when sandboxId != null =>
-                  '?sandbox_config_id=${Uri.encodeQueryComponent(sandboxId)}',
-                _ => '',
-              };
+              if (kind == 'library-models') {
+                return catalog.libraryModelOptions(isActive);
+              }
+              final query = Uri(
+                queryParameters: {
+                  if (!builtin) 'template_id': path.substring(1),
+                  if (kind == 'chat-models') 'visibility': group,
+                  if (sandboxId != null) 'sandbox_config_id': sandboxId,
+                },
+              ).query;
               final result = await catalog.request(
-                path: '/settings-options/$kind$query',
+                path:
+                    '/settings-options/$kind${query.isEmpty ? '' : '?$query'}',
                 isActive: isActive,
               );
               return (result['items'] as List).cast<Map<String, dynamic>>();

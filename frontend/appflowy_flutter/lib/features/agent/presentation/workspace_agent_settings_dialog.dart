@@ -247,35 +247,31 @@ class _WorkspaceAgentSettingsDialogState
         child: Dialog(
           key: const ValueKey('workspace-agent-settings'),
           insetPadding: const EdgeInsets.all(16),
-          constraints: const BoxConstraints(maxWidth: 1261, maxHeight: 837),
+          constraints: const BoxConstraints.tightFor(width: 1440, height: 1398),
           backgroundColor: _surface,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-            width: 1261,
-            height: 837,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final compact = constraints.maxWidth < 780;
-                final content = _content(compact ? 20 : 40);
-                return compact
-                    ? Column(
-                        children: [
-                          _navigation(compact),
-                          Expanded(child: content),
-                        ],
-                      )
-                    : Row(
-                        children: [
-                          _navigation(compact),
-                          Expanded(child: content),
-                        ],
-                      );
-              },
-            ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 780;
+              final content = _content(compact ? 20 : 40);
+              return compact
+                  ? Column(
+                      children: [
+                        _navigation(compact),
+                        Expanded(child: content),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        _navigation(compact),
+                        Expanded(child: content),
+                      ],
+                    );
+            },
           ),
         ),
       );
@@ -542,6 +538,7 @@ class _WorkspaceAgentSettingsDialogState
               ('none', '不使用知识库'),
             ],
             _selectKnowledgeScope,
+            prominentSelection: true,
           ),
           height: 122,
           controlWidth: 408,
@@ -1175,10 +1172,11 @@ class _WorkspaceAgentSettingsDialogState
 
   Widget _dropdown(
     String label,
-    String value,
+    String? value,
     Map<String, String> choices,
-    ValueChanged<String> onChanged,
-  ) =>
+    ValueChanged<String> onChanged, {
+    String? hint,
+  }) =>
       Semantics(
         label: label,
         child: Container(
@@ -1194,6 +1192,7 @@ class _WorkspaceAgentSettingsDialogState
             child: DropdownButton<String>(
               isExpanded: true,
               value: value,
+              hint: hint == null ? null : Text(hint),
               icon: Icon(Icons.keyboard_arrow_down, size: 20, color: _muted),
               borderRadius: BorderRadius.circular(12),
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(

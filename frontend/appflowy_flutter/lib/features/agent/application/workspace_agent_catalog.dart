@@ -23,6 +23,7 @@ class WorkspaceAgentCatalog extends ChangeNotifier {
   Future<List<AgentDefinition>>? _pageItems;
   String? _selectedId;
   AgentWorkspaceEntry? _agentWorkspace;
+  String? _directoryGroup;
   WorkspaceAgentFilter _filter = WorkspaceAgentFilter.all;
   // shortcut: activity is device-local, move it to Cloud if it needs to sync.
   SharedPreferences? _preferences;
@@ -38,6 +39,7 @@ class WorkspaceAgentCatalog extends ChangeNotifier {
   Future<List<AgentDefinition>> get pageItems => _pageItems ??= _loadPage();
   String? get selectedId => _selectedId;
   AgentWorkspaceEntry? get agentWorkspace => _agentWorkspace;
+  String? get directoryGroup => _directoryGroup;
   WorkspaceAgentFilter get filter => _filter;
   String get _favoritesKey => '$_activityKey:favorites';
   String get _recentKey => '$_activityKey:recent';
@@ -46,8 +48,13 @@ class WorkspaceAgentCatalog extends ChangeNotifier {
   List<String> get recentIds =>
       _preferences?.getStringList(_recentKey) ?? const [];
 
-  void openDirectory({AgentWorkspaceEntry? agentWorkspace, String? agentId}) {
+  void openDirectory({
+    AgentWorkspaceEntry? agentWorkspace,
+    String? agentId,
+    String? directoryGroup,
+  }) {
     if (_agentWorkspace == agentWorkspace &&
+        _directoryGroup == directoryGroup &&
         _selectedId == agentId &&
         _filter == WorkspaceAgentFilter.all) {
       return;
@@ -57,6 +64,7 @@ class WorkspaceAgentCatalog extends ChangeNotifier {
       _pageItems = null;
     }
     _agentWorkspace = agentWorkspace;
+    _directoryGroup = directoryGroup;
     _filter = WorkspaceAgentFilter.all;
     _selectedId = agentId;
     if (agentId != null) _recordRecent(agentId);
@@ -167,23 +175,6 @@ class WorkspaceAgentCatalog extends ChangeNotifier {
     );
   }
 
-  Future<AgentWorkspaceEntry> createAgentWorkspace(
-    String group,
-    String name,
-    bool Function() isActive,
-  ) async {
-    final id = const Uuid().v4();
-    await request(
-      method: 'PUT',
-      path: '/folders/$id',
-      body: {'visibility': group, 'name': name},
-      isActive: isActive,
-    );
-    _directory = null;
-    notifyListeners();
-    return (id: id, name: name, group: group);
-  }
-
   Future<void> moveAgent(
     AgentDefinition agent,
     String? agentWorkspaceId,
@@ -249,4 +240,9 @@ class WorkspaceAgentCatalog extends ChangeNotifier {
       body: body,
     );
   }
+
+  Future<List<Map<String, dynamic>>> libraryModelOptions(
+    bool Function() isActive,
+  ) async =>
+      service.libraryModelOptions(scope.workspace, await _identity(isActive));
 }
