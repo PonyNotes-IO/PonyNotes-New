@@ -357,8 +357,11 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
                               itemCount: files.length,
                               separatorBuilder: (_, __) =>
                                   Divider(height: 1, color: style.border),
-                              itemBuilder: (_, index) =>
-                                  _row(files[index], style, wide, compact),
+                              itemBuilder: (_, index) => Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 3),
+                                child: _row(files[index], style, wide, compact),
+                              ),
                             ),
                           ),
                   ),
@@ -396,6 +399,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
   Widget _heading(String text, _Sort sort, KnowledgeBaseStyle style) => Align(
         alignment: Alignment.centerLeft,
         child: InkWell(
+          borderRadius: BorderRadius.circular(6),
           onTap: () => _filter(() {
             _ascending = _sort == sort ? !_ascending : sort == _Sort.name;
             _sort = sort;
@@ -426,12 +430,16 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
   ) {
     final time =
         file.modified == null ? '—' : _date.format(file.modified!.toLocal());
+    final detail = style.label.copyWith(color: style.secondary);
+    final caption = style.caption.copyWith(color: style.secondary);
     Widget line(String text, TextStyle font) =>
         Text(text, style: font, maxLines: 1, overflow: TextOverflow.ellipsis);
     return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      highlightColor: style.primary.withValues(alpha: .06),
       onTap: file.canOpen ? () => setState(() => _selected = file) : null,
       child: SizedBox(
-        height: wide ? 56 : 64,
+        height: wide ? 50 : 58,
         child: _columns(
           wide: wide,
           compact: compact,
@@ -453,13 +461,13 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
                       if (!wide)
                         Row(
                           children: [
-                            Flexible(child: line(file.location, style.caption)),
+                            Flexible(child: line(file.location, caption)),
                             if (compact && file.modified != null)
                               Tooltip(
                                 message: time,
                                 child: Text(
                                   ' · ${_shortDate.format(file.modified!.toLocal())}',
-                                  style: style.caption,
+                                  style: caption,
                                 ),
                               ),
                           ],
@@ -474,11 +482,11 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
             message: file.location,
             child: Padding(
               padding: const EdgeInsets.only(right: 14),
-              child: line(file.location, style.label),
+              child: line(file.location, detail),
             ),
           ),
-          size: line(libraryFileSize(file.size), style.label),
-          modified: line(time, style.label),
+          size: line(libraryFileSize(file.size), detail),
+          modified: line(time, detail),
           action: _action(file, style),
         ),
       ),

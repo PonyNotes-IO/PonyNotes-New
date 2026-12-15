@@ -5,8 +5,11 @@ import 'dart:typed_data';
 import 'package:appflowy/features/agent/application/agent_error.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/features/agent/application/agent_service.dart';
+import 'package:appflowy/plugins/document/application/document_service.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/file/file_block_component.dart'
+    show FileBlockKeys;
+import 'package:appflowy_backend/protobuf/flowy-document/entities.pb.dart';
 import 'package:http/http.dart' as http;
-import 'package:intl/intl.dart';
 import 'package:mime/mime.dart';
 import 'package:path/path.dart' as p;
 
@@ -45,8 +48,19 @@ class CloudLibraryService {
   CloudLibraryService({
     http.Client? client,
     Future<AgentCloudAccount> Function()? account,
+    Future<DocumentDataPB?> Function(String, String)? readDocument,
   })  : _client = client ?? http.Client(),
+        _readDocument = readDocument ?? _readNote,
         _account = account ?? AgentCloudAccount.current;
+
+  final Future<DocumentDataPB?> Function(String, String) _readDocument;
+  static Future<DocumentDataPB?> _readNote(String workspace, String id) async {
+    final result = await DocumentService().getDocument(
+      documentId: id,
+      workspaceId: workspace,
+    );
+    return result.fold((doc) => doc, (_) => null);
+  }
 
   final http.Client _client;
   final Future<AgentCloudAccount> Function() _account;
@@ -169,11 +183,13 @@ class CloudLibraryService {
     ).wait;
     var incomplete = blobs == null || views == null || artifacts == null;
     final files = <String, CloudFile>{};
-    for (final blob in blobs?.whereType<Map>() ?? const <Map>[]) {
-      if (blob['workspace_id'] != workspace || blob['deleted_at'] != null) {
-        continue;
-      }
-      final file = _attachment(blob, location, root, views);
+    final rows = blobs?.whereType<Map>().where(
+              (b) => b['workspace_id'] == workspace && b['deleted_at'] == null,
+            ) ??
+        const <Map>[];
+    final names = await _attachmentNames(workspace, rows, views);
+    for (final blob in rows) {
+      final file = _attachment(blob, location, root, views, names);
       if (file != null) files[file._path!] = file;
     }
 
@@ -262,11 +278,63 @@ class CloudLibraryService {
     return views;
   }
 
+  // Multipart storage keeps a content key; the note's file block owns the name.
+  Future<Map<String, String>> _attachmentNames(
+    String workspace,
+    Iterable<Map> rows,
+    Map<String, Map>? views,
+  ) async {
+    final names = <String, String>{};
+    if (views == null) return names;
+    final parents = <String>{};
+    for (final row in rows) {
+      final id = row['file_id'];
+      if (id is! String) continue;
+      final parent = _multipart.firstMatch(id)?[1];
+      if (parent != null && views.containsKey(parent) && parent != workspace) {
+        parents.add(parent);
+      }
+    }
+    Future<void> read(String parent) async {
+      final doc = await _available(_readDocument(workspace, parent));
+      if (doc == null) return;
+      for (final block in doc.blocks.values) {
+        if (block.ty != FileBlockKeys.type) continue;
+        try {
+          final data = jsonDecode(block.data);
+          if (data is! Map) continue;
+          final name = data[FileBlockKeys.name];
+          final url = data[FileBlockKeys.url];
+          if (name is! String || name.trim().isEmpty || url is! String) {
+            continue;
+          }
+          final parts = Uri.tryParse(url)?.pathSegments;
+          if (parts == null || parts.length < 7) continue;
+          final key = parts.last;
+          if (parts.skip(parts.length - 7).take(6).join('/') ==
+              'api/file_storage/$workspace/v1/blob/$parent') {
+            names['${parent}_$key'] =
+                p.posix.basename(name.replaceAll('\\', '/'));
+          }
+        } on FormatException {
+          continue;
+        }
+      }
+    }
+
+    final ids = parents.toList();
+    for (var i = 0; i < ids.length && !_closed; i += 4) {
+      await Future.wait(ids.skip(i).take(4).map(read));
+    }
+    return names;
+  }
+
   static CloudFile? _attachment(
     Map row,
     String location,
     String root,
     Map<String, Map>? views,
+    Map<String, String> names,
   ) {
     final id = row['file_id'];
     final size = row['file_size'];
@@ -303,17 +371,13 @@ class CloudLibraryService {
         : mime is String && mime != 'application/octet-stream'
             ? extensionFromMime(mime)
             : null;
-    // Multipart metadata has no original filename. Prefer the note and upload time.
     final base = title != null && title.isNotEmpty
         ? title
         : parent == 'user_icon'
             ? '用户头像'
             : '附件';
-    final time = stamp == null
-        ? key.substring(0, 6)
-        : _attachmentTime.format(stamp.toLocal());
     return CloudFile._(
-      '$base · $time${suffix == null ? '' : '.$suffix'}',
+      names[id] ?? '$base${suffix == null ? '' : '.$suffix'}',
       parent == 'user_icon' ? '个人设置' : '$location / 笔记附件',
       size,
       stamp,
@@ -342,7 +406,6 @@ class CloudLibraryService {
     );
   }
 
-  static final _attachmentTime = DateFormat('MMdd-HHmmss');
   // BlobPathV1 stores <parent>_<base64url digest>.<ext>; both parts may contain '_'.
   static final _multipart = RegExp(r'^(.+)_([A-Za-z0-9_-]{43}=\.[^/\\]*)$');
   static final _viewId =

@@ -8,7 +8,12 @@ import 'package:appflowy/plugins/file_library/presentation/cloud_library_page.da
 import 'package:appflowy/plugins/file_library/presentation/library_file.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_document_detail.dart';
 import 'package:appflowy/workspace/presentation/home/page_stack_visibility.dart';
+import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
+import 'package:appflowy/workspace/application/settings/appearance/desktop_appearance.dart';
+import 'package:flowy_infra/theme.dart';
+import 'package:flutter/gestures.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:appflowy_backend/protobuf/flowy-document/entities.pb.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,9 +32,11 @@ const _note = 'pn-agent-v1-$_view-answer-1.json';
 const _file = '季度报告.md';
 const _text = '# 一季度进展\n\n上线时间已确定。';
 const _asset = 'a_bcdefghijklmnopqrstuvwxyz0123456789ABCD_1=.jpg';
+const _zip = 'a_bcdefghijklmnopqrstuvwxyz0123456789ABCD_1=.zip';
 
 class _Cloud {
   final requests = <String>[];
+  final notes = <String>[];
   var user = '7';
   var unavailable = '';
   var truncate = false;
@@ -40,6 +47,24 @@ class _Cloud {
 
   late final service = CloudLibraryService(
     client: MockClient(_send),
+    readDocument: (workspace, id) async {
+      expect(workspace, _workspace);
+      expect(id, _view);
+      notes.add(id);
+      BlockPB file(String ws, String name) => BlockPB(
+            ty: 'file',
+            data: jsonEncode({
+              'name': name,
+              'url':
+                  'https://cloud.test/pony/api/file_storage/$ws/v1/blob/$id/$_zip',
+            }),
+          );
+      return DocumentDataPB()
+        ..blocks.addAll({
+          'zip': file(workspace, '通天之路1.4.2.zip'),
+          'other': file(_other, '错误附件.zip'),
+        });
+    },
     account: () async => AgentCloudAccount(
       baseUrl: 'https://cloud.test/pony',
       userId: user,
@@ -120,6 +145,7 @@ class _Cloud {
             blob('演示文稿.pptx', 1200000, 30),
             blob('十二月_项目预算.xlsx', 56000, 28),
             blob('${_view}_$_asset', 256000, 27),
+            blob('${_view}_$_zip', 78014054, 26),
             blob('新手指南.pdf', 7242000, 24),
             blob('产品原型.html', 120000, 23),
             blob('会议录音.m4a', 3185000, 22),
@@ -239,7 +265,10 @@ void main() {
     expect(library.incomplete, isFalse);
     expect(library.usedBytes, 1342177280);
     expect(library.totalBytes, 5 << 30);
-    expect(library.files, hasLength(10));
+    expect(library.files, hasLength(11));
+    expect(cloud.notes, [_view]);
+    expect(library.files.map((f) => f.name), contains('通天之路1.4.2.zip'));
+    expect(library.files.map((f) => f.name), contains('首页设计.jpg'));
     expect(
       library.files.where((f) => f.name == _file).single.location,
       '设计笔记 / 季度规划',
@@ -344,9 +373,16 @@ void main() {
       final cloud = _Cloud();
       final boundary = GlobalKey();
       final home = CloudLibraryPage(service: cloud.service);
+      final desktop = DesktopAppearance().getThemeData(
+        AppTheme.fallback,
+        variant.dark ? Brightness.dark : Brightness.light,
+        defaultFontFamily,
+        builtInCodeFontFamily,
+      );
       Widget page({bool visible = true}) => MaterialApp(
             debugShowCheckedModeBanner: false,
             theme: ThemeData(
+              hoverColor: desktop.hoverColor,
               brightness: variant.dark ? Brightness.dark : Brightness.light,
               fontFamily: 'AgentTestFont',
             ),
@@ -365,15 +401,30 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('我的资料'), findsOneWidget);
       expect(find.text('团队资料'), findsNothing);
-      expect(find.textContaining('10 个文件'), findsOneWidget);
+      expect(find.textContaining('11 个文件'), findsOneWidget);
       expect(find.textContaining('云空间已用'), findsOneWidget);
       await captureLibrary(tester, boundary, 'cloud-library-${variant.name}');
+      if (variant.size.width > 600) {
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer();
+        await mouse.moveTo(tester.getCenter(find.text('通天之路1.4.2.zip')));
+        await tester.pumpAndSettle();
+        final tint = desktop.hoverColor;
+        expect(tint.a, inInclusiveRange(.04, .10));
+        expect((tint.r - tint.b).abs(), lessThan(.06));
+        await captureLibrary(tester, boundary, 'hover-${variant.name}');
+        await mouse.removePointer();
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.text('大小'));
       await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(find.text('新手指南.pdf')).dy,
         lessThan(tester.getTopLeft(find.text('演示文稿.pptx')).dy),
       );
+      await tester.enterText(find.byType(TextField), '通天之路');
+      await tester.pumpAndSettle();
+      expect(find.text('通天之路1.4.2.zip'), findsOneWidget);
       await tester.enterText(find.byType(TextField), '季度规划');
       await tester.pumpAndSettle();
       expect(find.text(_file), findsOneWidget);
