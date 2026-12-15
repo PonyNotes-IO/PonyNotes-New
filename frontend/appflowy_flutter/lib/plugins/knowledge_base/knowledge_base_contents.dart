@@ -198,6 +198,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   Future<Map<String, dynamic>>? _wikiPreview;
   Map<String, dynamic>? _selected;
   Map<String, dynamic>? _wikiPage;
+  bool _wikiFromGraph = false;
   final _wikiHistory = <Map<String, dynamic>>[];
   KnowledgeBaseTab? _libraryTab;
   bool get _showWiki => _libraryTab == KnowledgeBaseTab.wiki;
@@ -2665,6 +2666,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
 
   void _openWikiPage(Map<String, dynamic> page) {
     setState(() {
+      _wikiFromGraph = _showGraph;
       if (!_showWiki) {
         _libraryTab = KnowledgeBaseTab.wiki;
         _loadWiki();
@@ -2809,11 +2811,14 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             key: ValueKey(page['id']),
             page: detail,
             pages: pages,
-            previousTitle: previous?['title'] as String?,
-            onBack: previous == null
-                ? null
-                : () =>
-                    setState(() => _loadWikiPage(_wikiHistory.removeLast())),
+            previousTitle: previous == null && _wikiFromGraph
+                ? kbText(context, '返回图谱', 'Back to graph')
+                : previous?['title'] as String?,
+            onBack: previous != null
+                ? () => setState(() => _loadWikiPage(_wikiHistory.removeLast()))
+                : _wikiFromGraph
+                    ? () => setState(() => _libraryTab = KnowledgeBaseTab.graph)
+                    : null,
             onOpenPage: _followWikiLink,
             onOpenSource: _openSourceDocument,
             onOpenGraph: () => _focusWikiGraph(page['id'] as String),

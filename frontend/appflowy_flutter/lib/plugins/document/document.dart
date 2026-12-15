@@ -72,6 +72,7 @@ class DocumentPlugin extends Plugin {
     _pluginType = pluginType;
   }
 
+  final returnGraph = ValueNotifier<Plugin?>(null);
   late PluginType _pluginType;
   late final ViewInfoBloc _viewInfoBloc;
   late final PageAccessLevelBloc _pageAccessLevelBloc;
@@ -87,6 +88,7 @@ class DocumentPlugin extends Plugin {
 
   @override
   PluginWidgetBuilder get widgetBuilder => DocumentPluginWidgetBuilder(
+        returnGraph: returnGraph,
         bloc: _viewInfoBloc,
         pageAccessLevelBloc: _pageAccessLevelBloc,
         notifier: notifier,
@@ -110,6 +112,7 @@ class DocumentPlugin extends Plugin {
 
   @override
   void dispose() {
+    returnGraph.dispose();
     _viewInfoBloc.close();
     _pageAccessLevelBloc.close();
     notifier.dispose();
@@ -119,6 +122,7 @@ class DocumentPlugin extends Plugin {
 class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
     with NavigationItem {
   DocumentPluginWidgetBuilder({
+    required this.returnGraph,
     required this.bloc,
     required this.notifier,
     this.initialSelection,
@@ -126,6 +130,7 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
     required this.pageAccessLevelBloc,
   });
 
+  final ValueNotifier<Plugin?> returnGraph;
   final ViewInfoBloc bloc;
   final ViewPluginNotifier notifier;
   final PageAccessLevelBloc pageAccessLevelBloc;
@@ -230,8 +235,14 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
         Positioned(
           top: 0,
           left: UniversalPlatform.isMacOS ? 100 : 16,
-          child: _SidebarExpandFloatingButton(
-            iconColorOverride: isWhiteboard ? const Color(0xFF111111) : null,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _SidebarExpandFloatingButton(
+                iconColorOverride: isWhiteboard ? const Color(0xFF111111) : null,
+              ),
+              GraphBackButton(returnGraph: returnGraph),
+            ],
           ),
         ),
         Positioned(
@@ -342,6 +353,38 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
 
   @override
   List<NavigationItem> get navigationItems => [this];
+}
+
+class GraphBackButton extends StatelessWidget {
+  const GraphBackButton({super.key, required this.returnGraph});
+
+  final ValueNotifier<Plugin?> returnGraph;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Plugin?>(
+      valueListenable: returnGraph,
+      builder: (context, graph, _) {
+        if (graph == null) return const SizedBox.shrink();
+        return SizedBox(
+          height: HomeSizes.topActionBarHeight,
+          child: Center(
+            child: FlowyIconButton(
+              width: 32,
+              height: 32,
+              tooltipText: Localizations.localeOf(context).languageCode == 'zh'
+                  ? '返回图谱'
+                  : 'Back to graph',
+              icon: const FlowySvg(FlowySvgs.back_m),
+              onPressed: () => context.read<TabsBloc>().add(
+                TabsEvent.openPlugin(plugin: graph),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// 文档左上角的"展开侧边栏"浮动按钮。

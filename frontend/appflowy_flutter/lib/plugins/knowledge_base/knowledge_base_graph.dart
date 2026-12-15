@@ -183,7 +183,7 @@ class _KnowledgeBaseGraphState extends State<KnowledgeBaseGraph> {
                           ),
                           onPressed: () => widget.onOpen(page),
                           child:
-                              Text(kbText(context, '展开邻居', 'Expand neighbors')),
+                              Text(kbText(context, '打开 Wiki 页面', 'Open Wiki page')),
                         ),
                       ],
                     ),

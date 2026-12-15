@@ -38,6 +38,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'test_asset_bundle.dart';
+
 class _CapturingTabs extends MockBloc<TabsEvent, TabsState>
     implements TabsBloc {
   _CapturingTabs() {
@@ -217,6 +219,82 @@ void main() {
     },
     variant: brightness,
   );
+
+  testWidgets('Wiki page opened from graph returns to the same graph',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 850));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final pages = [
+      {'id': 'a', 'title': 'Alpha', 'page_type': 'concept'},
+      {'id': 'b', 'title': 'Beta', 'page_type': 'concept'},
+    ];
+    final cubit = KnowledgeBaseCubit(
+      KnowledgeBaseService(
+        () async => ('https://notes.example/', 'session-token'),
+        client: MockClient((request) async {
+          final data = switch (request.url.pathSegments.last) {
+            'wiki_graph' => {
+                'nodes': pages,
+                'pages': pages,
+                'edges': [
+                  {'source': 'a', 'target': 'b'},
+                ],
+              },
+            'wiki' => {'pages': pages},
+            'wiki_page' => {'content': 'Page body'},
+            _ => {'documents': [], 'sources': [], 'tasks': []},
+          };
+          return http.Response(jsonEncode({'success': true, 'data': data}), 200);
+        }),
+      ),
+    );
+    addTearDown(cubit.close);
+    await tester.pumpWidget(
+      BlocProvider.value(
+        value: cubit,
+        child: AppFlowyTheme(
+          data: AppFlowyDefaultTheme().light(),
+          child: EasyLocalization(
+            supportedLocales: const [Locale('en', 'US')],
+            path: 'assets/translations',
+            assetLoader: const TestBundleAssetLoader(),
+            child: Builder(
+              builder: (context) => MaterialApp(
+                locale: context.locale,
+                supportedLocales: context.supportedLocales,
+                localizationsDelegates: context.localizationDelegates,
+                home: Scaffold(
+                  body: KnowledgeBaseContents(
+                    base: KnowledgeBase.fromJson({
+                      'workspace_id': 'team',
+                      'name': 'Library',
+                      'visibility': 'shared',
+                      'ready': true,
+                    }),
+                    onBack: () {},
+                    onRefreshBases: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Graph'));
+    await tester.pumpAndSettle();
+    final graph = find.byType(KnowledgeGraphCanvas);
+    final canvas = tester.widget<KnowledgeGraphCanvas>(graph);
+    canvas.onOpen(canvas.data.nodes.first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open Wiki page'));
+    await tester.pumpAndSettle();
+    expect(graph, findsNothing);
+    await tester.tap(find.text('Back to graph'));
+    await tester.pumpAndSettle();
+    expect(graph, findsOneWidget);
+  });
 
   testWidgets('finished parsing refreshes the list and selected document',
       (tester) async {

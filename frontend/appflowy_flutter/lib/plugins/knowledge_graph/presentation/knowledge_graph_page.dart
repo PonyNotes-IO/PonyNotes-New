@@ -9,6 +9,7 @@ import 'package:appflowy/plugins/knowledge_graph/application/knowledge_graph_dat
 import 'package:appflowy/plugins/knowledge_graph/application/knowledge_graph_extraction.dart';
 import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_strings.dart';
 import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_canvas.dart';
+import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_plugin.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/shared/settings/show_settings.dart';
@@ -53,11 +54,15 @@ class KnowledgeGraphPage extends StatelessWidget {
             'note-graph-layout-v1/${identity.$1}/$workspaceId/${focusView?.id ?? 'global'}',
         focusView: focusView,
         onOpen: (node) {
-          context.read<TabsBloc>().openPlugin(node.view);
+          context.read<TabsBloc>().openPlugin(
+            node.view,
+            returnGraph: KnowledgeGraphPlugin(focusView: focusView),
+          );
         },
         onOpenSource: (view, blockId) {
           context.read<TabsBloc>().openPlugin(
             view,
+            returnGraph: KnowledgeGraphPlugin(focusView: focusView),
             arguments: {PluginArgumentKeys.blockId: blockId},
           );
         },

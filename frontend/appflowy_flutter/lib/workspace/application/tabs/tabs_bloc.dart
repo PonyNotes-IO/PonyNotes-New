@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:appflowy/plugins/blank/blank.dart';
 import 'package:appflowy/plugins/database/calendar/calendar.dart';
+import 'package:appflowy/plugins/document/document.dart';
 import 'package:appflowy/plugins/space_hub/space_hub.dart';
 import 'package:appflowy/plugins/util.dart';
 import 'package:appflowy/plugins/whiteboard/application/whiteboard_exit_flush.dart';
@@ -626,6 +627,7 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
   /// Adds a [TabsEvent.openPlugin] event for the provided [ViewPB]
   void openPlugin(
     ViewPB view, {
+    Plugin? returnGraph,
     Map<String, dynamic> arguments = const {},
   }) {
     // ✅ 特殊情况:当前 plugin 是 SpaceHubPlugin 时,不应该把 SpaceHub 整个
@@ -667,6 +669,9 @@ class TabsBloc extends Bloc<TabsEvent, TabsState> {
         return;
       }
       final plugin = view.plugin(arguments: arguments);
+      if (plugin is DocumentPlugin) {
+        plugin.returnGraph.value = returnGraph;
+      }
       add(
         TabsEvent.openPlugin(
           plugin: plugin,
@@ -841,6 +846,10 @@ class TabsState {
       return copyWith(pageManagers: pageManagers);
     }
 
+    final existing = selectExistingPlugin.currentPageManager.plugin;
+    if (existing is DocumentPlugin && plugin is DocumentPlugin) {
+      existing.returnGraph.value = plugin.returnGraph.value;
+    }
     return selectExistingPlugin;
   }
 
