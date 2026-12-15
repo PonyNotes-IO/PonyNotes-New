@@ -347,6 +347,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                     width: constraints.maxWidth >= 1280 ? 460 : 400,
                     child: AgentArtifactPanel(
                       artifacts: agent.savedArtifacts,
+                      onSync: agent.syncArtifact,
                       initialKey: selectedArtifact,
                       onClose: () => setState(() => artifactPanel = false),
                     ),
@@ -388,6 +389,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
             }
             return AgentArtifactPanel(
               artifacts: agent.savedArtifacts,
+              onSync: agent.syncArtifact,
               initialKey: key,
               onClose: () => Navigator.of(sheetContext).pop(),
             );
@@ -914,15 +916,20 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
             builder: (context) {
               final local = agent.artifactFiles[
                   agent.artifactKey('${message['id']}', file['index'] as int)];
+              final status = switch ((file['cloud_url'], local)) {
+                (String _, _) => '已同步云端',
+                (_, null) => agent.artifactError == null ? '待保存' : '重试保存',
+                _ => agent.collaborative ? '未同步，打开后重试' : '已保存本地',
+              };
               return TextButton.icon(
                 onPressed: local == null
-                    ? null
+                    ? (agent.savingArtifacts ? null : agent.retryArtifacts)
                     : () => _openArtifact(
                           '${agent.chatId}/${message['id']}/${file['index']}',
                         ),
                 icon: const Icon(Icons.insert_drive_file_outlined, size: 18),
                 label: Text(
-                  '${file['file_name']} · ${local == null ? '待保存' : file['cloud_url'] is String ? '已同步云端' : '已保存本地'}',
+                  '${file['file_name']} · $status',
                   overflow: TextOverflow.ellipsis,
                 ),
               );

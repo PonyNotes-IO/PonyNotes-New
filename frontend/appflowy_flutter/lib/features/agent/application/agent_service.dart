@@ -11,6 +11,8 @@ import 'agent_internal_service.dart';
 import 'agent_reference.dart';
 import 'agent_definition.dart';
 import 'agent_error.dart';
+import 'agent_artifacts.dart';
+import 'package:path/path.dart' as p;
 
 /// Cloud scopes requests; WeKnora runs the tool loop.
 class AgentService {
@@ -59,7 +61,12 @@ class AgentService {
     Map<String, dynamic>? body,
   }) async {
     final request = await _request(
-      method, workspace, '', '/workspace-agents$path', body, identity,
+      method,
+      workspace,
+      '',
+      '/workspace-agents$path',
+      body,
+      identity,
     );
     final response = await _sendJson(request);
     await accountFor(workspace, identity);
@@ -141,6 +148,96 @@ class AgentService {
     return items;
   }
 
+  Future<void> retrySharedArtifacts(
+    String workspace,
+    String identity,
+    String document,
+    String message,
+  ) async {
+    await _sendJson(
+      await _request(
+        'POST',
+        workspace,
+        document,
+        '/messages/${Uri.encodeComponent(message)}/artifacts/sync',
+        null,
+        identity,
+      ),
+    );
+  }
+
+  Future<List<dynamic>> cloudArtifacts(
+    String workspace,
+    String identity,
+  ) async {
+    final data = await _sendJson(
+      await _request('GET', workspace, '', '/artifacts', null, identity),
+    );
+    await accountFor(workspace, identity);
+    final items = data['items'];
+    if (items is! List) throw const FormatException('云端产物列表无效');
+    return items;
+  }
+
+  Future<String> syncArtifact(
+    String workspace,
+    String identity,
+    AgentArtifact item,
+    AgentArtifacts storage,
+  ) async {
+    if (item.identity != identity) throw StateError('账号或工作区已切换');
+    if (item.shared) throw StateError('共享会话产物由云端同步');
+    if (item.cloudUrl != null) return item.cloudUrl!;
+    if (await item.file.length() != item.size) throw StateError('本地文件大小已变化');
+    final url = await uploadArtifact(
+      identity,
+      workspace,
+      item.file,
+      'pn-agent-v1-${item.document}-${item.message}-${item.index}${p.extension(item.file.path)}',
+    );
+    await accountFor(workspace, identity);
+    final metadata = {...item.metadata, 'cloud_url': url};
+    if (item.independent) {
+      await _sendJson(
+        await _request(
+          'POST',
+          workspace,
+          item.document,
+          '/artifacts',
+          metadata,
+          identity,
+        ),
+      );
+    } else {
+      final view = (await ViewBackendService.getView(item.document))
+          .fold((v) => v, (e) => throw StateError(e.msg));
+      final extra = view.extra.isEmpty
+          ? <String, dynamic>{}
+          : Map<String, dynamic>.from(jsonDecode(view.extra) as Map);
+      final files =
+          Map<String, dynamic>.from(extra['agent_artifacts'] as Map? ?? {});
+      files['${item.message}/${item.index}'] = metadata;
+      extra['agent_artifacts'] = files;
+      await accountFor(workspace, identity);
+      (await ViewBackendService.updateView(
+        viewId: item.document,
+        extra: jsonEncode(extra),
+      ))
+          .fold((_) {}, (e) => throw StateError(e.msg));
+    }
+    await accountFor(workspace, identity);
+    await storage.save(
+      identity: identity,
+      document: item.document,
+      message: item.message,
+      artifact: metadata,
+      documentName: item.documentName,
+      independent: item.independent,
+      download: (_) => throw StateError('本地文件已变化，请刷新'),
+    );
+    return url;
+  }
+
   Future<String> uploadArtifact(
     String identity,
     String workspace,
@@ -208,7 +305,9 @@ class AgentService {
   ) async {
     final account = await _account();
     final base = Uri.parse(account.baseUrl);
-    final uri = Uri.parse(url);
+    final uri = url.startsWith('/api/file_storage/')
+        ? Uri.parse('${account.baseUrl}$url')
+        : Uri.parse(url);
     if ('${account.baseUrl}|${account.userId}|$workspace' != identity ||
         uri.origin != base.origin ||
         !uri.path.startsWith(
@@ -251,7 +350,10 @@ class AgentService {
     return '${account.baseUrl}|${account.userId}|$workspace';
   }
 
-  Future<AgentCloudAccount> accountFor(String workspace, String? identity) async {
+  Future<AgentCloudAccount> accountFor(
+    String workspace,
+    String? identity,
+  ) async {
     final account = await _account();
     if (identity != null &&
         identity != '${account.baseUrl}|${account.userId}|$workspace') {
@@ -370,7 +472,14 @@ class AgentService {
     Map<String, dynamic> body,
   ) async =>
       _sendJson(
-        await _request('POST', workspace, conversation, '/fork', body, identity),
+        await _request(
+          'POST',
+          workspace,
+          conversation,
+          '/fork',
+          body,
+          identity,
+        ),
       );
 
   Future<Map<String, dynamic>> _sendJson(

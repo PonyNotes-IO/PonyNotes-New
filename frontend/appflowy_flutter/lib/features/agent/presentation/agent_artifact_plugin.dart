@@ -7,7 +7,7 @@ import 'agent_artifact_library.dart';
 
 class AgentArtifactPluginBuilder extends PluginBuilder {
   @override
-  Plugin build(dynamic data) => AgentArtifactPlugin();
+  Plugin build(dynamic data) => AgentArtifactPlugin(members: data == true);
   @override
   String get menuName => '产物';
   @override
@@ -24,19 +24,23 @@ class AgentArtifactPluginConfig implements PluginConfig {
 }
 
 class AgentArtifactPlugin extends Plugin {
+  AgentArtifactPlugin({this.members = false});
+  final bool members;
   @override
-  PluginId get id => 'agent_artifacts';
+  PluginId get id => members ? 'agent_artifacts:members' : 'agent_artifacts';
   @override
   PluginType get pluginType => PluginType.agentArtifacts;
   @override
-  PluginWidgetBuilder get widgetBuilder => _ArtifactWidgetBuilder();
+  PluginWidgetBuilder get widgetBuilder => _ArtifactWidgetBuilder(members);
 }
 
 class _ArtifactWidgetBuilder extends PluginWidgetBuilder {
+  _ArtifactWidgetBuilder(this.members);
+  final bool members;
   @override
-  String get viewName => '产物';
+  String get viewName => members ? '成员的产物' : '我的产物';
   @override
-  Widget get leftBarItem => const Text('产物');
+  Widget get leftBarItem => Text(viewName);
   @override
   Widget tabBarItem(String pluginId, [bool shortForm = false]) => leftBarItem;
   @override
@@ -49,5 +53,5 @@ class _ArtifactWidgetBuilder extends PluginWidgetBuilder {
     required bool shrinkWrap,
     Map<String, dynamic>? data,
   }) =>
-      const AgentArtifactLibrary(embedded: true);
+      AgentArtifactLibrary(embedded: true, members: members);
 }

@@ -1,3 +1,10 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:appflowy/plugins/file_library/presentation/library_file.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_document_detail.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/workspace/application/view/ai_chat_view_service.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
@@ -39,44 +46,125 @@ class AllAgentArtifactsButton extends StatelessWidget {
       );
 }
 
-Future<List<AgentArtifact>> loadLocalAgentArtifacts() async {
-  final workspace = await AIChatViewService.getCurrentWorkspaceId();
-  if (workspace == null) throw StateError('请先打开工作区');
-  final service = AgentService();
-  final identity = await service.identity(workspace);
-  final entries = await AgentArtifacts().list(identity);
-  if (await service.identity(workspace) != identity ||
-      await AIChatViewService.getCurrentWorkspaceId() != workspace) {
-    throw StateError('账号或工作区已切换，请重新打开全部产物');
-  }
-  return entries;
-}
-
 class AgentArtifactLibrary extends StatefulWidget {
   const AgentArtifactLibrary({
     super.key,
     this.load,
     this.delete,
     this.embedded = false,
+    this.members = false,
+    this.sync,
   });
   final Future<List<AgentArtifact>> Function()? load;
   final Future<void> Function(AgentArtifact)? delete;
   final bool embedded;
+  final bool members;
+  final Future<void> Function(AgentArtifact)? sync;
   @override
   State<AgentArtifactLibrary> createState() => _AgentArtifactLibraryState();
 }
 
 class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
   final clearance = AgentController.accountClearance.value;
-  final _scaffoldKey = GlobalKey<ScaffoldState>();
-  late Future<List<AgentArtifact>> entries =
-      (widget.load ?? loadLocalAgentArtifacts)();
+  final service = AgentService();
+  final storage = AgentArtifacts();
+  late Future<List<AgentArtifact>> entries = _load();
+  late bool members = widget.members;
+  String? selected;
+  String? removedCopy;
+  bool showDetail = false;
+  bool _expanded = false;
+  final _previewKey = GlobalKey();
+  final _cloudButtonKey = GlobalKey();
+  final _pendingFiles = <String, Future<File>>{};
+  bool cloudUnavailable = false;
+
+  Future<List<AgentArtifact>> _load() async {
+    if (widget.load != null) return widget.load!();
+    final workspace = await AIChatViewService.getCurrentWorkspaceId();
+    if (workspace == null) throw StateError('请先打开工作区');
+    final identity = await service.identity(workspace);
+    final local = await storage.list(identity);
+    List<dynamic> remote;
+    try {
+      remote = await service.cloudArtifacts(workspace, identity);
+      cloudUnavailable = false;
+    } catch (_) {
+      cloudUnavailable = true;
+      remote = [];
+    }
+    final result = await storage.merge(identity, local, remote);
+    if (await service.identity(workspace) != identity ||
+        await AIChatViewService.getCurrentWorkspaceId() != workspace) {
+      throw StateError('账号或工作区已切换，请重新打开全部产物');
+    }
+    return result;
+  }
+
+  Future<String> _workspace(AgentArtifact item) async {
+    final workspace = await AIChatViewService.getCurrentWorkspaceId();
+    if (workspace == null ||
+        item.identity != await service.identity(workspace) ||
+        !_active) {
+      throw StateError('账号或工作区已切换，请重新打开产物');
+    }
+    return workspace;
+  }
+
+  Future<void> _sync(AgentArtifact item) async {
+    if (widget.sync != null) {
+      await widget.sync!(item);
+    } else {
+      final workspace = await _workspace(item);
+      final url =
+          await service.syncArtifact(workspace, item.identity!, item, storage);
+      await _workspace(item);
+      AgentController.forWorkspaceConversation(workspace, item.document)
+          ?.markSynced(item, url);
+    }
+    if (_active) _refresh();
+  }
+
+  // Preview and Save As can start before the same remote copy has finished.
+  Future<File> _file(AgentArtifact item) => _pendingFiles.putIfAbsent(
+        item.key,
+        () => _loadFile(item).whenComplete(() {
+          _pendingFiles.remove(item.key);
+        }),
+      );
+
+  Future<File> _loadFile(AgentArtifact item) async {
+    if (item.cached && (item.cloudUrl == null || await item.file.exists())) {
+      if (widget.load == null) await _workspace(item);
+      return item.file;
+    }
+    final workspace = await _workspace(item);
+    final result = await storage.save(
+      identity: item.identity!,
+      document: item.document,
+      message: item.message,
+      artifact: item.metadata,
+      documentName: item.documentName,
+      independent: item.independent,
+      download: (file) => service.downloadCloudArtifact(
+        item.identity!,
+        workspace,
+        item.cloudUrl!,
+        file,
+      ),
+    );
+    await _workspace(item);
+    return result;
+  }
+
+  Future<Uint8List> _bytes(AgentArtifact item) async =>
+      (await _file(item)).readAsBytes();
+
   bool? _wasActive;
-  _ArtifactKind _kind = _ArtifactKind.all;
+  LibraryFileKind _kind = LibraryFileKind.all;
   String _query = '';
   String? _saving;
   bool _deleting = false;
-  AgentArtifact? _previewed;
 
   bool get _active =>
       mounted && clearance == AgentController.accountClearance.value;
@@ -86,18 +174,20 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
     super.didChangeDependencies();
     final active = PageStackVisibility.of(context);
     if (_wasActive == false && active) {
-      entries = (widget.load ?? loadLocalAgentArtifacts)();
+      entries = _load();
     }
     _wasActive = active;
   }
 
   void _refresh() {
     setState(() {
-      entries = (widget.load ?? loadLocalAgentArtifacts)();
+      entries = _load();
     });
   }
 
   Future<void> _source(AgentArtifact artifact) async {
+    if (widget.load == null) await _workspace(artifact);
+    if (!mounted || !_active) return;
     if (artifact.independent) {
       if (!widget.embedded) Navigator.of(context).pop();
       openIndependentAiConversation(context, artifact.document);
@@ -132,7 +222,17 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
   Future<void> _save(AgentArtifact item) async {
     setState(() => _saving = item.key);
     try {
-      await _run(() => saveAgentArtifactAs(item, canSave: () => _active));
+      await _run(() async {
+        final file = await _file(item);
+        if (_active) {
+          await saveLibraryFileAs(
+            item.name,
+            file.openRead(),
+            localPath: file.path,
+            canSave: () => _active,
+          );
+        }
+      });
     } finally {
       if (mounted) setState(() => _saving = null);
     }
@@ -175,196 +275,556 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
         if (delete != null) {
           await delete(item);
         } else {
-          final workspace = await AIChatViewService.getCurrentWorkspaceId();
-          if (workspace == null) throw StateError('请先打开工作区');
-          final identity = await AgentService().identity(workspace);
-          if (await AIChatViewService.getCurrentWorkspaceId() != workspace ||
-              !_active) {
-            throw StateError('账号或工作区已切换，请重新打开全部产物');
-          }
-          await AgentArtifacts().delete(identity, item);
+          await _workspace(item);
+          await storage.delete(item.identity!, item);
         }
+        if (item.cloudUrl != null) removedCopy = item.key;
       });
-      if (_active) _refresh();
+      if (_active) {
+        showDetail = false;
+        _expanded = false;
+        _refresh();
+      }
     } finally {
       if (mounted) setState(() => _deleting = false);
     }
   }
 
-  void _preview(AgentArtifact item) {
-    if (!_active) return;
-    FocusScope.of(context).unfocus();
-    setState(() => _previewed = item);
-    _scaffoldKey.currentState?.openEndDrawer();
-  }
-
-  void _closePreview() => _scaffoldKey.currentState?.closeEndDrawer();
-
-  Widget _previewDrawer(Color surface) => LayoutBuilder(
-        builder: (context, constraints) {
-          final item = _previewed;
-          if (item == null) return const SizedBox.shrink();
-          final width = constraints.maxWidth;
-          return Drawer(
-            semanticLabel: '产物预览',
-            width: (width * .72).clamp(600.0, 1020.0),
-            shape: width <= 600 ? const RoundedRectangleBorder() : null,
-            backgroundColor: surface,
-            surfaceTintColor: Colors.transparent,
-            clipBehavior: Clip.antiAlias,
-            child: SafeArea(
-              child: ValueListenableBuilder<int>(
-                valueListenable: AgentController.accountClearance,
-                builder: (_, value, __) => value != clearance
-                    ? Stack(
-                        children: [
-                          const Center(child: Text('账号已切换，请关闭预览')),
-                          Align(
-                            alignment: AlignmentDirectional.topEnd,
-                            child: IconButton(
-                              tooltip: '关闭预览',
-                              onPressed: _closePreview,
-                              icon: const Icon(Icons.close),
-                            ),
-                          ),
-                        ],
-                      )
-                    : AgentArtifactPreview(
-                        key: ValueKey(item.key),
-                        artifact: item,
-                        onClose: _closePreview,
-                        onSource: (_) async {
-                          _closePreview();
-                          await _run(() => _source(item));
-                        },
-                      ),
-              ),
-            ),
-          );
-        },
-      );
-
   @override
   Widget build(BuildContext context) {
-    final material = Theme.of(context);
     final tokens = AppFlowyTheme.maybeOf(context) ??
-        (material.brightness == Brightness.dark
+        (Theme.of(context).brightness == Brightness.dark
             ? AppFlowyDefaultTheme().dark()
             : AppFlowyDefaultTheme().light());
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: tokens.surfaceColorScheme.primary,
-      endDrawer: _previewDrawer(tokens.surfaceColorScheme.primary),
-      endDrawerEnableOpenDragGesture: false,
-      drawerScrimColor: const Color(0x52000000),
-      body: SafeArea(
-        child: ValueListenableBuilder<int>(
-          valueListenable: AgentController.accountClearance,
-          builder: (context, value, _) => LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 800;
-              final gutter = wide ? 28.0 : 16.0;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding:
-                        EdgeInsets.fromLTRB(gutter, wide ? 8 : 12, gutter, 0),
-                    child: Row(
-                      children: [
-                        if (!widget.embedded) const BackButton(),
-                        Icon(
-                          Icons.note_add_outlined,
-                          size: 24,
-                          color: tokens.textColorScheme.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '产物',
-                            style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w700,
-                              color: tokens.textColorScheme.primary,
-                            ),
+    return AppFlowyTheme(
+      data: tokens,
+      child: Scaffold(
+        backgroundColor: tokens.surfaceColorScheme.primary,
+        body: SafeArea(
+          child: ValueListenableBuilder<int>(
+            valueListenable: AgentController.accountClearance,
+            builder: (context, value, _) => value != clearance
+                ? const Center(child: Text('账号已切换，请重新打开全部产物'))
+                : FutureBuilder<List<AgentArtifact>>(
+                    future: entries,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState != ConnectionState.done) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      if (snapshot.hasError) {
+                        return Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text('无法加载本地产物'),
+                              TextButton(
+                                onPressed: _refresh,
+                                child: const Text('重试'),
+                              ),
+                            ],
                           ),
-                        ),
-                        if (value == clearance)
-                          IconButton(
-                            tooltip: '刷新产物',
-                            color: tokens.textColorScheme.secondary,
-                            icon: const Icon(Icons.refresh, size: 18),
-                            onPressed: _refresh,
-                          ),
-                      ],
-                    ),
+                        );
+                      }
+                      return _browser(snapshot.requireData, tokens);
+                    },
                   ),
-                  if (value != clearance)
-                    const Expanded(
-                      child: Center(child: Text('账号已切换，请重新打开全部产物')),
-                    )
-                  else ...[
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 12),
-                      child: Text(
-                        '智能体在各个会话中生成的文件，都会汇总在这里',
-                        style: TextStyle(
-                          color: tokens.textColorScheme.secondary,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 12),
-                      child: _toolbar(tokens, wide),
-                    ),
-                    Divider(height: 1, color: tokens.borderColorScheme.primary),
-                    Expanded(
-                      child: FutureBuilder<List<AgentArtifact>>(
-                        future: entries,
-                        builder: (context, snapshot) {
-                          if (snapshot.hasData) {
-                            return _results(
-                              snapshot.data!,
-                              tokens,
-                              wide,
-                              gutter,
-                            );
-                          }
-                          return Center(
-                            child: snapshot.hasError
-                                ? Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Text('无法加载本地产物'),
-                                      TextButton(
-                                        onPressed: _refresh,
-                                        child: const Text('重试'),
-                                      ),
-                                    ],
-                                  )
-                                : const CircularProgressIndicator(),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ],
-              );
-            },
           ),
         ),
       ),
     );
   }
 
-  Widget _toolbar(AppFlowyThemeData tokens, bool wide) {
+  Widget _browser(List<AgentArtifact> files, AppFlowyThemeData tokens) {
+    final all = files.where((f) => f.mine != members).toList();
+    final kinds = {
+      LibraryFileKind.all,
+      LibraryFileKind.document,
+      LibraryFileKind.spreadsheet,
+      LibraryFileKind.slides,
+      LibraryFileKind.image,
+      LibraryFileKind.web,
+      LibraryFileKind.data,
+      ...all.map((f) => libraryFileKind(f.name)),
+      _kind,
+    };
+    final query = _query.trim().toLowerCase();
+    final items = all
+        .where(
+          (f) =>
+              (_kind == LibraryFileKind.all ||
+                  libraryFileKind(f.name) == _kind) &&
+              '${f.name} ${f.documentName} ${f.member}'
+                  .toLowerCase()
+                  .contains(query),
+        )
+        .toList();
+    final current =
+        items.where((f) => f.key == selected).firstOrNull ?? items.firstOrNull;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.maxWidth >= 680;
+        final style = KnowledgeBaseStyle.of(context);
+        if (_expanded && current != null) {
+          void exit() => setState(() => _expanded = false);
+          return CallbackShortcuts(
+            bindings: {const SingleActivator(LogicalKeyboardKey.escape): exit},
+            child: Focus(
+              autofocus: true,
+              child: _detail(context, current, style, wide),
+            ),
+          );
+        }
+        final filters = SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: _filters(context, tokens, wide, kinds),
+        );
+        final empty = Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                all.isEmpty ? Icons.folder_open_outlined : Icons.search_off,
+                size: 34,
+                color: style.muted,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                all.isNotEmpty
+                    ? '没有匹配的产物'
+                    : cloudUnavailable
+                        ? '云端产物未加载'
+                        : '还没有文件产物',
+                style: style.body,
+              ),
+              if (all.isEmpty && !cloudUnavailable) ...[
+                const SizedBox(height: 6),
+                Text(
+                  members ? '成员在共享会话中生成的文件会出现在这里' : '问 AI 生成的文件会出现在这里',
+                  textAlign: TextAlign.center,
+                  style: style.label,
+                ),
+              ],
+            ],
+          ),
+        );
+        final list = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 4, 4),
+              child: Row(
+                children: [
+                  if (!widget.embedded) const BackButton(),
+                  Expanded(
+                    child: widget.embedded
+                        ? Text(
+                            members ? '成员的产物' : '我的产物',
+                            style: style.body
+                                .copyWith(fontWeight: FontWeight.w600),
+                          )
+                        : DropdownButtonHideUnderline(
+                            child: DropdownButton<bool>(
+                              value: members,
+                              items: const [
+                                DropdownMenuItem(
+                                  value: false,
+                                  child: Text('我的产物'),
+                                ),
+                                DropdownMenuItem(
+                                  value: true,
+                                  child: Text('成员的产物'),
+                                ),
+                              ],
+                              onChanged: (v) => setState(() {
+                                members = v!;
+                                selected = null;
+                                _kind = LibraryFileKind.all;
+                              }),
+                            ),
+                          ),
+                  ),
+                  IconButton(
+                    tooltip: '刷新产物',
+                    onPressed: _refresh,
+                    icon: Icon(Icons.refresh, size: 18, color: style.secondary),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: KnowledgeBaseSearchField(
+                hint: members ? '搜索文件、成员或会话' : '搜索文件名或会话',
+                initialQuery: _query,
+                onChanged: (v) => setState(() => _query = v),
+              ),
+            ),
+            if (!wide) filters,
+            if (cloudUnavailable)
+              TextButton.icon(
+                onPressed: _refresh,
+                icon: const Icon(Icons.cloud_off_outlined, size: 16),
+                label: const Text('云端列表加载失败，重试'),
+              ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: items.isEmpty
+                  ? wide
+                      ? const SizedBox.shrink()
+                      : empty
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      itemCount: items.length,
+                      itemBuilder: (context, i) {
+                        final item = items[i];
+                        return ListTile(
+                          key: ValueKey(item.key),
+                          dense: true,
+                          minTileHeight: members ? 52 : 40,
+                          horizontalTitleGap: 8,
+                          minLeadingWidth: 18,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          contentPadding:
+                              const EdgeInsets.symmetric(horizontal: 8),
+                          selected: wide && item == current,
+                          selectedTileColor: style.fill,
+                          leading: LibraryFileIcon(item.name),
+                          subtitle: members && item.member.isNotEmpty
+                              ? Text(
+                                  '${item.member} · ${libraryFileSize(item.size)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: style.caption,
+                                )
+                              : null,
+                          trailing: item.cloudUrl == null
+                              ? null
+                              : Tooltip(
+                                  message: '云端已保存',
+                                  child: Icon(
+                                    Icons.cloud_done_outlined,
+                                    size: 15,
+                                    color: style.isDark
+                                        ? const Color(0xFF69D590)
+                                        : const Color(0xFF159448),
+                                  ),
+                                ),
+                          title: Tooltip(
+                            message: item.name,
+                            child: Text(
+                              item.name,
+                              style: style.label.copyWith(color: style.primary),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          onTap: () => setState(() {
+                            removedCopy = null;
+                            selected = item.key;
+                            showDetail = true;
+                          }),
+                        );
+                      },
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Text('共 ${items.length} 个文件', style: style.caption),
+            ),
+          ],
+        );
+        if (!wide && (!showDetail || current == null)) return list;
+        final detail =
+            current == null ? empty : _detail(context, current, style, wide);
+        if (!wide) {
+          return PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (popped, _) {
+              if (!popped) setState(() => showDetail = false);
+            },
+            child: detail,
+          );
+        }
+        return Row(
+          children: [
+            SizedBox(width: (box.maxWidth * .25).clamp(220, 300), child: list),
+            VerticalDivider(width: 1, color: style.border),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: filters),
+                      if (current != null)
+                        IconButton(
+                          tooltip: '放大预览',
+                          onPressed: () => setState(() => _expanded = true),
+                          icon: Icon(
+                            Icons.fullscreen,
+                            size: 22,
+                            color: style.secondary,
+                          ),
+                        ),
+                      const SizedBox(width: 12),
+                    ],
+                  ),
+                  Divider(height: 1, color: style.border),
+                  Expanded(child: detail),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _detail(
+    BuildContext context,
+    AgentArtifact item,
+    KnowledgeBaseStyle style,
+    bool wide,
+  ) {
+    final extension =
+        p.extension(item.name).replaceFirst('.', '').toLowerCase();
+    Widget property(String name, Widget value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Row(
+            children: [
+              SizedBox(width: 64, child: Text(name, style: style.label)),
+              Expanded(
+                child: DefaultTextStyle.merge(
+                  style: style.label.copyWith(
+                    color: style.primary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  child: value,
+                ),
+              ),
+            ],
+          ),
+        );
+
+    final member = item.member.isNotEmpty
+        ? item.member
+        : item.mine
+            ? '我'
+            : '工作区成员';
+    final facts = [
+      property(
+        '生成',
+        Text(
+          DateFormat('yyyy-MM-dd HH:mm:ss').format(item.createdAt.toLocal()),
+        ),
+      ),
+      property('大小', Text(libraryFileSize(item.size))),
+      property(
+        '类型',
+        Align(
+          alignment: Alignment.centerLeft,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: style.fill,
+              borderRadius: BorderRadius.circular(5),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              child: Text(extension.isEmpty ? '文件' : extension.toUpperCase()),
+            ),
+          ),
+        ),
+      ),
+      property(
+        '成员',
+        Row(
+          children: [
+            CircleAvatar(
+              radius: 11,
+              backgroundColor: style.fill,
+              child: item.mine
+                  ? Icon(Icons.person_rounded, size: 16, color: style.secondary)
+                  : Text(
+                      member.characters.first,
+                      style: style.caption.copyWith(color: style.secondary),
+                    ),
+            ),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text(member, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+      ),
+    ];
+    final title = Row(
+      children: [
+        LibraryFileIcon(item.name, size: wide ? 34 : 26),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Tooltip(
+            message: item.name,
+            child: SelectionArea(
+              child: Text(
+                item.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: style.title.copyWith(
+                  fontSize: wide ? 22 : 18,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!wide && !_expanded)
+          BackButton(onPressed: () => setState(() => showDetail = false)),
+        if (!wide) const Spacer(),
+        ArtifactCloudButton(key: _cloudButtonKey, item: item, onSync: _sync),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: style.accent,
+            side: BorderSide(color: style.border),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+          ),
+          onPressed: _saving == null ? () => _save(item) : null,
+          icon: const Icon(Icons.download_outlined, size: 18),
+          label: Text(_saving == item.key ? '正在保存…' : '下载'),
+        ),
+        if (_expanded)
+          IconButton(
+            tooltip: '退出放大预览',
+            onPressed: () => setState(() => _expanded = false),
+            icon: Icon(Icons.fullscreen_exit, color: style.secondary),
+          )
+        else if (item.cached && item.key != removedCopy)
+          IconButton(
+            tooltip: '删除本地产物',
+            onPressed:
+                _deleting || _saving == item.key ? null : () => _delete(item),
+            icon: Icon(Icons.delete_outline, size: 18, color: style.secondary),
+          ),
+      ],
+    );
+    final preview = removedCopy == item.key
+        ? Center(
+            child: TextButton.icon(
+              onPressed: () => setState(() => removedCopy = null),
+              icon: const Icon(Icons.cloud_download_outlined),
+              label: const Text('从云端重新加载预览'),
+            ),
+          )
+        : KeyedSubtree(
+            key: _previewKey,
+            child: KnowledgeFilePreview(
+              key: ValueKey((item.key, item.name, item.size, item.createdAt)),
+              name: item.name,
+              extension: extension,
+              size: item.size,
+              load: () => _bytes(item),
+            ),
+          );
+    final inset = wide ? 24.0 : 16.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(inset, wide ? 12 : 4, inset - 6, 12),
+          child: wide
+              ? Row(children: [Expanded(child: title), actions])
+              : Column(children: [actions, title]),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            key: ValueKey((item.key, _expanded)),
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_expanded)
+                  preview
+                else ...[
+                  knowledgeDocumentSection(
+                    context,
+                    '基本信息',
+                    LayoutBuilder(
+                      builder: (_, box) {
+                        if (box.maxWidth < 600) return Column(children: facts);
+                        return Wrap(
+                          children: [
+                            for (final fact in facts)
+                              SizedBox(width: box.maxWidth / 2, child: fact),
+                          ],
+                        );
+                      },
+                    ),
+                    dense: true,
+                  ),
+                  knowledgeDocumentSection(
+                    context,
+                    '来源会话',
+                    ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(9),
+                        side: BorderSide(color: style.border),
+                      ),
+                      leading: Icon(
+                        Icons.auto_awesome_outlined,
+                        color: style.accent,
+                      ),
+                      minLeadingWidth: 22,
+                      horizontalTitleGap: 12,
+                      minTileHeight: 62,
+                      title: Text(
+                        item.documentName.isEmpty ? '未命名会话' : item.documentName,
+                        style: style.body,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text('返回会话查看上下文', style: style.caption),
+                      trailing: Icon(
+                        Icons.keyboard_return,
+                        size: 18,
+                        color: style.secondary,
+                      ),
+                      onTap: () => _run(() => _source(item)),
+                    ),
+                    dense: true,
+                  ),
+                  knowledgeDocumentSection(
+                    context,
+                    '文件预览',
+                    preview,
+                    dense: true,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _filters(
+    BuildContext context,
+    AppFlowyThemeData tokens,
+    bool wide,
+    Set<LibraryFileKind> kinds,
+  ) {
     final ink = tokens.textColorScheme.primary;
     final muted = tokens.textColorScheme.secondary;
-    final selectedInk = Theme.of(context).brightness == Brightness.dark
-        ? tokens.textColorScheme.successHover
-        : tokens.textColorScheme.success;
-    final filters = DecoratedBox(
+    return DecoratedBox(
       decoration: BoxDecoration(
         color: ink.withValues(alpha: .055),
         borderRadius: BorderRadius.circular(9),
@@ -375,13 +835,15 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
           spacing: wide ? 2 : 0,
           runSpacing: 2,
           children: [
-            for (final kind in _ArtifactKind.values)
+            for (final kind in kinds)
               Semantics(
                 selected: _kind == kind,
                 child: TextButton(
                   onPressed: () => setState(() => _kind = kind),
                   style: TextButton.styleFrom(
-                    foregroundColor: _kind == kind ? selectedInk : muted,
+                    foregroundColor: _kind == kind
+                        ? KnowledgeBaseStyle.of(context).accent
+                        : muted,
                     overlayColor: ink,
                     backgroundColor: _kind == kind
                         ? tokens.surfaceColorScheme.primary
@@ -406,300 +868,5 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
         ),
       ),
     );
-    final search = TextField(
-      onChanged: (value) => setState(() => _query = value.trim().toLowerCase()),
-      style: TextStyle(color: ink, fontSize: 14),
-      decoration: InputDecoration(
-        hintText: '搜索文件名或对话',
-        hintStyle: TextStyle(color: muted),
-        prefixIcon: Icon(Icons.search, size: 18, color: muted),
-        prefixIconConstraints: const BoxConstraints(minWidth: 36),
-        isDense: true,
-        filled: true,
-        fillColor: tokens.surfaceColorScheme.primary,
-        contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(7),
-          borderSide: BorderSide(color: ink.withValues(alpha: .17)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(7),
-          borderSide: BorderSide(color: muted),
-        ),
-      ),
-    );
-    return wide
-        ? Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(child: filters),
-              const SizedBox(width: 20),
-              SizedBox(width: 260, child: search),
-            ],
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: filters,
-              ),
-              const SizedBox(height: 8),
-              search,
-            ],
-          );
-  }
-
-  Widget _results(
-    List<AgentArtifact> artifacts,
-    AppFlowyThemeData tokens,
-    bool wide,
-    double gutter,
-  ) {
-    final filtered = artifacts.where((item) {
-      return (_kind == _ArtifactKind.all ||
-              _artifactKind(item.name) == _kind) &&
-          '${item.name} ${item.documentName}'.toLowerCase().contains(_query);
-    }).toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    final cutoff = DateTime.now().subtract(const Duration(days: 30));
-    final olderIndex =
-        filtered.indexWhere((item) => item.createdAt.isBefore(cutoff));
-    final recentCount = olderIndex < 0 ? filtered.length : olderIndex;
-    final dateFormat = DateFormat('yyyy-MM-dd HH:mm');
-    final muted = tokens.textColorScheme.secondary;
-    final sectionStyle = TextStyle(color: muted, fontSize: 12);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(gutter + 8, 12, gutter + 8, 8),
-          child: Text('共 ${filtered.length} 个文件', style: sectionStyle),
-        ),
-        Expanded(
-          child: filtered.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.folder_open_outlined,
-                          size: 30,
-                          color: muted,
-                        ),
-                        const SizedBox(height: 10),
-                        Text(artifacts.isEmpty ? '还没有文件产物' : '没有匹配的产物'),
-                        const SizedBox(height: 4),
-                        Text(
-                          artifacts.isEmpty
-                              ? 'AI 生成的文件保存后会出现在这里'
-                              : '试试其他关键词或切换分类',
-                          textAlign: TextAlign.center,
-                          style: sectionStyle,
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : ListView.builder(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 16),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (index == 0 || index == recentCount)
-                        Padding(
-                          padding:
-                              EdgeInsets.fromLTRB(8, index == 0 ? 4 : 16, 8, 6),
-                          child: Text(
-                            index < recentCount ? '最近 30 天' : '更早',
-                            style: sectionStyle.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      _fileRow(filtered[index], dateFormat, tokens, wide),
-                    ],
-                  ),
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _fileRow(
-    AgentArtifact item,
-    DateFormat dateFormat,
-    AppFlowyThemeData tokens,
-    bool wide,
-  ) {
-    final ink = tokens.textColorScheme.primary;
-    final muted = tokens.textColorScheme.secondary;
-    final source = item.documentName.isEmpty ? '来源对话' : item.documentName;
-    final conversation = Tooltip(
-      message: source,
-      child: TextButton(
-        onPressed: () => _run(() => _source(item)),
-        style: TextButton.styleFrom(
-          foregroundColor: muted,
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          minimumSize: const Size(0, 36),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.chat_bubble_outline, size: 14),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(source, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-          ],
-        ),
-      ),
-    );
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                hoverColor: ink.withValues(alpha: .05),
-                focusColor: ink.withValues(alpha: .12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                dense: true,
-                minLeadingWidth: 32,
-                leading: Icon(
-                  _artifactKind(item.name) == _ArtifactKind.web
-                      ? Icons.integration_instructions_outlined
-                      : artifactIcon(item.name),
-                  color: tokens.textColorScheme.info,
-                  size: 30,
-                ),
-                title: Tooltip(
-                  message: item.name,
-                  child: Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                subtitle: Text(
-                  '${artifactSize(item.size)} · ${dateFormat.format(item.createdAt.toLocal())}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: muted, fontSize: 12),
-                ),
-                onTap: () => _preview(item),
-              ),
-              if (!wide)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 50),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: conversation,
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (wide)
-          SizedBox(
-            width: 224,
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: conversation,
-            ),
-          ),
-        IconButton(
-          tooltip: _saving == item.key ? '正在保存…' : '下载（另存为）',
-          color: muted,
-          onPressed: _saving == null ? () => _save(item) : null,
-          icon: _saving == item.key
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.download_outlined, size: 18),
-        ),
-        IconButton(
-          tooltip: '删除本地产物',
-          color: muted,
-          onPressed: _deleting ? null : () => _delete(item),
-          icon: const Icon(Icons.delete_outline, size: 18),
-        ),
-      ],
-    );
   }
 }
-
-enum _ArtifactKind {
-  all('全部'),
-  document('文档'),
-  spreadsheet('表格'),
-  slides('演示文稿'),
-  image('图片'),
-  web('网页'),
-  data('数据');
-
-  const _ArtifactKind(this.label);
-  final String label;
-}
-
-_ArtifactKind _artifactKind(String name) =>
-    switch (p.extension(name).toLowerCase()) {
-      '.doc' ||
-      '.docx' ||
-      '.odt' ||
-      '.pdf' ||
-      '.txt' ||
-      '.md' ||
-      '.markdown' ||
-      '.rtf' =>
-        _ArtifactKind.document,
-      '.xls' ||
-      '.xlsx' ||
-      '.xlsm' ||
-      '.ods' ||
-      '.csv' ||
-      '.tsv' =>
-        _ArtifactKind.spreadsheet,
-      '.ppt' || '.pptx' || '.odp' || '.key' => _ArtifactKind.slides,
-      '.png' ||
-      '.jpg' ||
-      '.jpeg' ||
-      '.gif' ||
-      '.webp' ||
-      '.svg' ||
-      '.bmp' ||
-      '.ico' ||
-      '.avif' ||
-      '.heic' ||
-      '.tif' ||
-      '.tiff' =>
-        _ArtifactKind.image,
-      '.html' || '.htm' || '.xhtml' => _ArtifactKind.web,
-      '.json' ||
-      '.jsonl' ||
-      '.xml' ||
-      '.yaml' ||
-      '.yml' ||
-      '.toml' ||
-      '.sql' ||
-      '.parquet' =>
-        _ArtifactKind.data,
-      _ => _ArtifactKind.all,
-    };

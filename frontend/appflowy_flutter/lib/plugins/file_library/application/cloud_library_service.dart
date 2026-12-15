@@ -1,0 +1,399 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:appflowy/features/agent/application/agent_error.dart';
+import 'package:appflowy/features/agent/application/agent_internal_service.dart';
+import 'package:appflowy/features/agent/application/agent_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
+import 'package:mime/mime.dart';
+import 'package:path/path.dart' as p;
+
+class CloudFile {
+  const CloudFile._(
+    this.name,
+    this.location,
+    this.size,
+    this.modified,
+    this._path,
+  );
+  final String name;
+  final String location;
+  final int size;
+  final DateTime? modified;
+  final String? _path;
+
+  bool get canOpen => _path != null;
+}
+
+class CloudLibrary {
+  const CloudLibrary(
+    this.files,
+    this.usedBytes,
+    this.totalBytes,
+    this.incomplete,
+  );
+
+  final List<CloudFile> files;
+  final int? usedBytes;
+  final int? totalBytes;
+  final bool incomplete;
+}
+
+class CloudLibraryService {
+  CloudLibraryService({
+    http.Client? client,
+    Future<AgentCloudAccount> Function()? account,
+  })  : _client = client ?? http.Client(),
+        _account = account ?? AgentCloudAccount.current;
+
+  final http.Client _client;
+  final Future<AgentCloudAccount> Function() _account;
+  (String, String)? _identity;
+  bool _closed = false;
+
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _client.close();
+  }
+
+  Future<AgentCloudAccount> _current() async {
+    final account = await _account();
+    final identity = (account.baseUrl, account.userId);
+    _identity ??= identity;
+    if (_closed || _identity != identity) throw StateError('账号已切换');
+    return account;
+  }
+
+  Future<http.StreamedResponse> _get(
+    AgentCloudAccount account,
+    String path,
+  ) async {
+    if (_closed) throw StateError('资料库已关闭');
+    final request = http.Request('GET', Uri.parse('${account.baseUrl}$path'))
+      ..followRedirects = false
+      ..headers['Authorization'] = 'Bearer ${account.accessToken}';
+    final response =
+        await _client.send(request).timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) {
+      await response.stream.listen(null).cancel();
+      throw HttpException('读取云端文件失败（${response.statusCode}）');
+    }
+    return response;
+  }
+
+  Future<T> _data<T>(AgentCloudAccount account, String path) async {
+    final response = await _get(account, path);
+    final body = await response.stream
+        .bytesToString()
+        .timeout(const Duration(seconds: 30));
+    final json = jsonDecode(body);
+    if (json is! Map || json['code'] != 0 || json['data'] is! T) {
+      throw const FormatException('无法加载云端数据');
+    }
+    return json['data'] as T;
+  }
+
+  // A failed source must not turn the other sources into an empty library.
+  Future<T?> _available<T>(Future<T> request) async {
+    try {
+      return await request;
+    } on AgentRequestError {
+      return null;
+    } on Exception {
+      return null;
+    }
+  }
+
+  Future<CloudLibrary> load() async {
+    final account = await _current();
+    final info = await _data<Map>(account, '/api/user/workspace');
+    final user = info['user_profile'] as Map;
+    if (user['uid'].toString() != account.userId) throw StateError('账号已切换');
+
+    // Subscription storage follows ownership, not the active workspace or uploader.
+    final owned = (info['workspaces'] as List).whereType<Map>().where(
+          (w) => w['owner_uid'] == user['uid'] && w['deleted_at'] == null,
+        );
+    final (plan, workspaces) = await (
+      _available(_data<Map>(account, '/api/subscription/current')),
+      Future.wait(owned.map((w) => _workspace(account, w))),
+    ).wait;
+    await _current();
+    final usage = plan?['usage'];
+    int? bytes(dynamic value) =>
+        value is num ? (value * (1 << 30)).round() : null;
+    final files = [for (final workspace in workspaces) ...workspace.files];
+    final metadata = user['metadata'];
+    if (metadata is Map) {
+      final size = int.tryParse('${metadata['avatar_file_size']}') ?? 0;
+      if (size > 0) {
+        final prefix = '/api/user/asset/image/person/${user['uuid']}/file/';
+        final id = _fileId(account, metadata['icon_url'], prefix);
+        files.add(
+          CloudFile._(
+            '账号头像${id == null ? '' : p.extension(id)}',
+            '个人设置',
+            size,
+            null,
+            id == null ? null : '$prefix${Uri.encodeComponent(id)}',
+          ),
+        );
+      }
+    }
+    return CloudLibrary(
+      files,
+      bytes(usage?['storage_used_gb']),
+      bytes(usage?['storage_total_gb']),
+      workspaces.any((w) => w.incomplete),
+    );
+  }
+
+  Future<({Iterable<CloudFile> files, bool incomplete})> _workspace(
+    AgentCloudAccount account,
+    Map row,
+  ) async {
+    final workspace = row['workspace_id'] as String;
+    final label = (row['workspace_name'] as String).trim();
+    final location = label.isEmpty ? '我的工作区' : label;
+    final root = '/api/file_storage/${Uri.encodeComponent(workspace)}';
+    final agent = AgentService(client: _client, account: () async => account);
+    final (blobs, views, artifacts) = await (
+      _available(_data<List>(account, '$root/blobs')),
+      _available(_visibleViews(account, workspace)),
+      _available(
+        agent.cloudArtifacts(workspace, await agent.identity(workspace)),
+      ),
+    ).wait;
+    var incomplete = blobs == null || views == null || artifacts == null;
+    final files = <String, CloudFile>{};
+    for (final blob in blobs?.whereType<Map>() ?? const <Map>[]) {
+      if (blob['workspace_id'] != workspace || blob['deleted_at'] != null) {
+        continue;
+      }
+      final file = _attachment(blob, location, root, views);
+      if (file != null) files[file._path!] = file;
+    }
+
+    for (final item in artifacts?.whereType<Map>() ?? const <Map>[]) {
+      if (item['mine'] != true && item['shared'] != true) continue;
+      final id = _fileId(account, item['cloud_url'], '$root/blob/');
+      if (id == null || !id.startsWith('pn-agent-v1-${item['document']}-')) {
+        continue;
+      }
+      final path = '$root/blob/${Uri.encodeComponent(id)}';
+      final file = _artifact(item, location, item['document_name'], path);
+      if (file != null) files[path] = file;
+    }
+
+    // Note-backed AI chats store links in the view rather than the conversation
+    // catalog. Only list links still backed by an accessible, non-deleted blob.
+    for (final view in views?.values ?? const <Map>[]) {
+      final extra = view['extra'];
+      final embedded = extra is Map ? extra['agent_artifacts'] : null;
+      if (embedded is! Map) continue;
+      for (final item in embedded.values.whereType<Map>()) {
+        final id = _fileId(account, item['cloud_url'], '$root/blob/');
+        if (id == null || !id.startsWith('pn-agent-v1-${view['view_id']}-')) {
+          continue;
+        }
+        final key = Uri.encodeComponent(id);
+        final path = '$root/blob/$key';
+        if (files.containsKey(path)) continue;
+        final meta =
+            await _available(_data<Map>(account, '$root/metadata/$key'));
+        if (meta == null) {
+          incomplete = true;
+          continue;
+        }
+        if (meta['workspace_id'] != workspace || meta['file_id'] != id) {
+          continue;
+        }
+        final file =
+            _artifact({...item, ...meta}, location, view['name'], path);
+        if (file != null) files[path] = file;
+      }
+    }
+    return (files: files.values, incomplete: incomplete);
+  }
+
+  Future<Map<String, Map>> _visibleViews(
+    AgentCloudAccount account,
+    String workspace,
+  ) async {
+    const depth = 10; // Maximum per request on the existing folder endpoint.
+    final path =
+        '/api/workspace/${Uri.encodeComponent(workspace)}/folder?depth=$depth';
+    final views = <String, Map>{};
+    final pending = <String?>[null];
+
+    void visit(Map view, int level) {
+      final id = view['view_id'] as String;
+      if (views.containsKey(id)) return;
+      views[id] = view;
+      if (level == depth) {
+        pending.add(id);
+      } else {
+        for (final child in (view['children'] as List).whereType<Map>()) {
+          visit(child, level + 1);
+        }
+      }
+    }
+
+    while (pending.isNotEmpty) {
+      final root = pending.removeLast();
+      final url = root == null
+          ? path
+          : '$path&root_view_id=${Uri.encodeQueryComponent(root)}';
+      final tree = await _data<Map>(account, url);
+      if (tree['view_id'] != (root ?? workspace)) {
+        throw const FormatException('资料来源与工作区不匹配');
+      }
+      if (root == null) {
+        visit(tree, 0);
+      } else {
+        for (final child in (tree['children'] as List).whereType<Map>()) {
+          visit(child, 1);
+        }
+      }
+    }
+    return views;
+  }
+
+  static CloudFile? _attachment(
+    Map row,
+    String location,
+    String root,
+    Map<String, Map>? views,
+  ) {
+    final id = row['file_id'];
+    final size = row['file_size'];
+    if (id is! String ||
+        !_segment(id) ||
+        id.startsWith('pn-agent-v1-') ||
+        size is! int ||
+        size <= 0) {
+      return null;
+    }
+    final stamp = DateTime.tryParse('${row['modified_at']}');
+    final parts = _multipart.firstMatch(id);
+    if (parts == null) {
+      return CloudFile._(
+        id,
+        location,
+        size,
+        stamp,
+        '$root/blob/${Uri.encodeComponent(id)}',
+      );
+    }
+
+    final parent = parts[1]!;
+    final key = parts[2]!;
+    final title = (views?[parent]?['name'] as String?)?.trim();
+    // The blob index by itself includes other members' private views and trash.
+    if (!_segment(parent) || title == null && _viewId.hasMatch(parent)) {
+      return null;
+    }
+    final ext = p.extension(key);
+    final mime = row['file_type'];
+    final suffix = ext.length > 1
+        ? ext.substring(1)
+        : mime is String && mime != 'application/octet-stream'
+            ? extensionFromMime(mime)
+            : null;
+    // Multipart metadata has no original filename. Prefer the note and upload time.
+    final base = title != null && title.isNotEmpty
+        ? title
+        : parent == 'user_icon'
+            ? '用户头像'
+            : '附件';
+    final time = stamp == null
+        ? key.substring(0, 6)
+        : _attachmentTime.format(stamp.toLocal());
+    return CloudFile._(
+      '$base · $time${suffix == null ? '' : '.$suffix'}',
+      parent == 'user_icon' ? '个人设置' : '$location / 笔记附件',
+      size,
+      stamp,
+      '$root/v1/blob/${Uri.encodeComponent(parent)}/${Uri.encodeComponent(key)}',
+    );
+  }
+
+  static CloudFile? _artifact(
+    Map item,
+    String location,
+    dynamic title,
+    String path,
+  ) {
+    final size = item['file_size'];
+    final name = item['file_name'];
+    if (size is! int || size <= 0 || name is! String || name.trim().isEmpty) {
+      return null;
+    }
+    final source = title is String && title.isNotEmpty ? title : 'AI 产物';
+    return CloudFile._(
+      name,
+      '$location / $source',
+      size,
+      DateTime.tryParse('${item['created_at'] ?? item['modified_at']}'),
+      path,
+    );
+  }
+
+  static final _attachmentTime = DateFormat('MMdd-HHmmss');
+  // BlobPathV1 stores <parent>_<base64url digest>.<ext>; both parts may contain '_'.
+  static final _multipart = RegExp(r'^(.+)_([A-Za-z0-9_-]{43}=\.[^/\\]*)$');
+  static final _viewId =
+      RegExp(r'^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$');
+  static bool _segment(String id) =>
+      id.isNotEmpty &&
+      id != '.' &&
+      id != '..' &&
+      !id.contains(RegExp(r'[/\\\x00-\x1f]'));
+
+  static String? _fileId(
+    AgentCloudAccount account,
+    dynamic link,
+    String prefix,
+  ) {
+    if (link is! String) return null;
+    final uri = Uri.tryParse(
+      link.startsWith('/api/') ? '${account.baseUrl}$link' : link,
+    );
+    final base = Uri.parse(account.baseUrl);
+    if (uri == null ||
+        !uri.hasAuthority ||
+        uri.scheme != base.scheme ||
+        uri.origin != base.origin ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !uri.path.startsWith('${base.path}$prefix')) {
+      return null;
+    }
+    final id = uri.pathSegments.last;
+    return _segment(id) &&
+            uri.path == '${base.path}$prefix${Uri.encodeComponent(id)}'
+        ? id
+        : null;
+  }
+
+  Stream<List<int>> openRead(CloudFile file) async* {
+    final account = await _current();
+    final response = await _get(account, file._path!);
+    var remaining = file.size;
+    await for (final chunk
+        in response.stream.timeout(const Duration(seconds: 60))) {
+      remaining -= chunk.length;
+      if (remaining < 0 || _closed) throw const FormatException('文件大小不符');
+      yield chunk;
+    }
+    if (remaining != 0) throw const FormatException('文件下载不完整');
+    await _current();
+  }
+
+  Future<Uint8List> preview(CloudFile file) =>
+      http.ByteStream(openRead(file)).toBytes();
+}

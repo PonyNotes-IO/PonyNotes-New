@@ -16,6 +16,11 @@ class AgentArtifact {
     this.documentName = '',
     this.cloudUrl,
     this.independent = false,
+    this.shared = false,
+    this.mine = true,
+    this.member = '',
+    this.cached = true,
+    this.identity,
   });
   final String document;
   final String message;
@@ -27,6 +32,21 @@ class AgentArtifact {
   final String documentName;
   final String? cloudUrl;
   final bool independent;
+  final bool shared;
+  final bool mine;
+  final String member;
+  final bool cached;
+  final String? identity;
+
+  Map<String, dynamic> get metadata => {
+        'message_id': message,
+        'index': index,
+        'file_name': name,
+        'file_size': size,
+        'created_at': createdAt.toUtc().toIso8601String(),
+        'cloud_url': cloudUrl,
+        'shared': shared,
+      };
   String get key => '$document/$message/$index';
 }
 
@@ -79,6 +99,60 @@ class AgentArtifacts {
     if (await metadata.exists()) await metadata.delete();
   }
 
+  File _file(Directory root, String message, int index, String name) {
+    final id = const Uuid().v5(Namespace.url.value, '$message/$index');
+    final extension = p.extension(name).toLowerCase();
+    final safe =
+        RegExp(r'^\.[a-z0-9]{1,12}$').hasMatch(extension) ? extension : '';
+    return File(p.join(root.path, '$id$safe'));
+  }
+
+  Future<List<AgentArtifact>> merge(
+    String identity,
+    List<AgentArtifact> local,
+    List<dynamic> remote,
+  ) async {
+    final localByKey = {for (final item in local) item.key: item};
+    final result = {
+      for (final item in local)
+        if (!item.shared) item.key: item,
+    };
+    final scope = await _scope(identity);
+    for (final row in remote.cast<Map>()) {
+      final document = row['document'] as String;
+      final message = row['message_id'] as String;
+      final index = row['index'] as int;
+      final name = row['file_name'] as String;
+      final size = row['file_size'] as int;
+      if (index < 0 || size < 0) throw const FormatException('云端产物记录无效');
+      final folder = Directory(
+        p.join(scope.path, const Uuid().v5(Namespace.url.value, document)),
+      );
+      final file = _file(folder, message, index, name);
+      final cached = localByKey['$document/$message/$index'];
+      final item = AgentArtifact(
+        identity: identity,
+        document: document,
+        message: message,
+        index: index,
+        name: name,
+        size: size,
+        file: file,
+        createdAt: DateTime.parse(row['created_at'] as String),
+        documentName: row['document_name'] as String,
+        cloudUrl: row['cloud_url'] as String,
+        independent: true,
+        shared: row['shared'] == true,
+        mine: row['mine'] == true,
+        member: row['member'] as String? ?? '',
+        cached: cached?.file.path == file.path && cached?.size == size,
+      );
+      result[item.key] = item;
+    }
+    return result.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
   Future<File> save({
     required String identity,
     required String document,
@@ -96,14 +170,21 @@ class AgentArtifacts {
       throw const FormatException('文件产物记录无效');
     }
     final root = await folder(identity, document);
-    final id =
-        const Uuid().v5(Namespace.url.value, '$message/${artifact['index']}');
-    final extension = p.extension('${artifact['file_name']}').toLowerCase();
-    final safeExtension =
-        RegExp(r'^\.[a-z0-9]{1,12}$').hasMatch(extension) ? extension : '';
-    final file = File(p.join(root.path, '$id$safeExtension'));
-    if (!await file.exists() || await file.length() != artifact['file_size']) {
-      final pending = File('${file.path}.part');
+    final file = _file(
+      root,
+      message,
+      artifact['index'] as int,
+      artifact['file_name'] as String,
+    );
+    final id = p.basenameWithoutExtension(file.path);
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type != FileSystemEntityType.notFound &&
+        type != FileSystemEntityType.file) {
+      throw StateError('产物路径无效');
+    }
+    if (type == FileSystemEntityType.notFound ||
+        await file.length() != artifact['file_size']) {
+      final pending = File('${file.path}.${const Uuid().v4()}.part');
       try {
         await download(pending);
         if (await pending.length() != artifact['file_size']) {
@@ -115,7 +196,7 @@ class AgentArtifacts {
       }
     }
     final metadata = File(p.join(root.path, '$id.artifact.json'));
-    final pendingMetadata = File('${metadata.path}.part');
+    final pendingMetadata = File('${metadata.path}.${const Uuid().v4()}.part');
     await pendingMetadata.writeAsString(
       jsonEncode({
         'document': document,
@@ -124,7 +205,11 @@ class AgentArtifacts {
         'name': artifact['file_name'],
         'size': artifact['file_size'],
         'file': p.basename(file.path),
-        'created_at': (await file.lastModified()).toUtc().toIso8601String(),
+        'created_at': (DateTime.tryParse('${artifact['created_at']}') ??
+                await file.lastModified())
+            .toUtc()
+            .toIso8601String(),
+        'shared': artifact['shared'] == true,
         'document_name': documentName,
         'cloud_url': artifact['cloud_url'],
         'independent': independent,
@@ -163,6 +248,8 @@ class AgentArtifacts {
           if (await file.length() != data['size']) continue;
           result.add(
             AgentArtifact(
+              identity: identity,
+              shared: data['shared'] == true,
               document: data['document'] as String,
               message: data['message'] as String,
               index: data['index'] as int,

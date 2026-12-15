@@ -8,7 +8,6 @@ import 'package:flutter/foundation.dart';
 import 'package:appflowy/features/mcp/application/mcp_tools.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:uuid/uuid.dart';
-import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'agent_artifacts.dart';
 import 'agent_credits.dart';
@@ -21,7 +20,6 @@ import 'agent_error.dart';
 import 'agent_note_bridge.dart';
 import 'agent_permissions.dart';
 import 'agent_prompt.dart';
-import 'package:appflowy/workspace/application/view/view_service.dart';
 
 class AgentActivity {
   AgentActivity({
@@ -58,13 +56,22 @@ class AgentController extends ChangeNotifier {
         cloudArtifacts = Map<String, dynamic>.from(cloudArtifacts),
         _workspace = workspaceId ?? AIChatViewService.getCurrentWorkspaceId;
   static final _instances = <AgentController>{};
+
   /// MCP controls the same live session as the UI; never creates a second run.
-  static AgentController? forWorkspaceConversation(String workspace, String conversation) {
+  static AgentController? forWorkspaceConversation(
+    String workspace,
+    String conversation,
+  ) {
     for (final controller in _instances) {
-      if (!controller._disposed && controller._workspaceId == workspace && controller.chatId == conversation) return controller;
+      if (!controller._disposed &&
+          controller._workspaceId == workspace &&
+          controller.chatId == conversation) {
+        return controller;
+      }
     }
     return null;
   }
+
   static final accountClearance = ValueNotifier(0);
   static Future<void> revokeAll() async {
     await McpTools.revokeSessionState();
@@ -94,6 +101,7 @@ class AgentController extends ChangeNotifier {
   bool _saveArtifactsAgain = false;
   String? artifactError;
   final artifactFiles = <String, File>{};
+  final _cachedCloudUrls = <String, String>{};
   String get _storageKey => 'ponynotes.agent.artifacts.$_identity|$chatId';
   final messages = <Map<String, dynamic>>[];
   final activities = <String, AgentActivity>{};
@@ -115,16 +123,18 @@ class AgentController extends ChangeNotifier {
   int _toolEpoch = 0;
   bool _acceptNoteCalls = false;
   McpTools get noteTools {
-    final epoch=_epoch,toolEpoch=_toolEpoch;
+    final epoch = _epoch, toolEpoch = _toolEpoch;
     return McpTools(
-        endpoint: 'internal-agent',
-        version: '1.0.0',
-        isAgentChannel: true,
-        agentName: () => '小马 Agent',
-        isToolAllowed: (name) => !permissions.disabledTools.contains(name),
-        isAuthorizationCurrent:()=>!_disposed && epoch==_epoch && toolEpoch==_toolEpoch && connected,
-      );
+      endpoint: 'internal-agent',
+      version: '1.0.0',
+      isAgentChannel: true,
+      agentName: () => '小马 Agent',
+      isToolAllowed: (name) => !permissions.disabledTools.contains(name),
+      isAuthorizationCurrent: () =>
+          !_disposed && epoch == _epoch && toolEpoch == _toolEpoch && connected,
+    );
   }
+
   StreamSubscription<Map<String, dynamic>>? _subscription;
   String? _workspaceId;
   String? get workspaceId => _workspaceId;
@@ -317,6 +327,7 @@ class AgentController extends ChangeNotifier {
     if (data['visibility'] == 'shared') collaborative = true;
     canControlRun = data['can_control_run'] != false;
     if (data['cloud_artifacts'] is Map) {
+      if (independent) cloudArtifacts.clear();
       cloudArtifacts
           .addAll(Map<String, dynamic>.from(data['cloud_artifacts'] as Map));
     }
@@ -327,8 +338,7 @@ class AgentController extends ChangeNotifier {
     }
     if (!_modeSelected && data['selected_agent'] is Map) {
       final restored = AgentDefinition.fromJson(data['selected_agent'] as Map);
-      if (restored.hasWorkspaceSettings &&
-          restored.id != selectedAgent?.id) {
+      if (restored.hasWorkspaceSettings && restored.id != selectedAgent?.id) {
         webSearch = restored.webSearch;
       }
       selectedAgent = independent && restored.sourceTenantId != null
@@ -991,6 +1001,8 @@ class AgentController extends ChangeNotifier {
             'created_at': DateTime.now().toUtc().toIso8601String(),
           });
         }
+      case 'artifact_error':
+        artifactError = '共享产物未同步，请检查工作区云空间后重试';
       case 'context_compacted':
         notice = '较早的对话已自动压缩';
       case 'error':
@@ -1008,7 +1020,8 @@ class AgentController extends ChangeNotifier {
           messages.add({
             'role': 'assistant',
             if (activeMessageId != null) 'id': activeMessageId,
-            if (event['request_id'] is String) 'request_id': event['request_id'],
+            if (event['request_id'] is String)
+              'request_id': event['request_id'],
             'created_at': DateTime.now().toUtc().toIso8601String(),
             'content': streamingText,
             'knowledge_references': references.toList(),
@@ -1217,13 +1230,82 @@ class AgentController extends ChangeNotifier {
                 name: '${artifact['file_name']}',
                 size: artifact['file_size'] as int,
                 file: file,
-                createdAt: DateTime.tryParse('${artifact['created_at']}') ??
+                shared: collaborative,
+                identity: _identity,
+                createdAt: DateTime.tryParse(
+                      '${artifact['created_at'] ?? message['created_at']}',
+                    ) ??
                     DateTime.fromMillisecondsSinceEpoch(0),
                 documentName: documentName,
                 independent: independent,
                 cloudUrl: artifact['cloud_url'] as String?,
               ),
       ];
+
+  void markSynced(AgentArtifact item, String url) {
+    final key = artifactKey(item.message, item.index);
+    _cachedCloudUrls[key] = url;
+    cloudArtifacts[key] = {...item.metadata, 'cloud_url': url};
+    for (final message in messages.where((m) => m['id'] == item.message)) {
+      for (final file
+          in (message['artifacts'] as List? ?? []).whereType<Map>()) {
+        if (file['index'] == item.index) file['cloud_url'] = url;
+      }
+    }
+    changed();
+  }
+
+  Future<void> syncArtifact(AgentArtifact item) async {
+    final epoch = _epoch;
+    if (!await _isCurrent() ||
+        item.identity != _identity ||
+        item.document != chatId) {
+      throw StateError('账号或工作区已切换');
+    }
+    if (collaborative) {
+      await service.retrySharedArtifacts(
+        _workspaceId!,
+        _identity!,
+        chatId,
+        item.message,
+      );
+      if (epoch == _epoch) await _reloadHistory();
+      return;
+    }
+    final url =
+        await service.syncArtifact(_workspaceId!, _identity!, item, artifacts);
+    if (epoch == _epoch && await _isCurrent()) markSynced(item, url);
+  }
+
+  Future<void> retryArtifacts() async {
+    if (collaborative) {
+      final epoch = _epoch;
+      final identity = _identity;
+      final workspace = _workspaceId;
+      if (identity == null || workspace == null) return;
+      try {
+        for (final message in savedArtifacts
+            .where((item) => item.cloudUrl == null)
+            .map((item) => item.message)
+            .toSet()) {
+          if (epoch != _epoch || !await _isCurrent()) return;
+          await service.retrySharedArtifacts(
+            workspace,
+            identity,
+            chatId,
+            message,
+          );
+        }
+        if (epoch == _epoch) await _reloadHistory();
+      } catch (e) {
+        if (epoch != _epoch) return;
+        artifactError = '同步失败：${agentDisplayText('$e')}';
+        changed();
+      }
+    } else {
+      await saveArtifacts();
+    }
+  }
 
   Future<void> saveArtifacts() async {
     if (savingArtifacts) {
@@ -1245,10 +1327,18 @@ class AgentController extends ChangeNotifier {
         for (final artifact
             in (message['artifacts'] as List? ?? []).whereType<Map>()) {
           if (epoch != _epoch || !await _isCurrent()) return;
-          final value = Map<String, dynamic>.from(artifact);
+          final value = Map<String, dynamic>.from(artifact)
+            ..['shared'] = collaborative
+            ..['created_at'] = artifact['created_at'] ?? message['created_at'];
           final id = message['id'] as String;
           final index = value['index'] as int;
           final key = artifactKey(id, index);
+          final url = value['cloud_url'] as String?;
+          if (url != null &&
+              _cachedCloudUrls[key] == url &&
+              await artifactFiles[key]?.exists() == true) {
+            continue;
+          }
           final file = await artifacts.save(
             identity: identity,
             document: chatId,
@@ -1256,11 +1346,11 @@ class AgentController extends ChangeNotifier {
             artifact: value,
             independent: independent,
             documentName: documentName,
-            download: (destination) => value['cloud_url'] is String
+            download: (destination) => url != null
                 ? service.downloadCloudArtifact(
                     identity,
                     workspace,
-                    value['cloud_url'] as String,
+                    url,
                     destination,
                   )
                 : service.downloadArtifact(
@@ -1274,49 +1364,15 @@ class AgentController extends ChangeNotifier {
           );
           if (epoch != _epoch || !await _isCurrent()) return;
           artifactFiles[key] = file;
-          if (cloudSync && value['cloud_url'] == null) {
-            final url = await service.uploadArtifact(
-              identity,
-              workspace,
-              file,
-              'pn-agent-v1-$chatId-$id-$index${p.extension(file.path)}',
+          if (url != null) _cachedCloudUrls[key] = url;
+          if (collaborative && url == null) {
+            artifactError = '共享产物未同步，请检查工作区云空间后重试';
+          } else if (cloudSync && url == null) {
+            await syncArtifact(
+              savedArtifacts.firstWhere(
+                (item) => item.message == id && item.index == index,
+              ),
             );
-            if (epoch != _epoch || !await _isCurrent()) return;
-            if (independent) {
-              await service.request('POST', workspace, chatId, '/artifacts', {
-                'message_id': id,
-                'index': index,
-                'file_name': value['file_name'],
-                'file_size': value['file_size'],
-                'cloud_url': url,
-              });
-              if (epoch != _epoch || !await _isCurrent()) return;
-              cloudArtifacts[key] = {
-                ...value,
-                'message_id': id,
-                'cloud_url': url,
-              };
-              artifact['cloud_url'] = url;
-              continue;
-            }
-            final view = (await ViewBackendService.getView(chatId))
-                .fold((v) => v, (e) => throw StateError(e.msg));
-            final extra = view.extra.isEmpty
-                ? <String, dynamic>{}
-                : Map<String, dynamic>.from(jsonDecode(view.extra) as Map);
-            final files = Map<String, dynamic>.from(
-              extra['agent_artifacts'] as Map? ?? {},
-            );
-            files[key] = {...value, 'message_id': id, 'cloud_url': url};
-            extra['agent_artifacts'] = files;
-            if (epoch != _epoch || !await _isCurrent()) return;
-            (await ViewBackendService.updateView(
-              viewId: chatId,
-              extra: jsonEncode(extra),
-            ))
-                .fold((_) {}, (e) => throw StateError(e.msg));
-            cloudArtifacts[key] = files[key];
-            artifact['cloud_url'] = url;
           }
         }
       }
@@ -1412,6 +1468,7 @@ class AgentController extends ChangeNotifier {
     ++clearanceVersion;
     messages.clear();
     artifactFiles.clear();
+    _cachedCloudUrls.clear();
     cloudArtifacts.clear();
     savingArtifacts = false;
     _saveArtifactsAgain = false;

@@ -222,6 +222,71 @@ Widget _scrollingDocument(BuildContext context, Widget child) =>
       ),
     );
 
+class KnowledgeFilePreview extends StatefulWidget {
+  const KnowledgeFilePreview({
+    super.key,
+    required this.name,
+    required this.extension,
+    required this.size,
+    required this.load,
+    this.fallback = const SizedBox.shrink(),
+    this.referencedImage,
+  });
+  final String? name;
+  final String extension;
+  final int? size;
+  final Future<Uint8List> Function() load;
+  final Widget fallback;
+  final ImgBuilder? referencedImage;
+  @override
+  State<KnowledgeFilePreview> createState() => _KnowledgeFilePreviewState();
+}
+
+class _KnowledgeFilePreviewState extends State<KnowledgeFilePreview> {
+  Future<Uint8List>? _original;
+  late final _pdfController = PdfViewerController();
+
+  @override
+  Widget build(BuildContext context) {
+    final extension = widget.extension;
+    if (KnowledgeAudioPlayer.extensions.contains(extension)) {
+      // Audio is buffered in memory; cloud attachments can be several GB.
+      if ((widget.size ?? 0) > 50 * 1024 * 1024) {
+        return _message(
+          context,
+          kbText(
+            context,
+            '文件较大，请下载原文件查看。',
+            'Download this large file to view it.',
+          ),
+        );
+      }
+      return KnowledgeAudioPlayer(extension: extension, load: widget.load);
+    }
+    if (_knowledgePreviewLimit(extension) == null) {
+      return _message(
+        context,
+        kbText(
+          context,
+          '此格式暂不支持预览，请下载原文件查看。',
+          'Download the original to view this format.',
+        ),
+      );
+    }
+    return _KnowledgeFilePreview(
+      name: widget.name,
+      extension: extension,
+      size: widget.size,
+      load: () => _original ??= _loadPreview(widget.load, extension),
+      pdfController: extension == 'pdf' ? _pdfController : null,
+      retry: () => setState(() => _original = null),
+      fallback: widget.fallback,
+      referencedImage:
+          widget.referencedImage ?? (_, attrs) => Text(attrs['alt'] ?? ''),
+    );
+  }
+}
+
 class _KnowledgeFilePreview extends StatelessWidget {
   const _KnowledgeFilePreview({
     required this.name,

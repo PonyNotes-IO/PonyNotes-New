@@ -333,7 +333,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
       if (type == 'file' && parseFailure != null)
         _message(context, parseFailure),
       if (showProperties)
-        _section(
+        knowledgeDocumentSection(
           context,
           kbText(context, '基本信息', 'Overview'),
           Column(
@@ -362,7 +362,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
           ),
         ),
       if (showProperties && data.containsKey('custom_metadata'))
-        _section(
+        knowledgeDocumentSection(
           context,
           kbText(context, '自定义元数据', 'Custom metadata'),
           metadata is Map && metadata.isNotEmpty
@@ -389,7 +389,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                 ),
         ),
       if (data.containsKey('summary'))
-        _section(
+        knowledgeDocumentSection(
           context,
           kbText(context, '摘要', 'Summary'),
           _panel(
@@ -527,8 +527,6 @@ class _DocumentContent extends StatefulWidget {
 
 class _DocumentContentState extends State<_DocumentContent> {
   Future<Map<String, dynamic>>? _chunks;
-  Future<Uint8List>? _original;
-  late final _pdfController = PdfViewerController();
   int _page = 1;
   bool _showChunks = false;
 
@@ -571,7 +569,7 @@ class _DocumentContentState extends State<_DocumentContent> {
         future: _chunks,
         builder: (context, snapshot) {
           final total = snapshot.data?['total'];
-          return _section(
+          return knowledgeDocumentSection(
             context,
             kbText(context, '文件内容', 'Document content'),
             Column(
@@ -597,18 +595,12 @@ class _DocumentContentState extends State<_DocumentContent> {
                     _knowledgePreviewLimit(widget.extension) != null)
                   Offstage(
                     offstage: _showChunks,
-                    child: _KnowledgeFilePreview(
+                    child: KnowledgeFilePreview(
                       name: _text(widget.data['file_name']) ??
                           _text(widget.data['title']),
                       extension: widget.extension!,
                       size: widget.data['file_size'] as int?,
-                      load: () => _original ??= _loadPreview(
-                        widget.loadOriginal!,
-                        widget.extension!,
-                      ),
-                      pdfController:
-                          widget.extension == 'pdf' ? _pdfController : null,
-                      retry: () => setState(() => _original = null),
+                      load: widget.loadOriginal!,
                       fallback: _showChunks
                           ? const SizedBox.shrink()
                           : _textPreview(context, snapshot),
@@ -956,16 +948,17 @@ String _fileSize(int bytes) {
       _ => (null, null),
     };
 
-Widget _section(
+Widget knowledgeDocumentSection(
   BuildContext context,
   String title,
   Widget body, {
   Widget? count,
+  bool dense = false,
   List<Widget> actions = const [],
 }) {
   final style = KnowledgeBaseStyle.of(context);
   return Padding(
-    padding: const EdgeInsets.only(bottom: 28),
+    padding: EdgeInsets.only(bottom: dense ? 16 : 28),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -973,7 +966,7 @@ Widget _section(
           height: 1,
           color: style.border,
         ),
-        const SizedBox(height: 28),
+        SizedBox(height: dense ? 16 : 28),
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -1011,7 +1004,7 @@ Widget _section(
               Wrap(spacing: 7, runSpacing: 3, children: actions),
           ],
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: dense ? 10 : 16),
         body,
       ],
     ),

@@ -45,6 +45,7 @@ import 'package:appflowy/workspace/presentation/home/menu/sidebar/footer/sidebar
 import 'package:appflowy/workspace/presentation/notifications/widgets/notification_button.dart';
 import 'package:appflowy/workspace/presentation/notifications/number_red_dot.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
+import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_file_library_button.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_trash_item.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_settings_button.dart';
 import 'package:appflowy/shared/version_checker/version_checker.dart';
@@ -593,7 +594,7 @@ class _SidebarState extends State<_Sidebar> {
             const VSpace(8),
             _renderUpgradeSpaceButton(menuHorizontalInset),
             _buildUpgradeApplicationButton(menuHorizontalInset),
-            // Fixed bottom actions (trash, settings) - keep outside the scrollable area
+            // Keep account actions outside the scrollable document list.
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: HomeInsets.sidebarHorizontalPadding,
@@ -601,6 +602,7 @@ class _SidebarState extends State<_Sidebar> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: const [
+                  SidebarFileLibraryButton.cloud(),
                   SidebarTrashItem(),
                   SidebarSettingsButton(),
                 ],
