@@ -465,9 +465,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
               onNotification: (notification) {
                 if (notification.depth != 0) return false;
                 final following =
-                    notification.direction == ScrollDirection.forward
-                        ? false
-                        : notification.metrics.extentAfter < 72;
+                    notification.direction != ScrollDirection.forward &&
+                        notification.metrics.extentAfter == 0;
                 if (following != _followOutput) {
                   setState(() => _followOutput = following);
                 }
