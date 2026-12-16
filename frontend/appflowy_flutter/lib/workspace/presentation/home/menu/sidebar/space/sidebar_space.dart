@@ -1,5 +1,4 @@
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_agents.dart';
-import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_note_graph_button.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_artifacts_button.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_automation_button.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
@@ -79,8 +78,6 @@ class SidebarSpace extends StatelessWidget {
             const SidebarAutomationButton(),
             const VSpace(sidebarPrimaryEntryGap),
             const SidebarKnowledgeGraphButton(),
-            const VSpace(sidebarPrimaryEntryGap),
-            const SidebarNoteGraphButton(),
             // favorite button
             const VSpace(sidebarPrimaryEntryGap),
             const SidebarFavoriteButton(),
