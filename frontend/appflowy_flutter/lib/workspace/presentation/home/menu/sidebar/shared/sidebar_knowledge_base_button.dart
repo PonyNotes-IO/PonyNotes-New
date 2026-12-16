@@ -202,6 +202,8 @@ class _SidebarKnowledgeBaseButtonState
     String? activeBaseId,
   ) {
     final appearance = KnowledgeBaseStyle.of(context);
+    final iconColor =
+        appearance.isDark ? IconTheme.of(context).color : appearance.muted;
     final expanded = _expandedCategories.contains(category);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -214,9 +216,9 @@ class _SidebarKnowledgeBaseButtonState
                   key: ValueKey('knowledge-base-category-${category.name}'),
                   label: category.label(context),
                   style: sidebarEntryTextStyle(context).copyWith(
-                    color: appearance.primary,
+                    color: appearance.isDark ? null : appearance.primary,
                   ),
-                  arrowColor: appearance.muted,
+                  arrowColor: iconColor,
                   height: HomeSpaceViewSizes.viewHeight,
                   expanded: expanded,
                   onTap: () {
@@ -247,7 +249,7 @@ class _SidebarKnowledgeBaseButtonState
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   padding: EdgeInsets.zero,
-                  icon: Icon(Icons.add, size: 16, color: appearance.muted),
+                  icon: Icon(Icons.add, size: 16, color: iconColor),
                   onPressed: () => _create(category),
                 )
               else if (category != KnowledgeBaseCategory.favorites)
