@@ -5,6 +5,7 @@ import 'package:appflowy/features/agent/presentation/workspace_agent_actions.dar
 import 'package:appflowy/features/agent/presentation/workspace_agents_plugin.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -90,6 +91,7 @@ class _SidebarAgentsState extends State<SidebarAgents> {
                 expanded ? '折叠智能体' : '展开智能体',
                 expanded ? Icons.expand_more : Icons.chevron_right,
                 () => setState(() => expanded = !expanded),
+                color: AppFlowyTheme.of(context).textColorScheme.secondary,
               ),
           ],
         ),
@@ -272,15 +274,6 @@ class _SidebarAgentDirectoryState extends State<_SidebarAgentDirectory> {
                                 agent: agent,
                               ),
                             ),
-                          _action(
-                            '新建对话',
-                            Icons.add,
-                            () => openWorkspaceAgentConversation(
-                              context,
-                              catalog,
-                              agent,
-                            ),
-                          ),
                         ],
                       ),
                     if (ready &&
@@ -300,9 +293,15 @@ class _SidebarAgentDirectoryState extends State<_SidebarAgentDirectory> {
       );
 }
 
-Widget _action(String label, IconData icon, VoidCallback tap) => IconButton(
+Widget _action(
+  String label,
+  IconData icon,
+  VoidCallback tap, {
+  Color? color,
+}) =>
+    IconButton(
       tooltip: label,
-      icon: Icon(icon, size: 16),
+      icon: Icon(icon, size: 16, color: color),
       onPressed: tap,
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints.tightFor(width: 26, height: 28),

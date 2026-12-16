@@ -156,10 +156,10 @@ class _SidebarKnowledgeBaseButtonState
     required bool expanded,
     required TextStyle style,
     required VoidCallback onTap,
+    Color? arrowColor,
     double? height,
   }) {
     final theme = AppFlowyTheme.of(context);
-    final appearance = KnowledgeBaseStyle.of(context);
     final verticalPadding = height == null ? 7.0 : 0.0;
     final header = Semantics(
       expanded: expanded,
@@ -187,7 +187,7 @@ class _SidebarKnowledgeBaseButtonState
           expandArrowBuilder: (_, __, ___) => Icon(
             expanded ? Icons.keyboard_arrow_down : Icons.chevron_right,
             size: 14,
-            color: appearance.muted,
+            color: arrowColor ?? theme.textColorScheme.secondary,
           ),
           onTap: onTap,
         ),
@@ -216,6 +216,7 @@ class _SidebarKnowledgeBaseButtonState
                   style: sidebarEntryTextStyle(context).copyWith(
                     color: appearance.primary,
                   ),
+                  arrowColor: appearance.muted,
                   height: HomeSpaceViewSizes.viewHeight,
                   expanded: expanded,
                   onTap: () {

@@ -52,7 +52,7 @@ class _SidebarArtifactsButtonState extends State<SidebarArtifactsButton> {
             expandArrowBuilder: (_, __, ___) => Icon(
               expanded ? Icons.keyboard_arrow_down : Icons.chevron_right,
               size: 14,
-              color: theme.textColorScheme.tertiary,
+              color: theme.textColorScheme.secondary,
             ),
             onTap: () => setState(() => expanded = !expanded),
           ),
