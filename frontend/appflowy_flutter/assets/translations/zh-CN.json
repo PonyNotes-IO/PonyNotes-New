@@ -2949,9 +2949,6 @@
       "workplaceNamePlaceholder": "输入工作区名称"
     },
     "syncState": {
-      "savedLocallyPending": "已保存到本机，待同步",
-      "delayed": "已保存到本机，同步异常，正在重试",
-      "writeDenied": "无编辑权限，无法上传更改",
       "syncing": "同步中",
       "synced": "已同步",
       "noNetworkConnected": "未连接网络"

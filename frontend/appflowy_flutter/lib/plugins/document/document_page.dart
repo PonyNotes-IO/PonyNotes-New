@@ -1,5 +1,4 @@
 import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
-import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/mobile/application/page_style/document_page_style_bloc.dart';
@@ -29,8 +28,6 @@ import 'package:appflowy/workspace/application/view_info/view_info_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/full_window_controller.dart';
 import 'package:appflowy/workspace/presentation/widgets/favorite_button.dart';
 import 'package:appflowy/workspace/presentation/widgets/more_view_actions/more_view_actions.dart';
-import 'package:appflowy_backend/protobuf/flowy-document/entities.pbenum.dart'
-    show DocumentSyncState;
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -341,7 +338,6 @@ class _DocumentPageState extends State<DocumentPage>
             if (state.isDeleted && UniversalPlatform.isDesktop)
               buildBanner(context),
             Expanded(child: child),
-            if (!state.isDeleted) const _DocumentSaveStatus(),
           ],
         ),
       ),
@@ -660,39 +656,5 @@ class _DocumentPageState extends State<DocumentPage>
     }
 
     return null;
-  }
-}
-
-class _DocumentSaveStatus extends StatelessWidget {
-  const _DocumentSaveStatus();
-
-  @override
-  Widget build(BuildContext context) {
-    final syncEnabled = context.select(
-      (UserWorkspaceBloc bloc) => bloc.state.isCloudSyncEnabled,
-    );
-    final status = context.select((DocumentBloc bloc) {
-      if (!bloc.state.hasLocalSave || bloc.isLocalMode) return null;
-      return bloc.state.syncState;
-    });
-    if (!syncEnabled || status == null) return const SizedBox.shrink();
-
-    final label = switch (status) {
-      DocumentSyncState.SyncFinished => LocaleKeys.newSettings_syncState_synced,
-      DocumentSyncState.SyncDelayed => LocaleKeys.newSettings_syncState_delayed,
-      DocumentSyncState.WriteDenied =>
-        LocaleKeys.newSettings_syncState_writeDenied,
-      _ => LocaleKeys.newSettings_syncState_savedLocallyPending,
-    };
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: Text(
-          label.tr(),
-          style: Theme.of(context).textTheme.labelSmall,
-        ),
-      ),
-    );
   }
 }
