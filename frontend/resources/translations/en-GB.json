@@ -2635,6 +2635,9 @@
       }
     },
     "syncState": {
+      "savedLocallyPending": "Saved on this device, waiting to sync",
+      "delayed": "Saved on this device. Sync delayed, retrying…",
+      "writeDenied": "Edit permission required to upload changes.",
       "syncing": "Syncing",
       "synced": "Synced",
       "noNetworkConnected": "No network connected"

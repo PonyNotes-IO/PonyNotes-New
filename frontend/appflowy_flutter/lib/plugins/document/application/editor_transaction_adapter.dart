@@ -8,6 +8,7 @@ import 'package:appflowy/plugins/document/presentation/editor_plugins/plugins.da
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
+import 'package:appflowy_result/appflowy_result.dart';
 import 'package:collection/collection.dart';
 import 'package:nanoid/nanoid.dart';
 
@@ -26,23 +27,24 @@ class TransactionAdapter {
   final DocumentService documentService;
   final String documentId;
 
-  Future<void> apply(Transaction transaction, EditorState editorState) async {
+  Future<bool> apply(Transaction transaction, EditorState editorState) async {
     if (enableDocumentInternalLog) {
       Log.info(
         '[TransactionAdapter] 2. apply transaction begin ${transaction.hashCode} in $hashCode',
       );
     }
 
-    await _applyInternal(transaction, editorState);
+    final saved = await _applyInternal(transaction, editorState);
 
     if (enableDocumentInternalLog) {
       Log.info(
         '[TransactionAdapter] 3. apply transaction end ${transaction.hashCode} in $hashCode',
       );
     }
+    return saved;
   }
 
-  Future<void> _applyInternal(
+  Future<bool> _applyInternal(
     Transaction transaction,
     EditorState editorState,
   ) async {
@@ -52,6 +54,7 @@ class TransactionAdapter {
     }
 
     final actions = transactionToBlockActions(transaction, editorState);
+    if (actions.isEmpty) return false;
     final textActions = filterTextDeltaActions(actions);
 
     final actionCostTime = stopwatch.elapsedMilliseconds;
@@ -59,22 +62,26 @@ class TransactionAdapter {
       final payload = textAction.textDeltaPayloadPB!;
       final type = textAction.textDeltaType;
       if (type == TextDeltaType.create) {
-        await documentService.createExternalText(
-          documentId: payload.documentId,
-          textId: payload.textId,
-          delta: payload.delta,
-        );
+        await documentService
+            .createExternalText(
+              documentId: payload.documentId,
+              textId: payload.textId,
+              delta: payload.delta,
+            )
+            .getOrThrow();
         if (enableDocumentInternalLog) {
           Log.info(
             '[editor_transaction_adapter] create external text: id: ${payload.textId} delta: ${payload.delta}',
           );
         }
       } else if (type == TextDeltaType.update) {
-        await documentService.updateExternalText(
-          documentId: payload.documentId,
-          textId: payload.textId,
-          delta: payload.delta,
-        );
+        await documentService
+            .updateExternalText(
+              documentId: payload.documentId,
+              textId: payload.textId,
+              delta: payload.delta,
+            )
+            .getOrThrow();
         if (enableDocumentInternalLog) {
           Log.info(
             '[editor_transaction_adapter] update external text: id: ${payload.textId} delta: ${payload.delta}',
@@ -93,10 +100,12 @@ class TransactionAdapter {
       }
     }
 
-    await documentService.applyAction(
-      documentId: documentId,
-      actions: blockActions,
-    );
+    await documentService
+        .applyAction(
+          documentId: documentId,
+          actions: blockActions,
+        )
+        .getOrThrow();
 
     final elapsed = stopwatch.elapsedMilliseconds;
     stopwatch.stop();
@@ -105,6 +114,7 @@ class TransactionAdapter {
         '[editor_transaction_adapter] apply transaction cost: total $elapsed ms, converter action $actionCostTime ms, apply action ${elapsed - actionCostTime} ms',
       );
     }
+    return true;
   }
 
   List<BlockActionWrapper> transactionToBlockActions(

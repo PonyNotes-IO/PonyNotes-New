@@ -1672,6 +1672,7 @@ impl FolderManager {
         .into_iter()
         .map(|user| SharedUser {
           view_id: *page_id,
+          user_id: None,
           email: user.email,
           name: user.name,
           access_level: AFAccessLevel::from(AFAccessLevelPB::from(user.access_level)),

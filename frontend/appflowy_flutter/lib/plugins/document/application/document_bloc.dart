@@ -87,6 +87,7 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
   final TrashService _trashService = TrashService();
   DocumentCollabAdapter? _documentCollabAdapter;
   bool _isInitializing = false;
+  bool _reportedSaveError = false;
 
   bool get isInitializing => _isInitializing;
 
@@ -556,8 +557,20 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
           );
         }
 
-        // apply transaction to backend
-        await _transactionAdapter.apply(transaction, editorState);
+        final bool saved;
+        try {
+          saved = await _transactionAdapter.apply(transaction, editorState);
+        } catch (error, stackTrace) {
+          if (!isClosing && !isClosed && state.hasLocalSave) {
+            // ignore: invalid_use_of_visible_for_testing_member
+            emit(state.copyWith(hasLocalSave: false));
+          }
+          if (!_reportedSaveError) {
+            _reportedSaveError = true;
+            Log.error('Failed to save document $documentId', error, stackTrace);
+          }
+          return;
+        }
 
         // check if the document is empty.
         await _documentRules.applyRules(value: value);
@@ -568,9 +581,15 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
           );
         }
 
-        if (!isClosed) {
+        if (!isClosed && !isClosing) {
           // ignore: invalid_use_of_visible_for_testing_member
-          emit(state.copyWith(isDocumentEmpty: editorState.document.isEmpty));
+          emit(
+            state.copyWith(
+              isDocumentEmpty: editorState.document.isEmpty,
+              hasLocalSave:
+                  !_reportedSaveError && (saved || state.hasLocalSave),
+            ),
+          );
         }
       },
     );
@@ -754,6 +773,7 @@ class DocumentState with _$DocumentState {
     required final bool isLoading,
     required final DocumentSyncState syncState,
     bool? isDocumentEmpty,
+    @Default(false) bool hasLocalSave,
     UserProfilePB? userProfilePB,
     EditorState? editorState,
     FlowyError? error,

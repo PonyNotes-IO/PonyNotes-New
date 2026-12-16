@@ -1,5 +1,6 @@
 use crate::entities::{
-  DocEventPB, DocumentAwarenessStatesPB, DocumentSnapshotStatePB, DocumentSyncStatePB,
+  DocEventPB, DocumentAwarenessStatesPB, DocumentSnapshotStatePB, DocumentSyncState,
+  DocumentSyncStatePB,
 };
 use crate::notification::{DocumentNotification, document_notification_builder};
 use collab::preclude::Collab;
@@ -62,17 +63,21 @@ pub fn subscribe_document_snapshot_state(collab: &Collab) {
   });
 }
 
+pub fn notify_document_sync_state(document_id: &str, value: DocumentSyncState) {
+  document_notification_builder(
+    document_id,
+    DocumentNotification::DidUpdateDocumentSyncState,
+  )
+  .payload(DocumentSyncStatePB { value })
+  .send();
+}
+
 pub fn subscribe_document_sync_state(collab: &Collab) {
   let document_id = collab.object_id().to_string();
   let mut sync_state_stream = collab.subscribe_sync_state();
   tokio::spawn(async move {
     while let Some(sync_state) = sync_state_stream.next().await {
-      document_notification_builder(
-        &document_id,
-        DocumentNotification::DidUpdateDocumentSyncState,
-      )
-      .payload(DocumentSyncStatePB::from(sync_state))
-      .send();
+      notify_document_sync_state(&document_id, DocumentSyncStatePB::from(sync_state).value);
     }
   });
 }

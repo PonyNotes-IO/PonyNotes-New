@@ -142,6 +142,10 @@ impl CompletionTask {
                 .custom_prompt
                 .map(|v| CustomPrompt { system: v }),
               prompt_id: self.context.prompt_id.clone(),
+              enable_thinking: false,
+              enable_web_search: false,
+              has_images: false,
+              images: None,
             }),
             Err(e) => {
               error!("Invalid uuid: {}, error: {}", self.context.object_id, e);
