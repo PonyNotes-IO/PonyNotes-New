@@ -277,6 +277,21 @@ class _WorkspaceAgentSettingsDialogState
       );
 
   Widget _navigation(bool compact) {
+    final groups = {
+      '基础': const [
+        _Section.basic,
+        _Section.prompt,
+        _Section.model,
+        _Section.multiTurn,
+        _Section.questions,
+      ],
+      '知识检索': const [_Section.knowledge, _Section.web],
+      '能力扩展': [
+        _Section.attachments,
+        if (mode == _smart) ...[_Section.tools, _Section.mcp, _Section.skills],
+      ],
+    };
+
     Widget heading(String text) => Padding(
           padding: const EdgeInsets.fromLTRB(10, 16, 10, 4),
           child: Text(text, style: TextStyle(fontSize: 14, color: _muted)),
@@ -331,7 +346,10 @@ class _WorkspaceAgentSettingsDialogState
             child: Wrap(
               spacing: 4,
               runSpacing: 4,
-              children: [for (final target in _Section.values) item(target)],
+              children: [
+                for (final group in groups.values)
+                  for (final target in group) item(target),
+              ],
             ),
           ),
         ),
@@ -357,13 +375,10 @@ class _WorkspaceAgentSettingsDialogState
               ),
             ),
             Divider(height: 1, color: _line),
-            heading('基础'),
-            for (final target in _Section.values.take(5)) item(target),
-            heading('知识检索'),
-            item(_Section.knowledge),
-            item(_Section.web),
-            heading('能力扩展'),
-            for (final target in _Section.values.skip(7)) item(target),
+            for (final group in groups.entries) ...[
+              heading(group.key),
+              for (final target in group.value) item(target),
+            ],
           ],
         ),
       ),
@@ -914,7 +929,15 @@ class _WorkspaceAgentSettingsDialogState
           _segmented(
             mode,
             const [(_quick, '快速问答'), (_smart, '智能推理')],
-            (value) => setState(() => mode = value),
+            (value) => setState(() {
+              mode = value;
+              // Hidden fields keep their last valid value in changes.
+              if (mode == _quick) {
+                invalidNumbers.removeAll(['迭代次数', 'LLM 调用超时', '授权等待超时（秒）']);
+              } else {
+                invalidNumbers.remove('历史保留轮数');
+              }
+            }),
             prominentSelection: true,
           ),
           height: 122,

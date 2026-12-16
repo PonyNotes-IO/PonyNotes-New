@@ -625,7 +625,7 @@ extension on _WorkspaceAgentSettingsDialogState {
           'query_understand_model_id',
           defaultLabel: '使用对话模型',
         ),
-      if (mode == _WorkspaceAgentSettingsDialogState._smart)
+      if (mode == _WorkspaceAgentSettingsDialogState._smart) ...[
         _setting(
           '最大迭代次数',
           '限制智能体单次任务的推理步数。',
@@ -655,14 +655,15 @@ extension on _WorkspaceAgentSettingsDialogState {
           width: 198,
           height: 152,
         ),
-      _numberSetting(
-        'LLM 调用超时',
-        '单次 LLM 调用的最长等待时间（秒）。0 使用系统默认。',
-        'llm_call_timeout',
-        120,
-        0,
-        3600,
-      ),
+        _numberSetting(
+          'LLM 调用超时',
+          '单次 LLM 调用的最长等待时间（秒）。0 使用系统默认。',
+          'llm_call_timeout',
+          120,
+          0,
+          3600,
+        ),
+      ],
     ];
   }
 
@@ -693,11 +694,12 @@ extension on _WorkspaceAgentSettingsDialogState {
             fallback: true,
           ),
         ],
-        _switchSetting(
-          '保留检索结果',
-          '延续前轮知识库检索结果。关闭时每轮重新检索。',
-          'retain_retrieval_history',
-        ),
+        if (mode == _WorkspaceAgentSettingsDialogState._smart)
+          _switchSetting(
+            '保留检索结果',
+            '延续前轮知识库检索结果。关闭时每轮重新检索。',
+            'retain_retrieval_history',
+          ),
       ];
 
   String get _recommendation => followUp ? 'follow_ups' : 'starters';
