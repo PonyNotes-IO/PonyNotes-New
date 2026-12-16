@@ -121,7 +121,9 @@ extension _McpExtendedTools on McpTools {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(creatingAutomation ? '创建这项自动化？' : '允许执行 ${args['action'] ?? tool}？'),
+        title: Text(creatingAutomation
+            ? '创建这项自动化？'
+            : '允许执行 ${args['action'] ?? tool}？'),
         content: SingleChildScrollView(
           child: Text(creatingAutomation
               ? '${args['name']}\n工作区：${workspace?.name ?? workspace?.id ?? ''}'
@@ -170,7 +172,7 @@ extension _McpExtendedTools on McpTools {
         ? await _requireWriteAccess(workspace)
         : await _validateWorkspace(workspace);
     if (check != null) throw StateError('当前工作区无权执行此操作。');
-    final view = await _view(id);
+    final view = await _view(workspace, id);
     if (view == null ||
         (view.workspaceId.isNotEmpty && view.workspaceId != workspace)) {
       throw StateError('页面不存在或不属于当前工作区。');

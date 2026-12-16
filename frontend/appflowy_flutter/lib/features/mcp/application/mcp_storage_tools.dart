@@ -394,7 +394,7 @@ extension _McpStorageTools on McpTools {
       'workspace-$workspace-${DateTime.now().millisecondsSinceEpoch}',
     );
     final directory = await Directory(target.path).create();
-    final views = (await ViewBackendService.getAllViews().getOrThrow()).items;
+    final views = (await _noteViews(workspace)).values;
     final records = <Map<String, dynamic>>[];
     var skipped = 0;
     for (final view in views) {

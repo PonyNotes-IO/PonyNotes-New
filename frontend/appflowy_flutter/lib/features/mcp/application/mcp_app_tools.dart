@@ -182,7 +182,7 @@ extension _McpAppTools on McpTools {
           )
           .getOrThrow();
     }
-    return _ok({'space': _viewToJson((await _view(view.id))!)});
+    return _ok({'space': _viewToJson((await _view(workspace, view.id))!)});
   }
 
   Future<CallToolResult> _appUpdate(Map<String, dynamic> args) async {

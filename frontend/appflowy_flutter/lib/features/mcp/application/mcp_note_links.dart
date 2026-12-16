@@ -269,11 +269,7 @@ extension _McpNoteLinks on McpTools {
     if (noteLinks != null) {
       views = await noteLinks!.loadViews();
     } else {
-      final result = await ViewBackendService.getAllViews();
-      views = result.fold(
-        (value) => value.items,
-        (error) => _noteFail('document_unavailable', '无法读取当前可访问的笔记列表。'),
-      );
+      views = (await _noteViews(workspace)).values.toList();
     }
     return (
       workspace,

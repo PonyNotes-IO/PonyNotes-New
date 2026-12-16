@@ -114,7 +114,8 @@ import 'package:appflowy/plugins/handwriting_saber/third_party/saber_core/compon
 import 'package:appflowy/plugins/import_page/file_upload_service.dart';
 import 'package:appflowy/plugins/import_page/enhanced_pdf_import_dialog.dart';
 import 'package:appflowy/plugins/import_page/enhanced_word_import_dialog.dart';
-import 'package:appflowy/plugins/import_page/processor/aliyun_doc_parse_processor.dart' show AliyunDocParseProcessor;
+import 'package:appflowy/plugins/import_page/processor/aliyun_doc_parse_processor.dart'
+    show AliyunDocParseProcessor;
 import 'package:appflowy/plugins/import_page/professional_html_parser.dart';
 import 'package:appflowy/workspace/application/export/document_exporter.dart';
 import 'package:appflowy/workspace/application/export/document_pdf_exporter.dart';
@@ -1205,22 +1206,26 @@ class McpTools {
     final offset = _intArg(args, 'offset', 0, 0, 1 << 30);
     final effectiveParent = parentId.isEmpty ? workspaceId : parentId;
 
-    if (effectiveParent != workspaceId) {
-      final parent = await _view(effectiveParent);
-      if (parent == null) {
-        return _error('not_found', '父页面不存在或无权访问。');
-      }
-      if (parent.workspaceId.isNotEmpty && parent.workspaceId != workspaceId) {
-        return _error('workspace_mismatch', '父页面不属于指定工作区。');
-      }
+    final scope = await _noteViews(workspaceId);
+    if (effectiveParent != workspaceId && !scope.containsKey(effectiveParent)) {
+      return _error('not_found', '父页面不存在或无权访问。');
     }
 
     final result =
         await ViewBackendService.getChildViews(viewId: effectiveParent);
-    final views = result.fold((views) => views, (error) {
-      Log.error('[MCP] list_pages failed: $error');
-      return null;
-    });
+    final views = result.fold(
+      (views) => views
+          .where(
+            (v) =>
+                scope[v.id]?.parentViewId == effectiveParent &&
+                v.parentViewId == effectiveParent,
+          )
+          .toList(),
+      (error) {
+        Log.error('[MCP] list_pages failed: $error');
+        return null;
+      },
+    );
     if (views == null) {
       return _error('not_found', '无法读取该父级下的页面。');
     }
@@ -1247,7 +1252,7 @@ class McpTools {
     final contextError = await _validateWorkspace(workspaceId);
     if (contextError != null) return contextError;
 
-    final view = await _view(pageId);
+    final view = await _view(workspaceId, pageId);
     if (view == null) {
       return _error('not_found', '页面不存在或无权访问。');
     }
@@ -1301,7 +1306,7 @@ class McpTools {
     final contextError = await _validateWorkspace(workspaceId);
     if (contextError != null) return contextError;
 
-    final view = await _view(pageId);
+    final view = await _view(workspaceId, pageId);
     if (view == null) {
       return _error('not_found', '页面不存在或无权访问。');
     }
@@ -1674,7 +1679,8 @@ class McpTools {
       return _error('invalid_params', '字段不存在：$fieldKey');
     }
 
-    if (args['type_options'] != null && (args['type'] != null || newName.isNotEmpty)) {
+    if (args['type_options'] != null &&
+        (args['type'] != null || newName.isNotEmpty)) {
       return _error('invalid_params', '请将字段选项与改名或类型转换分开提交。');
     }
     final newType = args['type'] == null ? null : _fieldTypes[args['type']];
@@ -2018,12 +2024,17 @@ class McpTools {
       await stream.dispose();
     }
 
+    final current =
+        workspaceId.isEmpty ? (await _currentWorkspace())?.id : workspaceId;
+    if (current == null || current.isEmpty) {
+      return _error('not_logged_in', '客户端尚未打开任何工作区。');
+    }
+    final scope = await _noteViews(current);
     final results = items.values
         .where(
           (item) =>
-              workspaceId.isEmpty ||
-              (item['workspace_id'] as String).isEmpty ||
-              item['workspace_id'] == workspaceId,
+              scope.containsKey(item['page_id']) &&
+              (item['workspace_id'] == '' || item['workspace_id'] == current),
         )
         .take(limit)
         .toList();
@@ -2172,7 +2183,7 @@ class McpTools {
     if (space == null) {
       return _error('write_failed', '创建空间失败：${failure?.msg ?? '未知错误'}');
     }
-    final confirmed = await _view(space.id);
+    final confirmed = await _view(workspaceId, space.id);
     if (confirmed == null ||
         !confirmed.isSpace ||
         confirmed.parentViewId != workspaceId ||
@@ -2205,7 +2216,7 @@ class McpTools {
     final accessError = await _requireWriteAccess(workspaceId);
     if (accessError != null) return accessError;
 
-    final parent = await _view(parentId);
+    final parent = await _view(workspaceId, parentId);
     if (parent == null) {
       return _error('not_found', '父页面不存在或无权访问。');
     }
@@ -2219,9 +2230,11 @@ class McpTools {
     List<int>? initialBytes;
     String? viewId;
     final markdown = _stringArg(args, 'markdown');
-    if (initialDocument != null || (markdown != null && markdown.trim().isNotEmpty)) {
+    if (initialDocument != null ||
+        (markdown != null && markdown.trim().isNotEmpty)) {
       viewId = const Uuid().v4();
-      final document = initialDocument ?? customMarkdownToDocument(markdown!, tableWidth: 250.0);
+      final document = initialDocument ??
+          customMarkdownToDocument(markdown!, tableWidth: 250.0);
       final data = DocumentDataPBFromTo.fromDocument(document);
       if (data == null) {
         return _error('internal', 'Markdown 转换失败。');
@@ -2247,7 +2260,7 @@ class McpTools {
     if (view == null) {
       return _error('internal', '创建页面失败：${failure?.msg ?? '未知错误'}');
     }
-    final confirmed = await _view(view.id);
+    final confirmed = await _view(workspaceId, view.id);
     if (confirmed == null) {
       return _error('write_unconfirmed', '页面已提交创建但未能确认；请用 list_pages 查询。');
     }
@@ -2266,7 +2279,7 @@ class McpTools {
     }
     final accessError = await _requireWriteAccess(workspaceId);
     if (accessError != null) return accessError;
-    final view = await _view(pageId);
+    final view = await _view(workspaceId, pageId);
     if (view == null) {
       return _error('not_found', '页面不存在或无权访问。');
     }
@@ -2290,7 +2303,7 @@ class McpTools {
       return _error('internal', '重命名失败：${failure?.msg ?? '未知错误'}');
     }
     // 该事件不返回更新后的视图，重新读取确认
-    final confirmed = await _view(pageId);
+    final confirmed = await _view(workspaceId, pageId);
     if (confirmed == null || confirmed.name != title) {
       return _error('write_unconfirmed', '重命名已提交但未能确认；请用 list_pages 查询。');
     }
@@ -2310,8 +2323,8 @@ class McpTools {
     final accessError = await _requireWriteAccess(workspaceId);
     if (accessError != null) return accessError;
 
-    final page = await _view(pageId);
-    final target = await _view(newParentId);
+    final page = await _view(workspaceId, pageId);
+    final target = await _view(workspaceId, newParentId);
     if (page == null || target == null) {
       return _error('not_found', '页面或目标父级不存在、无权访问。');
     }
@@ -2341,7 +2354,7 @@ class McpTools {
 
     final afterId = _stringArg(args, 'after_page_id');
     if (afterId != null && afterId.isNotEmpty) {
-      final sibling = await _view(afterId);
+      final sibling = await _view(workspaceId, afterId);
       if (sibling == null ||
           sibling.parentViewId != newParentId ||
           sibling.id == pageId) {
@@ -2361,7 +2374,7 @@ class McpTools {
     if (!moved) {
       return _error('internal', '移动失败：${failure?.msg ?? '未知错误'}');
     }
-    final after = await _view(pageId);
+    final after = await _view(workspaceId, pageId);
     if (after?.parentViewId != newParentId) {
       return _error('write_unconfirmed', '移动已提交但未能确认；请用 list_pages 查询。');
     }
@@ -2376,7 +2389,7 @@ class McpTools {
     }
     final accessError = await _requireWriteAccess(workspaceId);
     if (accessError != null) return accessError;
-    final view = await _view(pageId);
+    final view = await _view(workspaceId, pageId);
     if (view == null) {
       return _error('not_found', '页面不存在或无权访问。');
     }
@@ -2440,7 +2453,7 @@ class McpTools {
     final accessError = await _requireWriteAccess(workspaceId);
     if (accessError != null) return accessError;
 
-    final view = await _view(pageId);
+    final view = await _view(workspaceId, pageId);
     if (view == null) {
       return _error('not_found', '页面不存在或无权访问。');
     }
@@ -2449,6 +2462,11 @@ class McpTools {
     }
 
     final parentId = _stringArg(args, 'parent_page_id')?.trim() ?? '';
+    if (parentId.isNotEmpty &&
+        parentId != workspaceId &&
+        await _view(workspaceId, parentId) == null) {
+      return _error('not_found', '目标父页面不存在或无权访问。');
+    }
     final includeChildren = args['include_children'] != false;
     final result = await ViewBackendService.duplicate(
       view: view,
@@ -2628,7 +2646,10 @@ class McpTools {
         };
         final databaseRef = _stringArg(args, 'database_id')?.trim() ?? '';
         if (isDatabase && databaseRef.isNotEmpty) {
-          databaseId = await _resolveDatabaseId(databaseRef);
+          databaseId = await _resolveDatabaseId(workspaceId, databaseRef);
+          if (databaseId == null) {
+            return _error('not_found', '关联数据库不存在或无权访问。');
+          }
         }
         final view = await ViewBackendService.createView(
           parentViewId: pageId,
@@ -3230,7 +3251,7 @@ class McpTools {
   ) async {
     final accessError = await _requireWriteAccess(workspaceId);
     if (accessError != null) return accessError;
-    final view = await _view(pageId);
+    final view = await _view(workspaceId, pageId);
     if (view == null) {
       return _error('not_found', '页面不存在或无权访问。');
     }
@@ -3699,11 +3720,18 @@ class McpTools {
 
   /// database_id 参数既可以是数据库 ID，也可以是数据库视图 ID；
   /// 传入视图 ID 时通过数据库服务解析出真正的数据库 ID。
-  Future<String?> _resolveDatabaseId(String ref) async {
-    final asView =
-        await DatabaseViewBackendService(viewId: ref).getDatabaseId();
-    final databaseId = asView.fold((value) => value, (_) => null);
-    return databaseId ?? ref;
+  Future<String?> _resolveDatabaseId(String workspace, String ref) async {
+    final views = await _noteViews(workspace);
+    if (views.containsKey(ref)) {
+      return (await DatabaseViewBackendService(viewId: ref).getDatabaseId())
+          .fold((id) => id, (_) => null);
+    }
+    final catalog = await DatabaseEventGetDatabases().send().getOrThrow();
+    return catalog.items.any(
+      (entry) => entry.databaseId == ref && views.containsKey(entry.viewId),
+    )
+        ? ref
+        : null;
   }
 
   Future<CallToolResult?> _validateWorkspace(String workspaceId) async {
@@ -3727,9 +3755,82 @@ class McpTools {
     return null;
   }
 
-  Future<ViewPB?> _view(String viewId) async {
+  Future<Map<String, ViewPB>> _noteViews(String workspace,
+      {String? target}) async {
+    final profile = await _currentProfile();
+    if (profile == null) throw StateError('请先登录');
+    final request = GetWorkspaceViewPB(value: workspace);
+    final shared =
+        await FolderEventReadWorkspaceViews(request).send().getOrThrow();
+    final personal =
+        await FolderEventReadPrivateViews(request).send().getOrThrow();
+    final snapshot = target == null
+        ? await ViewBackendService.getAllViews().getOrThrow()
+        : await ViewBackendService.getViewAncestors(target).getOrThrow();
+    if (await _validateWorkspace(workspace) != null ||
+        (await _currentProfile())?.id != profile.id) {
+      throw StateError('当前工作区已切换或授权已失效');
+    }
+    return accessibleNoteViews(
+      workspace,
+      snapshot.items,
+      shared: shared.items.map((v) => v.id).toSet(),
+      personal: personal.items.map((v) => v.id).toSet(),
+      local: profile.workspaceType == WorkspaceTypePB.LocalW,
+    );
+  }
+
+  // The flat folder can still contain descendants of a hidden private root.
+  @visibleForTesting
+  static Map<String, ViewPB> accessibleNoteViews(
+    String workspace,
+    Iterable<ViewPB> snapshot, {
+    required Set<String> shared,
+    required Set<String> personal,
+    bool local = false,
+  }) {
+    final children = <String, List<ViewPB>>{};
+    for (final view in snapshot) {
+      if (view.id.isEmpty ||
+          view.id == workspace ||
+          (view.workspaceId.isNotEmpty && view.workspaceId != workspace)) {
+        continue;
+      }
+      if (view.parentViewId == workspace) {
+        final sharedRoot = shared.contains(view.id) &&
+            (view.isSpace
+                ? view.spacePermission == SpacePermission.publicToAll
+                : local);
+        if (!personal.contains(view.id) && !sharedRoot) continue;
+      } else if (view.isSpace &&
+          view.spacePermission != SpacePermission.publicToAll) {
+        continue;
+      }
+      (children[view.parentViewId] ??= []).add(view);
+    }
+    final allowed = <String, ViewPB>{};
+    final pending = [workspace];
+    while (pending.isNotEmpty) {
+      for (final view in children[pending.removeLast()] ?? const <ViewPB>[]) {
+        if (allowed.containsKey(view.id)) continue;
+        allowed[view.id] = view;
+        pending.add(view.id);
+      }
+    }
+    return allowed;
+  }
+
+  Future<ViewPB?> _view(String workspace, String viewId) async {
+    final allowed = await _noteViews(workspace, target: viewId);
+    if (!allowed.containsKey(viewId)) return null;
     final result = await ViewBackendService.getView(viewId);
-    return result.fold((view) => view, (_) => null);
+    return result.fold(
+      (view) => view.id == viewId &&
+              view.parentViewId == allowed[viewId]!.parentViewId
+          ? view
+          : null,
+      (_) => null,
+    );
   }
 
   Future<DocumentDataPB?> _readDocument(

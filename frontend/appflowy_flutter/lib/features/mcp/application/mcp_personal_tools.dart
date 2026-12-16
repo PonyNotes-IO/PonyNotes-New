@@ -96,9 +96,9 @@ extension _McpPersonalTools on McpTools {
     if (check != null) return check;
     const service = ReminderService();
     final entries = await service.fetchReminders().getOrThrow();
-    final views = await ViewBackendService.getAllViews().getOrThrow();
-    final ids = views.items.map((view) => view.id).toSet();
-    final available = entries.where((r) => ids.contains(r.objectId)).toList();
+    final views = await _noteViews(workspace);
+    final available =
+        entries.where((r) => views.containsKey(r.objectId)).toList();
     final action = args['action'];
     if (action == 'list_reminders') {
       final offset = _intArg(args, 'offset', 0, 0, 0x7fffffff),
@@ -184,13 +184,17 @@ extension _McpPersonalTools on McpTools {
   }
 
   Future<CallToolResult> _viewHistory(Map<String, dynamic> args) async {
-    final check =
-        await _validateWorkspace(_requiredString(args, 'workspace_id'));
+    final workspace = _requiredString(args, 'workspace_id');
+    final check = await _validateWorkspace(workspace);
     if (check != null) return check;
+    final scope = await _noteViews(workspace);
+    bool hidden(SectionViewPB entry) => !scope.containsKey(entry.item.id);
     final operation = args['operation'] ?? 'list';
     if (args['action'] == 'manage_favorites') {
       if (operation == 'reorder') return _reorderFavorites(args);
-      return _message(await FolderEventReadFavorites().send().getOrThrow());
+      final favorites = await FolderEventReadFavorites().send().getOrThrow();
+      favorites.items.removeWhere(hidden);
+      return _message(favorites);
     }
     final recent = await FolderEventReadRecentViews(
       ReadRecentViewsPB(
@@ -198,11 +202,15 @@ extension _McpPersonalTools on McpTools {
         limit: Int64(_intArg(args, 'limit', 500, 1, 500)),
       ),
     ).send().getOrThrow();
+    recent.items.removeWhere(hidden);
     if (operation == 'list') return _message(recent);
     final ids = operation == 'clear'
         ? recent.items.map((r) => r.item.id).toList()
         : (args['page_ids'] as List? ?? []).cast<String>();
     if (ids.isEmpty) throw const FormatException('需要page_ids');
+    if (!ids.every(scope.containsKey)) {
+      return _error('not_found', '页面不存在或无权访问。');
+    }
     await FolderEventUpdateRecentViews(
       UpdateRecentViewPayloadPB(viewIds: ids, addInRecent: false),
     ).send().getOrThrow();
