@@ -29,17 +29,24 @@ Future<bool> showWorkspaceAgentSettings(
   String group, {
   AgentDefinition? agent,
   String? agentWorkspaceId,
+  bool copy = false,
 }) async {
+  assert(!copy || (agent != null && !agent.isBuiltin));
   final bloc = context.read<UserWorkspaceBloc>();
   final builtin = agent?.isBuiltin == true;
-  final path = builtin
-      ? '/builtins/${agent!.id}'
-      : '/${agent?.id.substring('workspace-'.length) ?? const Uuid().v4()}';
+  final sourcePath = agent == null
+      ? null
+      : builtin
+          ? '/builtins/${agent.id}'
+          : '/${agent.id.substring('workspace-'.length)}';
+  final path =
+      copy ? '/${const Uuid().v4()}' : sourcePath ?? '/${const Uuid().v4()}';
   final query = builtin ? '?visibility=$group' : '';
   bool isActive() => isWorkspaceAgentScopeActive(context, catalog.scope);
   if (!isActive()) return false;
   final settings = Future.wait([
-    if (agent != null) catalog.request(path: '$path$query', isActive: isActive),
+    if (sourcePath != null)
+      catalog.request(path: '$sourcePath$query', isActive: isActive),
     catalog.request(
       path: builtin
           ? '/type-presets'
@@ -81,6 +88,7 @@ Future<bool> showWorkspaceAgentSettings(
           final data = snapshot.requireData;
           return WorkspaceAgentSettingsDialog(
             agent: agent == null ? null : data.first,
+            copy: copy,
             scopeLabel:
                 builtin ? (group == 'shared' ? '当前工作空间成员' : '仅自己') : null,
             presets: (data.last['items'] as List).cast<Map<String, dynamic>>(),

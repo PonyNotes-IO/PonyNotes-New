@@ -400,11 +400,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                         ),
                       ),
                       if (agent.canEdit || agent.isBuiltin)
-                        _smallAction(
-                          '编辑智能体',
-                          Icons.more_vert,
-                          () => _editAgent(context, agent),
-                        ),
+                        _cardMenu(context, agent),
                     ],
                   ),
                 ),
@@ -463,6 +459,95 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _cardMenu(BuildContext context, AgentDefinition agent) {
+    const menuWidth = 218.0;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final light = theme.brightness == Brightness.light;
+    final canManage = agent.canEdit && !agent.isBuiltin;
+    final itemStyle = MenuItemButton.styleFrom(
+      foregroundColor: light ? const Color(0xFF333333) : colors.onSurface,
+      minimumSize: const Size(menuWidth - 20, 42),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: theme.textTheme.bodyMedium?.copyWith(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    );
+
+    return MenuAnchor(
+      consumeOutsideTap: true,
+      alignmentOffset: const Offset(6 - menuWidth, 2),
+      style: MenuStyle(
+        alignment: AlignmentDirectional.bottomEnd,
+        backgroundColor: WidgetStatePropertyAll(
+          light ? Colors.white : colors.surfaceContainerHigh,
+        ),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        shadowColor: const WidgetStatePropertyAll(Color(0x26000000)),
+        elevation: const WidgetStatePropertyAll(9),
+        minimumSize: const WidgetStatePropertyAll(Size(menuWidth, 0)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(10)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: _border(context), width: 0.5),
+          ),
+        ),
+      ),
+      menuChildren: [
+        MenuItemButton(
+          autofocus: true,
+          style: itemStyle,
+          leadingIcon: const Icon(Icons.edit_outlined, size: 19),
+          onPressed: () => _editAgent(context, agent),
+          child: const Text('编辑'),
+        ),
+        if (canManage) ...[
+          MenuItemButton(
+            style: itemStyle,
+            leadingIcon: const Icon(Icons.copy_outlined, size: 19),
+            onPressed: () => showWorkspaceAgentSettings(
+              context,
+              catalog,
+              agent.group,
+              agent: agent,
+              agentWorkspaceId: agent.agentWorkspaceId,
+              copy: true,
+            ),
+            child: const Text('复制'),
+          ),
+          Tooltip(
+            message: '当前工作空间暂不支持停用智能体',
+            child: MenuItemButton(
+              style: itemStyle,
+              leadingIcon: const Icon(Icons.power_settings_new, size: 19),
+              child: const Text('停用'),
+            ),
+          ),
+          Divider(height: 16, thickness: 0.5, color: _border(context)),
+          MenuItemButton(
+            style: itemStyle,
+            leadingIcon: Icon(
+              Icons.delete_outline,
+              size: 19,
+              color: light ? const Color(0xFFFF3280) : colors.error,
+            ),
+            onPressed: () => deleteWorkspaceAgent(context, catalog, agent),
+            child: const Text('删除'),
+          ),
+        ],
+      ],
+      builder: (context, controller, _) => _smallAction(
+        '智能体操作',
+        Icons.more_vert,
+        () => controller.isOpen ? controller.close() : controller.open(),
       ),
     );
   }

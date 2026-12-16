@@ -28,6 +28,7 @@ class WorkspaceAgentSettingsDialog extends StatefulWidget {
   const WorkspaceAgentSettingsDialog({
     super.key,
     required this.agent,
+    this.copy = false,
     this.scopeLabel,
     required this.presets,
     required this.loadKnowledgeBases,
@@ -36,6 +37,7 @@ class WorkspaceAgentSettingsDialog extends StatefulWidget {
   });
 
   final Map<String, dynamic>? agent;
+  final bool copy;
   final String? scopeLabel;
   final List<Map<String, dynamic>> presets;
   final Future<List<Map<String, dynamic>>> Function() loadKnowledgeBases;
@@ -70,7 +72,9 @@ class _WorkspaceAgentSettingsDialogState
   late final originalMemory = widget.agent?['memory_enabled'] as bool? ?? true;
   late bool memory = originalMemory;
   late final name = TextEditingController(
-    text: agent?.name ?? (type == 'rag-qa' ? '我的${_presetLabel(type)}' : ''),
+    text: widget.copy
+        ? '${agent!.name} 副本'
+        : agent?.name ?? (type == 'rag-qa' ? '我的${_presetLabel(type)}' : ''),
   );
   late final description = TextEditingController(
     text: agent == null
@@ -173,6 +177,7 @@ class _WorkspaceAgentSettingsDialogState
       a.length == b.length && a.containsAll(b);
 
   bool get _saveKnowledgeScope =>
+      widget.copy ||
       agent?.knowledgeScope != scope ||
       (scope == 'selected' && !_sameChoices(knowledgeBases, originalBases));
 
@@ -211,25 +216,32 @@ class _WorkspaceAgentSettingsDialogState
       error = null;
     });
     try {
+      final advancedSettings = {
+        if (widget.copy) ...advanced,
+        ...changes,
+      };
       await widget.save({
         'name': name.text.trim(),
         'description': description.text.trim(),
         'instructions': instructions.text.trim(),
         'mode': mode,
         if (presets.containsKey(type) &&
-            (agent == null ? mode == _smart : presetChanged))
+            (agent == null ? mode == _smart : widget.copy || presetChanged))
           'agent_type': type,
-        if (agent == null || memory != originalMemory) 'memory_enabled': memory,
+        if (agent == null || widget.copy || memory != originalMemory)
+          'memory_enabled': memory,
         if (_saveKnowledgeScope) 'knowledge_scope': scope,
         if (scope == 'selected' && _saveKnowledgeScope)
           'knowledge_base_ids': knowledgeBases.toList(),
-        if (!_sameChoices(fileTypes, originalFileTypes) || presetChanged)
+        if (widget.copy ||
+            !_sameChoices(fileTypes, originalFileTypes) ||
+            presetChanged)
           'supported_file_types': fileTypes.toList(),
-        if (mentionOnly != originalMentionOnly || presetChanged)
+        if (widget.copy || mentionOnly != originalMentionOnly || presetChanged)
           'retrieve_kb_only_when_mentioned': mentionOnly,
         'multi_turn': mode == _smart || multiTurn,
         'web_search': webSearch,
-        if (changes.isNotEmpty) 'advanced_settings': changes,
+        if (advancedSettings.isNotEmpty) 'advanced_settings': advancedSettings,
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
