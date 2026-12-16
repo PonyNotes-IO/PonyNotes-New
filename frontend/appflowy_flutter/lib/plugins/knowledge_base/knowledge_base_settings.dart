@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:uuid/uuid.dart';
 
 import 'knowledge_base_data_sources.dart';
 import 'knowledge_base_activity.dart';
@@ -204,10 +205,18 @@ class KnowledgeBaseSettings extends StatefulWidget {
     required this.base,
     required this.service,
     required this.onVisibility,
-  });
+  }) : createCategory = null;
+
+  const KnowledgeBaseSettings.create({
+    super.key,
+    required this.base,
+    required this.service,
+    required KnowledgeBaseCategory category,
+  }) : createCategory = category, onVisibility = null;
   final KnowledgeBase base;
   final KnowledgeBaseService service;
-  final Future<bool> Function() onVisibility;
+  final Future<bool> Function()? onVisibility;
+  final KnowledgeBaseCategory? createCategory;
   @override
   State<KnowledgeBaseSettings> createState() => _KnowledgeBaseSettingsState();
 }
@@ -221,11 +230,27 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   final _catalogs = <String, Future<List<Map<String, dynamic>>>>{};
   bool _loading = true, _saving = false, _locked = true, _changed = false;
   Object? _error;
+  KnowledgeBase? _created;
+  String? _requestBody, _requestId;
+  bool get _creating => widget.createCategory != null;
+  bool get _faq => value('type') == 'faq';
+  bool get _rag => value('indexing_strategy.vector_enabled', true) == true;
+  bool get _wiki => value('indexing_strategy.wiki_enabled') == true;
+  String get _title => switch (widget.createCategory) {
+    KnowledgeBaseCategory.private => t('创建私有知识库', 'Create private knowledge base'),
+    KnowledgeBaseCategory.shared => t('创建共享知识库', 'Create shared knowledge base'),
+    _ => t('知识库设置', 'Knowledge base settings'),
+  };
 
   @override
   void initState() {
     super.initState();
-    _load();
+    if (_creating) {
+      _original = const {};
+      _loading = _locked = false;
+    } else {
+      _load();
+    }
   }
 
   @override
@@ -240,7 +265,11 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     String action, [
     Map<String, dynamic> body = const {},
   ]) =>
-      widget.service.post(action, {...widget.base.target, ...body});
+      widget.service.post(action, {
+        if (!_creating) ...widget.base.target
+        else ...{'workspace_id': widget.base.workspaceId, 'creating': true},
+        ...body,
+      });
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -268,6 +297,11 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       _error = null;
     });
     try {
+      if (_creating) {
+        final base = await _create();
+        if (mounted) Navigator.pop(context, base);
+        return;
+      }
       await _request('save_base_settings', {
         'changes': _changes,
         'original': {for (final path in _changes.keys) path: _original![path]},
@@ -280,6 +314,64 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     }
   }
 
+  Future<KnowledgeBase> _create() async {
+    final payload = {
+      'workspace_id': widget.base.workspaceId,
+      'visibility': widget.createCategory!.name,
+      'type': _faq ? 'faq' : 'document',
+      'name': (value('name', '') as String).trim(),
+      'description': (value('description', '') as String).trim(),
+      if (_faq)
+        'faq_config': {
+          'index_mode': value('faq_config.index_mode', 'question_only'),
+          'question_index_mode': value('faq_config.question_index_mode', 'separate'),
+        }
+      else
+        'indexing_strategy': {
+          'vector_enabled': _rag,
+          'keyword_enabled': _rag,
+          'wiki_enabled': _wiki,
+        },
+    };
+    final encoded = jsonEncode(payload);
+    if (_requestBody != encoded) {
+      _requestBody = encoded;
+      _requestId = const Uuid().v4();
+    }
+    if (_created == null) {
+      final result = await widget.service.post('create_configured', {
+        ...payload,
+        'request_id': _requestId,
+      });
+      _created = KnowledgeBase.fromJson(result['base'] as Map<String, dynamic>);
+    }
+    final base = _created!;
+    final extras = Map<String, dynamic>.of(_changes)
+      ..removeWhere((path, _) =>
+          const {'name', 'description', 'type',
+            'indexing_strategy.vector_enabled', 'indexing_strategy.keyword_enabled',
+            'indexing_strategy.wiki_enabled',
+          }.contains(path) || path.startsWith('faq_config.'));
+    if (!_wiki) {
+      extras.removeWhere((path, _) => path.startsWith('wiki_config.'));
+    }
+    if (extras.isNotEmpty) {
+      final result = await widget.service.post('base_settings', base.target);
+      final values = result['values'] as Map;
+      extras.removeWhere((k, v) => jsonEncode(values[k]) == jsonEncode(v));
+      if (extras.isNotEmpty) {
+        await widget.service.post('save_base_settings', {
+          ...base.target,
+          'changes': extras,
+          'original': {for (final path in extras.keys) path: values[path]},
+        });
+      }
+    }
+    return base;
+  }
+
+  void _close() => Navigator.pop(context, _creating ? _created : _changed);
+
   String t(String zh, String en) => kbText(context, zh, en);
   dynamic value(String path, [dynamic fallback]) =>
       _changes[path] ?? _original?[path] ?? fallback;
@@ -291,7 +383,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
 
   bool get _canSave =>
       !_saving &&
-      _changes.isNotEmpty &&
+      (_creating
+          ? (value('name', '') as String).trim().isNotEmpty && (_faq || _rag || _wiki)
+          : _changes.isNotEmpty) &&
       _invalid.isEmpty &&
       (!_changes.keys.any((path) =>
               path.startsWith('vlm_config.') ||
@@ -364,7 +458,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       ),
     );
     final field = TextField(
-      key: ValueKey(path),
+      key: ValueKey(_creating && (path == 'name' || path == 'description')
+          ? 'knowledge-base-create-$path' : path),
+      readOnly: _creating && _created != null && (path == 'name' || path == 'description'),
       controller: controller,
       minLines: lines,
       maxLines: lines,
@@ -643,7 +739,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         title: Text(title),
         subtitle: Text(description, style: style.caption),
         value: checked,
-        onChanged: _saving ? null : (v) => onChange(v!),
+        onChanged: _saving || _created != null ? null : (v) => onChange(v!),
       ),
     );
   }
@@ -657,12 +753,13 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           'Set the name and description of this knowledge base.',
         ),
       ),
+      if (!_creating) ...[
       ListTile(
         contentPadding: EdgeInsets.zero,
         title: Text(t('可见性', 'Visibility')),
         trailing: const Icon(Icons.chevron_right, size: 18),
         onTap: () async {
-          if (await widget.onVisibility() && mounted) _changed = true;
+          if (await widget.onVisibility!() && mounted) _changed = true;
         },
       ),
       _label(t('知识库 ID', 'Knowledge base ID')),
@@ -678,6 +775,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           ),
         ),
       ),
+      ],
       _segments(
         t('知识库类型', 'Knowledge base type'),
         type,
@@ -686,7 +784,19 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           'faq': t('问答', 'FAQ'),
           if (type == 'wiki') 'wiki': 'Wiki',
         },
-        null,
+        _creating && _created == null ? (next) {
+          if (next == 'faq') {
+            final keep = {'name', 'description', 'summary_model_id', 'embedding_model_id'};
+            _changes.removeWhere((k, _) => !keep.contains(k));
+            _invalid.removeWhere((k, _) => !keep.contains(k));
+            for (final key in _controllers.keys.toList()) {
+              if (!keep.contains(key)) _controllers.remove(key)?.dispose();
+            }
+          } else {
+            _changes.removeWhere((k, _) => k.startsWith('faq_config.'));
+          }
+          _set('type', next);
+        } : null,
       ),
       _hint(t('知识库类型在创建时确定。', 'The knowledge base type is set at creation.')),
       if (type == 'faq') ...[
@@ -697,13 +807,13 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             'question_only': t('仅问题', 'Questions'),
             'question_answer': t('问题与答案', 'Questions and answers'),
           },
-          fallback: 'question_answer',
+          fallback: _creating ? 'question_only' : 'question_answer',
         ),
         _selectField(
           'faq_config.question_index_mode',
           t('问题索引方式', 'Question indexing'),
           {'combined': t('合并', 'Combined'), 'separate': t('独立', 'Separate')},
-          fallback: 'combined',
+          fallback: _creating ? 'separate' : 'combined',
         ),
       ] else ...[
         _label(t('索引策略 *', 'Indexing strategy *')),
@@ -741,35 +851,40 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         ),
         if (!_hasIndexing)
           _hint(t('请至少启用一种索引策略。', 'Enable at least one indexing strategy.')),
-        if (value('indexing_strategy.wiki_enabled') == true) ...[
-          _segments(
-            t('提取粒度', 'Extraction granularity'),
-            value('wiki_config.extraction_granularity', 'standard') as String,
-            {
-              'focused': t('聚焦', 'Focused'),
-              'standard': t('标准', 'Standard'),
-              'exhaustive': t('详尽', 'Exhaustive'),
-            },
-            (s) => _set('wiki_config.extraction_granularity', s),
-          ),
-          _input(
-            'wiki_config.content_instructions',
-            t('Wiki 内容生成要求', 'Wiki content instructions'),
-            limit: 4000,
-            lines: 4,
-          ),
-          _input(
-            'wiki_config.extraction_instructions',
-            t('Wiki 提取重点', 'Wiki extraction instructions'),
-            limit: 4000,
-            lines: 4,
-          ),
-        ],
+        if (!_creating && _wiki) ..._wikiFields(),
       ],
-      _input('name', t('知识库名称 *', 'Knowledge base name *'), limit: 100),
-      _input('description', t('知识库描述', 'Description'), lines: 3),
+      _input('name', t('知识库名称 *', 'Knowledge base name *'), limit: 100,
+          hint: _creating ? t('请输入知识库名称', 'Enter a knowledge base name') : null),
+      _input('description', t('知识库描述', 'Description'), lines: 3,
+          limit: _creating ? 200 : null,
+          hint: _creating ? t('请输入知识库描述（可选）', 'Enter a description (optional)') : null),
     ];
   }
+
+  List<Widget> _wikiFields() => [
+    _segments(
+      t('提取粒度', 'Extraction granularity'),
+      value('wiki_config.extraction_granularity', 'standard') as String,
+      {
+        'focused': t('聚焦', 'Focused'),
+        'standard': t('标准', 'Standard'),
+        'exhaustive': t('详尽', 'Exhaustive'),
+      },
+      (s) => _set('wiki_config.extraction_granularity', s),
+    ),
+    _input(
+      'wiki_config.content_instructions',
+      t('Wiki 内容生成要求', 'Wiki content instructions'),
+      limit: 4000,
+      lines: 4,
+    ),
+    _input(
+      'wiki_config.extraction_instructions',
+      t('Wiki 提取重点', 'Wiki extraction instructions'),
+      limit: 4000,
+      lines: 4,
+    ),
+      ];
 
   Widget _settingsRow(String label, String help, Widget control, {
     CrossAxisAlignment alignment = CrossAxisAlignment.center,
@@ -1323,6 +1438,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           KnowledgeBaseModelPanel(
             base: widget.base,
             service: widget.service,
+            creating: _creating,
             summary: value('summary_model_id', '') as String,
             embedding: value('embedding_model_id', '') as String,
             wiki: value('wiki_config.synthesis_model_id', '') as String,
@@ -1591,6 +1707,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           'Leave empty to use the knowledge base summary model.',
         );
         return [
+          if (_creating && _wiki) ..._wikiFields(),
           _hint(
             t(
               '配置问题生成等高级功能',
@@ -1775,7 +1892,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       key: PageStorageKey('${_panel.name}-settings-content'),
       padding: const EdgeInsets.fromLTRB(28, 22, 28, 24),
       children: [
-        if (_panel == _Panel.storage)
+        if (_creating || _panel == _Panel.storage)
           Row(children: [
             Expanded(child: Text(t(_panel.zh, _panel.en),
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600))),
@@ -1784,7 +1901,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               visualDensity: VisualDensity.compact,
               color: KnowledgeBaseStyle.of(context).secondary,
               icon: const Icon(Icons.close, size: 19),
-              onPressed: () => Navigator.pop(context, _changed),
+              onPressed: _close,
             ),
           ])
         else Text(
@@ -1809,8 +1926,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           _Panel.models,
           _Panel.vector,
           _Panel.activity,
-        ]
-      : _Panel.values;
+        ].where((panel) => !_creating || panel != _Panel.activity)
+      : _Panel.values.where((panel) => (!_creating || (panel != _Panel.sources && panel != _Panel.activity)));
   Widget _nav(KnowledgeBaseStyle style) => Material(
         color: style.fill,
         child: Column(
@@ -1819,7 +1936,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                t('知识库设置', 'Knowledge base settings'),
+                _title,
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -1869,9 +1986,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     final buttonShape =
         RoundedRectangleBorder(borderRadius: BorderRadius.circular(8));
     return PopScope(
-      canPop: !_saving && !_changed,
+      canPop: !_saving && !_changed && _created == null,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && !_saving && _changed) Navigator.pop(context, true);
+        if (!didPop && !_saving && (_changed || _created != null)) _close();
       },
       child: Dialog(
         clipBehavior: Clip.antiAlias,
@@ -1918,7 +2035,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                             Padding(
                               padding: const EdgeInsets.all(8),
                               child: Text(
-                                kbError(context, _error),
+                                _created == null ? kbError(context, _error) :
+                                  t('知识库已创建，配置保存失败。请重试。', 'The knowledge base was created. Retry saving its settings.'),
                                 style: TextStyle(
                                   color: Theme.of(context).colorScheme.error,
                                 ),
@@ -1948,8 +2066,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                                     shape: buttonShape,
                                     minimumSize: const Size(88, 36),
                                   ),
-                                  onPressed: () =>
-                                      Navigator.pop(context, _changed),
+                                  onPressed: _close,
                                   child: Text(t('取消', 'Cancel')),
                                 ),
                                 FilledButton(
@@ -1964,7 +2081,10 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                                   onPressed: _canSave ? _save : null,
                                   child: Text(_saving
                                       ? t('保存中…', 'Saving…')
-                                      : t('保存并关闭', 'Save and close')),
+                                      : _creating
+                                        ? (_created == null ? t('创建知识库', 'Create knowledge base')
+                                            : t('重试保存', 'Retry save'))
+                                        : t('保存并关闭', 'Save and close')),
                                 ),
                               ],
                             ),

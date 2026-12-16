@@ -2,6 +2,7 @@ import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_create_dialog.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_plugin.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
@@ -15,7 +16,6 @@ import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flowy_infra_ui/widget/mouse_hover_builder.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:uuid/uuid.dart';
 
 class SidebarKnowledgeBaseButton extends StatefulWidget {
   const SidebarKnowledgeBaseButton({super.key});
@@ -67,8 +67,9 @@ class _SidebarKnowledgeBaseButtonState
     final cubit = _cubit;
     final base = await showDialog<KnowledgeBase>(
       context: context,
+      barrierColor: AppFlowyTheme.of(context).surfaceColorScheme.overlay,
       barrierDismissible: false,
-      builder: (_) => _CreateKnowledgeBaseDialog(
+      builder: (_) => KnowledgeBaseCreateDialog(
         service: cubit.service,
         workspaceId: workspace.workspaceId,
         category: category,
@@ -420,146 +421,4 @@ class _SidebarKnowledgeBaseButtonState
       },
     );
   }
-}
-
-class _CreateKnowledgeBaseDialog extends StatefulWidget {
-  const _CreateKnowledgeBaseDialog({
-    required this.service,
-    required this.workspaceId,
-    required this.category,
-  });
-
-  final KnowledgeBaseService service;
-  final String workspaceId;
-  final KnowledgeBaseCategory category;
-
-  @override
-  State<_CreateKnowledgeBaseDialog> createState() =>
-      _CreateKnowledgeBaseDialogState();
-}
-
-class _CreateKnowledgeBaseDialogState
-    extends State<_CreateKnowledgeBaseDialog> {
-  final _name = TextEditingController();
-  String _type = 'document';
-  String? _requestId;
-  String? _requestName;
-  String? _error;
-  bool _saving = false;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final name = _name.text.trim();
-    if (_saving || name.isEmpty) return;
-    if (_requestId == null || _requestName != name) {
-      _requestName = name;
-      _requestId = const Uuid().v4();
-    }
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      final data = await widget.service.post('create', {
-        'workspace_id': widget.workspaceId,
-        'name': name,
-        'type': _type,
-        'visibility': widget.category.name,
-        'request_id': _requestId,
-      });
-      final base = KnowledgeBase.fromJson(data['base'] as Map<String, dynamic>);
-      if (mounted) Navigator.of(context).pop(base);
-    } catch (error) {
-      if (mounted) setState(() => _error = kbError(context, error));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-        canPop: !_saving,
-        child: AlertDialog(
-          scrollable: true,
-          title: Text(
-            kbText(
-              context,
-              '创建${widget.category.label(context)}',
-              'Create ${widget.category == KnowledgeBaseCategory.private ? 'private' : 'shared'} knowledge base',
-            ),
-          ),
-          content: SizedBox(
-            width: 320,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: _name,
-                  autofocus: true,
-                  enabled: !_saving,
-                  maxLength: 100,
-                  decoration: InputDecoration(
-                    labelText: kbText(context, '知识库名称', 'Knowledge base name'),
-                    border: const OutlineInputBorder(),
-                  ),
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => _submit(),
-                ),
-                const SizedBox(height: 12),
-                Text(kbText(context, '知识库类型', 'Knowledge base type')),
-                const SizedBox(height: 6),
-                SegmentedButton<String>(
-                  segments: [
-                    ButtonSegment(
-                        value: 'document',
-                        label: Text(kbText(context, '文档', 'Document'))),
-                    ButtonSegment(
-                        value: 'faq',
-                        label: Text(kbText(context, '问答', 'FAQ'))),
-                  ],
-                  selected: {_type},
-                  onSelectionChanged: _saving
-                      ? null
-                      : (values) => setState(() {
-                            _type = values.single;
-                            _requestId = null;
-                            _error = null;
-                          }),
-                ),
-                const SizedBox(height: 6),
-                Text(kbText(context, '创建后无法更改知识库类型。',
-                    'The type cannot be changed after creation.')),
-                if (_error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _error!,
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: _saving ? null : () => Navigator.of(context).pop(),
-              child: Text(kbText(context, '取消', 'Cancel')),
-            ),
-            FilledButton(
-              onPressed: _saving || _name.text.trim().isEmpty ? null : _submit,
-              child: Text(
-                _saving
-                    ? kbText(context, '创建中…', 'Creating…')
-                    : kbText(context, '创建', 'Create'),
-              ),
-            ),
-          ],
-        ),
-      );
 }
