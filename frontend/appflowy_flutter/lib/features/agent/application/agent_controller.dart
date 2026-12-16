@@ -136,6 +136,8 @@ class AgentController extends ChangeNotifier {
   }
 
   StreamSubscription<Map<String, dynamic>>? _subscription;
+  Completer<bool>? _acceptance;
+  bool _stopping = false;
   String? _workspaceId;
   String? get workspaceId => _workspaceId;
   String? _identity;
@@ -381,6 +383,19 @@ class AgentController extends ChangeNotifier {
     }
     _sources(data['sources']);
     activeMessageId = data['active_message_id'] as String?;
+    // A suspended message is incomplete, but replaying its terminal segment
+    // would trigger another history refresh and replay forever.
+    if (activeMessageId != null &&
+        (messages.any(
+              (m) =>
+                  m['id'] == activeMessageId &&
+                  m['run_state'] == 'awaiting_input',
+            ) ||
+            prompts.values.any(
+              (p) => p.messageId == activeMessageId && p.status == 'suspended',
+            ))) {
+      activeMessageId = null;
+    }
     // ContinueStream replays this message from its beginning.
     if (activeMessageId != null) {
       messages.removeWhere((message) => message['id'] == activeMessageId);
@@ -518,7 +533,7 @@ class AgentController extends ChangeNotifier {
     }
     final run = ++_run;
     final epoch = _epoch;
-    await _subscription?.cancel();
+    await _closeStream();
     final accepted = Completer<bool>();
     running = true;
     canControlRun = true;
@@ -627,7 +642,7 @@ class AgentController extends ChangeNotifier {
       accepted: accepted,
     );
     final sent = await accepted.future;
-    if (!sent && epoch == _epoch) {
+    if (!sent && epoch == _epoch && run == _run) {
       for (final file
           in (question['attachments'] as List? ?? []).whereType<Map>()) {
         file['status'] = 'unconfirmed';
@@ -876,12 +891,42 @@ class AgentController extends ChangeNotifier {
     }
   }
 
+  Future<void> _closeStream() async {
+    // Detach before closing HTTP, but don't wait on a pending response header.
+    final canceled = _subscription?.cancel();
+    _subscription = null;
+    _streamOpen = false;
+    if (_acceptance?.isCompleted == false) _acceptance!.complete(false);
+    _acceptance = null;
+    service.closeStream();
+    await canceled;
+  }
+
   void _listen(
     Stream<Map<String, dynamic>> stream,
     int epoch, {
     Completer<bool>? accepted,
   }) {
     var completed = false;
+    _acceptance = accepted;
+    void finish([Object? failure]) {
+      if (accepted?.isCompleted == false) accepted!.complete(false);
+      if (epoch != _epoch || _disposed) return;
+      _streamOpen = false;
+      running = false;
+      final waiting = prompts.isNotEmpty && canControlRun;
+      if (!completed &&
+          !(waiting && (failure == null || isTransientAgentError(failure)))) {
+        _cancelApprovals();
+        error ??= failure == null || isTransientAgentError(failure)
+            ? '回答连接已断开，重新连接可恢复；请勿重复提交问题'
+            : agentDisplayText('$failure');
+        connected = false;
+      }
+      changed();
+      if (completed && !_stopping) unawaited(_reloadHistory());
+    }
+
     _streamOpen = true;
     _subscription = stream.listen(
       (event) {
@@ -890,31 +935,14 @@ class AgentController extends ChangeNotifier {
             accepted?.isCompleted == false) {
           accepted!.complete(true);
         }
-        if (event['response_type'] == 'complete') completed = true;
+        if (event['response_type'] == 'complete' ||
+            event['response_type'] == 'stop') {
+          completed = true;
+        }
         receive(event);
       },
-      onError: (Object e) {
-        if (accepted?.isCompleted == false) accepted!.complete(false);
-        if (epoch != _epoch || _disposed) return;
-        _streamOpen = false;
-        _cancelApprovals();
-        error = agentDisplayText('$e');
-        connected = false;
-        running = false;
-        changed();
-      },
-      onDone: () {
-        if (accepted?.isCompleted == false) accepted!.complete(false);
-        if (epoch != _epoch || _disposed) return;
-        _streamOpen = false;
-        if (!completed) {
-          error ??= '回答连接已断开，重新连接可恢复；请勿重复提交问题';
-          connected = false;
-        }
-        running = false;
-        changed();
-        if (completed) unawaited(_reloadHistory());
-      },
+      onError: finish,
+      onDone: finish,
       cancelOnError: true,
     );
   }
@@ -1042,16 +1070,29 @@ class AgentController extends ChangeNotifier {
   Future<void> _reloadHistory() => _historyRefresh ??=
       _readHistory().whenComplete(() => _historyRefresh = null);
 
-  Future<void> _readHistory() async {
+  Future<void> _readHistory({String? stoppingMessage}) async {
     if (_workspaceId == null || _disposed || !connected) return;
     final epoch = _epoch;
     final run = _run;
     try {
-      final data = await service.request('GET', _workspaceId!, chatId, '');
-      if (epoch == _epoch && run == _run && await _isCurrent()) {
+      var data = await service.request('GET', _workspaceId!, chatId, '');
+      // Live stops are acknowledged before the stop watcher persists completion.
+      for (var i = 0;
+          stoppingMessage != null &&
+              data['active_message_id'] == stoppingMessage &&
+              i < 5;
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        if (epoch != _epoch || run != _run || !await _isCurrent()) return;
+        data = await service.request('GET', _workspaceId!, chatId, '');
+      }
+      if (await _isCurrent() && epoch == _epoch && run == _run) {
         _history(data);
         unawaited(saveArtifacts());
-        if (activeMessageId != null && !_streamOpen && connected) {
+        if (stoppingMessage != null &&
+            data['active_message_id'] == stoppingMessage) {
+          error = '任务尚未停止，请稍后重试';
+        } else if (activeMessageId != null && !_streamOpen && connected) {
           _answerSegments.clear();
           streamingText = '';
           _listen(
@@ -1074,11 +1115,40 @@ class AgentController extends ChangeNotifier {
     }
   }
 
+  // The resumed segment may not be ready yet. Only retry the GET before
+  // receiving its first event; never replay a partial answer or resubmit.
+  Stream<Map<String, dynamic>> _resumedEvents(
+    AgentPrompt prompt,
+    int run,
+  ) async* {
+    final path = '/stream?message_id=${Uri.encodeComponent(prompt.messageId)}'
+        '&resume_pending_id=${Uri.encodeComponent(prompt.id)}';
+    final epoch = _epoch;
+    var started = false;
+    for (var attempt = 0;; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (_disposed || epoch != _epoch || run != _run) return;
+      try {
+        await for (final event
+            in service.stream('GET', _workspaceId!, chatId, path)) {
+          started = true;
+          yield event;
+        }
+        return;
+      } catch (e) {
+        if (started || attempt >= 5 || !isTransientAgentError(e)) rethrow;
+      }
+    }
+  }
+
   Future<void> answerPrompt(
     AgentPrompt prompt,
     Map<String, dynamic> response,
   ) async {
-    if (prompt.submitting ||
+    if (_stopping ||
+        prompt.submitting ||
         !prompt.open ||
         !connected ||
         !canControlRun ||
@@ -1097,29 +1167,25 @@ class AgentController extends ChangeNotifier {
         'kind': prompt.kind,
         'response': response,
       });
-      if (epoch != _epoch || !await _isCurrent()) return;
+      if (!await _isCurrent() || epoch != _epoch) return;
       prompt.status = 'answered';
       prompt.response = response;
       prompts.remove(prompt.id);
       progressText = '继续处理';
-      if (result['resumed'] == true || !_streamOpen) {
-        ++_run;
-        service.closeStream();
-        await _subscription?.cancel();
+      if (result['resumed'] == true) {
+        final run = ++_run;
+        await _closeStream();
+        if (epoch != _epoch || run != _run) return;
         _answerSegments.clear();
         streamingText = '';
         messages.removeWhere((m) => m['id'] == prompt.messageId);
         activeMessageId = prompt.messageId;
         running = true;
-        _listen(
-          service.stream(
-            'GET',
-            _workspaceId!,
-            chatId,
-            '/stream?message_id=${Uri.encodeComponent(prompt.messageId)}${result['resumed'] == true ? '&resume_pending_id=${Uri.encodeComponent(prompt.id)}' : ''}',
-          ),
-          epoch,
-        );
+        _listen(_resumedEvents(prompt, run), epoch);
+      } else if (!_streamOpen) {
+        // A live answer may already have finished while the stream was down.
+        ++_run;
+        await _readHistory();
       }
     } catch (e) {
       if (epoch == _epoch) {
@@ -1132,7 +1198,7 @@ class AgentController extends ChangeNotifier {
   }
 
   Future<void> stop() async {
-    if (!connected || (!running && prompts.isEmpty)) return;
+    if (_stopping || !connected || (!running && prompts.isEmpty)) return;
     if (preparingNotes) {
       ++_run;
       preparingNotes = false;
@@ -1142,18 +1208,34 @@ class AgentController extends ChangeNotifier {
       changed();
       return;
     }
+    final epoch = _epoch;
+    final run = _run;
+    final message = activeMessageId ?? prompts.values.firstOrNull?.messageId;
+    _stopping = true;
     try {
       _acceptNoteCalls = false;
       _cancelApprovals();
       if (!await _isCurrent()) throw StateError('账号或工作区已切换');
+      if (epoch != _epoch || run != _run) return;
       await service.request('POST', _workspaceId!, chatId, '/stop', {});
-      service.closeStream();
-      await _subscription?.cancel();
+      if (epoch != _epoch || run != _run) return;
+      ++_run;
+      await _closeStream();
+      if (epoch != _epoch || run + 1 != _run) return;
       running = false;
-      await _reloadHistory();
+      activeMessageId = null;
+      progressText = '';
+      streamingText = '';
+      _answerSegments.clear();
+      prompts.removeWhere((_, p) => p.messageId == message);
+      error = null;
+      await _readHistory(stoppingMessage: message);
     } catch (e) {
+      if (epoch != _epoch) return;
       error = agentDisplayText('$e');
-      changed();
+    } finally {
+      _stopping = false;
+      if (epoch == _epoch) changed();
     }
   }
 
@@ -1458,11 +1540,8 @@ class AgentController extends ChangeNotifier {
       );
     }
     ++_epoch;
-    service.closeStream();
-    await _subscription?.cancel();
-    _subscription = null;
+    await _closeStream();
     connected = false;
-    _streamOpen = false;
     connecting = false;
     running = false;
     ++clearanceVersion;
