@@ -3,7 +3,6 @@ import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/mobile/presentation/bottom_sheet/bottom_sheet.dart';
 import 'package:appflowy/mobile/presentation/widgets/flowy_mobile_quick_action_button.dart';
 import 'package:appflowy/plugins/database/board/application/board_bloc.dart';
-import 'package:appflowy/util/field_type_extension.dart';
 import 'package:appflowy_backend/protobuf/flowy-database2/protobuf.dart';
 import 'package:appflowy_board/appflowy_board.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -55,9 +54,7 @@ class _GroupCardHeaderState extends State<GroupCardHeader> {
           overflow: TextOverflow.ellipsis,
         );
 
-        // header can be edited if it's not default group(no status) and the field type can be edited
-        if (!boardCustomData.group.isDefault &&
-            boardCustomData.fieldType.canEditHeader) {
+        if (boardCustomData.canRename) {
           title = GestureDetector(
             onTap: () => context
                 .read<BoardBloc>()
@@ -75,7 +72,7 @@ class _GroupCardHeaderState extends State<GroupCardHeader> {
           orElse: () => false,
         );
 
-        if (isEditing) {
+        if (boardCustomData.canRename && isEditing) {
           title = TextField(
             controller: _controller,
             autofocus: true,
@@ -115,19 +112,21 @@ class _GroupCardHeaderState extends State<GroupCardHeader> {
                     builder: (_) => Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        MobileQuickActionButton(
-                          text: LocaleKeys.board_column_renameColumn.tr(),
-                          icon: FlowySvgs.edit_s,
-                          onTap: () {
-                            context.read<BoardBloc>().add(
-                                  BoardEvent.startEditingHeader(
-                                    widget.groupData.id,
-                                  ),
-                                );
-                            context.pop();
-                          },
-                        ),
-                        const MobileQuickActionDivider(),
+                        if (boardCustomData.canRename) ...[
+                          MobileQuickActionButton(
+                            text: LocaleKeys.board_column_renameColumn.tr(),
+                            icon: FlowySvgs.edit_s,
+                            onTap: () {
+                              context.read<BoardBloc>().add(
+                                    BoardEvent.startEditingHeader(
+                                      widget.groupData.id,
+                                    ),
+                                  );
+                              context.pop();
+                            },
+                          ),
+                          const MobileQuickActionDivider(),
+                        ],
                         MobileQuickActionButton(
                           text: LocaleKeys.board_column_hideColumn.tr(),
                           icon: FlowySvgs.hide_s,
