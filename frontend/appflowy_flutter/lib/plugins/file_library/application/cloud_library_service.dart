@@ -23,8 +23,10 @@ class CloudFile {
     this.location,
     this.size,
     this.modified,
-    this._path,
-  );
+    this._path, {
+    this.isArtifact = false,
+  });
+  final bool isArtifact;
   final String name;
   final String location;
   final int size;
@@ -445,6 +447,7 @@ class CloudLibraryService {
       size,
       DateTime.tryParse('${item['created_at'] ?? item['modified_at']}'),
       path,
+      isArtifact: true,
     );
   }
 

@@ -479,10 +479,11 @@ void main() {
       await tester.pumpWidget(page());
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('我的资料'), findsOneWidget);
+      expect(find.text('资料库'), findsOneWidget);
       expect(find.text('团队资料'), findsNothing);
       expect(find.textContaining('11 个文件'), findsOneWidget);
-      expect(find.textContaining('云空间已用'), findsOneWidget);
+      expect(find.textContaining('已用 '), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
       await captureLibrary(tester, boundary, 'cloud-library-${variant.name}');
       if (variant.size.width > 600) {
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -496,6 +497,15 @@ void main() {
         await mouse.removePointer();
         await tester.pumpAndSettle();
       }
+      await tester.tap(find.text('来自任务'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('2 个文件'), findsOneWidget);
+      expect(find.text(_file), findsOneWidget);
+      expect(find.text('页面数据.json'), findsOneWidget);
+      expect(find.text('新手指南.pdf'), findsNothing);
+      await captureLibrary(tester, boundary, 'tasks-${variant.name}');
+      await tester.tap(find.text('最近'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('大小'));
       await tester.pumpAndSettle();
       expect(
@@ -591,5 +601,6 @@ void main() {
     await settleArtifactFiles(tester);
     expect(picker.suggestedName, _file);
     expect(file.readAsStringSync(), _text);
+    expect(find.text('下载成功：$_file'), findsOneWidget);
   });
 }

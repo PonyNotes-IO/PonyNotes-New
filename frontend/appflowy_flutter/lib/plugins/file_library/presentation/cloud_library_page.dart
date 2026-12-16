@@ -34,6 +34,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
   var _kind = LibraryFileKind.all;
   var _sort = _Sort.modified;
   var _ascending = false;
+  var _tasks = false;
   CloudFile? _selected;
   CloudFile? _saving;
 
@@ -85,11 +86,16 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
     if (!_active || _saving != null) return;
     setState(() => _saving = file);
     try {
-      await saveLibraryFileAs(
+      final saved = await saveLibraryFileAs(
         file.name,
         _service.openRead(file),
         canSave: () => _active,
       );
+      if (saved && mounted && _active) {
+        ScaffoldMessenger.of(context)
+          ..removeCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('下载成功：${file.name}')));
+      }
     } catch (_) {
       if (mounted && _active) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -144,11 +150,56 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
     );
   }
 
+  Widget _section(bool tasks, KnowledgeBaseStyle style) {
+    final selected = tasks == _tasks;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? style.fill : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () {
+            if (selected) return;
+            _filter(() {
+              _tasks = tasks;
+              _sort = _Sort.modified;
+              _ascending = false;
+            });
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  tasks ? Icons.folder_outlined : Icons.access_time,
+                  size: 19,
+                  color: selected ? style.primary : style.secondary,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  tasks ? '来自任务' : '最近',
+                  style: style.body.copyWith(
+                    color: selected ? style.primary : style.secondary,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _list(CloudLibrary library, KnowledgeBaseStyle style) {
     final query = _query.trim().toLowerCase();
     final files = library.files
         .where(
           (file) =>
+              (!_tasks || file.isArtifact) &&
               (_kind == LibraryFileKind.all ||
                   libraryFileKind(file.name) == _kind) &&
               '${file.name} ${file.location}'.toLowerCase().contains(query),
@@ -166,20 +217,52 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
             : (_ascending ? order : -order);
       });
     final bytes = files.fold<int>(0, (sum, f) => sum + f.size);
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1200),
-        child: LayoutBuilder(
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final sidebar = bounds.maxWidth >= 760;
+        final used = library.usedBytes;
+        final total = library.totalBytes;
+        final usage = Tooltip(
+          message: '云空间用量还包括笔记正文、历史版本等数据',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  used == null
+                      ? '云空间用量暂不可用'
+                      : '已用 ${libraryFileSize(used)} / ${total == null ? '不限' : libraryFileSize(total)}',
+                  style: style.label.copyWith(
+                    color: style.primary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  maxLines: 1,
+                ),
+              ),
+              if (used != null && total != null && total > 0) ...[
+                const SizedBox(height: 7),
+                LinearProgressIndicator(
+                  value: (used / total).clamp(0.0, 1.0),
+                  minHeight: 4,
+                  color: used >= total ? style.accent : const Color(0xff21a46b),
+                  backgroundColor: style.border,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ],
+            ],
+          ),
+        );
+        final content = LayoutBuilder(
           builder: (context, box) {
             final wide = box.maxWidth >= 760;
             final compact = box.maxWidth < 530;
-            final used = library.usedBytes;
-            final total = library.totalBytes;
             final title = Row(
               children: [
                 Text(
-                  '我的资料',
+                  sidebar ? (_tasks ? '来自任务' : '最近') : '资料库',
                   style: style.title.copyWith(
                     fontSize: wide ? 26 : 22,
                     fontWeight: FontWeight.w600,
@@ -195,58 +278,19 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
                 ),
               ],
             );
-            final usage = Tooltip(
-              message: '云空间用量还包括笔记正文、历史版本等数据',
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.cloud_outlined,
-                        size: 17,
-                        color: style.secondary,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          used == null
-                              ? '云空间用量暂不可用'
-                              : '云空间已用 ${libraryFileSize(used)} / ${total == null ? '不限' : libraryFileSize(total)}',
-                          style: style.label,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (used != null && total != null && total > 0) ...[
-                    const SizedBox(height: 7),
-                    LinearProgressIndicator(
-                      value: (used / total).clamp(0.0, 1.0),
-                      minHeight: 4,
-                      color: used >= total
-                          ? style.accent
-                          : const Color(0xff21a46b),
-                      backgroundColor: style.border,
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ],
-                ],
-              ),
-            );
             return Padding(
               padding: EdgeInsets.fromLTRB(
-                wide ? 48 : 16,
-                wide ? 40 : 20,
-                wide ? 48 : 16,
+                wide ? 32 : 16,
+                wide ? 26 : 20,
+                wide ? 32 : 16,
                 0,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (compact) ...[
+                  if (sidebar)
+                    title
+                  else if (compact) ...[
                     title,
                     const SizedBox(height: 10),
                     usage,
@@ -258,7 +302,16 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
                         SizedBox(width: 240, child: usage),
                       ],
                     ),
-                  SizedBox(height: wide ? 28 : 18),
+                  if (!sidebar) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        _section(false, style),
+                        _section(true, style),
+                      ],
+                    ),
+                  ],
+                  SizedBox(height: sidebar ? 24 : 12),
                   Row(
                     children: [
                       Expanded(
@@ -369,8 +422,42 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
               ),
             );
           },
-        ),
-      ),
+        );
+        if (!sidebar) return content;
+        return Row(
+          children: [
+            SizedBox(
+              width: 216,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 26, 12, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(left: 12, bottom: 24),
+                      child: Text(
+                        '资料库',
+                        style: style.title.copyWith(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    _section(false, style),
+                    const SizedBox(height: 4),
+                    _section(true, style),
+                    const Spacer(),
+                    Divider(height: 32, color: style.border),
+                    usage,
+                  ],
+                ),
+              ),
+            ),
+            VerticalDivider(width: 1, color: style.border),
+            Expanded(child: content),
+          ],
+        );
+      },
     );
   }
 
@@ -532,10 +619,12 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
                 ? '没有匹配的资料'
                 : library.incomplete
                     ? '资料暂时无法加载'
-                    : '还没有云端文件',
+                    : _tasks
+                        ? '还没有任务产物'
+                        : '还没有云端文件',
             style: style.body,
           ),
-          if (!filtered && !library.incomplete) ...[
+          if (!filtered && !library.incomplete && !_tasks) ...[
             const SizedBox(height: 6),
             Text('上传的附件和已同步的产物会出现在这里', style: style.label),
           ],
