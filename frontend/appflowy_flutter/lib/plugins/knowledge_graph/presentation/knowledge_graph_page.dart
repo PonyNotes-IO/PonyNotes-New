@@ -14,6 +14,7 @@ import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_ca
 import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_plugin.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/full_window_controller.dart';
+import 'package:appflowy/workspace/presentation/home/page_stack_visibility.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -188,7 +189,7 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
       _canvasKey.currentState?.zoom((settings['zoom'] as num).toDouble());
     }
     if (settings['positions'] is Map) {
-      await _canvasKey.currentState?.updatePositions(
+      _canvasKey.currentState?.updatePositions(
         Map<String, dynamic>.from(settings['positions'] as Map),
       );
     }
@@ -469,6 +470,7 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
       );
 
   Widget _body(KnowledgeGraphState state) {
+    if (!PageStackVisibility.of(context)) return const SizedBox.shrink();
     if (state.loading) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2));
     }
@@ -488,9 +490,6 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
       showArrows: _options.display.showArrow,
       onLocal: _local,
       key: _canvasKey,
-      layoutCacheKey: widget.layoutCacheKey == null
-          ? null
-          : '${widget.layoutCacheKey}/structural/v2',
       data: _visible,
       showLabels: _labels,
       selectedId: _focus ?? widget.focusView?.id,

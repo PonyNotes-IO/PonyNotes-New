@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:appflowy/plugins/knowledge_graph/application/knowledge_graph_data.dart';
 import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_strings.dart';
 import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_layout.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -25,7 +23,6 @@ class KnowledgeGraphCanvas extends StatefulWidget {
     required this.showLabels,
     required this.onOpen,
     this.selectedId,
-    this.layoutCacheKey,
     this.typeColors,
     this.showArrows = false,
     this.options = const GraphSettings(),
@@ -37,7 +34,6 @@ class KnowledgeGraphCanvas extends StatefulWidget {
   final KnowledgeGraphData data;
   final bool showLabels;
   final ValueChanged<GraphNode> onOpen;
-  final String? layoutCacheKey;
   final String? selectedId;
   final Map<String, Color>? typeColors;
   final bool showArrows;
@@ -140,20 +136,14 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
   @override
   void didUpdateWidget(KnowledgeGraphCanvas oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final changed = oldWidget.layoutCacheKey != widget.layoutCacheKey;
     final physics = oldWidget.options.forces != widget.options.forces;
-    if (changed || physics || !identical(oldWidget.data, widget.data)) {
+    if (physics || !identical(oldWidget.data, widget.data)) {
       _relayout?.cancel();
       _playback.value = 1;
       _timeline = const [];
       _hovered = _active = null;
       _hover.value = 0;
-      if (changed) {
-        _positions = {};
-        _knownPositions.clear();
-        _groups = const [];
-      }
-      if (physics && !changed && identical(oldWidget.data, widget.data)) {
+      if (physics && identical(oldWidget.data, widget.data)) {
         _layoutVersion++;
         _relayout = Timer(
           const Duration(milliseconds: 90),
@@ -179,30 +169,6 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     final oldPositions = reflow
         ? <String, Offset>{}
         : <String, Offset>{..._knownPositions, ..._positions};
-    if (!reflow && oldPositions.isEmpty && widget.layoutCacheKey != null) {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        final raw = prefs.getString(widget.layoutCacheKey!);
-        final saved = raw == null ? null : jsonDecode(raw);
-        if (saved is Map) {
-          for (final entry in saved.entries) {
-            final xy = entry.value;
-            if (entry.key is String &&
-                xy is List &&
-                xy.length == 2 &&
-                xy[0] is num &&
-                xy[1] is num) {
-              final point =
-                  Offset((xy[0] as num).toDouble(), (xy[1] as num).toDouble());
-              if (point.dx.isFinite && point.dy.isFinite) {
-                oldPositions[entry.key as String] = point;
-              }
-            }
-          }
-        }
-      } catch (_) {/* Derived layout can always be rebuilt. */}
-    }
-    if (!mounted || version != _layoutVersion) return;
     _knownPositions.addAll(oldPositions);
     _springTicker.stop();
     _dragPointer = null;
@@ -276,25 +242,10 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
           !MediaQuery.disableAnimationsOf(context)) {
         _startSprings();
       }
-      unawaited(_saveLayout());
     });
   }
 
-  Future<void> _saveLayout() async {
-    final key = widget.layoutCacheKey;
-    if (key == null || _positions.isEmpty) return;
-    _knownPositions.addAll(_positions);
-    final encoded = jsonEncode({
-      for (final entry in _knownPositions.entries)
-        entry.key: [entry.value.dx, entry.value.dy],
-    });
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(key, encoded);
-    } catch (_) {/* A layout write must not affect the graph. */}
-  }
-
-  Future<void> updatePositions(Map<String, dynamic> positions) async {
+  void updatePositions(Map<String, dynamic> positions) {
     final updates = <String, Offset>{};
     for (final entry in positions.entries) {
       final value = entry.value;
@@ -312,7 +263,6 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
       _positions.addAll(updates);
       _anchors = Map.of(_positions);
     });
-    await _saveLayout();
   }
 
   void _startSprings() {
@@ -377,7 +327,6 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     if (maxSpeed < 0.4 && maxForce < 0.6) {
       _springTicker.stop();
       _velocities.clear();
-      unawaited(_saveLayout());
     }
   }
 
@@ -429,10 +378,7 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     if (event.kind == PointerDeviceKind.touch || event is PointerCancelEvent) {
       _highlight(null);
     }
-    if (_didDrag) {
-      unawaited(_saveLayout());
-      if (!MediaQuery.disableAnimationsOf(context)) _startSprings();
-    }
+    if (_didDrag && !MediaQuery.disableAnimationsOf(context)) _startSprings();
   }
 
   void fit() {
@@ -563,7 +509,6 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     _focus.dispose();
     _playback.dispose();
     _hover.dispose();
-    unawaited(_saveLayout());
     _layoutVersion++;
     _springTicker.dispose();
     _transform.dispose();
