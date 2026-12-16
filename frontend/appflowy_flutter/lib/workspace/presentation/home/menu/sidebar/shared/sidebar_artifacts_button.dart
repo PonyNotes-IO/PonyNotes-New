@@ -38,7 +38,7 @@ class _SidebarArtifactsButtonState extends State<SidebarArtifactsButton> {
           child: AFGhostIconTextButton.primary(
             text: '产物',
             mainAxisAlignment: MainAxisAlignment.start,
-            textStyle: style.copyWith(color: theme.textColorScheme.secondary),
+            textStyle: sidebarTextStyle(context),
             padding: EdgeInsetsDirectional.fromSTEB(
               sidebarEntryPaddingNoIcon.left + theme.spacing.m,
               7,
