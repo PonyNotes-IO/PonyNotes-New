@@ -501,6 +501,8 @@ pub enum DocumentSyncState {
   InitSyncEnd = 1,
   Syncing = 2,
   SyncFinished = 3,
+  SyncDelayed = 4,
+  WriteDenied = 5,
 }
 
 impl From<SyncState> for DocumentSyncStatePB {

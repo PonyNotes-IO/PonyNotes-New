@@ -995,15 +995,19 @@ class _DocumentSaveStatus extends StatelessWidget {
     });
     if (!syncEnabled || status == null) return const SizedBox.shrink();
 
-    final synced = status == DocumentSyncState.SyncFinished;
+    final label = switch (status) {
+      DocumentSyncState.SyncFinished => LocaleKeys.newSettings_syncState_synced,
+      DocumentSyncState.SyncDelayed => LocaleKeys.newSettings_syncState_delayed,
+      DocumentSyncState.WriteDenied =>
+        LocaleKeys.newSettings_syncState_writeDenied,
+      _ => LocaleKeys.newSettings_syncState_savedLocallyPending,
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: Align(
         alignment: AlignmentDirectional.centerEnd,
         child: Text(
-          synced
-              ? LocaleKeys.newSettings_syncState_synced.tr()
-              : LocaleKeys.newSettings_syncState_savedLocallyPending.tr(),
+          label.tr(),
           style: Theme.of(context).textTheme.labelSmall,
         ),
       ),

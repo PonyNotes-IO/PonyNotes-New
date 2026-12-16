@@ -2818,6 +2818,8 @@
     },
     "syncState": {
       "savedLocallyPending": "已儲存到本機，等待同步",
+      "delayed": "已儲存到本機，同步異常，正在重試",
+      "writeDenied": "無編輯權限，無法上傳變更",
       "syncing": "同步中",
       "synced": "已同步",
       "noNetworkConnected": "沒有連線網絡"
