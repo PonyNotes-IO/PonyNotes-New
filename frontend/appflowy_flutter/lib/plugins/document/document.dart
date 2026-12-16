@@ -88,7 +88,6 @@ class DocumentPlugin extends Plugin {
 
   @override
   PluginWidgetBuilder get widgetBuilder => DocumentPluginWidgetBuilder(
-        returnGraph: returnGraph,
         bloc: _viewInfoBloc,
         pageAccessLevelBloc: _pageAccessLevelBloc,
         notifier: notifier,
@@ -122,7 +121,6 @@ class DocumentPlugin extends Plugin {
 class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
     with NavigationItem {
   DocumentPluginWidgetBuilder({
-    required this.returnGraph,
     required this.bloc,
     required this.notifier,
     this.initialSelection,
@@ -130,7 +128,6 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
     required this.pageAccessLevelBloc,
   });
 
-  final ValueNotifier<Plugin?> returnGraph;
   final ViewInfoBloc bloc;
   final ViewPluginNotifier notifier;
   final PageAccessLevelBloc pageAccessLevelBloc;
@@ -241,7 +238,7 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
               _SidebarExpandFloatingButton(
                 iconColorOverride: isWhiteboard ? const Color(0xFF111111) : null,
               ),
-              GraphBackButton(returnGraph: returnGraph),
+              GraphBackButton(viewId: view.id),
             ],
           ),
         ),
@@ -356,27 +353,35 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
 }
 
 class GraphBackButton extends StatelessWidget {
-  const GraphBackButton({super.key, required this.returnGraph});
+  const GraphBackButton({super.key, required this.viewId});
 
-  final ValueNotifier<Plugin?> returnGraph;
+  final String viewId;
 
   @override
   Widget build(BuildContext context) {
+    // 桌面分屏会另建文档实例，图谱来源保存在标签页的插件上。
+    final tab = context.watch<PageNotifier?>()?.plugin;
+    if (tab is! DocumentPlugin || tab.id != viewId) {
+      return const SizedBox.shrink();
+    }
     return ValueListenableBuilder<Plugin?>(
-      valueListenable: returnGraph,
+      valueListenable: tab.returnGraph,
       builder: (context, graph, _) {
         if (graph == null) return const SizedBox.shrink();
         return SizedBox(
           height: HomeSizes.topActionBarHeight,
           child: Center(
-            child: FlowyIconButton(
-              width: 32,
-              height: 32,
-              tooltipText: Localizations.localeOf(context).languageCode == 'zh'
-                  ? '返回图谱'
-                  : 'Back to graph',
-              icon: const FlowySvg(FlowySvgs.back_m),
-              onPressed: () => context.read<TabsBloc>().add(
+            child: FlowyButton(
+              backgroundColor: Theme.of(context).colorScheme.surface,
+              expandText: false,
+              leftIcon: const FlowySvg(FlowySvgs.arrow_back_m),
+              text: FlowyText.medium(
+                Localizations.localeOf(context).languageCode == 'zh'
+                    ? '返回图谱'
+                    : 'Back to graph',
+                fontSize: 14,
+              ),
+              onTap: () => context.read<TabsBloc>().add(
                 TabsEvent.openPlugin(plugin: graph),
               ),
             ),
