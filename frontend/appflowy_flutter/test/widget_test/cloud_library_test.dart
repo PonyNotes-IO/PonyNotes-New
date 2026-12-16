@@ -24,6 +24,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:toastification/toastification.dart';
 
 import '../features/agent/artifact_test_helpers.dart';
 
@@ -564,10 +565,12 @@ void main() {
       await temp.delete(recursive: true);
     });
     await tester.pumpWidget(
-      MaterialApp(
-        home: AppFlowyTheme(
-          data: AppFlowyDefaultTheme().light(),
-          child: CloudLibraryPage(service: cloud.service),
+      ToastificationWrapper(
+        child: MaterialApp(
+          home: AppFlowyTheme(
+            data: AppFlowyDefaultTheme().light(),
+            child: CloudLibraryPage(service: cloud.service),
+          ),
         ),
       ),
     );
@@ -602,5 +605,9 @@ void main() {
     expect(picker.suggestedName, _file);
     expect(file.readAsStringSync(), _text);
     expect(find.text('下载成功：$_file'), findsOneWidget);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 4)),
+    );
+    await tester.pumpAndSettle();
   });
 }

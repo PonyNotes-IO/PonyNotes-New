@@ -12,6 +12,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:toastification/toastification.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_artifacts_button.dart';
@@ -414,8 +415,10 @@ void main() {
     FilePicker.platform = picker;
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: AgentArtifactLibrary(load: () async => [files.last]),
+      ToastificationWrapper(
+        child: MaterialApp(
+          home: AgentArtifactLibrary(load: () async => [files.last]),
+        ),
       ),
     );
     await settleArtifactFiles(tester);
@@ -426,13 +429,19 @@ void main() {
     expect(picker.suggestedName, 'about-weknora.html');
     expect(copy.readAsBytesSync(), files.last.file.readAsBytesSync());
     expect(find.text('下载成功：about-weknora.html'), findsOneWidget);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 4)),
+    );
+    await tester.pumpAndSettle();
   });
 
   testWidgets('row download reports cancel and failure prompts',
       (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: AgentArtifactLibrary(load: () async => [files.last]),
+      ToastificationWrapper(
+        child: MaterialApp(
+          home: AgentArtifactLibrary(load: () async => [files.last]),
+        ),
       ),
     );
     await settleArtifactFiles(tester);
@@ -454,6 +463,10 @@ void main() {
     });
     await settleArtifactFiles(tester);
     expect(find.text('保存失败，请检查目标文件夹是否可写后重试'), findsOneWidget);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 4)),
+    );
+    await tester.pumpAndSettle();
   });
 
   testWidgets('source mode returns to preview and resets when the file changes',

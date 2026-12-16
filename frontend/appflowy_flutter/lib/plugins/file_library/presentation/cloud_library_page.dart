@@ -3,6 +3,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_document_detail.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/workspace/presentation/home/page_stack_visibility.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -92,14 +93,13 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
         canSave: () => _active,
       );
       if (saved && mounted && _active) {
-        ScaffoldMessenger.of(context)
-          ..removeCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('下载成功：${file.name}')));
+        showToastNotification(message: '下载成功：${file.name}');
       }
     } catch (_) {
       if (mounted && _active) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('下载失败，请刷新资料库后重试')),
+        showToastNotification(
+          message: '下载失败，请刷新资料库后重试',
+          type: ToastificationType.error,
         );
       }
     } finally {

@@ -16,6 +16,7 @@ import 'package:path/path.dart' as p;
 import 'package:flowy_infra/platform_extension.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/workspace/presentation/home/page_stack_visibility.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import '../application/agent_artifacts.dart';
 import '../application/agent_service.dart';
 import '../application/agent_controller.dart';
@@ -213,17 +214,16 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
       if (!mounted || clearance != AgentController.accountClearance.value) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('操作失败：$error')),
-      );
+      _showMessage('操作失败：$error', error: true);
     }
   }
 
-  void _showMessage(String message) {
+  void _showMessage(String message, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..removeCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    showToastNotification(
+      message: message,
+      type: error ? ToastificationType.error : ToastificationType.success,
+    );
   }
 
   String _downloadErrorMessage(Object error) {
@@ -248,7 +248,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
       try {
         file = await _file(item);
       } catch (error) {
-        if (_active) _showMessage(_downloadErrorMessage(error));
+        if (_active) _showMessage(_downloadErrorMessage(error), error: true);
         return;
       }
       if (!_active) return;
@@ -260,7 +260,9 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
       );
       if (saved && _active) _showMessage('下载成功：${item.name}');
     } catch (_) {
-      if (_active) _showMessage('保存失败，请检查目标文件夹是否可写后重试');
+      if (_active) {
+        _showMessage('保存失败，请检查目标文件夹是否可写后重试', error: true);
+      }
     } finally {
       if (mounted) setState(() => _saving = null);
     }

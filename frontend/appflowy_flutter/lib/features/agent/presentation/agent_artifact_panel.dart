@@ -1,5 +1,6 @@
 import 'package:appflowy/core/helpers/url_launcher.dart';
 import 'package:appflowy/plugins/file_library/presentation/library_file.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:path/path.dart' as p;
@@ -45,8 +46,10 @@ class _ArtifactCloudButtonState extends State<ArtifactCloudButton> {
                 await widget.onSync(widget.item);
               } catch (e) {
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(SnackBar(content: Text('同步失败：$e')));
+                  showToastNotification(
+                    message: '同步失败：$e',
+                    type: ToastificationType.error,
+                  );
                 }
               } finally {
                 if (mounted) setState(() => _pending.remove(key));
@@ -296,17 +299,14 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
         canSave: () => mounted,
       );
       if (saved && mounted) {
-        ScaffoldMessenger.of(context)
-          ..removeCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(content: Text('已保存：${widget.artifact.name}')),
-          );
+        showToastNotification(message: '已保存：${widget.artifact.name}');
       }
     } catch (_) {
       if (!mounted) return;
       setState(() => error = '保存失败，请检查目标文件夹是否可写后重试');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('保存失败，请检查目标文件夹是否可写后重试')),
+      showToastNotification(
+        message: '保存失败，请检查目标文件夹是否可写后重试',
+        type: ToastificationType.error,
       );
     } finally {
       if (mounted) setState(() => saving = false);
