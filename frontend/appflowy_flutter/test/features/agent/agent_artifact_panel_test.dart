@@ -425,6 +425,35 @@ void main() {
     await settleArtifactFiles(tester);
     expect(picker.suggestedName, 'about-weknora.html');
     expect(copy.readAsBytesSync(), files.last.file.readAsBytesSync());
+    expect(find.text('下载成功：about-weknora.html'), findsOneWidget);
+  });
+
+  testWidgets('row download reports cancel and failure prompts',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AgentArtifactLibrary(load: () async => [files.last]),
+      ),
+    );
+    await settleArtifactFiles(tester);
+    FilePicker.platform = LibraryPicker(null);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('下载'));
+    });
+    await settleArtifactFiles(tester);
+    expect(find.textContaining('下载成功'), findsNothing);
+    expect(find.textContaining('下载失败'), findsNothing);
+    expect(find.textContaining('保存失败'), findsNothing);
+
+    FilePicker.platform = LibraryPicker(
+      File('${folder.path}/never-written.html'),
+      error: const FileSystemException('denied'),
+    );
+    await tester.runAsync(() async {
+      await tester.tap(find.text('下载'));
+    });
+    await settleArtifactFiles(tester);
+    expect(find.text('保存失败，请检查目标文件夹是否可写后重试'), findsOneWidget);
   });
 
   testWidgets('source mode returns to preview and resets when the file changes',

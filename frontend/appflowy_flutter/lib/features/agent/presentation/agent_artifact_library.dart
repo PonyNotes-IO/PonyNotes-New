@@ -219,20 +219,48 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
     }
   }
 
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  String _downloadErrorMessage(Object error) {
+    final text = '$error'
+        .replaceFirst(RegExp(r'^(Bad state|Exception|FormatException):\s*'), '')
+        .trim();
+    if (text.isEmpty ||
+        text.contains('SocketException') ||
+        text.contains('Failed host lookup') ||
+        text.contains('TimeoutException') ||
+        text.contains('timed out')) {
+      return '下载失败，请检查网络连接后重试';
+    }
+    return '下载失败：$text';
+  }
+
   Future<void> _save(AgentArtifact item) async {
+    if (_saving != null) return;
     setState(() => _saving = item.key);
     try {
-      await _run(() async {
-        final file = await _file(item);
-        if (_active) {
-          await saveLibraryFileAs(
-            item.name,
-            file.openRead(),
-            localPath: file.path,
-            canSave: () => _active,
-          );
-        }
-      });
+      final File file;
+      try {
+        file = await _file(item);
+      } catch (error) {
+        if (_active) _showMessage(_downloadErrorMessage(error));
+        return;
+      }
+      if (!_active) return;
+      final saved = await saveLibraryFileAs(
+        item.name,
+        file.openRead(),
+        localPath: file.path,
+        canSave: () => _active,
+      );
+      if (saved && _active) _showMessage('下载成功：${item.name}');
+    } catch (_) {
+      if (_active) _showMessage('保存失败，请检查目标文件夹是否可写后重试');
     } finally {
       if (mounted) setState(() => _saving = null);
     }

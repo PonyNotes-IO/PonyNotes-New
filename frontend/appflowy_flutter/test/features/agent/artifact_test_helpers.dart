@@ -31,8 +31,9 @@ Future<void> settleArtifactFiles(WidgetTester tester) async {
 }
 
 class LibraryPicker extends FilePicker {
-  LibraryPicker(this.destination);
+  LibraryPicker(this.destination, {this.error});
   final File? destination;
+  final Object? error;
   String? suggestedName;
 
   @override
@@ -46,6 +47,7 @@ class LibraryPicker extends FilePicker {
     bool lockParentWindow = false,
   }) async {
     suggestedName = fileName;
+    if (error != null) throw error!;
     return destination?.path;
   }
 }

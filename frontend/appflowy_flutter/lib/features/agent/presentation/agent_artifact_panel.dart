@@ -289,11 +289,24 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
     });
     try {
       final file = widget.artifact.file;
-      await saveLibraryFileAs(
+      final saved = await saveLibraryFileAs(
         widget.artifact.name,
         file.openRead(),
         localPath: file.path,
         canSave: () => mounted,
+      );
+      if (saved && mounted) {
+        ScaffoldMessenger.of(context)
+          ..removeCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text('已保存：${widget.artifact.name}')),
+          );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => error = '保存失败，请检查目标文件夹是否可写后重试');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('保存失败，请检查目标文件夹是否可写后重试')),
       );
     } finally {
       if (mounted) setState(() => saving = false);
