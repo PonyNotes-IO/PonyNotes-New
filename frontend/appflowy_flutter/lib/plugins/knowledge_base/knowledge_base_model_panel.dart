@@ -18,12 +18,13 @@ class KnowledgeBaseModelPanel extends StatefulWidget {
     required this.showWiki,
     required this.embeddingRequired,
     required this.onChanged,
+    this.creating = false,
   });
 
   final KnowledgeBase base;
   final KnowledgeBaseService service;
   final String summary, embedding, wiki;
-  final bool locked, showWiki, embeddingRequired;
+  final bool locked, showWiki, embeddingRequired, creating;
   final void Function(String path, String modelId) onChanged;
 
   @override
@@ -35,11 +36,11 @@ class _KnowledgeBaseModelPanelState extends State<KnowledgeBaseModelPanel> {
   late final _service =
       KnowledgeModelService(widget.service, widget.base.workspaceId);
   late Future<List<KnowledgeModel>> _catalog =
-      _service.bindingModels(baseId: widget.base.id);
+      _service.bindingModels(baseId: widget.creating ? null : widget.base.id);
   String t(String zh, String en) => kbText(context, zh, en);
 
   void _refresh() =>
-      setState(() => _catalog = _service.bindingModels(baseId: widget.base.id));
+      setState(() => _catalog = _service.bindingModels(baseId: widget.creating ? null : widget.base.id));
 
   Future<void> _manage(KnowledgeModelType type) async {
     final models = await _catalog;
