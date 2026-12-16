@@ -156,7 +156,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
   }
 
   Future<void> _send() async {
-    final text = input.text.trim();
+    final draft = input.value;
+    final text = draft.text.trim();
     if (text.isEmpty || submitting || agent.connecting) return;
     setState(() {
       submitting = true;
@@ -165,6 +166,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     _scrollToLatest();
     final version = agent.clearanceVersion;
     final files = <Map<String, dynamic>>[];
+    var accepted = false;
     try {
       validateAgentAttachments(attachments);
       for (final file in attachments) {
@@ -174,7 +176,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           'data': base64Encode(file.bytes!),
         });
       }
-      final accepted = await agent.send(
+      input.clear();
+      accepted = await agent.send(
         text,
         behavior: agent.running ? behavior : 'prompt',
         attachments: files,
@@ -182,7 +185,6 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         initialRequest: initialPending ? agent.chatId : null,
       );
       if (accepted && mounted && version == agent.clearanceVersion) {
-        input.clear();
         attachments.clear();
         selectedReferences.clear();
         if (initialPending) {
@@ -194,6 +196,12 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
       agent.error = '$e';
       agent.changed();
     } finally {
+      if (!accepted &&
+          mounted &&
+          version == agent.clearanceVersion &&
+          input.text.isEmpty) {
+        input.value = draft;
+      }
       if (mounted) setState(() => submitting = false);
     }
   }
