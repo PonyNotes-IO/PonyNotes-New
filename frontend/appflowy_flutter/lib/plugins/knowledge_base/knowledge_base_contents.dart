@@ -2279,6 +2279,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       return KnowledgeBaseGallery(
         key: ObjectKey(_gallery),
         firstPage: _gallery!,
+        documents: _files,
         base: widget.base,
         service: _service,
         onOpenDocument: _openSourceDocument,
