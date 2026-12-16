@@ -385,6 +385,7 @@ flutter:
     - assets/images/login/
     - assets/images/setting/
     - assets/translations/
+    - assets/phone_translations/zh-CN.json
     - assets/icons/icons.json
     - assets/fonts/
     - assets/built_in_prompts.json

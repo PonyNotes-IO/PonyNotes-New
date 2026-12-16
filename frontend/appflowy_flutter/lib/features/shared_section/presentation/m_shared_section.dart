@@ -48,7 +48,7 @@ class MSharedSection extends StatelessWidget {
                 const SharedSectionLoading()
               else if (state.errorMessage.isNotEmpty)
                 const SharedSectionError(
-                  errorMessage: '共享文档暂时无法加载，请检查网络后重试',
+                  errorMessage: '暂时无法加载共享内容，请检查网络后重试',
                 )
               else if (state.sharedPages.isNotEmpty && state.isExpanded)
                 Padding(
