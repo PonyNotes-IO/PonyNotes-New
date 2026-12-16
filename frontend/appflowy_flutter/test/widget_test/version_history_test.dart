@@ -2,6 +2,25 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:appflowy/core/config/kv.dart';
+import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
+import 'package:appflowy/features/share_tab/data/models/share_access_level.dart';
+import 'package:appflowy/features/version_history/save_snapshot_button.dart';
+import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
+import 'package:appflowy/plugins/shared/share/share_bloc.dart';
+import 'package:appflowy/startup/plugin/plugin.dart';
+import 'package:appflowy/startup/startup.dart';
+import 'package:appflowy/workspace/application/favorite/favorite_bloc.dart';
+import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
+import 'package:appflowy/workspace/application/view_info/view_info_bloc.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
+import 'package:appflowy/workspace/presentation/widgets/more_view_actions/more_view_actions.dart';
+import 'package:appflowy/workspace/presentation/widgets/more_view_actions/widgets/export_action.dart';
+import 'package:appflowy/workspace/presentation/widgets/unified_view_top_right_actions.dart';
+import 'package:appflowy_backend/dispatch/dispatch.dart';
+import 'package:appflowy_backend/log.dart';
+import 'package:appflowy_backend/protobuf/dart-ffi/protobuf.dart';
+import 'package:bloc_test/bloc_test.dart';
 import 'package:appflowy/features/version_history/version_history_index_page.dart';
 import 'package:appflowy/features/version_history/version_history_page.dart';
 import 'package:appflowy/features/version_history/version_history_service.dart';
@@ -17,6 +36,8 @@ import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flowy_infra/theme.dart';
@@ -32,6 +53,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'test_asset_bundle.dart';
 
 class _Appearance extends Mock implements AppearanceSettingsCubit {}
+
+class _Access extends MockBloc<PageAccessLevelEvent, PageAccessLevelState>
+    implements PageAccessLevelBloc {}
+
+class _Workspace extends MockBloc<UserWorkspaceEvent, UserWorkspaceState>
+    implements UserWorkspaceBloc {}
+
+class _Share extends MockBloc<ShareEvent, ShareState> implements ShareBloc {}
+
+class _Tabs extends MockBloc<TabsEvent, TabsState> implements TabsBloc {}
 
 class _HistoryIndex extends VersionHistoryService {
   final requests = <(String, String, String?)>[];
@@ -65,6 +96,11 @@ class _HistoryIndex extends VersionHistoryService {
 class _History extends VersionHistoryService {
   int saves = 0;
   int restores = 0;
+  final blockRestores = <(String, String)>[];
+  final edits = <DocumentBlockEditPB>[];
+  final gets = <String>[];
+  int pageSize = 50;
+  final pendingGets = <String, Completer<DocumentDataPB>>{};
   bool fail = false;
   bool failRestore = false;
   Object? listFailure;
@@ -97,7 +133,16 @@ class _History extends VersionHistoryService {
   }) async {
     if (listFailure != null) throw listFailure!;
     return DocumentHistoryListPB(
-      items: versions.skip(offset),
+      items: versions.skip(offset).take(pageSize),
+      hasMore: versions.length > offset + pageSize,
+      blockEdits: edits.where(
+        (edit) => edit.snapshotId.isEmpty
+            ? offset == 0
+            : versions
+                .skip(offset)
+                .take(pageSize)
+                .any((item) => item.snapshotId == edit.snapshotId),
+      ),
       retentionDays: 7,
     );
   }
@@ -129,8 +174,40 @@ class _History extends VersionHistoryService {
   }
 
   @override
-  Future<DocumentDataPB> get(String documentId, String snapshotId) async =>
-      contents[snapshotId]!.deepCopy();
+  Future<DocumentDataPB> get(String documentId, String snapshotId) async {
+    gets.add(snapshotId);
+    if (pendingGets.containsKey(snapshotId)) {
+      return pendingGets[snapshotId]!.future;
+    }
+    return contents[snapshotId]!.deepCopy();
+  }
+
+  @override
+  Future<DocumentSnapshotMetaPB> restoreBlock(
+    String documentId,
+    String snapshotId,
+    String blockId, {
+    required DocumentDataPB expected,
+  }) async {
+    expect(documentId, 'document');
+    expect(expected, current);
+    blockRestores.add((snapshotId, blockId));
+    final backup = store(
+      DocumentSnapshotMetaPB(
+        snapshotId: 'before-block',
+        objectId: documentId,
+        createdAt: Int64(1793840500000),
+      ),
+    );
+    final source = contents[snapshotId]!.blocks[blockId]!;
+    if (current.blocks.containsKey(blockId)) {
+      current.blocks[blockId]!.data = source.data;
+    } else {
+      current.blocks[blockId] = source.deepCopy()..parentId = current.pageId;
+      current.meta.childrenMap[current.pageId]!.children.insert(1, blockId);
+    }
+    return backup;
+  }
 
   @override
   Future<DocumentDataPB> readCurrent(String documentId) async =>
@@ -139,9 +216,11 @@ class _History extends VersionHistoryService {
   @override
   Future<DocumentSnapshotMetaPB> restore(
     String documentId,
-    String snapshotId,
-  ) async {
+    String snapshotId, {
+    DocumentDataPB? expected,
+  }) async {
     expect(documentId, 'document');
+    expect(expected, current);
     restores++;
     if (failRestore) throw FlowyError(msg: 'cloud_storage_full');
     await pendingRestore?.future;
@@ -160,6 +239,7 @@ class _History extends VersionHistoryService {
 void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
+    Log.shared.disableLog = true;
     await EasyLocalization.ensureInitialized();
     final icons = FontLoader('MaterialIcons')
       ..addFont(
@@ -171,6 +251,31 @@ void main() {
         ),
       );
     await icons.load();
+    final symbols =
+        FontLoader('packages/material_symbols_icons/MaterialSymbolsRounded')
+          ..addFont(
+            Future.value(
+              ByteData.sublistView(
+                await File(
+                  'build/unit_test_assets/packages/material_symbols_icons/lib/fonts/MaterialSymbolsRounded.ttf',
+                ).readAsBytes(),
+              ),
+            ),
+          );
+    await symbols.load();
+    final sourceHan = FontLoader('SourceHanSansCN');
+    for (final weight in ['Regular', 'Medium']) {
+      sourceHan.addFont(
+        Future.value(
+          ByteData.sublistView(
+            await File(
+              'assets/source_han_sans_cn/SourceHanSansCN-$weight.otf',
+            ).readAsBytes(),
+          ),
+        ),
+      );
+    }
+    await sourceHan.load();
     if (Platform.isWindows) {
       for (final family in ['Arial', 'Roboto', 'Ahem', 'Microsoft YaHei UI']) {
         final regular =
@@ -203,7 +308,8 @@ void main() {
       do {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pump();
-      } while (find.byType(CircularProgressIndicator).evaluate().isNotEmpty &&
+      } while ((find.byType(CircularProgressIndicator).evaluate().isNotEmpty ||
+              find.byType(LinearProgressIndicator).evaluate().isNotEmpty) &&
           DateTime.now().isBefore(deadline));
     });
     await tester.pumpAndSettle();
@@ -215,21 +321,26 @@ void main() {
     _History service, {
     Size size = const Size(1100, 760),
     Widget? home,
+    double density = 1,
+    Brightness brightness = Brightness.light,
     Locale locale = const Locale('en', 'US'),
   }) async {
     tester.view.physicalSize = size;
-    tester.view.devicePixelRatio = 1;
+    tester.view.devicePixelRatio = density;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final appearance = _Appearance();
     final state = AppearanceSettingsState.initial(
       AppTheme.fallback,
       ThemeModePB.Light,
-      'Arial',
+      locale.languageCode == 'zh' ? '' : 'Arial',
       LayoutDirectionPB.LTRLayout,
       null,
       false,
-      LocaleSettingsPB(languageCode: 'en', countryCode: 'US'),
+      LocaleSettingsPB(
+        languageCode: locale.languageCode,
+        countryCode: locale.countryCode,
+      ),
       false,
       0,
       UserDateFormatPB.Friendly,
@@ -243,8 +354,8 @@ void main() {
     when(() => appearance.stream).thenAnswer((_) => const Stream.empty());
     final theme = DesktopAppearance().getThemeData(
       AppTheme.fallback,
-      Brightness.light,
-      locale.languageCode == 'zh' ? 'Microsoft YaHei UI' : 'Arial',
+      brightness,
+      locale.languageCode == 'zh' ? '' : 'Arial',
       builtInCodeFontFamily,
     );
     await tester.pumpWidget(
@@ -255,23 +366,30 @@ void main() {
         fallbackLocale: const Locale('en', 'US'),
         saveLocale: false,
         assetLoader: const TestBundleAssetLoader(),
-        child: Builder(
-          builder: (context) => BlocProvider<AppearanceSettingsCubit>.value(
-            value: appearance,
-            child: MaterialApp(
-              theme: theme,
-              locale: context.locale,
-              localizationsDelegates: context.localizationDelegates,
-              supportedLocales: context.supportedLocales,
-              builder: (context, child) => RepaintBoundary(
-                key: const ValueKey('history-capture'),
-                child: child!,
-              ),
-              home: home ??
-                  VersionHistoryPage(
-                    view: ViewPB(id: 'document', name: 'Project notes'),
-                    service: service,
+        child: ToastificationWrapper(
+          child: Builder(
+            builder: (context) => BlocProvider<AppearanceSettingsCubit>.value(
+              value: appearance,
+              child: MaterialApp(
+                theme: theme,
+                locale: context.locale,
+                localizationsDelegates: context.localizationDelegates,
+                supportedLocales: context.supportedLocales,
+                builder: (context, child) => RepaintBoundary(
+                  key: const ValueKey('history-capture'),
+                  child: AppFlowyTheme(
+                    data: brightness == Brightness.light
+                        ? AppFlowyDefaultTheme().light()
+                        : AppFlowyDefaultTheme().dark(),
+                    child: child!,
                   ),
+                ),
+                home: home ??
+                    VersionHistoryPage(
+                      view: ViewPB(id: 'document', name: 'Project notes'),
+                      service: service,
+                    ),
+              ),
             ),
           ),
         ),
@@ -294,62 +412,107 @@ void main() {
         ),
       )!;
 
-  testWidgets('desktop dialog compares the previous snapshot to current',
-      (tester) async {
-    const title = '压力（应力）监测';
-    const paragraphs = [
-      '',
-      '压力（应力）监测是测量大坝坝体土压力、应变以及泄洪洞衬砌应力、围岩压力等，以了解结构受力状态。',
-      '',
-      '压力（应力）监测共3个观测项目、100个观测点，包括排砂泄洪洞内部压力（应力）自动化监测点44个、排砂泄洪洞渗流压力自动化监测点3个、排砂泄洪洞钢筋及钢板应力自动化监测点34个。压力（应力）测点损坏31个。',
-      '',
-      '## 观测项目与测点布置',
-      '',
-      '压力（应力）监测共布设100个观测点，主要包括坝体土压力（应力）、坝体应变、排砂洞洞身衬砌压力、排砂洞围岩渗流压力、排砂洞洞身围岩土压力、排砂洞[[entity/working-gate-chamber|工作闸室]]应力应变钢筋[[concept/steel-plate-strain-meter|钢板计]]。',
-      '',
-      '– **坝体土压力（应力）**：符号E1-1～E3-3，接入大坝3号观测房[[entity/distributed-automated-acquisition-unit-mcu-2m|分布式自动化采集单元MCU-2M]]每天2次采集数据，观测点7个（1个损坏），分布于0+166一个横断面和0-008、0-004、0-002、0+000、0+003、0+005个纵断面。',
-      '– **坝体应变**：符号S1～S8、ST1～ST4，接入大坝3号观测房分布式自动化采集单元MCU-2M每天2次采集数据，观测点12个（7个损坏），分布于0+166、0+047、0+328三个横断面和0+002、0+003、0-024、0-015、0-019五个纵断面。',
-      '– **排沙洞洞身衬砌应力**：符号Y，接入排沙洞工作闸室分布式自动化采集单元MCU-2M每天2次采集数据，观测点26个（13个损坏），分布于排沙洞洞身桩号0+028、0+046、0+067.3、0+087.3、0+106、0+119、0+165、0+234八个断面。',
-      '– **排沙洞洞身围岩土压力**：符号T，接入排沙洞检修闸室分布式自动化采集单元MCU-2M每天2次采集数据，观测点18个。',
-    ];
+  Future<void> capture(WidgetTester tester, String name) async {
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(const ValueKey('history-capture')),
+    );
+    await tester.runAsync(() async {
+      final image =
+          await boundary.toImage(pixelRatio: tester.view.devicePixelRatio);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      await Directory('build/history-verification').create(recursive: true);
+      await File('build/history-verification/$name.png')
+          .writeAsBytes(bytes!.buffer.asUint8List());
+      image.dispose();
+    });
+  }
+
+  Future<void> confirmRestore(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('history-restore')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm-history-restore')));
+    await tester.pump();
+  }
+
+  const title = '风控数据仓库建设';
+  const paragraphs = [
+    '支付风控系统在数据存储设计上和其他业务不同的地方在',
+    '一般业务系统会确定系统数据需求，再设计如何在业务流程中采集数据，以及数据的格式怎么定义。',
+    '而支付风控是把数据先采集过来，之后才能从中发现可能存在的问题，并针对这些问题制定风控规则。',
+    '风控是先采集数据，再使用数据。\n风控分析不仅要要看交易数据，还得研究所有相关联的数据，才能全面分析出风险的根源，推断出需要采取的措施。',
+    '如何采集和存储数据，建立支持风控的数据仓库\n一、数据来源\n一笔交易的风险等级的计算需要考虑到多个维度。\n未成年人购买高档酒、促销期单羊毛客刷单、在洗钱高发地区的商户销售的物品成交价远超实际价格。\n这些可疑交易的识别，仅依靠支付系统本身是无法完成的。用户的年龄、商品特点(是否是高档酒)、是否促销、羊毛号的识别，需要从各业务系统,甚至公司外部收集和用户、商品、商家、地区、手机号相关的数据，通过对这些数据进行分析，提取特征，识别潜在的风险。\n1、内部数据',
+  ];
+
+  _History exampleHistory() {
     final service = _History();
-    for (final (id, suffix, source) in [
-      ('old', '', 'automatic'),
-      ('new', '12', 'manual'),
-    ]) {
+    final time = Int64(DateTime(2026, 11, 15, 21, 38).millisecondsSinceEpoch);
+    for (var i = 0; i < 7; i++) {
       service.current = DocumentDataPBFromTo.fromDocument(
         Document(
           root: pageNode(
             children: [
-              headingNode(level: 1, text: '$title$suffix'),
-              for (final paragraph in paragraphs)
-                paragraphNode(text: paragraph),
+              headingNode(level: 1, text: title)..id = 'heading',
+              for (final (j, paragraph) in paragraphs.indexed)
+                paragraphNode(text: i == 6 || j > 1 ? paragraph : '草稿 $i · $j')
+                  ..id = 'p$j',
             ],
           ),
         ),
       )!;
       service.store(
         DocumentSnapshotMetaPB(
-          snapshotId: id,
-          source: source,
-          createdAt:
-              Int64(DateTime(2026, 11, 4, 18, 35).millisecondsSinceEpoch),
+          snapshotId: 'v$i',
+          createdAt: time,
+          source: 'automatic',
+        ),
+      );
+      service.edits.add(
+        DocumentBlockEditPB(
+          snapshotId: 'v$i',
+          blockId: 'p0',
+          editorName: '谷润文',
+          editedAt: time,
         ),
       );
     }
+    service.edits.addAll([
+      for (final id in ['heading', 'p1'])
+        DocumentBlockEditPB(
+          snapshotId: 'v6',
+          blockId: id,
+          editorName: '马同学',
+          editedAt: time,
+        ),
+    ]);
+    return service;
+  }
+
+  Future<void> openExample(
+    WidgetTester tester,
+    _History service, {
+    Brightness brightness = Brightness.light,
+    Size size = const Size(1922, 1306),
+  }) async {
     await mount(
       tester,
       service,
       locale: const Locale('zh', 'CN'),
-      size: const Size(1617, 1097),
+      size: size,
+      density: 1.5,
+      brightness: brightness,
       home: Builder(
         builder: (context) => Scaffold(
-          body: TextButton(
-            onPressed: () => VersionHistoryPage(
-              view: ViewPB(id: 'document', name: title),
-              service: service,
-            ).open(context),
-            child: const Text('打开历史版本'),
+          backgroundColor: brightness == Brightness.light
+              ? Colors.white
+              : const Color(0xFF202020),
+          body: Center(
+            child: TextButton(
+              onPressed: () => VersionHistoryPage(
+                view: ViewPB(id: 'document', name: title),
+                service: service,
+              ).open(context),
+              child: const Text('打开历史版本'),
+            ),
           ),
         ),
       ),
@@ -357,26 +520,539 @@ void main() {
     await tester.tap(find.text('打开历史版本'));
     await tester.pump();
     await finishComparison(tester);
-    expect(find.byType(Dialog), findsOneWidget);
-    expect(find.text('V1  →  V2'), findsOneWidget);
-    expect(find.text('− # $title'), findsOneWidget);
-    expect(find.text('+ # ${title}12'), findsOneWidget);
-    expect(find.byKey(const ValueKey('new')), findsNothing);
-    expect(find.byKey(const ValueKey('old')), findsOneWidget);
-    final boundary = tester.renderObject<RenderRepaintBoundary>(
-      find.byKey(const ValueKey('history-capture')),
+  }
+
+  testWidgets(
+      'save icon precedes favorites; note graph, version history and export appear in order',
+      (tester) async {
+    final service = exampleHistory();
+    final view = ViewPB(
+      id: 'document',
+      name: title,
+      layout: ViewLayoutPB.Document,
+      createTime: Int64(1794321300),
     );
-    await tester.runAsync(() async {
-      final image = await boundary.toImage();
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      await Directory('build/history-verification').create(recursive: true);
-      await File('build/history-verification/design-target.png')
-          .writeAsBytes(bytes!.buffer.asUint8List());
-      image.dispose();
+    final user = UserProfilePB(
+      id: Int64(1),
+      name: '谷润文',
+      workspaceType: WorkspaceTypePB.ServerW,
+    );
+    final workspace = _Workspace();
+    when(() => workspace.state).thenReturn(
+      UserWorkspaceState(
+        userProfile: user,
+        currentWorkspace: UserWorkspacePB(
+          workspaceId: 'team',
+          workspaceType: WorkspaceTypePB.ServerW,
+        ),
+      ),
+    );
+    final access = _Access();
+    final level =
+        PageAccessLevelState.initial(view).copyWith(isLoadingLockStatus: false);
+    when(() => access.state).thenReturn(level);
+    when(() => access.view).thenReturn(view);
+    when(() => access.isClosed).thenReturn(false);
+    final share = _Share();
+    when(() => share.state).thenReturn(ShareState.initial());
+    final tabs = _Tabs();
+    getIt.registerSingleton<PluginSandbox>(PluginSandbox());
+    final state = TabsState();
+    when(() => tabs.state).thenReturn(state);
+    getIt.registerSingleton<TabsBloc>(tabs);
+    getIt.registerSingleton<KeyValueStorage>(DartKeyValue());
+    getIt.registerFactoryParam<ShareBloc, ViewPB, void>((_, __) => share);
+    final saves = <String>[];
+    final saved = Completer<DocumentSnapshotMetaPB>();
+    Dispatch.requestProxy = (bytes) async {
+      final request = FFIRequest.fromBuffer(bytes);
+      GeneratedMessage? payload;
+      switch (request.event) {
+        case 'GetUserProfile':
+          payload = user;
+        case 'GetView':
+          payload = view;
+        case 'ReadWorkspaceViews':
+          payload = RepeatedViewPB(
+            items: [ViewPB(id: 'space', extra: '{"is_space":true}')],
+          );
+        case 'SaveDocumentVersion':
+          saves.add(
+            DocumentHistoryQueryPB.fromBuffer(request.payload).documentId,
+          );
+          payload = await saved.future;
+        case 'ListDocumentVersions':
+          payload = await service.list(view.id);
+        case 'GetDocumentVersion':
+          payload = await service.get(
+            view.id,
+            DocumentHistoryQueryPB.fromBuffer(request.payload).snapshotId,
+          );
+        case 'GetDocumentData':
+          payload = service.current;
+      }
+      return FFIResponse(
+        code: FFIStatusCode.Ok,
+        payload: payload?.writeToBuffer(),
+      ).writeToBuffer();
+    };
+    final info = ViewInfoBloc(view: view)..add(const ViewInfoEvent.started());
+    final favorites = FavoriteBloc();
+    addTearDown(() async {
+      Dispatch.requestProxy = null;
+      state.dispose();
+      await info.close();
+      await favorites.close();
+      await getIt.reset();
     });
+    await mount(
+      tester,
+      service,
+      locale: const Locale('zh', 'CN'),
+      size: const Size(1953, 1332),
+      density: 1.5,
+      home: Scaffold(
+        body: MultiBlocProvider(
+          providers: [
+            BlocProvider<UserWorkspaceBloc>.value(value: workspace),
+            BlocProvider<FavoriteBloc>.value(value: favorites),
+          ],
+          child: Align(
+            alignment: Alignment.topRight,
+            child: UnifiedViewTopRightActions(
+              view: view,
+              viewInfoBloc: info,
+              pageAccessLevelBloc: access,
+              useFloatingSurface: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    final button = find.byTooltip('保存快照');
+    expect(button, findsOneWidget);
+    expect(
+      tester.getCenter(button).dx,
+      lessThan(
+        tester
+            .getCenter(find.byKey(const ValueKey('favorite_button_document')))
+            .dx,
+      ),
+    );
+    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    await mouse.moveTo(tester.getCenter(button));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    await capture(tester, 'toolbar');
+    await mouse.removePointer();
+    await tester.tap(button);
+    await tester.pump();
+    await tester.tap(button);
+    await tester.pump();
+    expect(saves, ['document']);
+    saved.complete(service.versions.first);
+    await tester.pumpAndSettle();
+    expect(find.text('历史版本已保存'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MoreViewActions));
+    await tester.pumpAndSettle();
+    final history = find.text('历史版本', findRichText: true);
+    expect(history, findsOneWidget);
+    expect(
+      tester.getCenter(find.text('关系图谱', findRichText: true)).dy,
+      lessThan(tester.getCenter(history).dy),
+    );
+    expect(
+      tester.getCenter(history).dy,
+      lessThan(tester.getCenter(find.byType(ExportAction)).dy),
+    );
+    await capture(tester, 'menu');
+    await tester.tap(history);
+    await finishComparison(tester);
+    expect(find.byType(VersionHistoryPage), findsOneWidget);
+    expect(find.byType(CupertinoSwitch), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.byType(VersionHistoryPage), findsNothing);
+    expect(canViewHistory(view, WorkspaceTypePB.LocalW, level), isFalse);
+    expect(
+      canViewHistory(
+        view,
+        WorkspaceTypePB.ServerW,
+        level.copyWith(accessLevel: ShareAccessLevel.readOnly),
+      ),
+      isFalse,
+    );
+    expect(
+      canViewHistory(
+        ViewPB(id: 'space', extra: '{"is_space":true}'),
+        WorkspaceTypePB.ServerW,
+        level,
+      ),
+      isFalse,
+    );
+    expect(
+      isHistoryDocument(
+        ViewPB(
+          id: 'drawing',
+          layout: ViewLayoutPB.Document,
+          extra: '{"view_type":"handwriting_saber"}',
+        ),
+      ),
+      isFalse,
+    );
+    expect(isHistoryDocument(ViewPB(layout: ViewLayoutPB.Whiteboard)), isFalse);
+  });
+
+  testWidgets(
+      'desktop opens on an unmarked version; diff compares with its predecessor only',
+      (tester) async {
+    final service = exampleHistory();
+    await openExample(tester, service);
+    final toggle = find.byKey(const ValueKey('history-show-diff'));
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(tester.widget<CupertinoSwitch>(toggle).value, isFalse);
+    expect(
+      tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+      isFalse,
+    );
+    expect(find.byKey(const ValueKey('v6')), findsNothing);
+    expect(find.byKey(const ValueKey('v5')), findsOneWidget);
+    expect(service.gets, ['v6']);
+    expect(find.textContaining('草稿', findRichText: true), findsNothing);
+    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    await mouse.moveTo(
+      tester
+          .getCenter(find.byKey(const ValueKey('select-block-false-heading'))),
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'original');
+    await mouse.removePointer();
+    tester.view.physicalSize = const Size(1922, 1311);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await finishComparison(tester);
+    expect(tester.widget<CupertinoSwitch>(toggle).value, isTrue);
+    expect(service.gets.last, 'v5');
+    expect(find.textContaining('草稿 5 · 0', findRichText: true), findsOneWidget);
+    expect(find.byKey(const ValueKey('history-block-true-p0')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('history-legend')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('与上一版比新增内容'), findsOneWidget);
+    await capture(tester, 'edited-text');
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('history-block-true-p0')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('v5')));
+    await finishComparison(tester);
+    expect(tester.widget<CupertinoSwitch>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await finishComparison(tester);
+    expect(service.gets.last, 'v4');
+    expect(find.textContaining('草稿 4 · 0', findRichText: true), findsOneWidget);
+    expect(
+      find.textContaining(paragraphs.first, findRichText: true),
+      findsNothing,
+    );
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
+  });
+
+  testWidgets(
+      'new heading stays before removed paragraphs in the merged preview',
+      (tester) async {
+    final service = exampleHistory();
+    DocumentDataPB section(bool before) => DocumentDataPBFromTo.fromDocument(
+          Document(
+            root: pageNode(
+              children: [
+                if (!before) headingNode(level: 1, text: title)..id = 'heading',
+                for (final (i, text) in paragraphs.indexed)
+                  if ((i < 3) == before) paragraphNode(text: text)..id = 'p$i',
+              ],
+            ),
+          ),
+        )!;
+    service.contents['v5'] = section(true);
+    service.current = section(false);
+    service.contents['v6'] = service.current.deepCopy();
+    await openExample(tester, service, size: const Size(1922, 1311));
+    expect(find.text(paragraphs.first), findsNothing);
+    await tester.tap(find.byType(CupertinoSwitch));
+    await finishComparison(tester);
+    final preview =
+        tester.widget<HistoryDiffView>(find.byType(HistoryDiffView)).preview;
+    expect(preview.editor.document.root.children.map(preview.identity), [
+      (id: 'heading', previous: false),
+      for (var i = 0; i < paragraphs.length; i++) (id: 'p$i', previous: i < 3),
+    ]);
+    expect(preview.added.length, 3);
+    expect(preview.removed.length, 3);
+    await tester.tap(find.byKey(const ValueKey('history-legend')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('与上一版比删除内容'), findsOneWidget);
+    await capture(tester, 'changes');
+  });
+
+  testWidgets(
+      'retrying the timeline preserves the unmarked preview and pending editors',
+      (tester) async {
+    final service = exampleHistory();
+    service.edits.add(
+      DocumentBlockEditPB(
+        blockId: 'p2',
+        editorName: '阿文',
+        editedAt: service.versions.first.createdAt,
+      ),
+    );
+    await openExample(tester, service);
+    final failed = service.pendingGets['v5'] = Completer<DocumentDataPB>();
+    await tester.tap(find.byKey(const ValueKey('expand-version')));
+    await tester.pump();
+    failed.completeError(FlowyError(msg: 'offline'));
+    await tester.pumpAndSettle();
+    service.pendingGets.clear();
+    await tester.tap(find.text('重试'));
+    await finishComparison(tester);
+    expect(find.text('阿文编辑了段落'), findsOneWidget);
+    expect(find.text('谷润文编辑了段落'), findsOneWidget);
+    expect(find.byType(CupertinoSwitch), findsNothing);
+    expect(find.byKey(const ValueKey('history-block-true-p0')), findsNothing);
+  });
+
+  testWidgets(
+      'removed content can be selected from the earlier snapshot without restoring the entire document',
+      (tester) async {
+    final service = exampleHistory();
+    final old = service.contents['v5']!;
+    final missing = old.blocks['p0']!;
+    final doc = service.current;
+    doc.meta.childrenMap[doc.blocks[doc.pageId]!.childrenId]!.children
+        .remove('p0');
+    doc.blocks.remove('p0');
+    service.edits.insert(
+      0,
+      DocumentBlockEditPB(
+        snapshotId: 'v6',
+        blockId: 'p0',
+        editorName: '小林',
+        editedAt: service.versions.first.createdAt,
+        deleted: true,
+      ),
+    );
+    service.contents['v6'] = doc.deepCopy();
+    await openExample(tester, service);
+    await tester.tap(find.byKey(const ValueKey('expand-version')));
+    await finishComparison(tester);
+    expect(find.text('谷润文编辑了段落'), findsOneWidget);
+    expect(find.text('谷润文删除了段落'), findsNothing);
+    await tester.tap(find.text('小林删除了段落'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CupertinoSwitch>(find.byType(CupertinoSwitch)).value,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<HistoryDiffView>(find.byType(HistoryDiffView))
+          .preview
+          .focus
+          .value,
+      (id: missing.id, previous: true),
+    );
+    await tester.tap(find.byKey(const ValueKey('history-restore')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('此块已删除'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(service.restores, 0);
+    expect(service.blockRestores, isEmpty);
+    expect(doc.blocks.containsKey('p0'), isFalse);
+    final sibling = doc.blocks['p1']!.deepCopy();
+    await confirmRestore(tester);
+    await finishComparison(tester);
+    expect(service.blockRestores, [('v5', 'p0')]);
+    expect(service.restores, 0);
+    expect(doc.blocks['p0']!.data, missing.data);
+    expect(doc.blocks['p1'], sibling);
+  });
+
+  testWidgets(
+      'failing and slow comparisons preserve the selected preview and never replace a newer selection',
+      (tester) async {
+    final service = exampleHistory();
+    await openExample(tester, service);
+    final failed = service.pendingGets['v5'] = Completer<DocumentDataPB>();
+    await tester.tap(find.byType(CupertinoSwitch));
+    await tester.pump();
+    failed.completeError(FlowyError(msg: 'offline'));
+    await tester.pumpAndSettle();
+    expect(find.text('重试'), findsOneWidget);
+    expect(
+      find.textContaining(paragraphs.first, findRichText: true),
+      findsOneWidget,
+    );
+    final lateResponse =
+        service.pendingGets['v5'] = Completer<DocumentDataPB>();
+    await tester.tap(find.text('重试'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('v4')));
+    await finishComparison(tester);
+    lateResponse.complete(service.contents['v5']!);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CupertinoSwitch>(find.byType(CupertinoSwitch)).value,
+      isFalse,
+    );
+    expect(find.textContaining('草稿 4 · 0', findRichText: true), findsOneWidget);
+    expect(find.textContaining('草稿 5 · 0', findRichText: true), findsNothing);
+    expect(find.text('重试'), findsNothing);
+  });
+
+  testWidgets(
+      'timeline attributes edits, targets a single block, and confirms before restoring',
+      (tester) async {
+    final service = exampleHistory();
+    await openExample(tester, service, size: const Size(1962, 1320));
+    await tester.tap(find.byKey(const ValueKey('expand-version')));
+    await finishComparison(tester);
+    expect(find.text('谷润文编辑了段落'), findsOneWidget);
+    expect(find.text('马同学编辑了标题'), findsOneWidget);
+    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    await mouse.moveTo(
+      tester.getCenter(find.byKey(const ValueKey('select-block-false-p0'))),
+    );
+    await tester.pumpAndSettle();
+    await capture(tester, 'timeline');
+    await mouse.removePointer();
+    await tester.tap(find.text('谷润文编辑了段落'));
+    await tester.pumpAndSettle();
+    final pane = tester.widget<HistoryDiffView>(find.byType(HistoryDiffView));
+    expect(pane.preview.focus.value, (id: 'p0', previous: false));
+    await capture(tester, 'timeline-selected');
+    final before = service.current.deepCopy();
+    await tester.tap(find.byKey(const ValueKey('history-restore')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('只将选中的块恢复到'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(service.blockRestores, isEmpty);
+    await confirmRestore(tester);
+    await finishComparison(tester);
+    expect(service.blockRestores, [('v5', 'p0')]);
+    expect(service.restores, 0);
+    before.blocks['p0']!.data = service.contents['v5']!.blocks['p0']!.data;
+    expect(service.current, before);
+    expect(
+      service.contents['v6']!.blocks['p0']!.data,
+      contains(paragraphs.first),
+    );
+  });
+
+  testWidgets(
+      'the timeline scrolls to an offscreen nested block and the native request only targets that block',
+      (tester) async {
+    final service = _History();
+    final time = Int64(DateTime(2026, 11, 15, 21, 38).millisecondsSinceEpoch);
+    final data = DocumentDataPBFromTo.fromDocument(
+      Document(
+        root: pageNode(
+          children: [
+            for (var i = 0; i < 110; i++)
+              paragraphNode(text: 'Report section $i'),
+            bulletedListNode(
+              text: 'Section 111',
+              children: [paragraphNode(text: 'A nested edit')..id = 'nested'],
+            ),
+            for (var i = 112; i < 160; i++)
+              paragraphNode(text: 'Report section $i'),
+          ],
+        ),
+      ),
+    )!;
+    service.current = data.deepCopy();
+    service.current.blocks['nested']!.data =
+        '{"delta":[{"insert":"Earlier text"}]}';
+    service
+        .store(DocumentSnapshotMetaPB(snapshotId: 'previous', createdAt: time));
+    service.current = data.deepCopy();
+    service
+        .store(DocumentSnapshotMetaPB(snapshotId: 'latest', createdAt: time));
+    service.edits.add(
+      DocumentBlockEditPB(
+        snapshotId: 'latest',
+        blockId: 'nested',
+        editorName: 'Ari',
+        editedAt: time,
+      ),
+    );
+    await mount(tester, service);
+    final block = find.byKey(const ValueKey('history-block-false-nested'));
+    expect(block, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('expand-version')));
+    await finishComparison(tester);
+    await tester.tap(find.text('Ari edited a paragraph'));
+    await tester.pumpAndSettle();
+    expect(block, findsOneWidget);
+    final rect = tester.getRect(find.byType(HistoryDiffView));
+    expect(rect.contains(tester.getCenter(block)), isTrue);
+    final preview =
+        tester.widget<HistoryDiffView>(find.byType(HistoryDiffView)).preview;
+    expect(preview.focus.value, (id: 'nested', previous: false));
+    await tester.tapAt(tester.getCenter(block));
+    await tester.pumpAndSettle();
+    expect(preview.focus.value, isNull);
+    await tester.tapAt(tester.getCenter(block));
+    await tester.pumpAndSettle();
+    expect(preview.focus.value, (id: 'nested', previous: false));
+    final calls = <String>[];
+    Dispatch.requestProxy = (bytes) async {
+      final request = FFIRequest.fromBuffer(bytes);
+      calls.add(request.event);
+      final query = DocumentHistoryQueryPB.fromBuffer(request.payload);
+      expect(query.documentId, 'document');
+      expect(query.snapshotId, 'previous');
+      expect(query.blockId, 'nested');
+      expect(query.expected, data);
+      return FFIResponse(
+        code: FFIStatusCode.Ok,
+        payload: DocumentSnapshotMetaPB(snapshotId: 'backup').writeToBuffer(),
+      ).writeToBuffer();
+    };
+    addTearDown(() => Dispatch.requestProxy = null);
+    final backup = await VersionHistoryService()
+        .restoreBlock('document', 'previous', 'nested', expected: data);
+    expect(backup.snapshotId, 'backup');
+    expect(calls, ['RestoreDocumentBlock']);
+  });
+
+  testWidgets(
+      'old snapshots support direct block selection and paging across comparison boundaries',
+      (tester) async {
+    final service = exampleHistory()..pageSize = 2;
+    service.edits.clear();
+    await openExample(tester, service, brightness: Brightness.dark);
+    await tester.tap(find.byKey(const ValueKey('v5')));
+    await finishComparison(tester);
+    await tester.tap(find.byKey(const ValueKey('history-show-diff')));
+    await finishComparison(tester);
+    expect(service.gets.last, 'v4');
+    await tester.tap(find.byKey(const ValueKey('select-block-false-p0')));
+    await tester.pumpAndSettle();
+    final pane = tester.widget<HistoryDiffView>(find.byType(HistoryDiffView));
+    expect(pane.preview.focus.value, (id: 'p0', previous: false));
+    await capture(tester, 'changes-dark');
+    await confirmRestore(tester);
+    await finishComparison(tester);
+    expect(service.blockRestores, [('v5', 'p0')]);
+    expect(service.restores, 0);
   });
 
   testWidgets(
@@ -557,7 +1233,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('one')));
     await finishComparison(tester);
     expect(find.byType(HistoryDiffView), findsOneWidget);
-    expect(find.textContaining('Current changes to preserve'), findsOneWidget);
+    expect(find.textContaining('Current changes to preserve'), findsNothing);
     expect(find.text('Create a copy'), findsNothing);
     ScaffoldMessenger.of(tester.element(find.byType(HistoryDiffView)))
         .clearSnackBars();
@@ -573,8 +1249,10 @@ void main() {
           .writeAsBytes(bytes!.buffer.asUint8List());
       image.dispose();
     });
-    await tester.tap(find.text('Version preview'));
-    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CupertinoSwitch>(find.byType(CupertinoSwitch)).onChanged,
+      isNull,
+    );
     expect(
       tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
       isFalse,
@@ -584,7 +1262,7 @@ void main() {
       findsWidgets,
     );
     service.pendingRestore = Completer<void>();
-    await tester.tap(find.text('Restore this version'));
+    await confirmRestore(tester);
     await tester.pump();
     await tester.tap(find.text('Restoring…'));
     expect(service.restores, 1);
@@ -596,7 +1274,7 @@ void main() {
     service.pendingRestore = null;
     await tester.tap(find.byKey(const ValueKey('backup-1')));
     await finishComparison(tester);
-    await tester.tap(find.text('Restore this version'));
+    await confirmRestore(tester);
     await finishComparison(tester);
     expect(service.current.writeToBuffer(), newer);
     expect(service.contents['one']!.writeToBuffer(), historical);
@@ -632,13 +1310,13 @@ void main() {
     await mount(tester, service);
     await tester.tap(find.byKey(ValueKey(first.snapshotId)));
     await finishComparison(tester);
-    await tester.tap(find.text('Restore this version'));
+    await confirmRestore(tester);
     await finishComparison(tester);
     expect(service.current.writeToBuffer(), older);
     expect(service.versions.length, 2);
     await tester.tap(find.byKey(ValueKey(second.snapshotId)));
     await finishComparison(tester);
-    await tester.tap(find.text('Restore this version'));
+    await confirmRestore(tester);
     await finishComparison(tester);
     expect(service.current.writeToBuffer(), newer);
     expect(service.versions.length, 2);
@@ -662,7 +1340,7 @@ void main() {
     );
     expect(
       tester
-          .widget<TextButton>(
+          .widget<IconButton>(
             find.byKey(const ValueKey('save-document-version')),
           )
           .onPressed,
@@ -673,7 +1351,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester
-          .widget<TextButton>(
+          .widget<IconButton>(
             find.byKey(const ValueKey('save-document-version')),
           )
           .onPressed,
@@ -704,7 +1382,7 @@ void main() {
     await finishComparison(tester);
     expect(find.byType(HistoryDiffView), findsOneWidget);
     service.failRestore = true;
-    await tester.tap(find.text('Restore this version'));
+    await confirmRestore(tester);
     await tester.pumpAndSettle();
     expect(service.current.writeToBuffer(), before);
     expect(service.versions.length, 1);

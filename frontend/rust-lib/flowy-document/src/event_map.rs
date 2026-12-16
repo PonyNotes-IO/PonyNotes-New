@@ -34,6 +34,10 @@ pub fn init(document_manager: Weak<DocumentManager>) -> AFPlugin {
       DocumentEvent::RestoreDocumentVersion,
       restore_document_version_handler,
     )
+    .event(
+      DocumentEvent::RestoreDocumentBlock,
+      restore_document_block_handler,
+    )
     .event(DocumentEvent::GetDocumentLinks, get_document_links_handler)
     .event(
       DocumentEvent::ReindexDocumentLinks,
@@ -190,4 +194,7 @@ pub enum DocumentEvent {
     output = "DocumentHistoryIndexPB"
   )]
   ListDocumentsWithHistory = 28,
+  // A legacy native library must never interpret a block restore as a full restore.
+  #[event(input = "DocumentHistoryQueryPB", output = "DocumentSnapshotMetaPB")]
+  RestoreDocumentBlock = 29,
 }

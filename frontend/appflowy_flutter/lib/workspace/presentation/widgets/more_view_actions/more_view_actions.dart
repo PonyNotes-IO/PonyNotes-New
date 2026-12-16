@@ -1,9 +1,11 @@
 import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
+import 'package:appflowy/features/version_history/save_snapshot_button.dart';
 import 'package:appflowy/features/version_history/version_history_page.dart';
 import 'package:appflowy/features/share_tab/data/models/share_access_level.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/handwriting_saber/presentation/handwriting_export_action.dart';
+import 'package:appflowy/plugins/note_graph/note_graph_plugin.dart';
 import 'package:appflowy/plugins/whiteboard/presentation/whiteboard_export_action.dart';
 import 'package:appflowy/shared/feature_flags.dart';
 import 'package:appflowy/startup/startup.dart';
@@ -289,27 +291,11 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
 
     final isHandwriting = isHandwritingNote(view);
     final isWhiteboard = isWhiteboardView(view);
+    final historyAvailable =
+        canViewHistory(view, state.workspaceType, pageAccessLevelState);
 
     return [
       ...customActions,
-      if (state.workspaceType == WorkspaceTypePB.ServerW &&
-          view.isDocument &&
-          !view.isSpace &&
-          !isHandwriting &&
-          !isWhiteboard &&
-          !pageAccessLevelState.isReadOnly)
-        SizedBox(
-          height: 38,
-          child: FlowyButton(
-            margin: const EdgeInsets.symmetric(horizontal: 6),
-            leftIcon: const Icon(Icons.history, size: 18),
-            text: FlowyText('versionHistory.title'.tr()),
-            onTap: () {
-              VersionHistoryPage(view: viewFromState).open(context);
-              popoverMutex.close();
-            },
-          ),
-        ),
       if (view.isDocument && !isHandwriting) ...[
         const FontSizeAction(),
         ViewAction(
@@ -331,50 +317,68 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
       ],
       if (UniversalPlatform.isDesktop && !view.isSpace) ...[
         for (final (label, icon, axis) in [
-          (
-            'viewPanes.splitRight',
-            Icons.vertical_split_outlined,
-            Axis.horizontal
-          ),
+          ('viewPanes.openInNewWindow', Icons.open_in_new, null),
           (
             'viewPanes.splitDown',
             Icons.horizontal_split_outlined,
             Axis.vertical
           ),
-          ('viewPanes.openInNewWindow', Icons.open_in_new, null),
-        ])
-          Container(
-            height: 34,
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: FlowyButton(
-              margin: const EdgeInsets.symmetric(horizontal: 6),
-              disable: axis != null && splitPane == null,
-              leftIcon: Icon(icon, size: 16),
-              iconPadding: 10,
-              text: FlowyText(label.tr(), figmaLineHeight: 18),
-              onTap: () async {
-                popoverMutex.close();
-                if (axis != null) {
-                  splitPane?.call(axis);
-                } else {
-                  try {
-                    await PageWindows.open(viewFromState);
-                  } catch (error) {
-                    showToastNotification(
-                      message: 'viewPanes.openWindowFailed'.tr(),
-                      type: ToastificationType.error,
-                    );
-                  }
-                }
-              },
-            ),
+          (
+            'viewPanes.splitRight',
+            Icons.vertical_split_outlined,
+            Axis.horizontal
           ),
+        ])
+          _NoteAction(
+            label: label.tr(),
+            icon: icon,
+            disabled: axis != null && splitPane == null,
+            onTap: () async {
+              popoverMutex.close();
+              if (axis != null) {
+                splitPane?.call(axis);
+              } else {
+                try {
+                  await PageWindows.open(viewFromState);
+                } catch (error) {
+                  showToastNotification(
+                    message: 'viewPanes.openWindowFailed'.tr(),
+                    type: ToastificationType.error,
+                  );
+                }
+              }
+            },
+          ),
+        if (isHistoryDocument(view))
+          _NoteAction(
+            label: 'viewPanes.noteGraph'.tr(),
+            icon: Icons.hub_outlined,
+            onTap: () {
+              popoverMutex.close();
+              getIt<TabsBloc>().add(
+                TabsEvent.openPlugin(
+                  plugin: NoteGraphPlugin(focusView: viewFromState),
+                ),
+              );
+            },
+          ),
+      ],
+      if (historyAvailable)
+        _NoteAction(
+          label: 'versionHistory.title'.tr(),
+          icon: Icons.history,
+          onTap: () {
+            VersionHistoryPage(view: viewFromState, access: pageAccessLevelBloc)
+                .open(context);
+            popoverMutex.close();
+          },
+        ),
+      if ((UniversalPlatform.isDesktop && !view.isSpace) || historyAvailable)
         ViewAction(
           type: ViewMoreActionType.divider,
           view: viewFromState,
           mutex: popoverMutex,
         ),
-      ],
       if (isHandwriting) ...[
         HandwritingExportAction(view: viewFromState),
         HandwritingImportAction(view: viewFromState),
@@ -426,6 +430,34 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
       ],
     ];
   }
+}
+
+class _NoteAction extends StatelessWidget {
+  const _NoteAction({
+    this.disabled = false,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final bool disabled;
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: FlowyButton(
+          margin: const EdgeInsets.symmetric(horizontal: 6),
+          disable: disabled,
+          leftIcon: Icon(icon, size: 16),
+          iconPadding: 10,
+          text: FlowyText(label, figmaLineHeight: 18),
+          onTap: onTap,
+        ),
+      );
 }
 
 class _ThreeDots extends StatelessWidget {
