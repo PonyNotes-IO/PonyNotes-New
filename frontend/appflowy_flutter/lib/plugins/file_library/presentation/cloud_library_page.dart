@@ -38,6 +38,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
   var _tasks = false;
   CloudFile? _selected;
   CloudFile? _saving;
+  CloudFile? _deleting;
 
   bool get _active =>
       mounted && _clearance == AgentController.accountClearance.value;
@@ -74,6 +75,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
 
   void _reload() {
     setState(() {
+      _selected = null;
       _library = _service.load();
     });
   }
@@ -84,7 +86,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
   }
 
   Future<void> _download(CloudFile file) async {
-    if (!_active || _saving != null) return;
+    if (!_active || _saving != null || _deleting != null) return;
     setState(() => _saving = file);
     try {
       final saved = await saveLibraryFileAs(
@@ -104,6 +106,70 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
       }
     } finally {
       if (mounted) setState(() => _saving = null);
+    }
+  }
+
+  Future<void> _delete(CloudFile file) async {
+    if (!_active || _saving != null || _deleting != null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('删除云端文件？'),
+        scrollable: true,
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                file.name,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text('${file.location} · ${libraryFileSize(file.size)}'),
+              const SizedBox(height: 16),
+              Text(
+                file.isAvatar
+                    ? '将移除当前头像并释放云空间。删除后无法恢复。'
+                    : '将永久删除云端原件并释放空间。所有引用此文件的地方都将无法再打开它。',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('永久删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !_active || !_visible || _deleting != null) return;
+    setState(() => _deleting = file);
+    try {
+      final cleaned = await _service.delete(file);
+      if (!_active) return;
+      _reload();
+      showToastNotification(
+        message: cleaned ? '已删除：${file.name}' : '云端原件已删除，原位置的链接未能清理',
+        type: cleaned ? ToastificationType.success : ToastificationType.warning,
+      );
+    } catch (_) {
+      if (_active) {
+        showToastNotification(
+          message: '未能确认删除，请刷新资料库后重试',
+          type: ToastificationType.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _deleting = null);
     }
   }
 
@@ -174,13 +240,15 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  tasks ? Icons.folder_outlined : Icons.access_time,
+                  tasks
+                      ? Icons.folder_outlined
+                      : Icons.insert_drive_file_outlined,
                   size: 19,
                   color: selected ? style.primary : style.secondary,
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  tasks ? '来自任务' : '最近',
+                  tasks ? '来自任务' : '全部文件',
                   style: style.body.copyWith(
                     color: selected ? style.primary : style.secondary,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
@@ -262,7 +330,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
             final title = Row(
               children: [
                 Text(
-                  sidebar ? (_tasks ? '来自任务' : '最近') : '资料库',
+                  sidebar ? (_tasks ? '来自任务' : '全部文件') : '资料库',
                   style: style.title.copyWith(
                     fontSize: wide ? 26 : 22,
                     fontWeight: FontWeight.w600,
@@ -370,7 +438,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
                       const SizedBox(width: 6),
                       IconButton(
                         tooltip: '刷新资料库',
-                        onPressed: _reload,
+                        onPressed: _deleting == null ? _reload : null,
                         icon: Icon(
                           Icons.refresh,
                           color: style.secondary,
@@ -383,7 +451,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
-                        onPressed: _reload,
+                        onPressed: _deleting == null ? _reload : null,
                         icon: const Icon(Icons.cloud_off_outlined, size: 16),
                         label: const Text('部分资料未加载，点击重试'),
                       ),
@@ -478,7 +546,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
             if (wide) Expanded(flex: 4, child: location),
             SizedBox(width: compact ? 76 : 105, child: size),
             if (!compact) SizedBox(width: 154, child: modified),
-            SizedBox(width: 42, child: action),
+            SizedBox(width: 84, child: action),
           ],
         ),
       );
@@ -524,7 +592,9 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
     return InkWell(
       borderRadius: BorderRadius.circular(8),
       highlightColor: style.primary.withValues(alpha: .06),
-      onTap: file.canOpen ? () => setState(() => _selected = file) : null,
+      onTap: file.canOpen && _deleting == null
+          ? () => setState(() => _selected = file)
+          : null,
       child: SizedBox(
         height: wide ? 50 : 58,
         child: _columns(
@@ -587,7 +657,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
         child: Icon(Icons.info_outline, size: 18, color: style.muted),
       );
     }
-    if (file == _saving) {
+    if (file == _saving || file == _deleting) {
       return const Center(
         child: SizedBox.square(
           dimension: 16,
@@ -595,10 +665,29 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
         ),
       );
     }
-    return IconButton(
-      tooltip: '下载',
-      onPressed: _saving == null ? () => _download(file) : null,
-      icon: Icon(Icons.download_outlined, size: 19, color: style.secondary),
+    final enabled = _saving == null && _deleting == null;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox.square(
+          dimension: 42,
+          child: IconButton(
+            tooltip: '下载',
+            onPressed: enabled ? () => _download(file) : null,
+            color: style.secondary,
+            icon: const Icon(Icons.download_outlined, size: 19),
+          ),
+        ),
+        SizedBox.square(
+          dimension: 42,
+          child: IconButton(
+            tooltip: file.locked ? '请先解锁原笔记' : '删除文件',
+            onPressed: enabled && !file.locked ? () => _delete(file) : null,
+            color: style.secondary,
+            icon: const Icon(Icons.delete_outline, size: 19),
+          ),
+        ),
+      ],
     );
   }
 

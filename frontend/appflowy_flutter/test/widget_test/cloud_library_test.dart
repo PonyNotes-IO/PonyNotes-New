@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:appflowy/features/agent/application/agent_controller.dart';
+import 'package:appflowy/plugins/document/application/document_service.dart';
+import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
+import 'package:appflowy_result/appflowy_result.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/plugins/file_library/application/cloud_library_service.dart';
 import 'package:appflowy/plugins/file_library/application/upload_names.dart';
@@ -39,7 +42,35 @@ const _text = '# 一季度进展\n\n上线时间已确定。';
 const _asset = 'a_bcdefghijklmnopqrstuvwxyz0123456789ABCD_1=.jpg';
 const _zip = 'a_bcdefghijklmnopqrstuvwxyz0123456789ABCD_1=.zip';
 
-class _Cloud {
+class _Cloud extends DocumentService {
+  final deletes = <String>[];
+  final actions = <BlockActionPB>[];
+  var denied = false;
+  var stale = false;
+  var nested = false;
+
+  @override
+  Future<FlowyResult<DocumentDataPB, FlowyError>> openDocument({
+    required String documentId,
+    String? workspaceId,
+  }) async =>
+      FlowyResult.success(await _read(workspaceId!, documentId));
+
+  @override
+  Future<FlowyResult<void, FlowyError>> applyAction({
+    required String documentId,
+    required Iterable<BlockActionPB> actions,
+  }) async {
+    expect(documentId, _view);
+    this.actions.addAll(actions);
+    return FlowyResult.success(null);
+  }
+
+  @override
+  Future<FlowyResult<void, FlowyError>> closeDocument({
+    required String viewId,
+  }) async =>
+      FlowyResult.success(null);
   final requests = <String>[];
   final notes = <String>[];
   var user = '7';
@@ -53,47 +84,61 @@ class _Cloud {
   var generated = false;
   var unnamed = false;
 
+  Future<DocumentDataPB> _read(String workspace, String id) async {
+    expect(workspace, _workspace);
+    expect(id, _view);
+    notes.add(id);
+    final url =
+        'https://cloud.test/pony/api/file_storage/$workspace/v1/blob/$id/$_asset';
+    final image = ImageBlockData(
+      url: url,
+      type: CustomImageType.internal,
+      name: unnamed ? null : '山海 日落.原图.jpg',
+    );
+    final single =
+        customImageNode(url: url, type: image.type, name: image.name);
+    BlockPB file(String ws, String name) => BlockPB(
+          id: 'zip',
+          parentId: 'root',
+          childrenId: 'kids',
+          ty: 'file',
+          data: jsonEncode({
+            'name': name,
+            'url':
+                'https://cloud.test/pony/api/file_storage/$ws/v1/blob/$id/$_zip',
+          }),
+        );
+    return DocumentDataPB(
+      meta: MetaPB(
+        childrenMap: {
+          if (nested) 'kids': ChildrenPB(children: ['child']),
+        },
+      ),
+    )..blocks.addAll({
+        'zip': file(workspace, '通天之路1.4.2.zip'),
+        'photo': BlockPB(
+          id: 'photo',
+          parentId: 'root',
+          ty: gallery ? 'multi_image' : single.type,
+          data: jsonEncode(
+            gallery
+                ? {
+                    'images': [
+                      ImageBlockData.fromJson(image.toJson()).toJson(),
+                      {'url': 'https://other.test/photo.jpg'},
+                    ],
+                  }
+                : single.attributes,
+          ),
+        ),
+        'other': file(_other, '错误附件.zip'),
+      });
+  }
+
   late final service = CloudLibraryService(
     client: MockClient(_send),
-    readDocument: (workspace, id) async {
-      expect(workspace, _workspace);
-      expect(id, _view);
-      notes.add(id);
-      final url =
-          'https://cloud.test/pony/api/file_storage/$workspace/v1/blob/$id/$_asset';
-      final image = ImageBlockData(
-        url: url,
-        type: CustomImageType.internal,
-        name: unnamed ? null : '山海 日落.原图.jpg',
-      );
-      final single =
-          customImageNode(url: url, type: image.type, name: image.name);
-      BlockPB file(String ws, String name) => BlockPB(
-            ty: 'file',
-            data: jsonEncode({
-              'name': name,
-              'url':
-                  'https://cloud.test/pony/api/file_storage/$ws/v1/blob/$id/$_zip',
-            }),
-          );
-      return DocumentDataPB()
-        ..blocks.addAll({
-          'zip': file(workspace, '通天之路1.4.2.zip'),
-          'photo': BlockPB(
-            ty: gallery ? 'multi_image' : single.type,
-            data: jsonEncode(
-              gallery
-                  ? {
-                      'images': [
-                        ImageBlockData.fromJson(image.toJson()).toJson(),
-                      ],
-                    }
-                  : single.attributes,
-            ),
-          ),
-          'other': file(_other, '错误附件.zip'),
-        });
-    },
+    documents: this,
+    readDocument: _read,
     account: () async => AgentCloudAccount(
       baseUrl: 'https://cloud.test/pony',
       userId: user,
@@ -102,7 +147,7 @@ class _Cloud {
   );
 
   Future<http.Response> _send(http.Request request) async {
-    expect(request.method, 'GET');
+    expect(request.method, anyOf('GET', 'DELETE'));
     expect(request.followRedirects, isFalse);
     expect(request.url.origin, 'https://cloud.test');
     expect(request.headers['Authorization'], 'Bearer test-session');
@@ -131,14 +176,31 @@ class _Cloud {
       'mine': false,
       'shared': true,
     };
+    if (request.method == 'DELETE') {
+      if (denied) return json({'code': -1});
+      deletes.add(path);
+      return json({'code': 0});
+    }
     switch (path) {
+      case 'file_storage/$_workspace/metadata/$_agent':
+        return data(blob(_agent, utf8.encode(_text).length, 2));
+      case 'file_storage/$_workspace/v1/metadata/$_view/$_zip':
+        return data(blob('${_view}_$_zip', 78014054, stale ? 25 : 26));
+      case 'file_storage/$_workspace/v1/metadata/$_view/$_asset':
+        return data(blob('${_view}_$_asset', 256000, 27));
+      case 'file_storage/$_workspace/metadata/十二月_项目预算.xlsx':
+        return data(blob('十二月_项目预算.xlsx', 56000, 28));
       case 'user/workspace':
         return data({
           'user_profile': {
             'uid': 7,
             'uuid': 'account',
             'metadata': {
-              if (!empty) 'avatar_file_size': 512,
+              if (!empty &&
+                  !deletes.contains(
+                    'user/asset/image/person/account/file/avatar.jpg',
+                  ))
+                'avatar_file_size': 512,
               'icon_url':
                   'https://cloud.test/pony/api/user/asset/image/person/account/file/avatar.jpg',
             },
@@ -164,7 +226,10 @@ class _Cloud {
         });
       case 'subscription/current':
         return data({
-          'usage': {'storage_used_gb': 1.25, 'storage_total_gb': 5},
+          'usage': {
+            'storage_used_gb': deletes.isEmpty ? 1.25 : 1.0,
+            'storage_total_gb': 5,
+          },
         });
       case 'file_storage/$_other/blobs':
         return data([if (!empty) blob('读书笔记.txt', 4096, 2, _other)]);
@@ -249,7 +314,8 @@ class _Cloud {
         return json({
           'items': [
             if (!empty) ...[
-              artifact,
+              if (!deletes.contains('file_storage/$_workspace/blob/$_agent'))
+                artifact,
               {
                 ...artifact,
                 'shared': false,
@@ -293,6 +359,103 @@ class _Cloud {
 void main() {
   setUpAll(loadLibraryFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  test('delete checks the current file before editing its source', () async {
+    final cloud = _Cloud()..gallery = true;
+    addTearDown(cloud.service.close);
+    final library = await cloud.service.load();
+    final zip = library.files.singleWhere((f) => f.name.endsWith('.zip'));
+    cloud.stale = true;
+    await expectLater(cloud.service.delete(zip), throwsStateError);
+    cloud.stale = false;
+    cloud.nested = true;
+    await expectLater(cloud.service.delete(zip), throwsStateError);
+    cloud.nested = false;
+    cloud.denied = true;
+    await expectLater(cloud.service.delete(zip), throwsA(isA<HttpException>()));
+    expect(cloud.actions, isEmpty);
+    expect(cloud.deletes, isEmpty);
+    cloud.denied = false;
+    expect(await cloud.service.delete(zip), isTrue);
+    expect(cloud.actions.single.action, BlockActionTypePB.Delete);
+    expect(cloud.actions.single.payload.block.id, 'zip');
+    await expectLater(cloud.service.delete(zip), throwsStateError);
+    final photo = library.files.singleWhere((f) => f.size == 256000);
+    expect(await cloud.service.delete(photo), isTrue);
+    final update = cloud.actions.last;
+    expect(update.action, BlockActionTypePB.Update);
+    expect(jsonDecode(update.payload.block.data)['images'], [
+      {'url': 'https://other.test/photo.jpg'},
+    ]);
+    expect(cloud.deletes, [
+      'file_storage/$_workspace/v1/blob/$_view/$_zip',
+      'file_storage/$_workspace/v1/blob/$_view/$_asset',
+    ]);
+    cloud.user = '8';
+    await expectLater(
+      cloud.service.delete(library.files.first),
+      throwsStateError,
+    );
+    expect(cloud.deletes, hasLength(2));
+  });
+
+  test('legacy files and avatars use the exact listed cloud object', () async {
+    final cloud = _Cloud();
+    addTearDown(cloud.service.close);
+    final library = await cloud.service.load();
+    await cloud.service
+        .delete(library.files.singleWhere((f) => f.name.endsWith('.xlsx')));
+    await cloud.service.delete(library.files.singleWhere((f) => f.isAvatar));
+    expect(cloud.deletes, [
+      'file_storage/$_workspace/blob/十二月_项目预算.xlsx',
+      'user/asset/image/person/account/file/avatar.jpg',
+    ]);
+    expect((await cloud.service.load()).files.any((f) => f.isAvatar), isFalse);
+  });
+
+  testWidgets('delete from preview confirms, then refreshes files and usage',
+      (tester) async {
+    final cloud = _Cloud();
+    final boundary = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: ToastificationWrapper(
+          child: MaterialApp(
+            theme: ThemeData(fontFamily: 'AgentTestFont'),
+            home: AppFlowyTheme(
+              data: AppFlowyDefaultTheme().light(),
+              child: CloudLibraryPage(service: cloud.service),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '季度报告');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('删除文件'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除云端文件？'), findsOneWidget);
+    await captureLibrary(tester, boundary, 'delete-cloud-file');
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(cloud.deletes, isEmpty);
+    await tester.tap(find.text(_file));
+    await settleArtifactFiles(tester);
+    await tester.tap(find.byTooltip('删除文件'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('永久删除'));
+    await tester.pumpAndSettle();
+    expect(cloud.deletes, ['file_storage/$_workspace/blob/$_agent']);
+    expect(find.text('没有匹配的资料'), findsOneWidget);
+    expect(
+      find.textContaining('已用 ${libraryFileSize(1 << 30)} /'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
   test('generated storage IDs never replace a known original name', () async {
     final cloud = _Cloud()..generated = true;
     addTearDown(cloud.service.close);
@@ -505,7 +668,7 @@ void main() {
       expect(find.text('页面数据.json'), findsOneWidget);
       expect(find.text('新手指南.pdf'), findsNothing);
       await captureLibrary(tester, boundary, 'tasks-${variant.name}');
-      await tester.tap(find.text('最近'));
+      await tester.tap(find.text('全部文件'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('大小'));
       await tester.pumpAndSettle();

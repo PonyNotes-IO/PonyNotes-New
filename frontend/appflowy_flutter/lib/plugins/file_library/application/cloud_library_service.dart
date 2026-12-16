@@ -5,9 +5,12 @@ import 'dart:typed_data';
 import 'package:appflowy/features/agent/application/agent_error.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/features/agent/application/agent_service.dart';
+import 'package:appflowy/plugins/document/application/document_bloc.dart';
 import 'package:appflowy/plugins/document/application/document_service.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/file/file_block_component.dart'
     show FileBlockKeys;
+import 'package:appflowy/workspace/application/view/view_service.dart';
+import 'package:appflowy_backend/document_sessions.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/entities.pb.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
@@ -25,7 +28,12 @@ class CloudFile {
     this.modified,
     this._path, {
     this.isArtifact = false,
+    this.noteId,
+    this.locked = false,
   });
+  final String? noteId;
+  final bool locked;
+  bool get isAvatar => _path?.startsWith('/api/user/') == true;
   final bool isArtifact;
   final String name;
   final String location;
@@ -55,7 +63,9 @@ class CloudLibraryService {
     http.Client? client,
     Future<AgentCloudAccount> Function()? account,
     Future<DocumentDataPB?> Function(String, String)? readDocument,
+    DocumentService? documents,
   })  : _client = client ?? http.Client(),
+        _documents = documents ?? DocumentService(),
         _readDocument = readDocument ?? _readNote,
         _account = account ?? AgentCloudAccount.current;
 
@@ -69,6 +79,8 @@ class CloudLibraryService {
   }
 
   final http.Client _client;
+  final DocumentService _documents;
+  Set<CloudFile> _listed = {};
   final Future<AgentCloudAccount> Function() _account;
   (String, String)? _identity;
   bool _closed = false;
@@ -87,12 +99,13 @@ class CloudLibraryService {
     return account;
   }
 
-  Future<http.StreamedResponse> _get(
+  Future<http.StreamedResponse> _request(
     AgentCloudAccount account,
-    String path,
-  ) async {
+    String path, {
+    String method = 'GET',
+  }) async {
     if (_closed) throw StateError('资料库已关闭');
-    final request = http.Request('GET', Uri.parse('${account.baseUrl}$path'))
+    final request = http.Request(method, Uri.parse('${account.baseUrl}$path'))
       ..followRedirects = false
       ..headers['Authorization'] = 'Bearer ${account.accessToken}';
     final response =
@@ -104,13 +117,23 @@ class CloudLibraryService {
     return response;
   }
 
-  Future<T> _data<T>(AgentCloudAccount account, String path) async {
-    final response = await _get(account, path);
+  Future<Map> _json(
+    AgentCloudAccount account,
+    String path, {
+    String method = 'GET',
+  }) async {
+    final response = await _request(account, path, method: method);
     final body = await response.stream
         .bytesToString()
         .timeout(const Duration(seconds: 30));
     final json = jsonDecode(body);
-    if (json is! Map || json['code'] != 0 || json['data'] is! T) {
+    if (json is! Map) throw const FormatException('云端响应无效');
+    return json;
+  }
+
+  Future<T> _data<T>(AgentCloudAccount account, String path) async {
+    final json = await _json(account, path);
+    if (json['code'] != 0 || json['data'] is! T) {
       throw const FormatException('无法加载云端数据');
     }
     return json['data'] as T;
@@ -163,6 +186,7 @@ class CloudLibraryService {
         );
       }
     }
+    _listed = files.toSet();
     return CloudLibrary(
       files,
       bytes(usage?['storage_used_gb']),
@@ -196,15 +220,21 @@ class CloudLibraryService {
     final names = await _attachmentNames(workspace, rows, views);
     final prefs = await _available(SharedPreferences.getInstance());
     for (final blob in rows) {
-      final file = _attachment(blob, location, root, views, names);
-      if (file == null) continue;
-      final path = file._path!;
-      final cached = prefs?.getString(
-        UploadNames.key(account.userId, Uri.parse('${account.baseUrl}$path')),
+      final file = _attachment(
+        blob,
+        location,
+        root,
+        views,
+        (path) =>
+            names[blob['file_id']] ??
+            prefs?.getString(
+              UploadNames.key(
+                account.userId,
+                Uri.parse('${account.baseUrl}$path'),
+              ),
+            ),
       );
-      files[path] = cached == null || names.containsKey(blob['file_id'])
-          ? file
-          : CloudFile._(cached, file.location, file.size, file.modified, path);
+      if (file != null) files[file._path!] = file;
     }
 
     for (final item in artifacts?.whereType<Map>() ?? const <Map>[]) {
@@ -232,17 +262,24 @@ class CloudLibraryService {
         final key = Uri.encodeComponent(id);
         final path = '$root/blob/$key';
         if (files.containsKey(path)) continue;
-        final meta =
-            await _available(_data<Map>(account, '$root/metadata/$key'));
-        if (meta == null) {
+        final result = await _available(_json(account, '$root/metadata/$key'));
+        // A deleted attachment can outlive its blob in an older folder snapshot.
+        if (result?['code'] == -2) continue;
+        final meta = result?['data'];
+        if (result?['code'] != 0 || meta is! Map) {
           incomplete = true;
           continue;
         }
         if (meta['workspace_id'] != workspace || meta['file_id'] != id) {
           continue;
         }
-        final file =
-            _artifact({...item, ...meta}, location, view['name'], path);
+        final file = _artifact(
+          {...item, ...meta},
+          location,
+          view['name'],
+          path,
+          noteId: view['view_id'] as String,
+        );
         if (file != null) files[path] = file;
       }
     }
@@ -359,7 +396,7 @@ class CloudLibraryService {
     String location,
     String root,
     Map<String, Map>? views,
-    Map<String, String> names,
+    String? Function(String) originalName,
   ) {
     final id = row['file_id'];
     final size = row['file_size'];
@@ -381,12 +418,14 @@ class CloudLibraryService {
         'document' => '导入文档',
         _ => null,
       };
+      final path = '$root/blob/${Uri.encodeComponent(id)}';
       return CloudFile._(
-        label == null ? id : _fallbackName(label, stamp, p.extension(id)),
+        originalName(path) ??
+            (label == null ? id : _fallbackName(label, stamp, p.extension(id))),
         location,
         size,
         stamp,
-        '$root/blob/${Uri.encodeComponent(id)}',
+        path,
       );
     }
 
@@ -412,12 +451,21 @@ class CloudLibraryService {
             ? '图片'
             : '附件';
     final source = title != null && title.isNotEmpty ? title : '笔记附件';
+    final path =
+        '$root/v1/blob/${Uri.encodeComponent(parent)}/${Uri.encodeComponent(key)}';
+    final view = views?[parent];
     return CloudFile._(
-      names[id] ?? _fallbackName(base, stamp, suffix == null ? '' : '.$suffix'),
+      originalName(path) ??
+          _fallbackName(base, stamp, suffix == null ? '' : '.$suffix'),
       avatar ? '个人设置' : '$location / $source',
       size,
       stamp,
-      '$root/v1/blob/${Uri.encodeComponent(parent)}/${Uri.encodeComponent(key)}',
+      path,
+      noteId: view != null &&
+              const {null, 0, 'Document', 'document'}.contains(view['layout'])
+          ? parent
+          : null,
+      locked: view?['is_locked'] == true,
     );
   }
 
@@ -433,8 +481,9 @@ class CloudLibraryService {
     Map item,
     String location,
     dynamic title,
-    String path,
-  ) {
+    String path, {
+    String? noteId,
+  }) {
     final size = item['file_size'];
     final name = item['file_name'];
     if (size is! int || size <= 0 || name is! String || name.trim().isEmpty) {
@@ -448,6 +497,7 @@ class CloudLibraryService {
       DateTime.tryParse('${item['created_at'] ?? item['modified_at']}'),
       path,
       isArtifact: true,
+      noteId: noteId,
     );
   }
 
@@ -488,9 +538,162 @@ class CloudLibraryService {
         : null;
   }
 
+  // The normal upload queue treats remote deletion as best effort. Here we
+  // need the cloud acknowledgement before removing any note content.
+  Future<bool> delete(CloudFile file) async {
+    final account = await _current();
+    final path = file._path;
+    if (path == null || file.locked || !_listed.contains(file)) {
+      throw StateError('文件不可删除');
+    }
+    final uri = Uri.parse('${account.baseUrl}$path');
+    final id = file.noteId;
+    final workspace = Uri.parse(path).pathSegments[2];
+    final edit = id != null && !file.isArtifact;
+    if (!file.isAvatar) {
+      final meta =
+          await _data<Map>(account, path.replaceFirst('/blob/', '/metadata/'));
+      final parts = Uri.parse(path).pathSegments;
+      final key = parts[3] == 'v1' ? '${parts[5]}_${parts[6]}' : parts.last;
+      if (meta['workspace_id'] != workspace ||
+          meta['file_id'] != key ||
+          meta['file_size'] != file.size ||
+          (!file.isArtifact &&
+              file.modified != DateTime.tryParse('${meta['modified_at']}'))) {
+        throw StateError('云端文件已变化');
+      }
+    }
+    if (edit) {
+      await DocumentBloc.flushPendingChanges();
+      await _current();
+      await DocumentSessions.retain(id);
+    }
+    try {
+      if (edit) {
+        final opened = await _documents.openDocument(
+          documentId: id,
+          workspaceId: workspace,
+        );
+        if (opened.isFailure) throw StateError('无法打开原笔记');
+        _noteActions(opened.toNullable()!, uri);
+      }
+      final current = await _current();
+      if (!_listed.contains(file)) throw StateError('资料库已刷新');
+      final result = await _json(current, path, method: 'DELETE');
+      if (result['code'] != 0) throw const HttpException('删除失败');
+      _listed.remove(file);
+      await _current();
+      try {
+        if (edit) {
+          // Read again after the request: a collaborator may have edited the gallery.
+          final doc = await _readDocument(workspace, id);
+          if (doc == null) return false;
+          final actions = _noteActions(doc, uri);
+          if (actions.isNotEmpty) {
+            await _current();
+            final applied =
+                await _documents.applyAction(documentId: id, actions: actions);
+            if (applied.isFailure) return false;
+          }
+        } else if (id != null) {
+          final view = (await ViewBackendService.getView(id)).toNullable();
+          if (view == null) return false;
+          final extra = jsonDecode(view.extra) as Map;
+          final artifacts = extra['agent_artifacts'] as Map?;
+          if (artifacts != null) {
+            final count = artifacts.length;
+            artifacts.removeWhere(
+              (_, value) => value is Map && _matches(value['cloud_url'], uri),
+            );
+            if (artifacts.length != count) {
+              await _current();
+              final updated = await ViewBackendService.updateView(
+                viewId: id,
+                extra: jsonEncode(extra),
+              );
+              if (updated.isFailure) return false;
+            }
+          }
+        }
+      } catch (_) {
+        return false;
+      }
+      return true;
+    } finally {
+      if (edit && await DocumentSessions.release(id)) {
+        await _documents.closeDocument(viewId: id);
+      }
+    }
+  }
+
+  static bool _matches(dynamic url, Uri target) {
+    if (url is! String) return false;
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        uri.userInfo.isNotEmpty) {
+      return false;
+    }
+    if (url.startsWith('/api/')) {
+      return target.pathSegments.length >= uri.pathSegments.length &&
+          target.pathSegments
+                  .skip(target.pathSegments.length - uri.pathSegments.length)
+                  .join('/') ==
+              uri.pathSegments.join('/');
+    }
+    return uri.hasAuthority &&
+        uri.scheme == target.scheme &&
+        uri.origin == target.origin &&
+        uri.pathSegments.join('/') == target.pathSegments.join('/');
+  }
+
+  List<BlockActionPB> _noteActions(DocumentDataPB doc, Uri target) {
+    final actions = <BlockActionPB>[];
+    for (final block in doc.blocks.values) {
+      if (!const {'file', 'image', 'multi_image', 'video', 'audio'}
+          .contains(block.ty)) {
+        continue;
+      }
+      final data = jsonDecode(block.data) as Map;
+      bool matches(dynamic entry) =>
+          entry is Map && _matches(entry['url'] ?? entry['src'], target);
+      final images = data['images'];
+      var remove = true;
+      if (block.ty == 'multi_image' && images is List) {
+        final count = images.length;
+        images.removeWhere(matches);
+        if (images.length == count) continue;
+        remove = images.isEmpty;
+      } else if (!matches(data)) {
+        continue;
+      }
+      if (block.id.isEmpty ||
+          block.parentId.isEmpty ||
+          remove &&
+              (doc.meta.childrenMap[block.childrenId]?.children.isNotEmpty ??
+                  false)) {
+        throw StateError('请在原笔记中处理此附件');
+      }
+      actions.add(
+        BlockActionPB(
+          action: remove ? BlockActionTypePB.Delete : BlockActionTypePB.Update,
+          payload: BlockActionPayloadPB(
+            parentId: block.parentId,
+            block: remove
+                ? block
+                : (BlockPB.fromBuffer(block.writeToBuffer())
+                  ..data = jsonEncode(data)),
+          ),
+        ),
+      );
+    }
+    return actions;
+  }
+
   Stream<List<int>> openRead(CloudFile file) async* {
     final account = await _current();
-    final response = await _get(account, file._path!);
+    final response = await _request(account, file._path!);
     var remaining = file.size;
     await for (final chunk
         in response.stream.timeout(const Duration(seconds: 60))) {
