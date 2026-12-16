@@ -469,6 +469,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     final colors = theme.colorScheme;
     final light = theme.brightness == Brightness.light;
     final canManage = agent.canEdit && !agent.isBuiltin;
+    final favorite = catalog.favoriteIds.contains(agent.id);
     final itemStyle = MenuItemButton.styleFrom(
       foregroundColor: light ? const Color(0xFF333333) : colors.onSurface,
       minimumSize: const Size(menuWidth - 20, 42),
@@ -504,6 +505,13 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
       menuChildren: [
         MenuItemButton(
           autofocus: true,
+          style: itemStyle,
+          leadingIcon:
+              Icon(favorite ? Icons.star : Icons.star_border, size: 19),
+          onPressed: () => _toggleFavorite(context, agent),
+          child: Text(favorite ? '取消收藏' : '收藏'),
+        ),
+        MenuItemButton(
           style: itemStyle,
           leadingIcon: const Icon(Icons.edit_outlined, size: 19),
           onPressed: () => _editAgent(context, agent),
@@ -550,6 +558,21 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
         () => controller.isOpen ? controller.close() : controller.open(),
       ),
     );
+  }
+
+  Future<void> _toggleFavorite(
+    BuildContext context,
+    AgentDefinition agent,
+  ) async {
+    try {
+      await catalog.toggleFavorite(agent.id);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('保存收藏失败，请重试')),
+        );
+      }
+    }
   }
 
   Future<void> _editAgent(BuildContext context, AgentDefinition agent) async {
@@ -757,17 +780,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
       (
         '收藏',
         TextButton.icon(
-          onPressed: () async {
-            try {
-              await catalog.toggleFavorite(agent.id);
-            } catch (_) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('保存收藏失败，请重试')),
-                );
-              }
-            }
-          },
+          onPressed: () => _toggleFavorite(context, agent),
           icon: Icon(favorite ? Icons.star : Icons.star_border, size: 18),
           label: Text(favorite ? '已收藏' : '加入收藏'),
           style: TextButton.styleFrom(
