@@ -361,25 +361,12 @@ class _GraphPainter extends CustomPainter {
           ),
         );
       final size = painter.size * unit;
-      var rect = Rect.fromLTWH(
+      final rect = Rect.fromLTWH(
         anchor.dx - size.width / 2,
         anchor.dy,
         size.width,
         size.height,
       );
-      if (node != null) {
-        final left = rect.left.clamp(
-          viewport.left + 4 * unit,
-          math.max(
-            viewport.left + 4 * unit,
-            viewport.right - size.width - 4 * unit,
-          ),
-        );
-        final top = rect.bottom > viewport.bottom
-            ? positions[node.id]!.dy - radii[node.id]! - size.height - 5 * unit
-            : rect.top;
-        rect = Offset(left.toDouble(), top) & size;
-      }
       final padded = rect.inflate(3 * unit);
       if (node != null ||
           (viewport.contains(rect.topLeft) &&

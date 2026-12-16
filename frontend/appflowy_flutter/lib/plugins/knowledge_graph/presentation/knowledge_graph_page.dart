@@ -13,9 +13,6 @@ import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_strings.dart';
 import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_canvas.dart';
 import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_plugin.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
-import 'package:appflowy/workspace/application/view/view_ext.dart';
-import 'package:appflowy/shared/settings/show_settings.dart';
-import 'package:appflowy/workspace/application/settings/settings_dialog_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/full_window_controller.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -61,22 +58,6 @@ class KnowledgeGraphPage extends StatelessWidget {
                 returnGraph: KnowledgeGraphPlugin(focusView: focusView),
               );
         },
-        onOpenSource: (view, blockId) {
-          context.read<TabsBloc>().openPlugin(
-            view,
-            returnGraph: KnowledgeGraphPlugin(focusView: focusView),
-            arguments: {PluginArgumentKeys.blockId: blockId},
-          );
-        },
-        onConfigureModel: () {
-          final bloc = context.read<UserWorkspaceBloc>();
-          showSettingsDialog(
-            context,
-            bloc.state.userProfile,
-            bloc,
-            SettingsPage.aiProvider,
-          );
-        },
       ),
     );
   }
@@ -86,16 +67,12 @@ class KnowledgeGraphView extends StatefulWidget {
   const KnowledgeGraphView({
     super.key,
     required this.onOpen,
-    this.onOpenSource,
-    this.onConfigureModel,
     this.layoutCacheKey,
     this.focusView,
   });
 
   final String? layoutCacheKey;
   final ValueChanged<GraphNode> onOpen;
-  final void Function(ViewPB view, String blockId)? onOpenSource;
-  final VoidCallback? onConfigureModel;
   final ViewPB? focusView;
 
   @override
@@ -116,14 +93,8 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
   void _showSettings({bool filters = false}) => setState(() {
         _openFilters = filters;
         _settings = true;
-        _selected = null;
-        _selectedEdge = null;
       });
   void _local(GraphNode node) {
-    if (_selected?.id != node.id) {
-      _selected = null;
-      _selectedEdge = null;
-    }
     _focus = node.id;
     _depth = 1;
     _settings = false;
@@ -133,11 +104,7 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
 
   bool _hierarchy = true;
   bool _orphans = true;
-  bool _entitiesOnly = false;
-  String _entityType = '';
   String? _focus;
-  GraphNode? _selected;
-  GraphEdge? _selectedEdge;
   KnowledgeGraphData? _source;
   KnowledgeGraphData _scoped = const KnowledgeGraphData();
   KnowledgeGraphData _visible = const KnowledgeGraphData();
@@ -145,7 +112,6 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
   @override
   void initState() {
     super.initState();
-    _entitiesOnly = false;
     if (widget.layoutCacheKey != null) {
       KnowledgeGraphToolBridge.register(
         widget.layoutCacheKey!,
@@ -171,9 +137,6 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
     if (oldWidget.focusView?.id != widget.focusView?.id) {
       _source = null;
       _focus = null;
-      _selected = null;
-      _selectedEdge = null;
-      _entitiesOnly = false;
       _search.clear();
     }
   }
@@ -186,7 +149,6 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
   void _reset() {
     _search.clear();
     _hierarchy = _orphans = true;
-    _entityType = '';
     _focus = null;
     _filter();
   }
@@ -243,8 +205,6 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final toolbarColor = theme.hintColor;
-    final canExtract = widget.focusView == null ||
-        KnowledgeGraphBuilder.isDocument(widget.focusView!);
     final toolbarStyle = IconButton.styleFrom(
       fixedSize: const Size.square(40),
       padding: EdgeInsets.zero,
@@ -262,17 +222,11 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
                   maxNodes: 500,
                   hierarchy: _hierarchy,
                 );
-          _selected =
-              state.data.nodes.where((n) => n.id == _selected?.id).firstOrNull;
-          _selectedEdge =
-              state.data.edges.where((e) => e == _selectedEdge).firstOrNull;
           _visible = _scoped.filtered(
             query: _search.text,
             hierarchy: _hierarchy,
             orphans: _orphans,
-            entitiesOnly: _entitiesOnly,
-            documentsOnly: !_entitiesOnly,
-            entityType: _entityType,
+            documentsOnly: true,
             focus: _focus,
             depth: _depth,
             maxNodes: 500,
@@ -295,77 +249,7 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
                       ),
                       const SizedBox(width: 20),
                     ],
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (final entities in [
-                              if (canExtract) true,
-                              false,
-                            ])
-                              TextButton(
-                                style: TextButton.styleFrom(
-                                  foregroundColor: _entitiesOnly == entities
-                                      ? theme.colorScheme.onSurface
-                                      : theme.hintColor,
-                                  backgroundColor: _entitiesOnly == entities
-                                      ? theme.colorScheme.onSurface
-                                          .withValues(alpha: .075)
-                                      : null,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  minimumSize: const Size(0, 32),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                  ),
-                                ),
-                                onPressed: () {
-                                  if (_entitiesOnly == entities) return;
-                                  _entitiesOnly = entities;
-                                  context
-                                      .read<KnowledgeGraphCubit>()
-                                      .setSemanticLayer(entities);
-                                  _selected = null;
-                                  _selectedEdge = null;
-                                  _reset();
-                                },
-                                child: Text(
-                                  graphText(
-                                    context,
-                                    entities ? 'entityGraph' : 'documentLinks',
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (widget.focusView == null &&
-                        MediaQuery.sizeOf(context).width > 700) ...[
-                      _tool(
-                        'shareUnavailable',
-                        Transform.rotate(
-                          angle: -math.pi / 4,
-                          child: Icon(
-                            Icons.send_outlined,
-                            color: theme.colorScheme.onSurface
-                                .withValues(alpha: 0.6),
-                          ),
-                        ),
-                        null,
-                        iconSize: 21,
-                        style: toolbarStyle,
-                      ),
-                      _tool(
-                        'favoriteUnavailable',
-                        Icon(Icons.star_border, color: toolbarColor),
-                        null,
-                        iconSize: 21,
-                        style: toolbarStyle,
-                      ),
-                    ],
+                    const Spacer(),
                     ValueListenableBuilder<bool>(
                       valueListenable: FullWindowController.isFullWindow,
                       builder: (context, isFullWindow, _) => _tool(
@@ -396,32 +280,7 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
                         onSelected: (action) => action(),
                         itemBuilder: (context) => [
                           PopupMenuItem(
-                            enabled: state.extracting ||
-                                !(state.loading ||
-                                    state.indexing ||
-                                    state.error ||
-                                    state.data.nodes.isEmpty ||
-                                    !canExtract),
-                            value: state.extracting
-                                ? context
-                                    .read<KnowledgeGraphCubit>()
-                                    .cancelExtraction
-                                : () {
-                                    _entitiesOnly = true;
-                                    _filter();
-                                    context
-                                        .read<KnowledgeGraphCubit>()
-                                        .extract();
-                                  },
-                            child: Text(
-                              graphText(
-                                context,
-                                state.extracting ? 'cancel' : 'extract',
-                              ),
-                            ),
-                          ),
-                          PopupMenuItem(
-                            enabled: !state.indexing && !state.extracting,
+                            enabled: !state.indexing,
                             value: () =>
                                 context.read<KnowledgeGraphCubit>().refresh(),
                             child: Text(graphText(context, 'refresh')),
@@ -445,49 +304,10 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
                         : '${_visible.hiddenNodes} more nodes; search or open a local graph',
                   ),
                 ),
-              if (state.extracting ||
-                  state.extractionError.isNotEmpty ||
-                  state.cacheError)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
-                  child: Row(
-                    children: [
-                      if (state.extracting) ...[
-                        const SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(strokeWidth: 1.5),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      Expanded(
-                        child: Text(
-                          state.extracting
-                              ? '${graphText(context, 'extracting')} ${state.completedChunks}/${state.totalChunks}'
-                              : graphText(
-                                  context,
-                                  state.cacheError
-                                      ? 'cacheError'
-                                      : 'aiErrors.${state.extractionError}',
-                                ),
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                      if (state.extractionError == 'notConfigured' &&
-                          widget.onConfigureModel != null)
-                        TextButton(
-                          onPressed: widget.onConfigureModel,
-                          child: Text(graphText(context, 'configureModel')),
-                        ),
-                    ],
-                  ),
-                ),
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    // Overlay the panel on narrow windows, keep the graph spacious otherwise.
-                    final wide = constraints.maxWidth >= 760;
-                    final graph = Stack(
+                    return Stack(
                       children: [
                         Positioned.fill(child: _body(state)),
                         if (_focus != null)
@@ -517,24 +337,23 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
                                     style: theme.textTheme.bodySmall
                                         ?.copyWith(color: theme.hintColor),
                                   ),
-                                  if (!_entitiesOnly && !state.loading)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 2),
-                                      child: Text(
-                                        Localizations.localeOf(context)
-                                                    .languageCode ==
-                                                'zh'
-                                            ? '本机已索引 ${state.indexedPages} 篇笔记，仅含已同步内容${state.truncated ? '；链接超过上限，当前显示前 20000 条' : ''}'
-                                            : '${state.indexedPages} notes indexed on this device; synced content only${state.truncated ? '; showing the first 20000 links' : ''}',
-                                        style:
-                                            theme.textTheme.bodySmall?.copyWith(
-                                          color: theme.hintColor,
-                                          fontSize: 11,
-                                        ),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(
+                                      Localizations.localeOf(context)
+                                                  .languageCode ==
+                                              'zh'
+                                          ? '本机已索引 ${state.indexedPages} 篇笔记，仅含已同步内容${state.truncated ? '；链接超过上限，当前显示前 20000 条' : ''}'
+                                          : '${state.indexedPages} notes indexed on this device; synced content only${state.truncated ? '; showing the first 20000 links' : ''}',
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
+                                        color: theme.hintColor,
+                                        fontSize: 11,
                                       ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -611,7 +430,7 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
                               ],
                             ),
                           ),
-                        if (_selected == null && !_settings)
+                        if (!_settings)
                           Positioned(top: 8, right: 12, child: _toolSettings()),
                         if (_settings)
                           Positioned(
@@ -626,25 +445,6 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
                               alignment: Alignment.topRight,
                               child: _panel(),
                             ),
-                          ),
-                        if (_selected != null && !wide)
-                          Positioned(
-                            top: 0,
-                            bottom: 0,
-                            right: 0,
-                            width:
-                                constraints.maxWidth.clamp(0, 320).toDouble(),
-                            child: _details(state.data),
-                          ),
-                      ],
-                    );
-                    return Row(
-                      children: [
-                        Expanded(child: graph),
-                        if (_selected != null && wide)
-                          SizedBox(
-                            width: 320,
-                            child: _details(state.data),
                           ),
                       ],
                     );
@@ -680,27 +480,6 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
       );
     }
     if (state.data.nodes.isEmpty) return _message('empty', hint: 'emptyHint');
-    if (_entitiesOnly && !_scoped.nodes.any((n) => n.entityType != null)) {
-      if (state.indexing || state.extracting) {
-        return const Center(child: CircularProgressIndicator(strokeWidth: 2));
-      }
-      final needsModel = state.extractionError == 'notConfigured';
-      final completed = state.totalChunks > 0 &&
-          state.completedChunks == state.totalChunks &&
-          state.extractionError.isEmpty;
-      return _message(
-        needsModel
-            ? 'setupTitle'
-            : completed
-                ? 'noEntities'
-                : 'emptyGraph',
-        hint: needsModel ? 'setupHint' : 'extractHint',
-        action: needsModel ? 'configureModel' : 'extract',
-        onTap: needsModel
-            ? widget.onConfigureModel
-            : context.read<KnowledgeGraphCubit>().extract,
-      );
-    }
     if (_visible.nodes.isEmpty) {
       return _message('noResults', action: 'reset', onTap: _reset);
     }
@@ -711,21 +490,11 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
       key: _canvasKey,
       layoutCacheKey: widget.layoutCacheKey == null
           ? null
-          : '${widget.layoutCacheKey}/${_entitiesOnly ? 'semantic' : 'structural'}/v2',
+          : '${widget.layoutCacheKey}/structural/v2',
       data: _visible,
       showLabels: _labels,
-      selectedId: _selected?.id ?? _focus ?? widget.focusView?.id,
-      onOpen: (node) {
-        if (node.entityType == null) {
-          widget.onOpen(node);
-        } else {
-          setState(() {
-            _selected = node;
-            _selectedEdge = null;
-            _settings = false;
-          });
-        }
-      },
+      selectedId: _focus ?? widget.focusView?.id,
+      onOpen: widget.onOpen,
     );
   }
 
@@ -818,35 +587,10 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
               ),
             ),
             const SizedBox(height: 16),
-            if (_entitiesOnly)
-              DropdownButtonFormField<String>(
-                key: ValueKey(_entityType),
-                initialValue: _entityType,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: graphText(context, 'entityType'),
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: '',
-                    child: Text(graphText(context, 'allTypes')),
-                  ),
-                  for (final type in graphEntityTypes)
-                    DropdownMenuItem(
-                      value: type,
-                      child: Text(graphText(context, 'types.$type')),
-                    ),
-                ],
-                onChanged: (type) {
-                  _entityType = type ?? '';
-                  _filter();
-                },
-              ),
-            if (!_entitiesOnly)
-              _toggle('hierarchy', _hierarchy, (value) {
-                _hierarchy = value;
-                _filter();
-              }),
+            _toggle('hierarchy', _hierarchy, (value) {
+              _hierarchy = value;
+              _filter();
+            }),
             _toggle('orphans', _orphans, (value) {
               _orphans = value;
               _filter();
@@ -874,138 +618,9 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
               onPressed: _reset,
               child: Text(graphText(context, 'reset')),
             ),
-            if (widget.onConfigureModel != null && _entitiesOnly)
-              TextButton(
-                onPressed: widget.onConfigureModel,
-                child: Text(graphText(context, 'configureModel')),
-              ),
           ],
         ),
       );
-
-  Widget _details(KnowledgeGraphData data) {
-    final node = _selected!;
-    final relations = data.edges.where(
-      (e) =>
-          e.kind == GraphEdgeKind.relation &&
-          (e.source == node.id || e.target == node.id),
-    );
-    final nodes = {for (final n in data.nodes) n.id: n};
-    final theme = Theme.of(context);
-    final sources = _selectedEdge?.sources ?? node.sources;
-    return Material(
-      color: theme.scaffoldBackgroundColor,
-      shape: Border(
-        left: BorderSide(color: theme.dividerColor.withValues(alpha: 0.15)),
-      ),
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(node.label, style: theme.textTheme.titleMedium),
-              ),
-              IconButton(
-                tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                onPressed: () => setState(() {
-                  _selected = null;
-                  _selectedEdge = null;
-                }),
-                icon: const Icon(Icons.close, size: 18),
-              ),
-            ],
-          ),
-          Text(
-            graphText(context, 'types.${node.entityType}'),
-            style: theme.textTheme.labelMedium,
-          ),
-          if (node.description.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            SelectableText(node.description),
-          ],
-          TextButton.icon(
-            onPressed: () {
-              _local(node);
-            },
-            icon: const Icon(Icons.hub_outlined, size: 16),
-            label: Text(graphText(context, 'neighbors')),
-          ),
-          if (_focus != null)
-            TextButton(
-              onPressed: () {
-                _focus = null;
-                _filter();
-              },
-              child: Text(graphText(context, 'showAll')),
-            ),
-          const Divider(),
-          Text(
-            graphText(context, 'relations'),
-            style: theme.textTheme.titleSmall,
-          ),
-          if (relations.isEmpty) Text(graphText(context, 'noRelations')),
-          for (final edge in relations)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              selected: _selectedEdge == edge,
-              title: Text(
-                '${nodes[edge.source]?.label} → ${nodes[edge.target]?.label}',
-              ),
-              subtitle: Text(edge.label),
-              onTap: () => setState(() => _selectedEdge = edge),
-            ),
-          const Divider(),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  graphText(context, 'sources'),
-                  style: theme.textTheme.titleSmall,
-                ),
-              ),
-              if (_selectedEdge != null)
-                IconButton(
-                  tooltip: graphText(context, 'entitySources'),
-                  onPressed: () => setState(() => _selectedEdge = null),
-                  icon: const Icon(Icons.clear, size: 16),
-                ),
-            ],
-          ),
-          if (_selectedEdge != null) Text(_selectedEdge!.label),
-          for (final source in sources)
-            if (nodes[source.viewId] case final page?)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextButton.icon(
-                      onPressed: () {
-                        if (widget.onOpenSource != null) {
-                          widget.onOpenSource!(page.view, source.blockId);
-                        } else {
-                          widget.onOpen(page);
-                        }
-                      },
-                      icon: const Icon(Icons.open_in_new, size: 16),
-                      label: Text(
-                        page.label.isEmpty
-                            ? graphText(context, 'untitled')
-                            : page.label,
-                      ),
-                    ),
-                    SelectableText(
-                      source.text,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-        ],
-      ),
-    );
-  }
 
   Widget _toggle(String label, bool value, ValueChanged<bool> onChanged) =>
       SwitchListTile.adaptive(
