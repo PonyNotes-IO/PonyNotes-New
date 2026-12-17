@@ -88,6 +88,8 @@ import 'package:appflowy/features/agent/application/agent_service.dart';
 import 'package:appflowy/features/agent/application/agent_attachments.dart';
 import 'package:appflowy/plugins/template/services/template_service.dart';
 import 'package:appflowy/plugins/template/services/appflowy_template_integration.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_folder_archive.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_graph/application/knowledge_graph_cubit.dart';
 import 'package:appflowy/plugins/knowledge_graph/application/knowledge_graph_extraction.dart';
 import 'package:appflowy/plugins/knowledge_graph/application/knowledge_graph_tool_bridge.dart';
@@ -141,6 +143,7 @@ part 'mcp_database_tools.dart';
 part 'mcp_workspace_tools.dart';
 part 'mcp_extended_tools.dart';
 part 'mcp_cloud_tools.dart';
+part 'mcp_knowledge_tools.dart';
 part 'mcp_document_tools.dart';
 part 'mcp_native_tools.dart';
 part 'mcp_personal_tools.dart';
@@ -195,8 +198,6 @@ class McpToolSpec {
 
 /// MCP 工具注册与处理。所有工具复用客户端现有业务服务，只读工具不修改内容。
 class McpTools {
-  static const createAutomationTool = 'create_agent_automation';
-
   McpTools({
     required this.endpoint,
     required this.version,
@@ -209,6 +210,8 @@ class McpTools {
     this.isAuthorizationCurrent,
     this.cloudAccount = AgentCloudAccount.current,
   }) : _documentService = documentService ?? DocumentService();
+  static const createAutomationTool = 'create_agent_automation';
+
   static Future<void> revokeSessionState() async {
     _mcpGrants.clear();
     for (final task in _mcpWritingTasks.values) {
@@ -970,6 +973,7 @@ class McpTools {
     ),
     ..._workspaceSpecs,
     ..._cloudSpecs,
+    ..._knowledgeSpecs,
     ..._documentSpecs,
     ..._nativeSpecs,
     ..._personalSpecs,
@@ -1045,6 +1049,9 @@ class McpTools {
         );
         if (check != null) return check;
       }
+      final timeout = name == 'knowledge_upload'
+          ? const Duration(minutes: 16)
+          : _toolTimeout;
       final result = isAgentChannel && !_allowed(name)
           ? _error('permission_denied', '该工具的权限已关闭：$name。')
           : await runZoned(
@@ -1052,10 +1059,10 @@ class McpTools {
               zoneValues: {
                 _mcpExecutionScope: (
                   name: name,
-                  deadline: DateTime.now().add(_toolTimeout)
+                  deadline: DateTime.now().add(timeout)
                 ),
               },
-            ).timeout(_toolTimeout);
+            ).timeout(timeout);
       Log.info(
         '[MCP] tool=$name target=[$target] ok=${!result.isError} '
         'ms=${stopwatch.elapsedMilliseconds}',
@@ -1128,6 +1135,8 @@ class McpTools {
       'automation_id',
       'run_id',
       'base_id',
+      'document_id',
+      'request_id',
       'source_id',
       'file_id',
     ];
@@ -3755,8 +3764,10 @@ class McpTools {
     return null;
   }
 
-  Future<Map<String, ViewPB>> _noteViews(String workspace,
-      {String? target}) async {
+  Future<Map<String, ViewPB>> _noteViews(
+    String workspace, {
+    String? target,
+  }) async {
     final profile = await _currentProfile();
     if (profile == null) throw StateError('请先登录');
     final request = GetWorkspaceViewPB(value: workspace);

@@ -449,6 +449,150 @@ void main() {
     expect(payload['error']['code'], 'invalid_params', reason: '$payload');
   });
 
+  test('knowledge MCP enforces read scope, approval and upload handles', () async {
+    final overrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = overrides);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final account = AgentCloudAccount(
+      baseUrl: 'http://127.0.0.1:${server.port}',
+      accessToken: 'test-token',
+      userId: '1',
+    );
+    var approved = false;
+    final client = McpTools(
+      endpoint: 'test',
+      version: 'test',
+      isAgentChannel: true,
+      isToolAllowed: (_) => true,
+      cloudAccount: () async => account,
+      confirmOperation: (_, __) async => approved,
+    );
+    final sent = <String>[];
+    final bodies = <String>[];
+    server.listen((request) async {
+      expect(request.headers.value('Authorization'), 'Bearer test-token');
+      sent.add(request.uri.path);
+      bodies.add(await latin1.decoder.bind(request).join());
+      final action = request.uri.pathSegments.last;
+      final data = switch (action) {
+        'bases' => {
+            'bases': [
+              {
+                'id': 'base',
+                'workspace_id': workspace,
+                'name': 'Test',
+                'visibility': 'private',
+                'ready': true,
+                'can_write': true,
+              }
+            ],
+          },
+        'search' => {'sources': ['first', 'second']},
+        'upload_file' => {'document_id': 'uploaded'},
+        _ => <String, dynamic>{},
+      };
+      if (action == 'wiki_revert') request.response.statusCode = 409;
+      request.response.write(jsonEncode({'success': true, 'data': data}));
+      await request.response.close();
+    });
+    Future<String> invoke(
+      String tool,
+      String action,
+      Map<String, dynamic> args, {
+      bool fail = false,
+    }) async {
+      final response = await client.executeTool(tool, {
+        'workspace_id': workspace,
+        if (action != 'bases') 'base_id': 'base',
+        if (action.isNotEmpty) 'action': action,
+        ...args,
+      });
+      final text = (response.content.single as TextContent).text;
+      expect(response.isError, fail, reason: text);
+      return text;
+    }
+
+    const read = 'knowledge_read';
+    const manage = 'knowledge_manage';
+    await invoke(read, 'delete', {}, fail: true,);
+    await invoke(read, 'bases', {'workspace_id': 'other'}, fail: true,);
+    await invoke(manage, 'import_notes', {'note_ids': ['n', 'n']}, fail: true,);
+    await invoke(manage, 'save_base_settings', {
+      'changes': {'chunking_config.chunk_size': 400},
+      'original': {},
+    }, fail: true,);
+    await invoke('knowledge_upload', 'upload_file', {
+      'source_handle': 'C:/not-an-authorized-file',
+    }, fail: true,);
+    await invoke(manage, 'manage_documents', {
+      'operation': 'delete',
+      'document_ids': ['a'],
+    }, fail: true,);
+    expect(sent, isEmpty);
+
+    expect(await invoke(read, 'bases', {},), contains('Test'));
+    expect(jsonDecode(bodies.single), {'workspace_id': workspace});
+    final search = await invoke('search_knowledge', '', {'query': 'a', 'limit': 1});
+    expect(search, contains('first'));
+    expect(search, isNot(contains('second')));
+    await invoke(read, 'graph_search', {'query': 'test'});
+    expect(sent.last, '/api/knowledge/graph_search');
+    await invoke(read, 'wiki_graph', {'center': 'manual/a'});
+    expect(jsonDecode(bodies.last)['center'], 'manual/a');
+    approved = true;
+    await invoke(manage, 'save_base_settings', {
+      'changes': {'chunking_config.chunk_size': 400},
+      'original': {'chunking_config.chunk_size': 200},
+    });
+    expect(jsonDecode(bodies.last)['changes']['chunking_config.chunk_size'], 400);
+    await invoke(manage, 'import_notes', {'note_ids': ['n1', 'n2']});
+    expect(sent.last, '/api/knowledge/import_notes');
+    expect(jsonDecode(bodies.last)['note_ids'], ['n1', 'n2']);
+    await invoke(manage, 'save_manual', {
+      'status': 'draft',
+      'title': 'draft',
+      'content': 'body',
+      'document_id': 'doc',
+      'revision': 'previous',
+    });
+    expect(jsonDecode(bodies.last)['revision'], 'previous');
+    await invoke(manage, 'rename_document', {
+      'document_id': 'doc',
+      'title': 'next',
+      'expected_title': 'draft',
+    });
+    expect(jsonDecode(bodies.last)['expected_title'], 'draft');
+    final revert = {'slug': 'manual/a', 'version': 1, 'page_id': 'id'};
+    await invoke('knowledge_wiki', 'wiki_revert', revert, fail: true);
+    expect(sent.last, '/api/knowledge/rename_document');
+    expect(await invoke('knowledge_wiki', 'wiki_revert', {
+      ...revert,
+      'expected_version': 3,
+    }, fail: true,), contains('409'));
+    expect(jsonDecode(bodies.last)['expected_version'], 3);
+
+    final directory = await data.createTemp('kb-upload-');
+    final file = await File('${directory.path}/sample.md').writeAsString('kb-test');
+    FilePicker.platform = _Picker(file);
+    final picked = await call('system_action', {'operation': 'pick_file'});
+    expect(await invoke('knowledge_upload', 'upload_file', {
+      'source_handle': picked['source_handle'],
+    },), contains('uploaded'));
+    expect(sent.last, '/api/knowledge/$workspace/base/upload_file');
+    expect(bodies.last, contains('kb-test'));
+    expect(bodies.last, isNot(contains(directory.path)));
+    final folder = await call('system_action', {'operation': 'pick_directory'});
+    await invoke('knowledge_upload', 'upload_folder', {
+      'destination_handle': folder['destination_handle'],
+      'request_id': '3093ad4d-d130-4ff3-8389-69ac4348a073',
+    });
+    expect(sent.last, '/api/knowledge/$workspace/base/upload_folder');
+    expect(bodies.last, contains('sample.md'));
+    expect(bodies.last, contains('folder.zip'));
+  });
+
   test('automation MCP validates the schedule and writes only after approval', () async {
     final overrides = HttpOverrides.current;
     HttpOverrides.global = null;

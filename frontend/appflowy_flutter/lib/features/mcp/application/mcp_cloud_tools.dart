@@ -4,7 +4,7 @@ extension _McpCloudTools on McpTools {
   List<McpToolSpec> get _cloudSpecs => [
         _actionTool(
           'knowledge_bases',
-          '列出、创建、收藏及修改知识库可见性。',
+          '列出、创建、收藏、修改可见性、重命名和删除知识库。资料操作请用 knowledge_manage。',
           {
             'base_id': const JsonString(),
             'request_id':
@@ -12,6 +12,7 @@ extension _McpCloudTools on McpTools {
             'name': const JsonString(),
             'visibility': const JsonString(enumValues: ['private', 'shared']),
             'favorite': const JsonBoolean(),
+            'operation': const JsonString(enumValues: ['rename', 'delete']),
           },
           [
             'list_knowledge_bases',
@@ -19,6 +20,8 @@ extension _McpCloudTools on McpTools {
             'set_knowledge_base_visibility',
             'set_knowledge_base_favorite',
             'manage_knowledge_resource',
+            'rename_knowledge_base',
+            'delete_knowledge_base',
           ],
           _knowledgeBases,
         ),
@@ -46,7 +49,7 @@ extension _McpCloudTools on McpTools {
         ),
         _actionTool(
           'search_knowledge',
-          '按工作区和知识库执行语义检索，不包含未授权知识库。',
+          '按工作区和知识库执行语义检索。先用 knowledge_read 的 bases 获取 base_id。',
           {
             'base_id': const JsonString(),
             'query': const JsonString(minLength: 1, maxLength: 2000),
@@ -116,6 +119,13 @@ extension _McpCloudTools on McpTools {
         await _cloudRequest('POST', '/api/knowledge/$action', body: payload);
     final after = await _validateWorkspace(workspace);
     if (after != null) return after;
+    if (action == 'search' && args['limit'] is int) {
+      final data = response['data'];
+      if (data is Map && data['sources'] is List) {
+        data['sources'] =
+            (data['sources'] as List).take(args['limit'] as int).toList();
+      }
+    }
     return _ok(response);
   }
 
@@ -124,9 +134,22 @@ extension _McpCloudTools on McpTools {
     final payload = Map<String, dynamic>.from(args);
     switch (action) {
       case 'manage_knowledge_resource':
-        return _error(
-          'unsupported_capability',
-          '当前知识库业务API仅提供创建、可见性、收藏、读取、导入和同步；重命名/删除/重解析未接入此产品服务。',
+        _requiredString(args, 'base_id');
+        final operation = _requiredString(args, 'operation');
+        if (operation == 'rename') _requiredString(args, 'name');
+        if (operation != 'rename' && operation != 'delete') {
+          throw const FormatException('需要 rename 或 delete');
+        }
+        return _approvedKnowledge('knowledge_bases', operation, args);
+      case 'rename_knowledge_base':
+      case 'delete_knowledge_base':
+        _requiredString(args, 'base_id');
+        final rename = action == 'rename_knowledge_base';
+        if (rename) _requiredString(args, 'name');
+        return _approvedKnowledge(
+          'knowledge_bases',
+          rename ? 'rename' : 'delete',
+          args,
         );
       case 'list_knowledge_bases':
         return _knowledge('bases', payload);

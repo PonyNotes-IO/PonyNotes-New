@@ -113,6 +113,10 @@ void main() {
       // 远端 feat/mcp 分支新增：在侧栏创建私有/协作空间，不在原建议清单内。
       'create_space',
       McpTools.createAutomationTool,
+      'knowledge_read',
+      'knowledge_manage',
+      'knowledge_upload',
+      'knowledge_wiki',
     });
     for (final entry in selected) {
       final spec = specs.firstWhere((s) => s.name == entry['name']);
