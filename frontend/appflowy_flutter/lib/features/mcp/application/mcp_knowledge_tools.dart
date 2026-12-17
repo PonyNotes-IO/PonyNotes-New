@@ -56,12 +56,14 @@ extension _McpKnowledgeTools on McpTools {
     return [
       _actionTool(
         'knowledge_read',
-        '先用 bases 列出当前工作区知识库，再传 base_id。document 和 manual_edit 需 document_id。'
+        '用 bases 统计当前工作区知识库（含空库），按 ID 区分同名库。visibility 可筛选 private 私有或 shared 共享（协作）。'
+            '其他操作传 base_id。document 和 manual_edit 需 document_id。'
             'wiki_page/history/revision 需 slug，revision 还需 page_id 和 version。'
             'wiki_graph 可指定中心页 center，graph_search 按实体名 query 查询。'
             'preview_chunking 需 text、chunking_config。用 note_import_options 查可导入笔记。',
         const {
           'base_id': id,
+          'visibility': JsonString(enumValues: ['private', 'shared']),
           'document_id': id,
           'chunks_page': version,
           'slug': id,
@@ -171,7 +173,12 @@ extension _McpKnowledgeTools on McpTools {
   ) async {
     final action = _requiredString(args, 'action');
     if (!actions.contains(action)) throw const FormatException('不支持该知识库操作');
-    if (action != 'bases') _requiredString(args, 'base_id');
+    if (action != 'bases') {
+      _requiredString(args, 'base_id');
+      if (args.containsKey('visibility')) {
+        throw const FormatException('visibility 仅用于筛选知识库列表');
+      }
+    }
     void need(String key) => _requiredString(args, key);
     void checkIds(String key, int maximum) {
       final list = args[key];
