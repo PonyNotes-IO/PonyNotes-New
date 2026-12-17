@@ -2968,6 +2968,7 @@ void main() {
     expect(find.text('Folders'), findsOneWidget);
     expect(find.text('Foreign folder'), findsNothing);
     expect(find.text('Existing file.md'), findsNWidgets(2));
+    expect(find.text('handbook.md'), findsNothing);
     await tester.tap(find.widgetWithText(ListTile, 'Imported handbook'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('dept/empty/'), findsOneWidget);
@@ -3003,10 +3004,23 @@ void main() {
     expect(find.text('Open document'), findsOneWidget);
     await tester.tap(find.text('Open document'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('dept/handbook.md'), findsNothing);
-    await tester.tap(find.widgetWithText(ListTile, 'Imported handbook'));
+    final preview = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.text('Handbook preview'),
+    );
+    expect(preview, findsOneWidget);
+    expect(handbook, findsOneWidget);
+    await tester.tap(find.byType(CloseButton));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('dept/handbook.md'), findsOneWidget);
+    expect(preview, findsNothing);
+    expect(tester.getTopLeft(handbook).dy, row);
+    await tester.tap(find.text('handbook.md'));
+    await tester.pumpAndSettle();
+    expect(preview, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(handbook, findsOneWidget);
     tester.view.physicalSize = const Size(800, 650);
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(handbook).dy, tester.getTopLeft(empty).dy);
@@ -3029,6 +3043,7 @@ void main() {
     expect(find.text('Import status: Ready'), findsOneWidget);
     expect(fileLoads, loadsBeforeCompletion + 1);
     expect(find.text('Existing file.md'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'handbook.md'), findsNothing);
   });
 
   testWidgets(
