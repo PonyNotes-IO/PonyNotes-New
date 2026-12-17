@@ -732,94 +732,99 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           Expanded(
             child: Align(
               alignment: AlignmentDirectional.centerStart,
-              child: PopupMenuButton<_LibraryAction>(
-                tooltip: kbText(context, '知识库操作', 'Library actions'),
-                position: PopupMenuPosition.under,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                onSelected: _onLibraryAction,
-                itemBuilder: (context) => [
-                  for (final (action, icon, label) in [
-                    if (_libraryTab == null)
-                      (
-                        _LibraryAction.search,
-                        Icons.search,
-                        _showSearch
-                            ? kbText(context, '收起搜索', 'Hide search')
-                            : kbText(context, '搜索当前知识库', 'Search this library'),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.base.icon != null) ...[
+                      KnowledgeBaseIcon(
+                        base: widget.base,
+                        fallback: Icons.auto_stories_outlined,
+                        size: 16,
                       ),
-                    (
-                      _LibraryAction.refresh,
-                      Icons.refresh,
-                      kbText(context, '刷新', 'Refresh'),
-                    ),
-                    if (widget.base.canManage) ...[
-                      (
-                        _LibraryAction.visibility,
-                        Icons.visibility_outlined,
-                        kbText(context, '可见性', 'Visibility'),
-                      ),
-                      (
-                        _LibraryAction.models,
-                        Icons.tune,
-                        kbText(context, '模型绑定', 'Model bindings'),
-                      ),
-                      (
-                        _LibraryAction.sources,
-                        Icons.storage_outlined,
-                        kbText(context, '数据源管理', 'Manage data sources'),
-                      ),
+                      const SizedBox(width: 6),
                     ],
-                    (
-                      _LibraryAction.back,
-                      Icons.chevron_left,
-                      kbText(context, '返回知识库列表', 'Back to knowledge bases'),
-                    ),
-                  ])
-                    PopupMenuItem(
-                      value: action,
-                      enabled: widget.base.ready ||
-                          (action != _LibraryAction.models &&
-                              action != _LibraryAction.sources),
-                      height: 36,
-                      child: Row(
-                        children: [
-                          Icon(icon, size: 16, color: style.secondary),
-                          const SizedBox(width: 10),
-                          Text(
-                            label,
-                            style: style.label.copyWith(color: style.primary),
-                          ),
-                        ],
+                    Flexible(
+                      child: Text(
+                        widget.base.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: style.title,
                       ),
                     ),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (widget.base.icon != null) ...[
-                        KnowledgeBaseIcon(
-                          base: widget.base,
-                          fallback: Icons.auto_stories_outlined,
-                          size: 16,
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      Flexible(
-                        child: Text(
-                          widget.base.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: style.title,
-                        ),
-                      ),
-                    ],
-                  ),
+                  ],
                 ),
               ),
+            ),
+          ),
+          SizedBox.square(
+            dimension: 36,
+            child: PopupMenuButton<_LibraryAction>(
+              tooltip: kbText(context, '知识库操作', 'Library actions'),
+              padding: EdgeInsets.zero,
+              position: PopupMenuPosition.under,
+              icon: Icon(Icons.more_horiz, size: 18, color: style.muted),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              onSelected: _onLibraryAction,
+              itemBuilder: (context) => [
+                for (final (action, icon, label) in [
+                  if (_libraryTab == null)
+                    (
+                      _LibraryAction.search,
+                      Icons.search,
+                      _showSearch
+                          ? kbText(context, '收起搜索', 'Hide search')
+                          : kbText(context, '搜索当前知识库', 'Search this library'),
+                    ),
+                  (
+                    _LibraryAction.refresh,
+                    Icons.refresh,
+                    kbText(context, '刷新', 'Refresh'),
+                  ),
+                  if (widget.base.canManage) ...[
+                    (
+                      _LibraryAction.visibility,
+                      Icons.visibility_outlined,
+                      kbText(context, '可见性', 'Visibility'),
+                    ),
+                    (
+                      _LibraryAction.models,
+                      Icons.tune,
+                      kbText(context, '模型绑定', 'Model bindings'),
+                    ),
+                    (
+                      _LibraryAction.sources,
+                      Icons.storage_outlined,
+                      kbText(context, '数据源管理', 'Manage data sources'),
+                    ),
+                  ],
+                  (
+                    _LibraryAction.back,
+                    Icons.chevron_left,
+                    kbText(context, '返回知识库列表', 'Back to knowledge bases'),
+                  ),
+                ])
+                  PopupMenuItem(
+                    value: action,
+                    enabled: widget.base.ready ||
+                        (action != _LibraryAction.models &&
+                            action != _LibraryAction.sources),
+                    height: 36,
+                    child: Row(
+                      children: [
+                        Icon(icon, size: 16, color: style.secondary),
+                        const SizedBox(width: 10),
+                        Text(
+                          label,
+                          style: style.label.copyWith(color: style.primary),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
           ),
           SizedBox(

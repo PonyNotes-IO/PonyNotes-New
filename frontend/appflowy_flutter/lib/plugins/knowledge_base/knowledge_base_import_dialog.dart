@@ -1,9 +1,12 @@
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 enum KnowledgeBaseAddition { notes, files, folder, editor }
+
+enum _NoteScope { all, private, collaborative, other }
 
 String knowledgeBaseImportWorkspaceError(BuildContext context) => kbText(
       context,
@@ -29,14 +32,18 @@ class KnowledgeBaseImportDialog extends StatefulWidget {
 }
 
 class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
+  static const _batchLimit = 20;
   final _items = <_ImportItem>[];
   final _selected = <_ImportItem>{};
   final _finished = <_ImportItem, String>{};
   final _errors = <_ImportItem, String>{};
+  final _collapsedSpaces = <(_NoteScope, String)>{};
+  final _collapsedScopes = <_NoteScope>{};
   bool _busy = false;
   bool _changed = false;
   String _query = '';
   String? _error;
+  _NoteScope _filter = _NoteScope.all;
 
   bool _workspaceChanged = false;
   bool get _canImportNotes =>
@@ -68,12 +75,23 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
           await widget.service.post('note_import_options', _noteTarget);
       if (!mounted || !_canImportNotes) return;
       setState(() {
-        for (final note in (result['notes'] as List).cast<Map>())
-          _items.add(_ImportItem(
-            note['title'] as String,
-            path: note['path'] as String,
-            noteId: note['id'] as String,
-          ));
+        for (final note in (result['notes'] as List).cast<Map>()) {
+          _items.add(
+            _ImportItem(
+              note['title'] as String,
+              path: note['path'] as String,
+              noteId: note['id'] as String,
+              scope: switch (note['is_private']) {
+                true => _NoteScope.private,
+                false => _NoteScope.collaborative,
+                _ when widget.base.visibility == 'shared' =>
+                  _NoteScope.collaborative,
+                _ => _NoteScope.other,
+              },
+              space: note['space_name'] as String?,
+            ),
+          );
+        }
       });
     } catch (error) {
       if (mounted) {
@@ -165,126 +183,528 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
     return _buildDialog(context);
   }
 
+  String _scopeLabel(_NoteScope scope) => switch (scope) {
+        _NoteScope.all => text('全部笔记', 'All notes'),
+        _NoteScope.private => text('私有笔记', 'Private notes'),
+        _NoteScope.collaborative => text('协作笔记', 'Collaborative notes'),
+        _NoteScope.other => text('工作区笔记', 'Workspace notes'),
+      };
+
   Widget _buildDialog(BuildContext context) {
-    final errorColor = Theme.of(context).colorScheme.error;
+    final style = KnowledgeBaseStyle.of(context);
     final unavailable = !_canImportNotes;
+    final interactive = !_busy && !unavailable;
     final visible = unavailable
         ? <_ImportItem>[]
-        : _items.where((item) => item.matches(_query)).toList();
+        : _items
+            .where(
+              (item) =>
+                  (_filter == _NoteScope.all || item.scope == _filter) &&
+                  item.matches(_query),
+            )
+            .toList();
+    final panel = style.isDark ? style.fill : const Color(0xFFF7F7F7);
+    final accent = style.accent;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(10),
+    );
+
     return PopScope(
       canPop: false,
-      child: AlertDialog(
-        title: Text(text('选择笔记', 'Select notes')),
-        content: SizedBox(
-          width: 540,
-          height: 340,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                widget.base.visibility == 'shared'
-                    ? text(
-                        '可导入当前工作区的非私有文档，每次最多 20 篇。',
-                        'Import up to 20 non-private documents from this workspace.',
-                      )
-                    : text(
-                        '可导入当前工作区的文档，每次最多 20 篇。',
-                        'Import up to 20 documents from this workspace.',
-                      ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                enabled: !_busy && !unavailable,
-                onChanged: (value) =>
-                    setState(() => _query = value.trim().toLowerCase()),
-                decoration:
-                    InputDecoration(hintText: text('搜索笔记', 'Search notes')),
-              ),
-              if (_busy) const LinearProgressIndicator(),
-              if (unavailable || _error != null)
+      child: Dialog(
+        backgroundColor: style.surface,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        child: SizedBox(
+          width: 760,
+          height: 760,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 24, 28, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Text(
-                  unavailable
-                      ? knowledgeBaseImportWorkspaceError(context)
-                      : _error!,
-                  style: TextStyle(color: errorColor),
+                  text('选择笔记', 'Select notes'),
+                  style: style.title.copyWith(fontWeight: FontWeight.w600),
                 ),
-              if (!unavailable && !_busy && _error != null && _items.isEmpty)
-                TextButton(onPressed: _pick, child: Text(text('重试', 'Retry'))),
-              if (!unavailable && visible.isEmpty && !_busy && _error == null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(
-                    text('没有符合条件的笔记', 'No matching notes'),
+                const SizedBox(height: 20),
+                Material(
+                  color: panel,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: style.border),
+                  ),
+                  child: Row(
+                    children: [
+                      PopupMenuButton<_NoteScope>(
+                        enabled: interactive,
+                        initialValue: _filter,
+                        position: PopupMenuPosition.under,
+                        tooltip: text('筛选笔记', 'Filter notes'),
+                        onSelected: (value) => setState(() => _filter = value),
+                        itemBuilder: (context) => [
+                          for (final scope in const [
+                            _NoteScope.all,
+                            _NoteScope.private,
+                            _NoteScope.collaborative,
+                          ])
+                            PopupMenuItem(
+                              value: scope,
+                              child: Text(_scopeLabel(scope)),
+                            ),
+                        ],
+                        child: Container(
+                          height: 40,
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            14,
+                            0,
+                            7,
+                            0,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _scopeLabel(_filter),
+                                style: style.label.copyWith(
+                                  color: style.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Icon(
+                                Icons.arrow_drop_down,
+                                size: 18,
+                                color: style.muted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          enabled: interactive,
+                          onChanged: (value) => setState(
+                            () => _query = value.trim().toLowerCase(),
+                          ),
+                          style: style.label.copyWith(color: style.primary),
+                          decoration: InputDecoration(
+                            hintText: text('搜索笔记', 'Search notes'),
+                            hintStyle: style.label.copyWith(color: style.muted),
+                            prefixIcon: Icon(
+                              Icons.search,
+                              size: 17,
+                              color: style.muted,
+                            ),
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 32,
+                            ),
+                            isDense: true,
+                            contentPadding:
+                                const EdgeInsetsDirectional.fromSTEB(
+                              0,
+                              10,
+                              10,
+                              10,
+                            ),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            disabledBorder: InputBorder.none,
+                            filled: false,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: visible.length,
-                  itemBuilder: (context, index) {
-                    final item = visible[index];
-                    final done = _finished[item];
-                    final error = _errors[item];
-                    return CheckboxListTile(
-                      value: done != null || _selected.contains(item),
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(item.label),
-                      subtitle: done != null || error != null
-                          ? Text(
-                              done ?? error!,
-                              style: TextStyle(
-                                color: error == null ? null : errorColor,
+                const SizedBox(height: 10),
+                Expanded(
+                  child: Material(
+                    color: panel,
+                    borderRadius: BorderRadius.circular(18),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_busy) const LinearProgressIndicator(),
+                        Expanded(
+                          child: _buildResults(style, visible, unavailable),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                OverflowBar(
+                  alignment: MainAxisAlignment.spaceBetween,
+                  overflowSpacing: 10,
+                  children: [
+                    Wrap(
+                      spacing: 14,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(text: text('已选中 ', 'Selected ')),
+                              TextSpan(
+                                text: '${_selected.length}',
+                                style: TextStyle(
+                                  color: accent,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            )
-                          : null,
-                      onChanged: _busy ||
-                              done != null ||
-                              (_selected.length >= 20 &&
-                                  !_selected.contains(item))
-                          ? null
-                          : (checked) => setState(() {
-                                if (checked == true) {
-                                  _selected.add(item);
-                                } else {
-                                  _selected.remove(item);
-                                }
-                              }),
-                    );
-                  },
+                              TextSpan(
+                                text: _selected.length == _batchLimit
+                                    ? text(
+                                        ' 篇笔记（已达上限）',
+                                        ' notes (limit reached)',
+                                      )
+                                    : text(' 篇笔记', ' notes'),
+                              ),
+                            ],
+                          ),
+                          style: style.label,
+                          semanticsLabel: text(
+                            '已选中 ${_selected.length} 篇笔记，最多 $_batchLimit 篇',
+                            'Selected ${_selected.length} notes, up to $_batchLimit',
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: interactive && _selected.isNotEmpty
+                              ? () => setState(_selected.clear)
+                              : null,
+                          style: TextButton.styleFrom(
+                            foregroundColor: accent,
+                            minimumSize: const Size(0, 36),
+                            padding: EdgeInsets.zero,
+                          ),
+                          child: Text(text('清空全部', 'Clear all')),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 12,
+                      children: [
+                        OutlinedButton(
+                          onPressed: _busy
+                              ? null
+                              : () => Navigator.of(context).pop(_changed),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: style.primary,
+                            minimumSize: const Size(94, 36),
+                            side: BorderSide(color: style.border),
+                            shape: shape,
+                          ),
+                          child: Text(
+                            _finished.isEmpty
+                                ? text('取消', 'Cancel')
+                                : text('关闭', 'Close'),
+                          ),
+                        ),
+                        FilledButton(
+                          onPressed: interactive && _selected.isNotEmpty
+                              ? _submit
+                              : null,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: KnowledgeBaseStyle.orange,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(94, 36),
+                            shape: shape,
+                          ),
+                          child: Text(text('导入', 'Import')),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildResults(
+    KnowledgeBaseStyle style,
+    List<_ImportItem> visible,
+    bool unavailable,
+  ) {
+    final errorColor = Theme.of(context).colorScheme.error;
+    final error =
+        unavailable ? knowledgeBaseImportWorkspaceError(context) : _error;
+    final groups = <_NoteScope, Map<String, List<_ImportItem>>>{};
+    for (final item in visible) {
+      final spaces = groups.putIfAbsent(item.scope, () => {});
+      final space = item.space ??
+          widget.workspaceBloc?.state.currentWorkspace?.name ??
+          '';
+      spaces.putIfAbsent(space, () => []).add(item);
+    }
+    final rows = <Widget>[
+      if (error != null)
+        Text(error, style: style.label.copyWith(color: errorColor)),
+      if (!unavailable && !_busy && _error != null && _items.isEmpty)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: _pick,
+            child: Text(text('重试', 'Retry')),
+          ),
+        ),
+      if (visible.isEmpty && !_busy && error == null)
+        Text(text('没有符合条件的笔记', 'No matching notes'), style: style.label),
+    ];
+    for (final scope in _NoteScope.values) {
+      final spaces = groups[scope];
+      if (spaces == null) continue;
+      final expanded = _query.isNotEmpty || !_collapsedScopes.contains(scope);
+      if (rows.isNotEmpty) rows.add(const SizedBox(height: 14));
+      rows.add(
+        _disclosure(
+          label: _scopeLabel(scope),
+          expanded: expanded,
+          style: style.label.copyWith(
+            color: style.accent,
+            fontWeight: FontWeight.w600,
+          ),
+          onTap: _query.isEmpty
+              ? () => setState(() {
+                    expanded
+                        ? _collapsedScopes.add(scope)
+                        : _collapsedScopes.remove(scope);
+                  })
+              : null,
+        ),
+      );
+      if (!expanded) continue;
+      for (final MapEntry(key: space, value: items) in spaces.entries) {
+        final key = (scope, space);
+        final spaceExpanded =
+            _query.isNotEmpty || !_collapsedSpaces.contains(key);
+        final available = items.where((item) => !_finished.containsKey(item));
+        final selected = available.where(_selected.contains).length;
+        final allSelected = selected > 0 && selected == available.length;
+        final selectable = !_busy &&
+            (selected > 0 ||
+                (available.isNotEmpty && _selected.length < _batchLimit));
+        rows.add(
+          Row(
+            children: [
+              Semantics(
+                label: text('选择分组中的笔记', 'Select notes in group'),
+                checked: allSelected,
+                mixed: selected > 0 && !allSelected,
+                child: IconButton(
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints.tightFor(width: 32, height: 30),
+                  padding: EdgeInsets.zero,
+                  onPressed: selectable
+                      ? () => setState(() {
+                            if (allSelected ||
+                                _selected.length == _batchLimit) {
+                              _selected.removeAll(available);
+                            } else {
+                              _selected.addAll(
+                                available
+                                    .where((item) => !_selected.contains(item))
+                                    .take(_batchLimit - _selected.length)
+                                    .toList(),
+                              );
+                            }
+                          })
+                      : null,
+                  icon: _selectionIcon(
+                    style,
+                    allSelected,
+                    mixed: selected > 0 && !allSelected,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _disclosure(
+                  label: space.isEmpty
+                      ? text('当前工作区', 'Current workspace')
+                      : space,
+                  expanded: spaceExpanded,
+                  leading: Icons.folder_outlined,
+                  style: style.label.copyWith(
+                    color: style.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  onTap: _query.isEmpty
+                      ? () => setState(() {
+                            spaceExpanded
+                                ? _collapsedSpaces.add(key)
+                                : _collapsedSpaces.remove(key);
+                          })
+                      : null,
+                ),
+              ),
+            ],
+          ),
+        );
+        if (spaceExpanded) {
+          for (final item in items) {
+            rows.add(_buildNoteRow(style, item, errorColor));
+          }
+        }
+      }
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      itemCount: rows.length,
+      itemBuilder: (context, index) => rows[index],
+    );
+  }
+
+  Widget _disclosure({
+    required String label,
+    required bool expanded,
+    required TextStyle style,
+    required VoidCallback? onTap,
+    IconData? leading,
+  }) {
+    return Semantics(
+      expanded: expanded,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 30),
+          child: Row(
+            children: [
+              if (leading != null) ...[
+                Icon(leading, size: 16, color: style.color),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  style: style,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                expanded ? Icons.expand_more : Icons.chevron_right,
+                size: 15,
+                color: style.color?.withValues(alpha: 0.65),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNoteRow(
+    KnowledgeBaseStyle style,
+    _ImportItem item,
+    Color errorColor,
+  ) {
+    final done = _finished[item];
+    final error = _errors[item];
+    final selected = _selected.contains(item);
+    final enabled =
+        !_busy && done == null && (selected || _selected.length < _batchLimit);
+    return Semantics(
+      checked: selected || done != null,
+      enabled: enabled,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: enabled
+            ? () => setState(() {
+                  if (selected) {
+                    _selected.remove(item);
+                  } else {
+                    _selected.add(item);
+                  }
+                })
+            : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 30),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 32,
+                child: _selectionIcon(style, selected || done != null),
+              ),
+              Icon(Icons.description_outlined, size: 16, color: style.muted),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Tooltip(
+                        message: item.path ?? item.name,
+                        child: Text(
+                          item.name.isEmpty
+                              ? text('未命名', 'Untitled')
+                              : item.name,
+                          style: style.label.copyWith(color: style.primary),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (done != null || error != null)
+                        Text(
+                          done ?? error!,
+                          style: style.caption.copyWith(
+                            color: error == null ? style.secondary : errorColor,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: _busy ? null : () => Navigator.of(context).pop(_changed),
-            child: Text(
-              _finished.isEmpty ? text('取消', 'Cancel') : text('关闭', 'Close'),
-            ),
-          ),
-          FilledButton(
-            onPressed:
-                _busy || unavailable || _selected.isEmpty ? null : _submit,
-            child: Text(text(
-                '导入 (${_selected.length})', 'Import (${_selected.length})')),
-          ),
-        ],
       ),
     );
   }
+
+  Widget _selectionIcon(
+    KnowledgeBaseStyle style,
+    bool checked, {
+    bool mixed = false,
+  }) =>
+      Icon(
+        checked
+            ? Icons.check_circle
+            : mixed
+                ? Icons.remove_circle
+                : Icons.radio_button_unchecked,
+        color: checked || mixed
+            ? (style.isDark ? const Color(0xFF8ACBAB) : const Color(0xFF459D73))
+            : style.muted.withValues(alpha: 0.6),
+        size: 18,
+      );
 }
 
 class _ImportItem {
-  const _ImportItem(this.name, {this.path, required this.noteId});
+  const _ImportItem(
+    this.name, {
+    this.path,
+    required this.noteId,
+    required this.scope,
+    this.space,
+  });
 
   final String name;
   final String? path;
   final String noteId;
+  final _NoteScope scope;
+  final String? space;
 
   bool matches(String query) =>
       name.toLowerCase().contains(query) ||
       (path?.toLowerCase().contains(query) ?? false);
-
-  String get label => path ?? name;
 }
