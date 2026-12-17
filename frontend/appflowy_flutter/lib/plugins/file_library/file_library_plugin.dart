@@ -6,12 +6,17 @@ import 'package:appflowy_backend/protobuf/flowy-folder/view.pbenum.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
+import 'presentation/cloud_library_page.dart';
 import 'presentation/file_library_page.dart';
+
+enum FileLibrarySource { local, cloud }
 
 class FileLibraryPluginBuilder extends PluginBuilder {
   @override
   Plugin build(dynamic data) {
-    return FileLibraryPlugin();
+    return FileLibraryPlugin(
+      source: data is FileLibrarySource ? data : FileLibrarySource.local,
+    );
   }
 
   @override
@@ -33,11 +38,17 @@ class FileLibraryPluginConfig implements PluginConfig {
 }
 
 class FileLibraryPlugin extends Plugin {
-  @override
-  PluginWidgetBuilder get widgetBuilder => FileLibraryPluginWidgetBuilder();
+  FileLibraryPlugin({this.source = FileLibrarySource.local});
+
+  final FileLibrarySource source;
 
   @override
-  PluginId get id => "file_library";
+  PluginWidgetBuilder get widgetBuilder =>
+      FileLibraryPluginWidgetBuilder(source: source);
+
+  @override
+  PluginId get id =>
+      source == FileLibrarySource.cloud ? 'cloud_library' : 'file_library';
 
   @override
   PluginType get pluginType => PluginType.fileLibrary;
@@ -45,8 +56,12 @@ class FileLibraryPlugin extends Plugin {
 
 class FileLibraryPluginWidgetBuilder extends PluginWidgetBuilder
     with NavigationItem {
+  FileLibraryPluginWidgetBuilder({this.source = FileLibrarySource.local});
+
+  final FileLibrarySource source;
+
   @override
-  String? get viewName => "文件库";
+  String get viewName => source == FileLibrarySource.cloud ? '资料库' : '文件库';
 
   @override
   Widget get leftBarItem => const SizedBox.shrink(); // 不显示左侧标题
@@ -55,7 +70,8 @@ class FileLibraryPluginWidgetBuilder extends PluginWidgetBuilder
   EdgeInsets get contentPadding => EdgeInsets.zero; // 去除所有留白
 
   @override
-  Widget tabBarItem(String pluginId, [bool shortForm = false]) => leftBarItem;
+  Widget tabBarItem(String pluginId, [bool shortForm = false]) =>
+      source == FileLibrarySource.cloud ? Text(viewName) : leftBarItem;
 
   @override
   Widget buildWidget({
@@ -63,10 +79,10 @@ class FileLibraryPluginWidgetBuilder extends PluginWidgetBuilder
     required bool shrinkWrap,
     Map<String, dynamic>? data,
   }) =>
-      const FileLibraryPage();
+      source == FileLibrarySource.cloud
+          ? const CloudLibraryPage()
+          : const FileLibraryPage();
 
   @override
   List<NavigationItem> get navigationItems => [this];
 }
-
-

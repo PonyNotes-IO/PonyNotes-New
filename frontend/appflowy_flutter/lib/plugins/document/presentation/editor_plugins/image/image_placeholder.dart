@@ -403,6 +403,7 @@ class ImagePlaceholderState extends State<ImagePlaceholder> {
             isFirst = false;
             final attrs = <String, dynamic>{
               CustomImageBlockKeys.url: path,
+              CustomImageBlockKeys.name: p.basename(url),
               CustomImageBlockKeys.imageType:
                   CustomImageType.internal.toIntValue(),
             };
@@ -414,6 +415,7 @@ class ImagePlaceholderState extends State<ImagePlaceholder> {
               widget.node.path.next,
               customImageNode(
                 url: path,
+                name: p.basename(url),
                 type: CustomImageType.internal,
                 width: targetWidth,
                 height: targetHeight,

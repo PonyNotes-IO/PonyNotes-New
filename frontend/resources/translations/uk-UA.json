@@ -1024,7 +1024,7 @@
       "fontFamily": {
         "label": "Шрифт",
         "search": "Пошук",
-        "defaultFont": "Система"
+        "defaultFont": "Source Han Sans CN"
       },
       "themeMode": {
         "label": "Режим теми",

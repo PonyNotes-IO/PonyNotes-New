@@ -261,7 +261,7 @@
   /* ---- CSS üretimi ----------------------------------------------------- */
 
   function cellCss(xf, isNumber, gridlines) {
-    if (!xf) return gridlines ? 'border:1px solid #dcdfe4;' : '';
+    if (!xf) return (gridlines ? 'border:1px solid #dcdfe4;' : '') + (isNumber ? 'text-align:right;' : '');
     const p = [];
 
     if (xf.fill) p.push(`background:${xf.fill}`);
@@ -299,14 +299,12 @@
     p.push(`text-align:${h || (isNumber ? 'right' : 'left')}`);
     if (a) {
       if (a.v) p.push(`vertical-align:${V_ALIGN[a.v] || 'bottom'}`);
-      p.push(a.wrap ? 'white-space:pre-wrap' : 'white-space:nowrap');
+      if (a.wrap) p.push('white-space:pre-wrap');
       if (a.indent) p.push(`padding-left:${4 + a.indent * 9}px`);
       if (a.rotation && a.rotation !== 255) {
         const deg = a.rotation > 90 ? 90 - a.rotation : -a.rotation;
         p.push(`transform:rotate(${deg}deg)`);
       }
-    } else {
-      p.push('white-space:nowrap');
     }
 
     return p.join(';') + ';';
@@ -330,17 +328,19 @@
        SheetJS raw bytes makes it read them one byte at a time, so UTF-8 text
        arrives as mojibake ("Ürün" → "ÃrÃ¼n"). Decoding explicitly and passing
        a string is deterministic and avoids depending on codepage tables. */
-    let isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
-    const isOle = bytes[0] === 0xd0 && bytes[1] === 0xcf;
+    let isZip = opts.extension ? opts.extension === '.xlsx' : bytes[0] === 0x50 && bytes[1] === 0x4b;
     let wb;
-    if (!isZip && !isOle) {
-      let text = new TextDecoder('utf-8').decode(bytes);
-      // Strip a byte order mark; SheetJS would treat it as part of the first
-      // column name.
-      if (text.charCodeAt(0) === 0xfeff) {
-        text = text.slice(1);
+    if (!isZip) {
+      let text;
+      const encoding = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' :
+        bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : 'utf-8';
+      try {
+        text = new TextDecoder(encoding, {fatal: true}).decode(bytes);
+      } catch {
+        text = new TextDecoder('gb18030', {fatal: true}).decode(bytes);
       }
-      wb = XLSX.read(text, { type: 'string', cellDates: true, cellNF: true });
+      if (text.includes('\0')) throw new Error('Invalid text');
+      wb = XLSX.read(text, { type: 'string', raw: true, sheetRows: opts.maxRows + 1 });
     } else {
       wb = XLSX.read(bytes, {
         type: 'array', cellDates: true, cellNF: true, cellStyles: true,
@@ -367,11 +367,15 @@
     for (const name of wb.SheetNames.slice(0, opts.maxSheets)) {
       if (wb.Workbook?.Sheets?.find(sheet => sheet.name === name)?.Hidden) continue;
       const ws = wb.Sheets[name];
-      const layout = (isZip && paths[name])
-        ? await parseSheetLayout(zipRef, paths[name])
-        : { styleAt: {}, rows: {}, freeze: null, gridlines: true };
-
-      sheets.push(buildTable(ws, layout, styles, opts, name));
+      let table;
+      sheets.push({ name, async open() {
+        if (table) return table;
+        const layout = (isZip && paths[name])
+          ? await parseSheetLayout(zipRef, paths[name])
+          : { styleAt: {}, rows: {}, freeze: null, gridlines: true };
+        table = buildTable(ws, layout, styles, opts, name);
+        return table;
+      } });
     }
 
     return {
@@ -385,7 +389,7 @@
     const ref = ws['!ref'];
     if (!ref) return { name, html: '<p class="empty">此工作表没有数据。</p>', rows: 0, cols: 0, truncated: false };
 
-    const range = XLSX.utils.decode_range(ref);
+    const range = XLSX.utils.decode_range(ws['!fullref'] || ref);
     const lastRow = Math.min(range.e.r, range.s.r + opts.maxRows - 1);
     const lastCol = Math.min(range.e.c, range.s.c + opts.maxCols - 1);
     const merges = ws['!merges'] || [];
@@ -412,8 +416,9 @@
     });
 
     const cols = ws['!cols'] || [];
+    const delimited = opts.extension === '.csv' || opts.extension === '.tsv';
     const out = ['<table class="sheet"><colgroup>'];
-    for (let c = range.s.c; c <= lastCol; c++) {
+    for (let c = range.s.c; !delimited && c <= lastCol; c++) {
       const info = cols[c];
       const hidden = info && info.hidden;
       const px = info && (info.wpx || (info.wch && info.wch * 7));
@@ -425,7 +430,7 @@
       const rowInfo = layout.rows[r + 1];
       if (rowInfo && rowInfo.hidden) continue;
       const rowStyle = rowInfo && rowInfo.height ? ` style="height:${Math.round(rowInfo.height)}px"` : '';
-      const sticky = layout.freeze && r - range.s.r < layout.freeze.y ? ' class="freeze-row"' : '';
+      const sticky = (layout.freeze?.y || delimited) && r === range.s.r ? ' class="freeze-row"' : '';
       out.push(`<tr${sticky}${rowStyle}>`);
 
       for (let c = range.s.c; c <= lastCol; c++) {
@@ -435,7 +440,7 @@
         const xf = styles.xfs[layout.styleAt[addr]];
         const isNumber = !!cell && (cell.t === 'n' || cell.t === 'd');
         const span = spanAt[`${r},${c}`];
-        const stickyCol = layout.freeze && c - range.s.c < layout.freeze.x ? ' freeze-col' : '';
+        const stickyCol = layout.freeze?.x && c === range.s.c ? ' freeze-col' : '';
 
         const text = cell
           ? (cell.w != null ? cell.w : (cell.v != null ? String(cell.v) : ''))
@@ -448,7 +453,7 @@
         }
         if (stickyCol) out.push(` class="${stickyCol.trim()}"`);
         if (cell && cell.f) out.push(` title="=${escapeAttr(cell.f)}"`);
-        out.push(` style="${cellCss(xf, isNumber, layout.gridlines)}">`);
+        out.push(` style="${escapeAttr(cellCss(xf, isNumber, layout.gridlines))}">`);
         out.push(escapeHtml(text));
         out.push('</td>');
       }

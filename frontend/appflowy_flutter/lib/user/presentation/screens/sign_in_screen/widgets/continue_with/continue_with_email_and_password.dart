@@ -49,7 +49,6 @@ class _ContinueWithEmailAndPasswordState
     final agreementPlainTextStyle =
         Theme.of(context).textTheme.bodyMedium?.copyWith(
               fontSize: 12,
-              fontFamily: 'PingFangSC-Regular',
             );
     final theme = AppFlowyTheme.of(context);
 
@@ -384,7 +383,6 @@ class _ContinueWithEmailAndPasswordState
                               style: TextStyle(
                                 color: primaryColor,
                                 fontSize: 12,
-                                fontFamily: 'PingFangSC-Regular',
                               ),
                             );
                           },
@@ -407,7 +405,6 @@ class _ContinueWithEmailAndPasswordState
                               style: TextStyle(
                                 color: primaryColor,
                                 fontSize: 12,
-                                fontFamily: 'PingFangSC-Regular',
                               ),
                             );
                           },

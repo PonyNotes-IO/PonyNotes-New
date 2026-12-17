@@ -62,7 +62,7 @@ class _OpenExportedDirectoryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FlowyIconButton(
-      hoverColor: Theme.of(context).colorScheme.secondaryContainer,
+      hoverColor: Theme.of(context).hoverColor,
       tooltipText: LocaleKeys.settings_files_export.tr(),
       icon: FlowySvg(
         FlowySvgs.open_folder_lg,

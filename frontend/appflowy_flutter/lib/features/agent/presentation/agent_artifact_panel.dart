@@ -1,6 +1,6 @@
-import 'dart:io';
 import 'package:appflowy/core/helpers/url_launcher.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:appflowy/plugins/file_library/presentation/library_file.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:path/path.dart' as p;
@@ -12,6 +12,65 @@ import '../application/agent_artifact_preview.dart';
 import 'agent_local_page_preview.dart';
 import 'agent_office_preview.dart';
 
+class ArtifactCloudButton extends StatefulWidget {
+  const ArtifactCloudButton({
+    super.key,
+    required this.item,
+    required this.onSync,
+  });
+  final AgentArtifact item;
+  final Future<void> Function(AgentArtifact) onSync;
+  @override
+  State<ArtifactCloudButton> createState() => _ArtifactCloudButtonState();
+}
+
+class _ArtifactCloudButtonState extends State<ArtifactCloudButton> {
+  final _pending = <String>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final key = widget.item.key;
+    final busy = _pending.contains(key);
+    final synced = widget.item.cloudUrl != null;
+    return IconButton(
+      tooltip: synced
+          ? '已同步到云端'
+          : widget.item.shared
+              ? '重试同步至云空间'
+              : '上传至云空间（占用工作区主人的订阅空间）',
+      onPressed: synced || busy
+          ? null
+          : () async {
+              setState(() => _pending.add(key));
+              try {
+                await widget.onSync(widget.item);
+              } catch (e) {
+                if (context.mounted) {
+                  showToastNotification(
+                    message: '同步失败：$e',
+                    type: ToastificationType.error,
+                  );
+                }
+              } finally {
+                if (mounted) setState(() => _pending.remove(key));
+              }
+            },
+      icon: busy
+          ? const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              synced ? Icons.cloud_done_outlined : Icons.cloud_upload_outlined,
+              size: 22,
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xFF69D590)
+                  : const Color(0xFF159448),
+            ),
+    );
+  }
+}
+
 class AgentArtifactPanel extends StatefulWidget {
   const AgentArtifactPanel({
     super.key,
@@ -19,11 +78,13 @@ class AgentArtifactPanel extends StatefulWidget {
     this.onClose,
     this.onRefresh,
     this.initialKey,
+    this.onSync,
   });
   final List<AgentArtifact> artifacts;
   final VoidCallback? onClose;
   final VoidCallback? onRefresh;
   final String? initialKey;
+  final Future<void> Function(AgentArtifact)? onSync;
   @override
   State<AgentArtifactPanel> createState() => _AgentArtifactPanelState();
 }
@@ -115,12 +176,13 @@ class _AgentArtifactPanelState extends State<AgentArtifactPanel> {
                         itemBuilder: (context, i) {
                           final item = entries[i];
                           return ListTile(
+                            key: ValueKey(item.key),
                             selected: item.key == selected?.key,
                             selectedTileColor: Theme.of(context)
                                 .colorScheme
                                 .primary
                                 .withValues(alpha: .08),
-                            leading: Icon(artifactIcon(item.name)),
+                            leading: LibraryFileIcon(item.name),
                             title: Tooltip(
                               message: item.name,
                               child: Text(
@@ -131,10 +193,16 @@ class _AgentArtifactPanelState extends State<AgentArtifactPanel> {
                               ),
                             ),
                             subtitle: Text(
-                              '${artifactSize(item.size)} · 本地已保存',
+                              '${libraryFileSize(item.size)} · ${item.cloudUrl != null ? '已同步到云端' : '本地已保存'}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
+                            trailing: widget.onSync == null
+                                ? null
+                                : ArtifactCloudButton(
+                                    item: item,
+                                    onSync: widget.onSync!,
+                                  ),
                             onTap: () => setState(() => selectedKey = item.key),
                           );
                         },
@@ -223,7 +291,23 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
       error = null;
     });
     try {
-      await saveAgentArtifactAs(widget.artifact);
+      final file = widget.artifact.file;
+      final saved = await saveLibraryFileAs(
+        widget.artifact.name,
+        file.openRead(),
+        localPath: file.path,
+        canSave: () => mounted,
+      );
+      if (saved && mounted) {
+        showToastNotification(message: '已保存：${widget.artifact.name}');
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => error = '保存失败，请检查目标文件夹是否可写后重试');
+      showToastNotification(
+        message: '保存失败，请检查目标文件夹是否可写后重试',
+        type: ToastificationType.error,
+      );
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -250,7 +334,7 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
           padding: const EdgeInsets.fromLTRB(16, 12, 8, 0),
           child: Row(
             children: [
-              Icon(artifactIcon(artifact.name), size: 24),
+              LibraryFileIcon(artifact.name, size: 24),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -266,7 +350,7 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
                       ),
                     ),
                     Text(
-                      '${artifactSize(artifact.size)} · $previewLabel',
+                      '${libraryFileSize(artifact.size)} · $previewLabel',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
@@ -396,7 +480,7 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
                         if (!source && _rich) {
                           return data.data!.isEmpty
                               ? _notice('文件没有可预览的静态内容，请打开原文件')
-                              : _ArtifactRichPreview(
+                              : ArtifactRichPreview(
                                   html: data.data!,
                                   note: note,
                                 );
@@ -508,8 +592,8 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
       );
 }
 
-class _ArtifactRichPreview extends StatelessWidget {
-  const _ArtifactRichPreview({required this.html, this.note});
+class ArtifactRichPreview extends StatelessWidget {
+  const ArtifactRichPreview({super.key, required this.html, this.note});
   final String html;
   final String? note;
 
@@ -532,8 +616,11 @@ class _ArtifactRichPreview extends StatelessWidget {
               ),
             HtmlWidget(
               html,
-              textStyle:
-                  TextStyle(color: scheme.onSurface, fontSize: 14, height: 1.5),
+              textStyle: TextStyle(
+                color: scheme.onSurface,
+                fontSize: 16,
+                height: 1.65,
+              ),
               factoryBuilder: _OfflineArtifactFactory.new,
               onTapUrl: (_) => true,
               customStylesBuilder: (element) => switch (element.localName) {
@@ -543,6 +630,8 @@ class _ArtifactRichPreview extends StatelessWidget {
                     'border': '1px solid ${css(scheme.outlineVariant)}',
                     'border-radius': '8px',
                   },
+                'article' => {'margin': '0 0 24px'},
+                'img' => {'max-width': '100%', 'height': 'auto'},
                 'table' => {'border-spacing': '0'},
                 'p' when element.parent?.localName == 'td' => {'margin': '0'},
                 'td' || 'th' => {
@@ -563,6 +652,20 @@ class _ArtifactRichPreview extends StatelessWidget {
 
 class _OfflineArtifactFactory extends WidgetFactory {
   @override
+  Widget? buildImageWidget(BuildTree tree, ImageSource src) {
+    final image = super.buildImageWidget(tree, src);
+    if (image is! Image) return image;
+    return Image(
+      image: image.image,
+      fit: BoxFit.contain,
+      semanticLabel: image.semanticLabel,
+      excludeFromSemantics: image.excludeFromSemantics,
+      errorBuilder: image.errorBuilder,
+      loadingBuilder: image.loadingBuilder,
+    );
+  }
+
+  @override
   ImageProvider? imageProviderFromAsset(String url) => null;
 
   @override
@@ -577,46 +680,3 @@ class _OfflineArtifactFactory extends WidgetFactory {
           ? super.imageProviderFromDataUri(dataUri)
           : null;
 }
-
-Future<void> saveAgentArtifactAs(
-  AgentArtifact artifact, {
-  bool Function()? canSave,
-}) async {
-  final file = artifact.file;
-  final mobile = Platform.isAndroid || Platform.isIOS;
-  final bytes = mobile ? await file.readAsBytes() : null;
-  if (canSave?.call() == false) return;
-  final path = await FilePicker.platform.saveFile(
-    dialogTitle: '另存为',
-    fileName: p.basename(artifact.name),
-    bytes: bytes,
-  );
-  if (path != null &&
-      !mobile &&
-      !p.equals(path, file.path) &&
-      (canSave?.call() ?? true)) {
-    await file.copy(path);
-  }
-}
-
-IconData artifactIcon(String name) => switch (p.extension(name).toLowerCase()) {
-      '.svg' => Icons.image_outlined,
-      _
-          when artifactImageExtensions
-              .contains(p.extension(name).toLowerCase()) =>
-        Icons.image_outlined,
-      '.pdf' => Icons.picture_as_pdf_outlined,
-      '.html' || '.htm' || '.xhtml' => Icons.integration_instructions_outlined,
-      '.xlsx' || '.csv' || '.tsv' => Icons.table_chart_outlined,
-      '.pptx' => Icons.slideshow_outlined,
-      '.md' || '.txt' || '.docx' => Icons.description_outlined,
-      _ when artifactTextExtensions.contains(p.extension(name).toLowerCase()) =>
-        Icons.code,
-      _ => Icons.insert_drive_file_outlined,
-    };
-
-String artifactSize(int bytes) => bytes >= 1024 * 1024
-    ? '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB'
-    : bytes >= 1024
-        ? '${(bytes / 1024).toStringAsFixed(1)} KB'
-        : '$bytes B';

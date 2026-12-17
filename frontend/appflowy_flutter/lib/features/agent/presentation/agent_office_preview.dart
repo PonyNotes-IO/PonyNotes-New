@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:appflowy/startup/tasks/webview2_task.dart';
+import 'package:flutter/foundation.dart' show compute, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -13,12 +14,20 @@ import '../application/agent_artifact_preview.dart';
 class AgentOfficePreview extends StatefulWidget {
   const AgentOfficePreview({
     super.key,
-    required this.file,
+    required File this.file,
     required this.extension,
     required this.fallback,
-  });
+  }) : bytes = null;
 
-  final File file;
+  const AgentOfficePreview.memory({
+    super.key,
+    required Uint8List this.bytes,
+    required this.extension,
+    required this.fallback,
+  }) : file = null;
+
+  final File? file;
+  final Uint8List? bytes;
   final String extension;
   final Widget fallback;
 
@@ -27,7 +36,9 @@ class AgentOfficePreview extends StatefulWidget {
 }
 
 class _AgentOfficePreviewState extends State<AgentOfficePreview> {
-  late final _data = readFormattedOffice(widget.file, widget.extension);
+  late final _data = widget.bytes == null
+      ? readFormattedOffice(widget.file!, widget.extension)
+      : compute(prepareFormattedOffice, (widget.bytes!, widget.extension));
   late final _page = _loadViewer(widget.extension, _canvas);
   late final _canvas =
       Theme.of(context).brightness == Brightness.dark ? '#202225' : '#edf0f3';
@@ -52,7 +63,8 @@ class _AgentOfficePreviewState extends State<AgentOfficePreview> {
     if (_started || !mounted || _failed) return;
     _started = true;
     try {
-      const chunkSize = 512 * 1024;
+      const chunkSize = 1024 * 1024;
+      final language = Localizations.localeOf(context).languageCode;
       for (var offset = 0; offset < data.length; offset += chunkSize) {
         final part =
             data.substring(offset, min(data.length, offset + chunkSize));
@@ -66,8 +78,9 @@ class _AgentOfficePreviewState extends State<AgentOfficePreview> {
         if (!mounted || _failed) return;
       }
       final result = await controller.callAsyncJavaScript(
-        functionBody: 'return await window.ponyOffice.render(extension);',
-        arguments: {'extension': widget.extension},
+        functionBody:
+            'return await window.ponyOffice.render(extension, language);',
+        arguments: {'extension': widget.extension, 'language': language},
       );
       if (!mounted || _failed) return;
       if (result?.value == true) {
@@ -89,15 +102,17 @@ class _AgentOfficePreviewState extends State<AgentOfficePreview> {
 
   @override
   Widget build(BuildContext context) {
-    final webViewAvailable = Platform.isWindows ||
-        Platform.isMacOS ||
-        Platform.isAndroid ||
-        Platform.isIOS;
+    final webViewAvailable = !kIsWeb &&
+        (Platform.isWindows ||
+            Platform.isMacOS ||
+            Platform.isAndroid ||
+            Platform.isIOS);
     if (!webViewAvailable || _failed) return widget.fallback;
     return FutureBuilder<String?>(
       future: _data,
       builder: (context, data) {
         if (data.hasError) {
+          if (widget.bytes != null) return widget.fallback;
           return _OfficeMessage(
             data.error is FormatException
                 ? (data.error! as FormatException).message
@@ -175,10 +190,10 @@ Future<String> _loadViewer(String extension, String canvas) async {
   final nonce =
       base64Encode(List.generate(18, (_) => _secureRandom.nextInt(256)));
   final scripts = [
-    'jszip.min.js',
+    if (artifactOfficeExtensions.contains(extension)) 'jszip.min.js',
     ...switch (extension) {
       '.docx' => ['docx-preview.min.js'],
-      '.xlsx' => ['xlsx.mini.min.js', 'xlsx-render.js'],
+      '.xlsx' || '.csv' || '.tsv' => ['xlsx.mini.min.js', 'xlsx-render.js'],
       '.pptx' => ['pptx-to-html.js'],
       _ => throw ArgumentError.value(extension),
     },

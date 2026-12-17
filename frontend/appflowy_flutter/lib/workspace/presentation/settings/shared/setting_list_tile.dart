@@ -75,7 +75,7 @@ class SettingsResetButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FlowyIconButton(
-      hoverColor: Theme.of(context).colorScheme.secondaryContainer,
+      hoverColor: Theme.of(context).hoverColor,
       width: 24,
       icon: FlowySvg(
         FlowySvgs.restore_s,

@@ -18,20 +18,23 @@ class AgentWorkspaceControls extends StatelessWidget {
           spacing: 8,
           children: [
             ...leading,
-            FilterChip(
-              label: const Text('产物云同步'),
-              selected: agent.cloudSync,
-              onSelected: agent.connected && !agent.savingArtifacts
-                  ? (enabled) async {
-                      try {
-                        await agent.configureCloudSync(enabled);
-                      } catch (e) {
-                        agent.artifactError = '$e';
-                        agent.changed();
+            if (agent.collaborative)
+              const Text('共享产物自动同步至工作区云空间')
+            else
+              FilterChip(
+                label: const Text('产物云同步'),
+                selected: agent.cloudSync,
+                onSelected: agent.connected && !agent.savingArtifacts
+                    ? (enabled) async {
+                        try {
+                          await agent.configureCloudSync(enabled);
+                        } catch (e) {
+                          agent.artifactError = '$e';
+                          agent.changed();
+                        }
                       }
-                    }
-                  : null,
-            ),
+                    : null,
+              ),
             if (agent.savingArtifacts)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 8),
@@ -39,7 +42,7 @@ class AgentWorkspaceControls extends StatelessWidget {
               ),
             if (agent.artifactError != null)
               TextButton(
-                onPressed: agent.saveArtifacts,
+                onPressed: agent.retryArtifacts,
                 child: Text(agent.artifactError!),
               ),
             PopupMenuButton<String>(

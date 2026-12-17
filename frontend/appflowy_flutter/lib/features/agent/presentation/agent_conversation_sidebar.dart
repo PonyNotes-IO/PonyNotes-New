@@ -277,7 +277,10 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
                             height: 1.4,
                             fontWeight:
                                 selected ? FontWeight.w500 : FontWeight.w400,
-                            color: const Color(0xFF4F4F4F),
+                            color:
+                                Theme.of(context).brightness == Brightness.dark
+                                    ? foreground.withValues(alpha: .8)
+                                    : const Color(0xFF4F4F4F),
                           ),
                         ),
                         if (entry.shared && entry.creatorName.isNotEmpty)

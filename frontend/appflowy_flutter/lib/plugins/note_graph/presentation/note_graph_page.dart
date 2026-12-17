@@ -2,6 +2,7 @@ import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/document/presentation/note_block_navigation.dart';
 import 'package:appflowy/plugins/note_graph/application/note_graph_cubit.dart';
 import 'package:appflowy/plugins/note_graph/application/note_graph_data.dart';
+import 'package:appflowy/plugins/note_graph/note_graph_plugin.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
@@ -40,6 +41,7 @@ class NoteGraphPage extends StatelessWidget {
           }
           context.read<TabsBloc>().openPlugin(
             view,
+            returnGraph: NoteGraphPlugin(focusView: focusView),
             arguments: {
               if (block != null) PluginArgumentKeys.blockId: block,
             },

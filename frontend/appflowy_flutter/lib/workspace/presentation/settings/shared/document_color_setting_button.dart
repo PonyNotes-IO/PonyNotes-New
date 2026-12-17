@@ -46,7 +46,7 @@ class _DocumentColorSettingButtonState
     return FlowyButton(
       margin: const EdgeInsets.all(8),
       text: widget.previewWidgetBuilder.call(widget.currentColor),
-      hoverColor: Theme.of(context).colorScheme.secondaryContainer,
+      hoverColor: Theme.of(context).hoverColor,
       expandText: false,
       onTap: () => SettingsAlertDialog(
         title: widget.dialogTitle,

@@ -113,6 +113,7 @@ dependencies:
   # 白板插图改由 Flutter 原生选图（绕开 WebView 原生 picker 的 fileTooBig 静默丢弃）。
   # 版本由下方 dependency_overrides 统一锁定为 ^10.3.10。
   file_picker: any
+  image: ^4.5.4
   image_picker: ^1.0.4
   shelf: ^1.4.1
   shelf_static: ^1.1.2
@@ -456,6 +457,12 @@ flutter:
   uses-material-design: true
 
   fonts:
+    - family: SourceHanSansCN
+      fonts:
+        - asset: assets/source_han_sans_cn/SourceHanSansCN-Regular.otf
+          weight: 400
+        - asset: assets/source_han_sans_cn/SourceHanSansCN-Medium.otf
+          weight: 500
     - family: Poppins
       fonts:
         - asset: assets/google_fonts/Poppins/Poppins-ExtraLight.ttf
@@ -504,6 +511,7 @@ flutter:
     - assets/translations/
     - assets/icons/icons.json
     - assets/fonts/
+    - assets/source_han_sans_cn/LICENSE.txt
     - assets/built_in_prompts.json
     - assets/excalidraw/
     - assets/excalidraw/assets/

@@ -8,25 +8,67 @@
   :root { color-scheme: light; font: 14px system-ui, sans-serif; }
   body { margin: 0; background: {{canvas}}; overscroll-behavior: contain; }
   #stage { min-width: 0; }
+  .docx-wrapper > section.docx { flex: none; }
+  section.docx img { object-fit: contain; }
+  .slide-slot > .slide { transform: scale(var(--scale)); transform-origin: top left; isolation: isolate; }
   .docx-wrapper { background: transparent !important; padding: 12px 0 0 !important; align-items: center; }
-  .docx-wrapper > section.docx, #stage > .slide {
-    box-shadow: 0 2px 12px #0003 !important; margin: 0 auto 12px !important;
+  .docx-wrapper > section.docx, .slide-slot {
+    box-shadow: 0 1px 4px #16233922 !important; margin: 0 auto 12px !important;
   }
-  #stage > .slide:first-child { margin-top: 12px !important; }
+  .slide-slot { background: white; isolation: isolate; overflow: hidden; }
+  .slide-slot:first-child { margin-top: 12px !important; }
+  .reading .docx-wrapper > section.docx {
+    width: min(100% - 24px, 800px) !important; min-height: 0 !important;
+    padding: clamp(18px, 5vw, 48px) !important; box-sizing: border-box;
+    color: #252932; border-radius: 5px; overflow-x: auto;
+  }
+  .reading section.docx article {
+    min-height: 0 !important; column-count: 1 !important; font-size: 16px !important;
+  }
+  .reading section.docx :is(article, p, span) {
+    font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+    line-height: 1.72 !important; overflow-wrap: anywhere;
+  }
+  .reading section.docx article > p { margin-block: .55em !important; }
+  .reading section.docx article > p:first-child { margin-top: 0 !important; }
+  .reading section.docx article > p:not([class]) { font-size: 16px; }
+  .reading section.docx p:is(.docx_title, .docx_heading1, .docx_heading2) { text-wrap: balance; }
+  .reading section.docx .docx_title span {
+    font-size: clamp(22px, 6vw, 34px) !important; line-height: 1.35 !important;
+  }
+  .reading section.docx article > p:last-child:has(> span:only-child:empty) { display: none; }
+  .reading section.docx img { max-width: 100%; height: auto !important; }
+  .reading section.docx table { max-width: 100%; }
+  .reading section.docx td { padding: 5px 9px; }
   nav {
     position: sticky; top: 0; z-index: 2; display: flex; gap: 4px;
-    overflow-x: auto; padding: 4px 8px; background: #f1f3f5;
+    overflow-x: auto; padding: 4px 8px; background: #f7f7f8;
+    border-bottom: 1px solid #e6e6e8;
   }
-  nav:empty { display: none; }
+  nav:empty, nav:has(> button:only-child[hidden]) { display: none; }
   nav button {
-    flex: none; padding: 0 12px; min-height: 40px; border: 0;
+    flex: none; padding: 0 12px; min-height: 34px; border: 0;
     background: transparent; color: #303640; font: inherit; cursor: pointer;
   }
-  nav button[aria-current="true"] { background: #fff; box-shadow: inset 0 -2px #26664a; }
+  nav button[aria-current="true"] { color: #c53b12; box-shadow: inset 0 -2px #f54a17; }
   body.workbook { background: #fff; }
-  .sheet-scroll { overflow: auto; }
+  .sheet-scroll { overflow: auto; max-height: 100vh; }
+  nav:not(:empty) + main .sheet-scroll { max-height: calc(100vh - 43px); }
   table.sheet { border-collapse: collapse; table-layout: fixed; width: max-content; }
-  table.sheet td { padding: 4px 8px; vertical-align: bottom; }
+  table.sheet td {
+    padding: 6px 10px; vertical-align: bottom; font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere; line-height: 1.45;
+  }
+  table.sheet .freeze-row td, table.sheet .freeze-col { position: sticky; background: white; z-index: 1; }
+  table.sheet .freeze-row td { top: 0; }
+  table.sheet .freeze-col { left: 0; }
+  table.sheet .freeze-row .freeze-col { z-index: 2; }
+  .delimited table.sheet { table-layout: auto; }
+  .delimited table.sheet td {
+    min-width: 64px; max-width: clamp(180px, 55vw, 360px);
+    white-space: pre-wrap; vertical-align: top;
+  }
+  .delimited tr:first-child td { background: #f4f5f7; font-weight: 600; }
   .empty, .limit { margin: 0; padding: 12px; background: #fff; color: #373e47; }
 </style>
 </head>
@@ -38,18 +80,94 @@
   const stage = document.getElementById('stage');
   const tabs = document.getElementById('sheets');
   const chunks = [];
-  let fitSelector = '';
 
   // Preview is read-only, including links supplied by the document.
   document.addEventListener('click', event => {
     if (event.target.closest('a')) event.preventDefault();
   }, true);
 
-  function fitPages() {
-    const available = Math.max(1, document.documentElement.clientWidth - 24);
-    stage.querySelectorAll(fitSelector).forEach(page => {
-      page.style.zoom = Math.min(1, available / Math.max(1, page.offsetWidth));
+  async function showDocument(data) {
+    await window.docx.renderAsync(data, stage, stage, {
+      renderAltChunks: false, ignoreFonts: true, useBase64URL: false,
     });
+    const pages = [...stage.querySelectorAll('.docx-wrapper > section')];
+    if (!pages.length) return false;
+    const widths = pages.map(page => page.offsetWidth);
+    const english = document.documentElement.lang === 'en';
+    tabs.setAttribute('aria-label', english ? 'Layout' : '版式');
+    const labels = english ? ['Reading', 'Page layout'] : ['阅读', '原版式'];
+    function layout(reading) {
+      stage.classList.toggle('reading', reading);
+      const available = Math.max(1, document.documentElement.clientWidth - 24);
+      pages.forEach((page, i) => {
+        page.style.zoom = reading ? 1 : Math.min(1, available / Math.max(1, widths[i]));
+      });
+      [...tabs.children].forEach((button, i) =>
+        button.setAttribute('aria-current', String(reading === (i === 0))));
+    }
+    labels.forEach((label, i) => {
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.onclick = () => layout(i === 0);
+      tabs.append(button);
+    });
+    layout(document.documentElement.clientWidth < 600);
+    window.addEventListener('resize', () => layout(stage.classList.contains('reading')));
+    return true;
+  }
+
+  async function showSlides(data) {
+    const deck = await window.pptxToHtml(data.buffer, { lazy: true });
+    if (!deck.count) return false;
+    const english = document.documentElement.lang === 'en';
+    const toggle = document.createElement('button');
+    tabs.setAttribute('aria-label', english ? 'Slide size' : '幻灯片大小');
+    tabs.append(toggle);
+    let actual = false;
+    toggle.onclick = () => {
+      actual = !actual;
+      fit();
+      if (!actual) stage.scrollLeft = 0;
+    };
+    stage.style.overflowX = 'auto';
+    const slots = [];
+    function fit() {
+      const available = Math.max(1, stage.clientWidth - 24);
+      toggle.hidden = deck.width <= available;
+      toggle.textContent = actual ? (english ? 'Fit width' : '适应宽度') : (english ? 'Actual size' : '实际大小');
+      const width = actual ? deck.width : Math.min(deck.width, available);
+      stage.style.setProperty('--scale', width / deck.width);
+      stage.style.setProperty('--width', width + 'px');
+    }
+    async function draw(slot) {
+      const index = Number(slot.dataset.index);
+      insertStatic(slot, await deck.render(index));
+    }
+    const observer = new IntersectionObserver(entries => {
+      for (const {target, isIntersecting} of entries) {
+        if (!isIntersecting) continue;
+        observer.unobserve(target);
+        draw(target).catch(() => {
+          target.textContent = document.documentElement.lang === 'en'
+            ? 'Slide unavailable' : '本页无法预览';
+        });
+      }
+    }, { rootMargin: '75% 0px' });
+    for (let i = 0; i < deck.count; i++) {
+      const slot = document.createElement('div');
+      slot.className = 'slide-slot';
+      slot.dataset.index = i;
+      slot.setAttribute('aria-label', (i + 1) + ' / ' + deck.count);
+      slot.style.width = 'var(--width)';
+      slot.style.aspectRatio = deck.width + ' / ' + deck.height;
+      slots.push(slot);
+    }
+    stage.replaceChildren(...slots);
+    fit();
+    window.addEventListener('resize', fit);
+    await draw(slots[0]);
+    slots.slice(1).forEach(slot => observer.observe(slot));
+    return true;
   }
 
   function insertStatic(target, markup) {
@@ -60,70 +178,78 @@
     target.replaceChildren(template.content);
   }
 
-  function showWorkbook(result) {
+  async function showWorkbook(result) {
     document.body.classList.add('workbook');
+    const english = document.documentElement.lang === 'en';
+    tabs.setAttribute('aria-label', english ? 'Sheets' : '工作表');
     const buttons = [];
     const table = document.createElement('div');
     table.className = 'sheet-scroll';
     const notice = document.createElement('p');
     notice.className = 'limit';
     stage.replaceChildren(table, notice);
-    function open(index) {
-      const sheet = result.sheets[index];
+    let selected;
+    async function open(index) {
+      selected = index;
+      buttons.forEach((button, i) => button.setAttribute('aria-current', String(i === index)));
+      const sheet = await result.sheets[index].open();
+      if (selected !== index) return;
       insertStatic(table, sheet.html);
-      table.scrollLeft = 0;
+      table.scrollTo(0, 0);
       window.scrollTo(0, 0);
       notice.hidden = !sheet.truncated && !result.truncated;
-      notice.textContent = '仅显示部分行、列或工作表，完整内容请打开原文件。';
-      buttons.forEach((button, i) => button.setAttribute('aria-current', String(i === index)));
+      notice.textContent = document.documentElement.lang === 'en'
+        ? 'Partial preview. Open the original file for all rows, columns and sheets.'
+        : '仅显示部分行、列或工作表，完整内容请打开原文件。';
     }
     if (result.sheets.length > 1 || result.truncated) {
       result.sheets.forEach((sheet, index) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = sheet.name;
-        button.addEventListener('click', () => open(index));
+        button.addEventListener('click', () => open(index).catch(() => {
+          if (selected !== index) return;
+          table.textContent = english ? 'Sheet unavailable' : '此工作表无法预览';
+          notice.hidden = true;
+        }));
         tabs.append(button);
         buttons.push(button);
       });
     }
-    open(0);
+    await open(0);
   }
 
   window.ponyOffice = {
     append(chunk) { chunks.push(chunk); return true; },
-    async render(extension) {
-      const data = Uint8Array.from(atob(chunks.join('')), ch => ch.charCodeAt(0));
+    async render(extension, language) {
+      document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
+      const encoded = chunks.join('');
       chunks.length = 0;
+      const data = Uint8Array.fromBase64 ? Uint8Array.fromBase64(encoded) : decode(encoded);
       switch (extension) {
-        case '.docx':
-          await window.docx.renderAsync(data, stage, stage, {
-            renderAltChunks: false, ignoreFonts: true, useBase64URL: true,
-          });
-          fitSelector = '.docx-wrapper > section';
-          break;
+        case '.docx': return showDocument(data);
+        case '.pptx': return showSlides(data);
+        case '.csv':
+        case '.tsv':
         case '.xlsx': {
+          document.body.classList.toggle('delimited', extension !== '.xlsx');
           const result = await window.XlsxRender.render(data.buffer, {
-            maxRows: 120, maxCols: 40, maxSheets: 32,
+            maxRows: 120, maxCols: 40, maxSheets: 32, extension,
           });
           if (!result.sheets.length) return false;
-          showWorkbook(result);
+          await showWorkbook(result);
           return true;
-        }
-        case '.pptx': {
-          const slides = await window.pptxToHtml(data.buffer);
-          insertStatic(stage, slides.join(''));
-          fitSelector = '#stage > .slide';
-          break;
         }
         default: return false;
       }
-      if (!stage.querySelector(fitSelector)) return false;
-      fitPages();
-      window.addEventListener('resize', fitPages);
-      return true;
     },
   };
+  function decode(encoded) {
+    const binary = atob(encoded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
 </script>
 </body>
 </html>

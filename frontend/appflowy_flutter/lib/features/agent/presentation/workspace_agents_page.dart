@@ -18,7 +18,7 @@ class WorkspaceAgentsPage extends StatefulWidget {
 
 class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
   String _query = '';
-  String? _queryWorkspaceId;
+  String? _queryDirectory;
   WorkspaceAgentCatalog get catalog => widget.catalog;
 
   @override
@@ -39,32 +39,41 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             if (snapshot.hasError) {
               return Center(
                 child: TextButton(
-                  onPressed: catalog.refresh,
+                  onPressed: () => catalog.refresh(),
                   child: const Text('智能体加载失败，点击重试'),
                 ),
               );
             }
             final agents = snapshot.requireData;
             final workspace = catalog.agentWorkspace;
-            if (_queryWorkspaceId != workspace?.id) {
-              _queryWorkspaceId = workspace?.id;
+            final group = catalog.directoryGroup;
+            final directory = workspace?.id ?? group;
+            if (_queryDirectory != directory) {
+              _queryDirectory = directory;
               _query = '';
             }
             final accessible = {
               for (final agent in agents)
-                if (agent.group == 'builtin' ||
-                    (agent.id.startsWith('workspace-') &&
-                        (workspace == null ||
-                            agent.agentWorkspaceId == workspace.id ||
-                            agent.agentWorkspaceId == null)))
+                if (switch (group) {
+                  'private' => agent.isBuiltin ||
+                      (agent.group == 'private' && agent.canEdit),
+                  'shared' => agent.group == 'shared',
+                  _ => agent.isBuiltin ||
+                      (agent.id.startsWith('workspace-') &&
+                          (workspace == null ||
+                              agent.agentWorkspaceId == workspace.id ||
+                              agent.agentWorkspaceId == null)),
+                })
                   agent.id: agent,
             };
             final builtins =
-                accessible.values.where((agent) => agent.group == 'builtin');
+                accessible.values.where((agent) => agent.isBuiltin);
             final own = accessible.values.where(
               (agent) => agent.id.startsWith('workspace-') && agent.canEdit,
             );
-            final all = [...builtins, ...own];
+            final all = group == 'shared'
+                ? accessible.values.toList()
+                : [...builtins, ...own];
             final favorites =
                 catalog.favoriteIds.map((id) => accessible[id]).nonNulls;
             final recent =
@@ -92,20 +101,24 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                             .where((agent) => agent.group == 'private')
                             .firstOrNull ??
                         own.firstOrNull ??
-                        builtins.firstOrNull
+                        all.firstOrNull
                     : shown.firstOrNull);
             return LayoutBuilder(
               builder: (context, constraints) {
                 final compact = constraints.maxWidth < 560;
                 final sections = switch (filter) {
+                  WorkspaceAgentFilter.all when group == 'shared' => {
+                      '协作智能体': all,
+                    },
                   WorkspaceAgentFilter.all => {
-                      '内置智能体': builtins,
-                      '我创建的智能体': own,
+                      '内置': builtins,
+                      '我创建的': own,
                     },
                   WorkspaceAgentFilter.favorites => {'收藏': shown},
                   WorkspaceAgentFilter.recent => {'最近': shown},
                 };
-                final list = _list(context, workspace, sections, selected);
+                final list =
+                    _list(context, workspace, group, sections, selected);
                 final tabs =
                     _tabs(context, all.length, favorites.length, recent.length);
                 final detail = _detail(
@@ -208,6 +221,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
   Widget _list(
     BuildContext context,
     AgentWorkspaceEntry? workspace,
+    String? group,
     Map<String, Iterable<AgentDefinition>> groups,
     AgentDefinition? selected,
   ) {
@@ -233,7 +247,9 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             children: [
               Expanded(
                 child: Text(
-                  workspace?.name ?? '智能体',
+                  workspace?.name ??
+                      WorkspaceAgentCatalog.groups[group] ??
+                      '智能体',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -246,15 +262,15 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
               SizedBox(
                 width: 36,
                 height: 36,
-                child: workspace != null
+                child: workspace != null || group != null
                     ? IconButton(
-                        tooltip: '在此工作区创建智能体',
+                        tooltip: workspace != null ? '在此工作区创建智能体' : '创建智能体',
                         icon: const Icon(Icons.add, size: 20),
                         onPressed: () => showWorkspaceAgentSettings(
                           context,
                           catalog,
-                          workspace.group,
-                          agentWorkspaceId: workspace.id,
+                          workspace?.group ?? group!,
+                          agentWorkspaceId: workspace?.id,
                         ),
                       )
                     : PopupMenuButton<String>(
@@ -276,7 +292,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
           ),
           const SizedBox(height: 13),
           TextFormField(
-            key: ValueKey(workspace?.id),
+            key: ValueKey(workspace?.id ?? group),
             initialValue: _query,
             onChanged: (query) => setState(() => _query = query),
             style: const TextStyle(fontSize: 16, height: 22 / 16),
@@ -383,17 +399,8 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                           ),
                         ),
                       ),
-                      if (agent.canEdit)
-                        _smallAction(
-                          '编辑智能体',
-                          Icons.more_horiz,
-                          () => showWorkspaceAgentSettings(
-                            context,
-                            catalog,
-                            agent.group,
-                            agent: agent,
-                          ),
-                        ),
+                      if (agent.canEdit || agent.isBuiltin)
+                        _cardMenu(context, agent),
                     ],
                   ),
                 ),
@@ -454,6 +461,149 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
         ),
       ),
     );
+  }
+
+  Widget _cardMenu(BuildContext context, AgentDefinition agent) {
+    const menuWidth = 218.0;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final light = theme.brightness == Brightness.light;
+    final canManage = agent.canEdit && !agent.isBuiltin;
+    final favorite = catalog.favoriteIds.contains(agent.id);
+    final itemStyle = MenuItemButton.styleFrom(
+      foregroundColor: light ? const Color(0xFF333333) : colors.onSurface,
+      minimumSize: const Size(menuWidth - 20, 42),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: theme.textTheme.bodyMedium?.copyWith(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    );
+
+    return MenuAnchor(
+      consumeOutsideTap: true,
+      alignmentOffset: const Offset(6 - menuWidth, 2),
+      style: MenuStyle(
+        alignment: AlignmentDirectional.bottomEnd,
+        backgroundColor: WidgetStatePropertyAll(
+          light ? Colors.white : colors.surfaceContainerHigh,
+        ),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        shadowColor: const WidgetStatePropertyAll(Color(0x26000000)),
+        elevation: const WidgetStatePropertyAll(9),
+        minimumSize: const WidgetStatePropertyAll(Size(menuWidth, 0)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(10)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: _border(context), width: 0.5),
+          ),
+        ),
+      ),
+      menuChildren: [
+        MenuItemButton(
+          autofocus: true,
+          style: itemStyle,
+          leadingIcon:
+              Icon(favorite ? Icons.star : Icons.star_border, size: 19),
+          onPressed: () => _toggleFavorite(context, agent),
+          child: Text(favorite ? '取消收藏' : '收藏'),
+        ),
+        MenuItemButton(
+          style: itemStyle,
+          leadingIcon: const Icon(Icons.edit_outlined, size: 19),
+          onPressed: () => _editAgent(context, agent),
+          child: const Text('编辑'),
+        ),
+        if (canManage) ...[
+          MenuItemButton(
+            style: itemStyle,
+            leadingIcon: const Icon(Icons.copy_outlined, size: 19),
+            onPressed: () => showWorkspaceAgentSettings(
+              context,
+              catalog,
+              agent.group,
+              agent: agent,
+              agentWorkspaceId: agent.agentWorkspaceId,
+              copy: true,
+            ),
+            child: const Text('复制'),
+          ),
+          Tooltip(
+            message: '当前工作空间暂不支持停用智能体',
+            child: MenuItemButton(
+              style: itemStyle,
+              leadingIcon: const Icon(Icons.power_settings_new, size: 19),
+              child: const Text('停用'),
+            ),
+          ),
+          Divider(height: 16, thickness: 0.5, color: _border(context)),
+          MenuItemButton(
+            style: itemStyle,
+            leadingIcon: Icon(
+              Icons.delete_outline,
+              size: 19,
+              color: light ? const Color(0xFFFF3280) : colors.error,
+            ),
+            onPressed: () => deleteWorkspaceAgent(context, catalog, agent),
+            child: const Text('删除'),
+          ),
+        ],
+      ],
+      builder: (context, controller, _) => _smallAction(
+        '智能体操作',
+        Icons.more_vert,
+        () => controller.isOpen ? controller.close() : controller.open(),
+      ),
+    );
+  }
+
+  Future<void> _toggleFavorite(
+    BuildContext context,
+    AgentDefinition agent,
+  ) async {
+    try {
+      await catalog.toggleFavorite(agent.id);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('保存收藏失败，请重试')),
+        );
+      }
+    }
+  }
+
+  Future<void> _editAgent(BuildContext context, AgentDefinition agent) async {
+    final group = agent.isBuiltin
+        ? catalog.agentWorkspace?.group ?? catalog.directoryGroup
+        : agent.group;
+    final visibility = group ??
+        await showDialog<String>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: const Text('设置生效范围'),
+            children: [
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'private'),
+                child: const Text('私有 · 仅自己'),
+              ),
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'shared'),
+                child: const Text('协作 · 当前工作空间成员'),
+              ),
+            ],
+          ),
+        );
+    if (visibility != null && context.mounted) {
+      await showWorkspaceAgentSettings(
+        context,
+        catalog,
+        visibility,
+        agent: agent,
+      );
+    }
   }
 
   Widget _smallAction(String tooltip, IconData icon, VoidCallback onPressed) =>
@@ -543,7 +693,8 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (agent.canEdit) _moveMenu(context, agent),
+                    if (agent.canEdit && !agent.isBuiltin)
+                      _moveMenu(context, agent),
                     TextButton.icon(
                       onPressed: () => openWorkspaceAgentConversation(
                         context,
@@ -629,17 +780,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
       (
         '收藏',
         TextButton.icon(
-          onPressed: () async {
-            try {
-              await catalog.toggleFavorite(agent.id);
-            } catch (_) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('保存收藏失败，请重试')),
-                );
-              }
-            }
-          },
+          onPressed: () => _toggleFavorite(context, agent),
           icon: Icon(favorite ? Icons.star : Icons.star_border, size: 18),
           label: Text(favorite ? '已收藏' : '加入收藏'),
           style: TextButton.styleFrom(
@@ -781,14 +922,9 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                   ],
                 ),
               ),
-              if (agent.canEdit) ...[
+              if (agent.canEdit || agent.isBuiltin)
                 OutlinedButton.icon(
-                  onPressed: () => showWorkspaceAgentSettings(
-                    context,
-                    catalog,
-                    agent.group,
-                    agent: agent,
-                  ),
+                  onPressed: () => _editAgent(context, agent),
                   icon: const Icon(Icons.edit_outlined, size: 16),
                   label: const Text('编辑'),
                   style: OutlinedButton.styleFrom(
@@ -803,13 +939,13 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                     ),
                   ),
                 ),
+              if (agent.canEdit && !agent.isBuiltin)
                 IconButton(
                   tooltip: '删除智能体',
                   onPressed: () =>
                       deleteWorkspaceAgent(context, catalog, agent),
                   icon: const Icon(Icons.delete_outline, size: 18),
                 ),
-              ],
             ],
           ),
           const SizedBox(height: 18),

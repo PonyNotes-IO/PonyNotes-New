@@ -351,6 +351,15 @@ void main() {
         tester.widget<ListView>(find.byKey(const Key('agent-timeline')));
     final position = timeline.controller!.position;
     expect(position.extentAfter, lessThan(2));
+    final bottom = position.pixels;
+    controller.changed();
+    position.pointerScroll(-24);
+    await tester.pumpAndSettle();
+    expect(position.pixels, closeTo(bottom - 24, 1));
+    expect(find.text('回到最新'), findsOneWidget);
+    position.pointerScroll(24);
+    await tester.pumpAndSettle();
+    expect(find.text('回到最新'), findsNothing);
     controller.running = true;
     controller.streamingText = List.filled(15, '正在输出新的内容。\n\n').join();
     controller.changed();

@@ -73,12 +73,9 @@ ThemeData modelControlsTheme(BuildContext context) {
         height: 1.4,
         color: text.withValues(alpha: .56),
       ),
-      titleLarge:
-          base.textTheme.titleLarge?.copyWith(fontSize: 24),
-      titleMedium:
-          base.textTheme.titleMedium?.copyWith(fontSize: 16),
-      titleSmall:
-          base.textTheme.titleSmall?.copyWith(fontSize: 14),
+      titleLarge: base.textTheme.titleLarge?.copyWith(fontSize: 24),
+      titleMedium: base.textTheme.titleMedium?.copyWith(fontSize: 16),
+      titleSmall: base.textTheme.titleSmall?.copyWith(fontSize: 14),
       labelLarge: base.textTheme.labelLarge?.copyWith(
         fontSize: 12,
         fontWeight: FontWeight.w500,
@@ -138,9 +135,9 @@ ThemeData modelControlsTheme(BuildContext context) {
     switchTheme: SwitchThemeData(
       overlayColor: WidgetStatePropertyAll(feedback),
       trackColor: WidgetStateProperty.resolveWith(
-        (states) => text.withValues(
-          alpha: states.contains(WidgetState.selected) ? .6 : .1,
-        ),
+        (states) => states.contains(WidgetState.selected)
+            ? modelAccent
+            : text.withValues(alpha: .1),
       ),
       thumbColor: WidgetStatePropertyAll(surface),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),

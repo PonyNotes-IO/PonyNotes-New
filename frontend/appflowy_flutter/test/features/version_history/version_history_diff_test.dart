@@ -25,6 +25,20 @@ void main() {
     );
   });
 
+  test('repeated text stays tied to its own block across an edit', () {
+    final before = document(['same', 'same', 'same']);
+    final first = before.meta.childrenMap[before.pageId]!.children.first;
+    final after = before.deepCopy();
+    after.blocks[first]!.data = '{"delta":[{"insert":"new"}]}';
+    final diff = compareHistory((before, after));
+    expect(diff.lines.first.beforeId, first);
+    expect(diff.lines[1].afterId, first);
+    expect(diff.added, 1);
+    expect(diff.removed, 1);
+    expect(historyBlockDiffers(before, after, first), isTrue);
+    expect(historyBlockDiffers(before, after, before.pageId), isFalse);
+  });
+
   test('equal-format text segmentation does not appear as a content change',
       () {
     final before = document(['hello']);

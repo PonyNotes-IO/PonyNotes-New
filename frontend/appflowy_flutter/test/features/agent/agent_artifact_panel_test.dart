@@ -1,16 +1,18 @@
+import 'dart:async';
 import 'dart:io';
-import 'dart:ui' as ui;
 import 'package:appflowy/features/agent/application/agent_artifacts.dart';
 import 'package:appflowy/features/agent/application/agent_controller.dart';
 import 'package:appflowy/features/agent/presentation/agent_artifact_panel.dart';
 import 'package:appflowy/features/agent/presentation/agent_artifact_library.dart';
 import 'package:appflowy/features/agent/presentation/agent_artifact_plugin.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
+import 'package:appflowy/plugins/file_library/file_library_plugin.dart';
+import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_file_library_button.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:toastification/toastification.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_artifacts_button.dart';
@@ -25,40 +27,10 @@ class _ArtifactTabs extends MockBloc<TabsEvent, TabsState> implements TabsBloc {
   void add(TabsEvent event) => events.add(event);
 }
 
-class _ArtifactPicker extends FilePicker {
-  _ArtifactPicker(this.destination);
-  final File destination;
-  String? suggestedName;
-
-  @override
-  Future<String?> saveFile({
-    String? dialogTitle,
-    String? fileName,
-    String? initialDirectory,
-    FileType type = FileType.any,
-    List<String>? allowedExtensions,
-    Uint8List? bytes,
-    bool lockParentWindow = false,
-  }) async {
-    suggestedName = fileName;
-    return destination.path;
-  }
-}
-
 void main() {
   late Directory folder;
   late List<AgentArtifact> files;
-  setUpAll(() async {
-    await (FontLoader('MaterialIcons')
-          ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
-        .load();
-    final font = File('C:/Windows/Fonts/msyh.ttc');
-    if (await font.exists()) {
-      await (FontLoader('AgentTestFont')
-            ..addFont(font.readAsBytes().then(ByteData.sublistView)))
-          .load();
-    }
-  });
+  setUpAll(loadLibraryFonts);
   setUp(() async {
     folder = await Directory.systemTemp.createTemp('artifact-panel-');
     files = [];
@@ -141,83 +113,66 @@ void main() {
       );
       await settleArtifactFiles(tester);
       expect(find.text('共 1 个文件'), findsOneWidget);
-      expect(find.text('最近 30 天'), findsOneWidget);
-      expect(find.text('HTML自我介绍页面'), findsOneWidget);
-      if (variant.name == 'phone-dark') {
-        expect(tester.getRect(find.text('数据')).right, lessThan(374));
+      expect(find.text('我的产物'), findsOneWidget);
+      if (variant.name.startsWith('desktop')) {
+        expect(find.text('HTML自我介绍页面'), findsOneWidget);
+        expect(find.text('文件预览'), findsOneWidget);
       }
-      expect(find.byType(AgentArtifactPreview), findsNothing);
       expect(tester.takeException(), isNull);
-      final output = Platform.environment['PONYNOTES_AGENT_SCREENSHOTS'];
-      Future<void> capture(String state) async {
-        if (output == null) return;
-        await tester.runAsync(() async {
-          final image = await (boundary.currentContext!.findRenderObject()!
-                  as RenderRepaintBoundary)
-              .toImage();
-          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-          await Directory(output).create(recursive: true);
-          await File('$output/artifact-$state-${variant.name}.png')
-              .writeAsBytes(bytes!.buffer.asUint8List());
-          image.dispose();
-        });
-      }
-
+      Future<void> capture(String state) =>
+          captureLibrary(tester, boundary, 'artifact-$state-${variant.name}');
       await capture('library');
       visible = [...files];
       await tester.tap(find.byTooltip('刷新产物'));
-      await tester.pumpAndSettle();
+      await settleArtifactFiles(tester);
       expect(find.text('共 3 个文件'), findsOneWidget);
-      expect(find.text('更早'), findsOneWidget);
+      await capture('files');
       await tester.tap(find.text('网页'));
-      await tester.pumpAndSettle();
+      await settleArtifactFiles(tester);
       expect(find.text('共 1 个文件'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '自我介绍');
+      await tester.pumpAndSettle();
       expect(
         find.widgetWithText(ListTile, 'about-weknora.html'),
         findsOneWidget,
       );
-      await tester.enterText(find.byType(TextField), '自我介绍');
+      await tester.enterText(find.byType(TextField), '数据整理');
       await tester.pumpAndSettle();
-      expect(find.text('共 1 个文件'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '分析');
-      await tester.pumpAndSettle();
-      expect(find.text('没有匹配的产物'), findsOneWidget);
+      expect(find.text('没有匹配的产物'), findsWidgets);
+      await tester.ensureVisible(find.text('数据'));
       await tester.tap(find.text('数据'));
-      await tester.pumpAndSettle();
-      expect(find.text('共 1 个文件'), findsOneWidget);
-      expect(find.text('更早'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ListTile, '分析结果.json'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 48));
-      final opening = tester.getRect(find.byType(Drawer));
       await settleArtifactFiles(tester);
-      expect(find.byType(Dialog), findsNothing);
-      final drawer = tester.getRect(find.byType(Drawer));
-      expect(opening.left, greaterThan(drawer.left));
-      expect(drawer.right, variant.size.width);
-      expect(drawer.top, 0);
-      expect(drawer.bottom, variant.size.height);
-      if (variant.name == 'phone-dark') {
-        expect(drawer.left, 0);
-      } else {
-        expect(drawer.left, greaterThan(300));
-      }
+      await tester.tap(find.widgetWithText(ListTile, '分析结果.json'));
+      await settleArtifactFiles(tester);
+      expect(find.byType(Drawer), findsNothing);
       expect(
         find.text('{\n  "status": "ready",\n  "tasks": 3\n}'),
         findsOneWidget,
       );
-      expect(find.text('另存为'), findsOneWidget);
-      await capture('drawer');
-      if (variant.name == 'phone-dark') {
-        await tester.binding.handlePopRoute();
-      } else if (variant.dark) {
-        await tester.tapAt(Offset(drawer.left / 2, drawer.center.dy));
-      } else {
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(find.text('下载'), findsOneWidget);
+      expect(find.text('数据整理'), findsWidgets);
+      final labels = [
+        for (final label in ['生成', '大小', '类型', '成员'])
+          tester.getTopLeft(find.text(label)),
+      ];
+      for (var i = 1; i < labels.length; i++) {
+        expect(labels[i].dx, labels.first.dx);
+        expect(labels[i].dy, greaterThan(labels[i - 1].dy));
       }
-      await tester.pumpAndSettle();
-      expect(find.byType(Drawer), findsNothing);
-      expect(find.text('共 1 个文件'), findsOneWidget);
+      await capture('detail');
+      if (variant.name.startsWith('desktop')) {
+        await tester.tap(find.byTooltip('放大预览'));
+        await settleArtifactFiles(tester);
+        expect(find.byTooltip('退出放大预览'), findsOneWidget);
+        expect(find.text('基本信息'), findsNothing);
+        expect(find.textContaining('"status": "ready"'), findsOneWidget);
+        await capture('expanded');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await settleArtifactFiles(tester);
+        expect(find.text('基本信息'), findsOneWidget);
+        expect(find.text('共 1 个文件'), findsOneWidget);
+        expect(find.text('数据整理'), findsWidgets);
+      }
       await tester.tap(find.byTooltip('删除本地产物'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('取消'));
@@ -230,19 +185,17 @@ void main() {
       expect(deleted, [files[1]]);
       expect(find.text('共 0 个文件'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'ABOUT-WEKNORA');
+      await tester.pump();
       await tester.tap(find.text('网页'));
-      await tester.pumpAndSettle();
+      await settleArtifactFiles(tester);
       await tester.tap(find.widgetWithText(ListTile, 'about-weknora.html'));
       await settleArtifactFiles(tester);
-      expect(find.byType(AgentArtifactPreview), findsOneWidget);
+      expect(find.byType(ArtifactRichPreview), findsOneWidget);
       expect(find.text('WeKnora', findRichText: true), findsOneWidget);
       await AgentController.revokeAll();
       await tester.pumpAndSettle();
-      expect(find.text('账号已切换，请关闭预览'), findsOneWidget);
-      expect(find.byType(AgentArtifactPreview), findsNothing);
+      expect(find.byType(ArtifactRichPreview), findsNothing);
       expect(find.text('about-weknora.html'), findsNothing);
-      await tester.tap(find.byTooltip('关闭预览'));
-      await tester.pumpAndSettle();
       expect(find.text('账号已切换，请重新打开全部产物'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -336,40 +289,184 @@ void main() {
       await settleArtifactFiles(tester);
       expect(find.text(sample.label, findRichText: true), findsOneWidget);
       expect(tester.takeException(), isNull);
-      final output = Platform.environment['PONYNOTES_AGENT_SCREENSHOTS'];
-      if (output != null) {
-        await tester.runAsync(() async {
-          final image = await (boundary.currentContext!.findRenderObject()!
-                  as RenderRepaintBoundary)
-              .toImage();
-          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-          await Directory(output).create(recursive: true);
-          await File('$output/preview-${sample.extension}.png')
-              .writeAsBytes(bytes!.buffer.asUint8List());
-          image.dispose();
-        });
-      }
+      await captureLibrary(tester, boundary, 'preview-${sample.extension}');
     }
+  });
+
+  testWidgets('upload progress follows the file while switching previews',
+      (tester) async {
+    final pending = Completer<void>();
+    final calls = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AgentArtifactLibrary(
+          embedded: true,
+          load: () async => files,
+          sync: (item) {
+            calls.add(item.key);
+            return pending.future;
+          },
+        ),
+      ),
+    );
+    await settleArtifactFiles(tester);
+    await tester.tap(find.byIcon(Icons.cloud_upload_outlined));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.tap(find.byTooltip('放大预览'));
+    await tester.pump();
+    expect(find.byIcon(Icons.cloud_upload_outlined), findsNothing);
+    await tester.tap(find.byTooltip('退出放大预览'));
+    await tester.pump();
+    expect(find.byIcon(Icons.cloud_upload_outlined), findsNothing);
+    await tester.tap(find.widgetWithText(ListTile, files[1].name));
+    await settleArtifactFiles(tester);
+    expect(find.byIcon(Icons.cloud_upload_outlined), findsOneWidget);
+    await tester.tap(find.widgetWithText(ListTile, files[0].name));
+    await tester.pump();
+    expect(find.byIcon(Icons.cloud_upload_outlined), findsNothing);
+    pending.complete();
+    await settleArtifactFiles(tester);
+    expect(calls, [files.first.key]);
+  });
+
+  testWidgets(
+      'conversation visibility groups artifacts regardless of author or upload',
+      (tester) async {
+    tester.view.physicalSize = const Size(1180, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final boundary = GlobalKey();
+    final calls = <String>[];
+    AgentArtifact cloud(
+      AgentArtifact item, {
+      required bool shared,
+      bool mine = true,
+    }) =>
+        AgentArtifact(
+          document: item.document,
+          message: item.message,
+          index: item.index,
+          name: item.name,
+          size: item.size,
+          file: item.file,
+          createdAt: item.createdAt,
+          documentName: item.documentName,
+          cloudUrl: 'https://cloud.test/a',
+          mine: mine,
+          shared: shared,
+          member: mine ? '我' : '小东',
+        );
+    Widget library(bool members) => MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: ThemeData(fontFamily: 'AgentTestFont'),
+          home: RepaintBoundary(
+            key: boundary,
+            child: AgentArtifactLibrary(
+              key: ValueKey(members),
+              embedded: true,
+              members: members,
+              load: () async => [
+                if (calls.isEmpty)
+                  files.first
+                else
+                  cloud(files.first, shared: false),
+                cloud(files[1], shared: true, mine: false),
+                cloud(files.last, shared: true),
+              ],
+              sync: (item) async {
+                calls.add(item.key);
+              },
+            ),
+          ),
+        );
+    await tester.pumpWidget(library(false));
+    await settleArtifactFiles(tester);
+    expect(find.text('共 1 个文件'), findsOneWidget);
+    expect(find.text(files.last.name), findsNothing);
+    expect(find.text('分析结果.json'), findsNothing);
+    await tester.tap(find.byIcon(Icons.cloud_upload_outlined));
+    await settleArtifactFiles(tester);
+    expect(calls, [files.first.key]);
+    expect(find.text('共 1 个文件'), findsOneWidget);
+    expect(find.text('项目会议记录'), findsOneWidget);
+    expect(find.byTooltip('已同步到云端'), findsOneWidget);
+    await tester.pumpWidget(library(true));
+    await settleArtifactFiles(tester);
+    expect(find.text('共 2 个文件'), findsOneWidget);
+    expect(find.text('小东'), findsOneWidget);
+    expect(find.text('数据整理'), findsOneWidget);
+    expect(find.text('项目行动清单.md'), findsNothing);
+    expect(find.byIcon(Icons.cloud_upload_outlined), findsNothing);
+    expect(find.byTooltip('已同步到云端'), findsOneWidget);
+    await captureLibrary(tester, boundary, 'artifact-members');
+    await tester.tap(find.widgetWithText(ListTile, files.last.name));
+    await settleArtifactFiles(tester);
+    expect(find.text('我'), findsOneWidget);
+    expect(find.text(files.last.documentName), findsOneWidget);
+    expect(find.byTooltip('已同步到云端'), findsOneWidget);
+    expect(calls, [files.first.key]);
   });
 
   testWidgets('row download saves the original bytes with the file name',
       (tester) async {
     final copy = File('${folder.path}/downloaded.html');
-    final picker = _ArtifactPicker(copy);
+    final picker = LibraryPicker(copy);
     FilePicker.platform = picker;
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: AgentArtifactLibrary(load: () async => [files.last]),
+      ToastificationWrapper(
+        child: MaterialApp(
+          home: AgentArtifactLibrary(load: () async => [files.last]),
+        ),
       ),
     );
-    await tester.pumpAndSettle();
+    await settleArtifactFiles(tester);
     await tester.runAsync(() async {
-      await tester.tap(find.byTooltip('下载（另存为）'));
+      await tester.tap(find.text('下载'));
     });
     await settleArtifactFiles(tester);
     expect(picker.suggestedName, 'about-weknora.html');
     expect(copy.readAsBytesSync(), files.last.file.readAsBytesSync());
+    expect(find.text('下载成功：about-weknora.html'), findsOneWidget);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 4)),
+    );
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('row download reports cancel and failure prompts',
+      (tester) async {
+    await tester.pumpWidget(
+      ToastificationWrapper(
+        child: MaterialApp(
+          home: AgentArtifactLibrary(load: () async => [files.last]),
+        ),
+      ),
+    );
+    await settleArtifactFiles(tester);
+    FilePicker.platform = LibraryPicker(null);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('下载'));
+    });
+    await settleArtifactFiles(tester);
+    expect(find.textContaining('下载成功'), findsNothing);
+    expect(find.textContaining('下载失败'), findsNothing);
+    expect(find.textContaining('保存失败'), findsNothing);
+
+    FilePicker.platform = LibraryPicker(
+      File('${folder.path}/never-written.html'),
+      error: const FileSystemException('denied'),
+    );
+    await tester.runAsync(() async {
+      await tester.tap(find.text('下载'));
+    });
+    await settleArtifactFiles(tester);
+    expect(find.text('保存失败，请检查目标文件夹是否可写后重试'), findsOneWidget);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 4)),
+    );
+    await tester.pumpAndSettle();
   });
 
   testWidgets('source mode returns to preview and resets when the file changes',
@@ -408,6 +505,10 @@ void main() {
       builder: AgentArtifactPluginBuilder(),
       config: AgentArtifactPluginConfig(),
     );
+    registerPlugin(
+      builder: FileLibraryPluginBuilder(),
+      config: FileLibraryPluginConfig(),
+    );
     addTearDown(() async {
       await getIt.unregister<TabsBloc>();
       await getIt.unregister<PluginSandbox>();
@@ -424,6 +525,7 @@ void main() {
                 children: [
                   SidebarArtifactsButton(),
                   AllAgentArtifactsButton(),
+                  SidebarFileLibraryButton.cloud(),
                 ],
               ),
             ),
@@ -431,11 +533,18 @@ void main() {
         ),
       ),
     );
+    expect(find.text('成员的产物'), findsOneWidget);
     await tester.tap(find.text('产物'));
+    await tester.pumpAndSettle();
+    expect(find.text('我的产物'), findsNothing);
+    await tester.tap(find.text('产物'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我的产物'));
+    await tester.tap(find.text('成员的产物'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('全部产物'));
     await tester.pumpAndSettle();
-    expect(tabs.events.length, 2);
+    expect(tabs.events.length, 3);
     for (final event in tabs.events) {
       event.maybeWhen(
         openPlugin: (plugin, _, __) =>
@@ -443,6 +552,17 @@ void main() {
         orElse: () => fail('Expected artifact plugin navigation'),
       );
     }
+    await tester.tap(find.text('资料库'));
+    await tester.pumpAndSettle();
+    expect(tabs.events, hasLength(4));
+    tabs.events.last.maybeWhen(
+      openPlugin: (plugin, _, __) {
+        expect(plugin.id, 'cloud_library');
+        expect(plugin.widgetBuilder.viewName, '资料库');
+      },
+      orElse: () => fail('Expected the personal cloud library'),
+    );
+    expect(makePlugin(pluginType: PluginType.fileLibrary).id, 'file_library');
     expect(tester.takeException(), isNull);
   });
 

@@ -1148,7 +1148,7 @@
       "fontFamily": {
         "label": "フォントファミリー",
         "search": "検索",
-        "defaultFont": "システム"
+        "defaultFont": "Source Han Sans CN"
       },
       "themeMode": {
         "label": "テーマモード",

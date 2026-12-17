@@ -12,6 +12,8 @@ class HistoryDiffLine {
     this.currentLine,
     this.versionLine, {
     this.attributesChanged = false,
+    this.beforeId,
+    this.afterId,
   });
 
   final HistoryChange change;
@@ -19,6 +21,8 @@ class HistoryDiffLine {
   final int? currentLine;
   final int? versionLine;
   final bool attributesChanged;
+  final String? beforeId;
+  final String? afterId;
 }
 
 class HistoryDiff {
@@ -30,15 +34,38 @@ class HistoryDiff {
   bool get hasChanges => added > 0 || removed > 0;
 }
 
+bool historyBlockDiffers(
+  DocumentDataPB current,
+  DocumentDataPB snapshot,
+  String id,
+) {
+  final block = snapshot.blocks[id];
+  if (block == null || block.ty == 'page') return false;
+  if (!current.blocks.containsKey(id)) return true;
+  return _line(current, id, 0).signature != _line(snapshot, id, 0).signature;
+}
+
 // Runs off the UI isolate; compare semantic content, not internal block IDs.
 HistoryDiff compareHistory((DocumentDataPB, DocumentDataPB) documents) {
   final current = _lines(documents.$1);
   final version = _lines(documents.$2);
+  final sameContent = current.length == version.length &&
+      current
+          .asMap()
+          .keys
+          .every((i) => current[i].signature == version[i].signature);
+  final shared = current.map((line) => line.id).toSet()
+    ..retainAll(version.map((line) => line.id));
   final updates = calculateListDiff(
     current.indexed.toList(),
     version.indexed.toList(),
     detectMoves: false,
-    equalityChecker: (a, b) => a.$2.signature == b.$2.signature,
+    // Stable IDs disambiguate identical paragraphs without treating re-imports as edits.
+    equalityChecker: (a, b) =>
+        a.$2.signature == b.$2.signature &&
+        (sameContent ||
+            a.$2.id == b.$2.id ||
+            (!shared.contains(a.$2.id) && !shared.contains(b.$2.id))),
   ).getUpdatesWithData();
   final removed = <int>{};
   final added = <int>{};
@@ -60,6 +87,7 @@ HistoryDiff compareHistory((DocumentDataPB, DocumentDataPB) documents) {
           i + 1,
           null,
           attributesChanged: addedText.contains(current[i].text),
+          beforeId: current[i].id,
         ),
       );
       i++;
@@ -71,6 +99,7 @@ HistoryDiff compareHistory((DocumentDataPB, DocumentDataPB) documents) {
           null,
           j + 1,
           attributesChanged: removedText.contains(version[j].text),
+          afterId: version[j].id,
         ),
       );
       j++;
@@ -81,6 +110,8 @@ HistoryDiff compareHistory((DocumentDataPB, DocumentDataPB) documents) {
           current[i].text,
           i + 1,
           j + 1,
+          beforeId: current[i].id,
+          afterId: version[j].id,
         ),
       );
       i++;
@@ -91,7 +122,8 @@ HistoryDiff compareHistory((DocumentDataPB, DocumentDataPB) documents) {
 }
 
 class _Line {
-  const _Line(this.text, this.signature);
+  const _Line(this.id, this.text, this.signature);
+  final String id;
   final String text;
   final String signature;
 }
@@ -105,67 +137,74 @@ Object? _canonical(Object? value) {
   return value;
 }
 
+_Line _line(DocumentDataPB document, String id, int depth) {
+  final block = document.blocks[id]!;
+  final data = Map<String, dynamic>.from(jsonDecode(block.data) as Map);
+  if (block.externalType == 'text' &&
+      document.meta.textMap.containsKey(block.externalId)) {
+    data['delta'] = jsonDecode(document.meta.textMap[block.externalId]!);
+  }
+  if (data['delta'] is List) {
+    final normalized = <Map<String, dynamic>>[];
+    for (final raw in data['delta'] as List) {
+      final op = Map<String, dynamic>.from(raw as Map);
+      if (op['attributes'] == null ||
+          (op['attributes'] is Map && (op['attributes'] as Map).isEmpty)) {
+        op.remove('attributes');
+      }
+      if (op['insert'] == '') continue;
+      if (normalized.isNotEmpty &&
+          op['insert'] is String &&
+          normalized.last['insert'] is String &&
+          jsonEncode(_canonical(op['attributes'])) ==
+              jsonEncode(_canonical(normalized.last['attributes']))) {
+        normalized.last['insert'] =
+            '${normalized.last['insert']}${op['insert']}';
+      } else {
+        normalized.add(op);
+      }
+    }
+    data['delta'] = normalized;
+  }
+  final delta = data['delta'] as List?;
+  final text = delta
+          ?.map(
+            (op) => op['insert'] is String ? op['insert'] as String : '…',
+          )
+          .join() ??
+      ['name', 'caption', 'url', 'src', 'view_id']
+          .map((key) => data[key])
+          .whereType<String>()
+          .join(' ');
+  final marker = switch (block.ty) {
+    'paragraph' => '',
+    'heading' => '${'#' * ((data['level'] as num?)?.toInt() ?? 1)} ',
+    'bulleted_list' => '- ',
+    'numbered_list' => '1. ',
+    'todo_list' => data['checked'] == true ? '[x] ' : '[ ] ',
+    'quote' => '> ',
+    _ => '[${block.ty}] ',
+  };
+  final signature = jsonEncode(
+    _canonical([
+      depth,
+      block.ty,
+      data,
+      if (block.externalType.isNotEmpty && block.externalType != 'text')
+        [block.externalType, block.externalId],
+    ]),
+  );
+  return _Line(id, '${'  ' * depth}$marker$text', signature);
+}
+
 List<_Line> _lines(DocumentDataPB document) {
   final result = <_Line>[];
   void visit(String id, int depth) {
     final block = document.blocks[id]!;
-    final data = Map<String, dynamic>.from(jsonDecode(block.data) as Map);
-    if (block.externalType == 'text' &&
-        document.meta.textMap.containsKey(block.externalId)) {
-      data['delta'] = jsonDecode(document.meta.textMap[block.externalId]!);
-    }
-    if (data['delta'] is List) {
-      final normalized = <Map<String, dynamic>>[];
-      for (final raw in data['delta'] as List) {
-        final op = Map<String, dynamic>.from(raw as Map);
-        if (op['attributes'] == null ||
-            (op['attributes'] is Map && (op['attributes'] as Map).isEmpty)) {
-          op.remove('attributes');
-        }
-        if (op['insert'] == '') continue;
-        if (normalized.isNotEmpty &&
-            op['insert'] is String &&
-            normalized.last['insert'] is String &&
-            jsonEncode(_canonical(op['attributes'])) ==
-                jsonEncode(_canonical(normalized.last['attributes']))) {
-          normalized.last['insert'] =
-              '${normalized.last['insert']}${op['insert']}';
-        } else {
-          normalized.add(op);
-        }
-      }
-      data['delta'] = normalized;
-    }
-    if (id != document.pageId || data.isNotEmpty) {
-      final delta = data['delta'] as List?;
-      final text = delta
-              ?.map(
-                (op) => op['insert'] is String ? op['insert'] as String : '…',
-              )
-              .join() ??
-          ['name', 'caption', 'url', 'src', 'view_id']
-              .map((key) => data[key])
-              .whereType<String>()
-              .join(' ');
-      final marker = switch (block.ty) {
-        'paragraph' => '',
-        'heading' => '${'#' * ((data['level'] as num?)?.toInt() ?? 1)} ',
-        'bulleted_list' => '- ',
-        'numbered_list' => '1. ',
-        'todo_list' => data['checked'] == true ? '[x] ' : '[ ] ',
-        'quote' => '> ',
-        _ => '[${block.ty}] ',
-      };
-      final signature = jsonEncode(
-        _canonical([
-          depth,
-          block.ty,
-          data,
-          if (block.externalType.isNotEmpty && block.externalType != 'text')
-            [block.externalType, block.externalId],
-        ]),
-      );
-      result.add(_Line('${'  ' * depth}$marker$text', signature));
+    if (id != document.pageId ||
+        block.externalType.isNotEmpty ||
+        (jsonDecode(block.data) as Map).isNotEmpty) {
+      result.add(_line(document, id, depth));
     }
     for (final child in document.meta.childrenMap[block.childrenId]?.children ??
         <String>[]) {

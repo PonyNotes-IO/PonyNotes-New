@@ -1315,7 +1315,7 @@
       "fontFamily": {
         "label": "字型",
         "search": "搜尋",
-        "defaultFont": "系統預設"
+        "defaultFont": "思源黑體（預設）"
       },
       "themeMode": {
         "label": "主題模式",

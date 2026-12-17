@@ -94,6 +94,16 @@ pub struct DocumentVersionMeta {
   pub created_at: i64,
   pub reused: bool,
   pub source: String,
+  pub saved_by: String,
+}
+
+pub struct DocumentBlockEdit {
+  pub snapshot_id: String,
+  pub block_id: String,
+  pub editor_name: String,
+  pub avatar_url: String,
+  pub edited_at: i64,
+  pub deleted: bool,
 }
 
 pub struct DocumentHistoryIndex {
@@ -115,4 +125,5 @@ pub struct DocumentVersionList {
   pub has_more: bool,
   pub retention_days: i32,
   pub storage_limited: bool,
+  pub block_edits: Vec<DocumentBlockEdit>,
 }

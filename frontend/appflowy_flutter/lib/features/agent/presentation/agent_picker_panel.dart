@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../application/agent_definition.dart';
+import 'agent_picker_avatar.dart';
 
 /// Shows the engine's catalog while the caller owns the conversation selection.
 class AgentPickerPanel extends StatefulWidget {
@@ -195,16 +196,7 @@ class _AgentPickerPanelState extends State<AgentPickerPanel> {
                   width: constraints.maxWidth - 4,
                   child: Row(
                     children: [
-                      const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: OverflowBox(
-                          maxWidth: 32,
-                          maxHeight: 32,
-                          child:
-                              Icon(Icons.stop_rounded, size: 32, color: _blue),
-                        ),
-                      ),
+                      AgentPickerAvatar(entry),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
@@ -348,15 +340,7 @@ class _AgentPickerPanelState extends State<AgentPickerPanel> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(
-                      width: 40,
-                      height: 40,
-                      child: OverflowBox(
-                        maxWidth: 64,
-                        maxHeight: 64,
-                        child: Icon(Icons.stop_rounded, size: 64, color: _blue),
-                      ),
-                    ),
+                    AgentPickerAvatar(_preview, detail: true),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Padding(

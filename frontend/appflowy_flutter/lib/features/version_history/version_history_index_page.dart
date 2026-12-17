@@ -2,12 +2,16 @@ import 'dart:async';
 
 import 'package:appflowy/features/version_history/version_history_page.dart';
 import 'package:appflowy/features/version_history/version_history_service.dart';
+import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart';
 import 'package:appflowy_backend/protobuf/flowy-error/code.pbenum.dart';
 import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flowy_infra/size.dart';
+import 'package:flowy_infra_ui/style_widget/text_field.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class VersionHistoryIndexPage extends StatefulWidget {
   const VersionHistoryIndexPage({
@@ -29,8 +33,9 @@ class _VersionHistoryIndexPageState extends State<VersionHistoryIndexPage> {
   late final workspaces = Map<String, String>.of(widget.workspaces);
   final items = <DocumentHistorySummaryPB>[];
   final scrollController = ScrollController();
+  final searchController = TextEditingController();
   Timer? searchDelay;
-  String search = '';
+  String get search => searchController.text;
   String workspace = '';
   String? error;
   int request = 0;
@@ -46,11 +51,13 @@ class _VersionHistoryIndexPageState extends State<VersionHistoryIndexPage> {
   @override
   void dispose() {
     searchDelay?.cancel();
+    searchController.dispose();
     scrollController.dispose();
     super.dispose();
   }
 
   Future<void> load({bool more = false}) async {
+    searchDelay?.cancel();
     final currentRequest = ++request;
     if (!more && scrollController.hasClients) {
       scrollController.jumpTo(0);
@@ -72,7 +79,6 @@ class _VersionHistoryIndexPageState extends State<VersionHistoryIndexPage> {
       );
       if (!mounted || currentRequest != request) return;
       setState(() {
-        if (!more) items.clear();
         final existing = items.map((item) => item.documentId).toSet();
         items.addAll(page.items.where((item) => existing.add(item.documentId)));
         hasMore = page.hasMore;
@@ -97,8 +103,7 @@ class _VersionHistoryIndexPageState extends State<VersionHistoryIndexPage> {
     }
   }
 
-  void searchChanged(String value) {
-    search = value;
+  void searchChanged() {
     searchDelay?.cancel();
     request++;
     setState(() {
@@ -111,159 +116,397 @@ class _VersionHistoryIndexPageState extends State<VersionHistoryIndexPage> {
   }
 
   Future<void> openDocument(DocumentHistorySummaryPB item) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (_) => VersionHistoryPage(
-          workspaceId: item.workspaceId,
-          view: ViewPB(
-            id: item.documentId,
-            name: item.name,
-            layout: ViewLayoutPB.Document,
+    await VersionHistoryPage(
+      workspaceId: item.workspaceId,
+      view: ViewPB(
+        id: item.documentId,
+        name: item.name,
+        layout: ViewLayoutPB.Document,
+      ),
+    ).open(context);
+  }
+
+  void clearSearch() {
+    searchController.clear();
+    load();
+  }
+
+  void close() => Navigator.of(context).pop();
+
+  Color get secondary {
+    final colors = Theme.of(context).colorScheme;
+    return Color.alphaBlend(
+      colors.onSurface.withValues(alpha: 0.75),
+      colors.surface,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): close},
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 968),
+                child: LayoutBuilder(builder: buildContent),
+              ),
+            ),
           ),
         ),
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget buildContent(BuildContext context, BoxConstraints constraints) {
+    final scale = (MediaQuery.textScalerOf(context).scale(14) / 14)
+        .clamp(1, double.infinity);
+    final wide = constraints.maxWidth >= 640 * scale;
     final dates = DateFormat.yMMMd(context.locale.toString()).add_jm();
-    return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: Text('versionHistory.title'.tr()),
-        actions: [
-          IconButton(
-            tooltip: 'versionHistory.close'.tr(),
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close),
+    final inset = wide ? 24.0 : 16.0;
+    final width = constraints.maxWidth - 2 * inset;
+    final filters = buildFilters(width, wide);
+    final pinFilters = constraints.maxHeight >= 360 * scale;
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: inset),
+      child: Column(
+        children: [
+          buildHeader(wide),
+          if (pinFilters) filters,
+          Expanded(
+            child: CustomScrollView(
+              controller: scrollController,
+              slivers: [
+                if (!pinFilters) SliverToBoxAdapter(child: filters),
+                if (items.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(child: buildStatus()),
+                  )
+                else ...[
+                  if (wide) SliverToBoxAdapter(child: columnLabels()),
+                  SliverList.separated(
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, index) =>
+                        documentRow(items[index], dates, wide),
+                  ),
+                  if (hasMore) SliverToBoxAdapter(child: buildStatus()),
+                  const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
+                ],
+              ],
+            ),
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 920),
-          child: Column(
+    );
+  }
+
+  Widget buildHeader(bool wide) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: wide ? 24 : 8),
+      child: Row(
+        children: [
+          Container(
+            padding: EdgeInsets.all(wide ? 12 : 8),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.09),
+              borderRadius: Corners.s12Border,
+            ),
+            child: Icon(Icons.history, color: accent, size: wide ? 26 : 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                'versionHistory.title'.tr(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: wide ? 24 : 20,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'versionHistory.close'.tr(),
+            onPressed: close,
+            icon: const Icon(Icons.close, size: 21),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget buildFilters(double width, bool wide) {
+    final theme = Theme.of(context);
+    final border = OutlineInputBorder(
+      borderRadius: Corners.s8Border,
+      borderSide: BorderSide(color: theme.colorScheme.outline),
+    );
+    final style = theme.textTheme.bodyMedium
+        ?.copyWith(fontSize: 15, fontWeight: FontWeight.w400);
+    final searchField = FlowyTextField(
+      autoFocus: false,
+      controller: searchController,
+      textStyle: style,
+      textInputAction: TextInputAction.search,
+      keyboardType: TextInputType.text,
+      onChanged: (_) => searchChanged(),
+      decoration: InputDecoration(
+        hintText: 'versionHistory.searchDocuments'.tr(),
+        hintStyle: style?.copyWith(color: secondary),
+        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+        enabledBorder: border,
+        focusedBorder: border.copyWith(
+          borderSide: BorderSide(color: theme.colorScheme.primary, width: 1.5),
+        ),
+        prefixIcon: Icon(Icons.search, size: 20, color: secondary),
+        suffixIcon: search.isEmpty
+            ? null
+            : IconButton(
+                tooltip: LocaleKeys.commandPalette_clearSearchTooltip.tr(),
+                onPressed: clearSearch,
+                icon: const Icon(Icons.close, size: 18),
+              ),
+      ),
+    );
+    final options = {
+      '': 'versionHistory.allWorkspaces'.tr(),
+      for (final entry in workspaces.entries)
+        if (entry.key.isNotEmpty) entry.key: entry.value,
+    };
+    final selector = DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.fromBorderSide(border.borderSide),
+        borderRadius: border.borderRadius,
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          isExpanded: true,
+          value: workspace,
+          style: style,
+          borderRadius: border.borderRadius,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          icon: Icon(Icons.keyboard_arrow_down, color: secondary, size: 20),
+          items: [
+            for (final entry in options.entries)
+              DropdownMenuItem(
+                value: entry.key,
+                child: Tooltip(
+                  message: entry.value,
+                  child: Text(
+                    entry.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+          ],
+          onChanged: (value) {
+            if (value == null || value == workspace) return;
+            workspace = value;
+            load();
+          },
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 8,
+        children: [
+          SizedBox(width: wide ? width - 224 - 12 : width, child: searchField),
+          SizedBox(width: wide ? 224 : width, child: selector),
+        ],
+      ),
+    );
+  }
+
+  Widget columnLabels() => Column(
+        children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 40, 12),
+            child: DefaultTextStyle.merge(
+              style: TextStyle(
+                fontSize: 13,
+                color: secondary,
+                fontWeight: FontWeight.w500,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(LocaleKeys.document_slashMenu_name_document.tr()),
+                  Text('versionHistory.snapshotTime'.tr()),
+                ],
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+        ],
+      );
+
+  Widget documentRow(
+    DocumentHistorySummaryPB item,
+    DateFormat dates,
+    bool wide,
+  ) {
+    final title =
+        item.name.isEmpty ? 'versionHistory.untitled'.tr() : item.name;
+    final location = [workspaces[item.workspaceId] ?? '', ...item.path]
+        .where((part) => part.isNotEmpty)
+        .join(' / ');
+    final time = dates.format(
+      DateTime.fromMillisecondsSinceEpoch(item.latestVersionAt.toInt()),
+    );
+    final snapshot =
+        'versionHistory.latestVersion'.tr(namedArgs: {'time': time});
+    final meta = TextStyle(color: secondary, fontSize: 14, height: 1.4);
+    return Semantics(
+      button: true,
+      child: InkWell(
+        key: ValueKey(item.documentId),
+        borderRadius: Corners.s8Border,
+        highlightColor: Theme.of(context).hoverColor,
+        onTap: () => openDocument(item),
+        child: Padding(
+          padding:
+              EdgeInsets.symmetric(horizontal: wide ? 12 : 4, vertical: 14),
+          child: Row(
             children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Wrap(
-                  spacing: 16,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+              if (wide) ...[
+                Icon(Icons.description_outlined, color: secondary, size: 22),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
                   children: [
-                    SizedBox(
-                      width: 340,
-                      child: TextField(
-                        onChanged: searchChanged,
-                        decoration: InputDecoration(
-                          prefixIcon: const Icon(Icons.search),
-                          labelText: 'versionHistory.searchDocuments'.tr(),
+                    Tooltip(
+                      message: title,
+                      excludeFromSemantics: true,
+                      child: Text(
+                        title,
+                        maxLines: wide ? 1 : 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          height: 1.4,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                    SizedBox(
-                      width: 190,
-                      child: DropdownButton<String>(
-                        isExpanded: true,
-                        value: workspace,
-                        items: [
-                          DropdownMenuItem(
-                            value: '',
-                            child: Text('versionHistory.allWorkspaces'.tr()),
-                          ),
-                          for (final entry in workspaces.entries)
-                            DropdownMenuItem(
-                              value: entry.key,
-                              child: Text(
-                                entry.value,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (value) {
-                          if (value == null || value == workspace) return;
-                          searchDelay?.cancel();
-                          setState(() => workspace = value);
-                          load();
-                        },
+                    if (location.isNotEmpty)
+                      Tooltip(
+                        message: location,
+                        excludeFromSemantics: true,
+                        child: Text(
+                          location,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: meta,
+                        ),
                       ),
-                    ),
+                    if (!wide) Text(snapshot, style: meta),
                   ],
                 ),
               ),
-              if (loading) const LinearProgressIndicator(),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      Text(error!),
-                      TextButton(
-                        onPressed: () => load(more: items.isNotEmpty),
-                        child: Text('versionHistory.retry'.tr()),
-                      ),
-                    ],
-                  ),
-                ),
-              Expanded(
-                child: items.isEmpty && !loading && error == null
-                    ? Center(
-                        child: Text(
-                          (search.trim().isEmpty
-                                  ? 'versionHistory.noHistoryDocuments'
-                                  : 'versionHistory.noMatchingDocuments')
-                              .tr(),
-                        ),
-                      )
-                    : ListView.builder(
-                        controller: scrollController,
-                        itemCount:
-                            items.length + (hasMore && error == null ? 1 : 0),
-                        itemBuilder: (context, index) {
-                          if (index == items.length) {
-                            return Center(
-                              child: TextButton(
-                                onPressed:
-                                    loading ? null : () => load(more: true),
-                                child: Text('versionHistory.more'.tr()),
-                              ),
-                            );
-                          }
-                          final item = items[index];
-                          final location = [
-                            workspaces[item.workspaceId] ?? '',
-                            ...item.path,
-                          ].where((part) => part.isNotEmpty).join(' / ');
-                          final time = dates.format(
-                            DateTime.fromMillisecondsSinceEpoch(
-                              item.latestVersionAt.toInt(),
-                            ),
-                          );
-                          return ListTile(
-                            key: ValueKey(item.documentId),
-                            leading: const Icon(Icons.description_outlined),
-                            title: Text(
-                              item.name.isEmpty
-                                  ? 'versionHistory.untitled'.tr()
-                                  : item.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              location,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: Text(time),
-                            onTap: () => openDocument(item),
-                          );
-                        },
-                      ),
-              ),
+              if (wide) ...[
+                const SizedBox(width: 24),
+                Text(time, semanticsLabel: snapshot, style: meta),
+              ],
+              const SizedBox(width: 8),
+              Icon(Icons.chevron_right, size: 20, color: secondary),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget buildStatus() {
+    final colors = Theme.of(context).colorScheme;
+    final filtered = search.trim().isNotEmpty;
+    final more = items.isNotEmpty;
+    final failed = error != null;
+    final actionStyle = OutlinedButton.styleFrom(
+      foregroundColor: colors.onSurface,
+      minimumSize: const Size(0, 40),
+      shape: const RoundedRectangleBorder(borderRadius: Corners.s8Border),
+    );
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            if (loading) ...[
+              SizedBox(
+                width: 160,
+                child: LinearProgressIndicator(
+                  minHeight: 3,
+                  backgroundColor: colors.onSurface.withValues(alpha: 0.12),
+                ),
+              ),
+              Text(
+                LocaleKeys.editor_loading.tr(),
+                style: TextStyle(color: secondary),
+              ),
+            ] else ...[
+              if (!more)
+                Icon(
+                  failed
+                      ? Icons.error_outline
+                      : filtered
+                          ? Icons.search_off
+                          : Icons.history,
+                  size: 36,
+                  color: secondary,
+                ),
+              if (failed || !more)
+                Text(
+                  error ??
+                      (filtered
+                              ? 'versionHistory.noMatchingDocuments'
+                              : 'versionHistory.noHistoryDocuments')
+                          .tr(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 16),
+                ),
+              if (failed || more)
+                OutlinedButton.icon(
+                  style: actionStyle,
+                  onPressed: () => load(more: more),
+                  icon: Icon(
+                    failed ? Icons.refresh : Icons.expand_more,
+                    size: 18,
+                  ),
+                  label: Text(
+                    (failed ? 'versionHistory.retry' : 'versionHistory.more')
+                        .tr(),
+                  ),
+                )
+              else if (filtered)
+                OutlinedButton(
+                  style: actionStyle,
+                  onPressed: clearSearch,
+                  child: Text(
+                    LocaleKeys.commandPalette_clearSearchTooltip.tr(),
+                  ),
+                ),
+            ],
+          ],
         ),
       ),
     );

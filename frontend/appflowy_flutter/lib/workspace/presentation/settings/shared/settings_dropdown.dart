@@ -1,12 +1,8 @@
 import 'package:appflowy/flutter/af_dropdown_menu.dart';
-import 'package:appflowy/shared/google_fonts_extension.dart';
-import 'package:appflowy/workspace/application/settings/appearance/appearance_cubit.dart';
-import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
 import 'package:collection/collection.dart';
 import 'package:flowy_infra/size.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 
 class SettingsDropdown<T> extends StatefulWidget {
   const SettingsDropdown({
@@ -44,10 +40,6 @@ class _SettingsDropdownState<T> extends State<SettingsDropdown<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final fontFamily = context.read<AppearanceSettingsCubit>().state.font;
-    final fontFamilyUsed =
-        getGoogleFontSafely(fontFamily).fontFamily ?? defaultFontFamily;
-
     return Row(
       children: [
         Expanded(
@@ -59,7 +51,6 @@ class _SettingsDropdownState<T> extends State<SettingsDropdown<T>> {
             selectOptionCompare: widget.selectOptionCompare,
             textStyle: widget.textStyle ??
                 Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      fontFamily: fontFamilyUsed,
                       fontWeight: FontWeight.w400,
                     ),
             menuStyle: MenuStyle(

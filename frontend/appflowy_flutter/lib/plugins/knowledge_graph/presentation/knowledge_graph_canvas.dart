@@ -1,16 +1,20 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:appflowy/plugins/knowledge_graph/application/knowledge_graph_data.dart';
 import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_strings.dart';
 import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_layout.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
+
+import 'package:flutter/services.dart';
+import 'graph_controls.dart';
+import 'graph_settings.dart';
+
+part 'graph_paint.dart';
 
 class KnowledgeGraphCanvas extends StatefulWidget {
   const KnowledgeGraphCanvas({
@@ -19,15 +23,17 @@ class KnowledgeGraphCanvas extends StatefulWidget {
     required this.showLabels,
     required this.onOpen,
     this.selectedId,
-    this.layoutCacheKey,
     this.typeColors,
-    this.showArrows = true,
+    this.showArrows = false,
+    this.options = const GraphSettings(),
+    this.onLocal,
   });
 
+  final GraphSettings options;
+  final ValueChanged<GraphNode>? onLocal;
   final KnowledgeGraphData data;
   final bool showLabels;
   final ValueChanged<GraphNode> onOpen;
-  final String? layoutCacheKey;
   final String? selectedId;
   final Map<String, Color>? typeColors;
   final bool showArrows;
@@ -37,7 +43,66 @@ class KnowledgeGraphCanvas extends StatefulWidget {
 }
 
 class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
+  final _focus = FocusNode();
+  final _hitRegions = _GraphHits();
+
+  @visibleForTesting
+  Set<String> get paintedTitleIds =>
+      _hitRegions.titles.keys.map((node) => node.id).toSet();
+
+  Timer? _relayout;
+  late final _playback = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 4),
+    value: 1,
+  );
+  late final _hover = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 140),
+  );
+  String? _active;
+  List<GraphNode> _timeline = const [];
+  bool get _wiki => widget.typeColors != null;
+  void _redraw() => setState(() {});
+  void _highlight(String? id) {
+    if (_hovered == id) return;
+    setState(() {
+      _hovered = id;
+      if (id != null) _active = id;
+    });
+    if (_wiki || MediaQuery.disableAnimationsOf(context)) {
+      _hover.value = id == null ? 0 : 1;
+    } else if (id == null) {
+      _hover.reverse();
+    } else {
+      _hover.forward();
+    }
+  }
+
+  void play() {
+    _timeline = widget.data.nodes.toList()
+      ..sort((a, b) {
+        final order = a.view.createTime.compareTo(b.view.createTime);
+        return order != 0 ? order : a.id.compareTo(b.id);
+      });
+    _highlight(null);
+    _playback.forward(from: 0);
+  }
+
+  KnowledgeGraphData get _frame {
+    if (_playback.value == 1 || _timeline.isEmpty) return widget.data;
+    final nodes =
+        _timeline.take((_timeline.length * _playback.value).ceil()).toList();
+    final ids = nodes.map((n) => n.id).toSet();
+    return KnowledgeGraphData(
+      nodes: nodes,
+      edges: widget.data.edges
+          .where((e) => ids.contains(e.source) && ids.contains(e.target))
+          .toList(),
+    );
+  }
+
   final _transform = TransformationController();
   double _scale = 1;
   late final Ticker _springTicker;
@@ -61,7 +126,9 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
   @override
   void initState() {
     super.initState();
-    _transform.addListener(_updateContourScale);
+    _playback.addListener(_redraw);
+    _hover.addListener(_redraw);
+    _transform.addListener(_updateTransform);
     _springTicker = createTicker(_animateSprings);
     _layout();
   }
@@ -69,52 +136,39 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
   @override
   void didUpdateWidget(KnowledgeGraphCanvas oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.layoutCacheKey != widget.layoutCacheKey) {
-      _positions = {};
-      _knownPositions.clear();
-    }
-    if (!identical(oldWidget.data, widget.data) ||
-        oldWidget.layoutCacheKey != widget.layoutCacheKey) {
-      _layout();
+    final physics = oldWidget.options.forces != widget.options.forces;
+    if (physics || !identical(oldWidget.data, widget.data)) {
+      _relayout?.cancel();
+      _playback.value = 1;
+      _timeline = const [];
+      _hovered = _active = null;
+      _hover.value = 0;
+      if (physics && identical(oldWidget.data, widget.data)) {
+        _layoutVersion++;
+        _relayout = Timer(
+          const Duration(milliseconds: 90),
+          () => _layout(reflow: true),
+        );
+      } else {
+        _layout(reflow: physics);
+      }
     }
   }
 
-  void _updateContourScale() {
-    // The viewer scales X and Y uniformly, but fit() leaves Z at 1.
+  void _updateTransform() {
     final scale = _transform.value.entry(0, 0);
-    if (widget.typeColors != null && scale != _scale) {
+    if (!_wiki || scale != _scale) {
       setState(() => _scale = scale);
     }
   }
 
-  Future<void> _layout() async {
+  Future<void> _layout({bool reflow = false}) async {
     final version = ++_layoutVersion;
     final firstLayout = _positions.isEmpty;
-    final oldPositions = <String, Offset>{..._knownPositions, ..._positions};
-    if (oldPositions.isEmpty && widget.layoutCacheKey != null) {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        final raw = prefs.getString(widget.layoutCacheKey!);
-        final saved = raw == null ? null : jsonDecode(raw);
-        if (saved is Map) {
-          for (final entry in saved.entries) {
-            final xy = entry.value;
-            if (entry.key is String &&
-                xy is List &&
-                xy.length == 2 &&
-                xy[0] is num &&
-                xy[1] is num) {
-              final point =
-                  Offset((xy[0] as num).toDouble(), (xy[1] as num).toDouble());
-              if (point.dx.isFinite && point.dy.isFinite) {
-                oldPositions[entry.key as String] = point;
-              }
-            }
-          }
-        }
-      } catch (_) {/* Derived layout can always be rebuilt. */}
-    }
-    if (!mounted || version != _layoutVersion) return;
+    if (reflow) _knownPositions.clear();
+    final oldPositions = reflow
+        ? <String, Offset>{}
+        : <String, Offset>{..._knownPositions, ..._positions};
     _knownPositions.addAll(oldPositions);
     _springTicker.stop();
     _dragPointer = null;
@@ -125,10 +179,17 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     final groups = widget.typeColors != null
         ? wikiGraphGroups(ids, edges)
         : const <List<String>>[];
-    final positions = await compute(
-      layoutKnowledgeGraph,
-      GraphLayoutInput(ids, edges, groups: groups),
-    );
+    final positions = ids.every(oldPositions.containsKey)
+        ? <String, Offset>{}
+        : await compute(
+            layoutKnowledgeGraph,
+            GraphLayoutInput(
+              ids,
+              edges,
+              groups: groups,
+              forces: _wiki ? null : widget.options.forces,
+            ),
+          );
     if (!mounted || version != _layoutVersion) return;
     final retained = widget.data.nodes
         .map((node) => node.id)
@@ -137,21 +198,27 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     for (final id in retained) {
       positions[id] = oldPositions[id]!;
     }
-    for (final id
-        in positions.keys.where((id) => !retained.contains(id)).toList()) {
-      final neighbors = widget.data.edges
-          .where((edge) => edge.source == id || edge.target == id)
-          .map((edge) => edge.source == id ? edge.target : edge.source)
-          .where(retained.contains)
-          .toList();
-      if (neighbors.isNotEmpty) {
-        positions[id] =
-            neighbors.map((id) => positions[id]!).reduce((a, b) => a + b) /
-                    neighbors.length.toDouble() +
-                const Offset(35, 35);
+    // Spread new siblings around retained neighbors instead of stacking them.
+    if (retained.isNotEmpty && retained.length != ids.length) {
+      final seeds = <String, List<Offset>>{};
+      for (final (a, b) in edges) {
+        if (retained.contains(a) && !retained.contains(b)) {
+          (seeds[b] ??= []).add(positions[a]!);
+        }
+        if (retained.contains(b) && !retained.contains(a)) {
+          (seeds[a] ??= []).add(positions[b]!);
+        }
+      }
+      var i = 0;
+      for (final entry in seeds.entries) {
+        final points = entry.value;
+        positions[entry.key] =
+            points.reduce((a, b) => a + b) / points.length.toDouble() +
+                Offset.fromDirection(i++ * 2.4, 100);
       }
     }
     setState(() {
+      _hitRegions.clear();
       _positions = positions;
       _groups = groups;
       _anchors = Map.of(positions);
@@ -169,39 +236,33 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
       );
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (firstLayout) fit();
-      if (retained.isEmpty && !MediaQuery.disableAnimationsOf(context)) {
+      if (!mounted || version != _layoutVersion) return;
+      if (firstLayout || !_wiki) fit();
+      if ((retained.isEmpty || retained.length != ids.length) &&
+          !MediaQuery.disableAnimationsOf(context)) {
         _startSprings();
       }
-      unawaited(_saveLayout());
     });
   }
 
-  Future<void> _saveLayout() async {
-    final key = widget.layoutCacheKey;
-    if (key == null || _positions.isEmpty) return;
-    _knownPositions.addAll(_positions);
-    final encoded = jsonEncode({
-      for (final entry in _knownPositions.entries)
-        entry.key: [entry.value.dx, entry.value.dy],
-    });
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(key, encoded);
-    } catch (_) {/* A layout write must not affect the graph. */}
-  }
-
-  Future<void> updatePositions(Map<String,dynamic> positions) async {
-    final updates=<String,Offset>{};
-    for(final entry in positions.entries) {
-      final value=entry.value;
-      if(!_positions.containsKey(entry.key) || value is! List || value.length!=2 || value.any((v)=>v is! num || !v.isFinite))throw const FormatException('图谱节点或坐标无效');
-      updates[entry.key]=Offset((value[0] as num).toDouble(),(value[1] as num).toDouble());
+  void updatePositions(Map<String, dynamic> positions) {
+    final updates = <String, Offset>{};
+    for (final entry in positions.entries) {
+      final value = entry.value;
+      if (!_positions.containsKey(entry.key) ||
+          value is! List ||
+          value.length != 2 ||
+          value.any((v) => v is! num || !v.isFinite)) {
+        throw const FormatException('图谱节点或坐标无效');
+      }
+      updates[entry.key] =
+          Offset((value[0] as num).toDouble(), (value[1] as num).toDouble());
     }
     _springTicker.stop();
-    setState(() {_positions.addAll(updates);_anchors=Map.of(_positions);});
-    await _saveLayout();
+    setState(() {
+      _positions.addAll(updates);
+      _anchors = Map.of(_positions);
+    });
   }
 
   void _startSprings() {
@@ -226,7 +287,10 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     var maxForce = 0.0;
     var maxSpeed = 0.0;
     for (var step = 0; step < steps; step++) {
-      final repulsion = knowledgeGraphRepulsion(next.values.toList());
+      final repulsion = knowledgeGraphRepulsion(
+        next.values.toList(),
+        strength: _wiki ? 1 : widget.options.forces.repelStrength,
+      );
       final forces = {
         for (var i = 0; i < ids.length; i++)
           ids[i]: (_anchors[ids[i]]! - next[ids[i]]!) *
@@ -238,7 +302,11 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
         final delta = next[edge.target]! - next[edge.source]!;
         final distance = delta.distance;
         if (distance < 0.001) continue;
-        final force = delta / distance * ((distance - entry.value) * 32);
+        final force = delta /
+            distance *
+            ((distance - entry.value) *
+                32 *
+                (_wiki ? 1 : widget.options.forces.linkStrength));
         forces[edge.source] = forces[edge.source]! + force;
         forces[edge.target] = forces[edge.target]! - force;
       }
@@ -259,19 +327,20 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     if (maxSpeed < 0.4 && maxForce < 0.6) {
       _springTicker.stop();
       _velocities.clear();
-      unawaited(_saveLayout());
     }
   }
 
   void _pointerDown(PointerDownEvent event) {
+    if (!_wiki) _focus.requestFocus();
     if (_dragPointer != null || event.buttons != kPrimaryButton) return;
     _didDrag = false;
     final point = _transform.toScene(event.localPosition);
     final node = _hit(point);
     if (node == null) return;
+    _highlight(node.id);
     setState(() {
       _dragPointer = event.pointer;
-      _dragged = _hovered = node.id;
+      _dragged = node.id;
       _anchors[node.id] = _positions[node.id]!;
       _velocities[node.id] = Offset.zero;
       _pointerStart = event.localPosition;
@@ -285,6 +354,12 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     _didDrag = true;
     final target = _transform.toScene(event.localPosition) - _grabOffset;
     _anchors[_dragged!] = target;
+    // A large pointer jump can cross other nodes in one frame. Start the spring
+    // at the drop point so its repulsion acts on the correct side immediately.
+    if (!_wiki) {
+      _positions = {..._positions, _dragged!: target};
+      _velocities[_dragged!] = Offset.zero;
+    }
     if (MediaQuery.disableAnimationsOf(context)) {
       _springTicker.stop();
       _velocities.clear();
@@ -300,10 +375,10 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
       _dragPointer = null;
       _dragged = null;
     });
-    if (_didDrag) {
-      unawaited(_saveLayout());
-      if (!MediaQuery.disableAnimationsOf(context)) _startSprings();
+    if (event.kind == PointerDeviceKind.touch || event is PointerCancelEvent) {
+      _highlight(null);
     }
+    if (_didDrag && !MediaQuery.disableAnimationsOf(context)) _startSprings();
   }
 
   void fit() {
@@ -313,14 +388,14 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     for (final point in _positions.values) {
       bounds = bounds.expandToInclude(Rect.fromPoints(point, point));
     }
-    bounds = bounds.inflate(100);
+    bounds = bounds.inflate(_wiki ? 100 : 130);
     final scale = math
         .min(
           _viewport.width / bounds.width,
           _viewport.height / bounds.height,
         )
         .clamp(0.02, 1.4);
-    _transform.value = Matrix4.diagonal3Values(scale, scale, 1)
+    _transform.value = Matrix4.diagonal3Values(scale, scale, scale)
       ..setTranslationRaw(
         _viewport.width / 2 - bounds.center.dx * scale,
         _viewport.height / 2 - bounds.center.dy * scale,
@@ -329,10 +404,10 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
   }
 
   void zoom(double factor) {
-    final current = _transform.value.getMaxScaleOnAxis();
+    final current = _transform.value.entry(0, 0);
     final next = (current * factor).clamp(0.02, 5.0);
     final point = _transform.toScene(_viewport.center(Offset.zero));
-    _transform.value = Matrix4.diagonal3Values(next, next, 1)
+    _transform.value = Matrix4.diagonal3Values(next, next, next)
       ..setTranslationRaw(
         _viewport.width / 2 - point.dx * next,
         _viewport.height / 2 - point.dy * next,
@@ -341,6 +416,7 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
   }
 
   GraphNode? _hit(Offset point) {
+    if (!_wiki) return _hitRegions.hit(point);
     for (final node in widget.data.nodes.reversed) {
       final position = _positions[node.id];
       if (position == null) continue;
@@ -357,9 +433,82 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     return null;
   }
 
+  KeyEventResult _navigate(FocusNode focus, KeyEvent event) {
+    if (_wiki || event is KeyUpEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final fast = keyboard.isShiftPressed;
+    final factor = fast ? 1.5 : 1.15;
+    if ([
+      LogicalKeyboardKey.add,
+      LogicalKeyboardKey.equal,
+      LogicalKeyboardKey.numpadAdd,
+    ].contains(key)) {
+      zoom(factor);
+    } else if ([LogicalKeyboardKey.minus, LogicalKeyboardKey.numpadSubtract]
+        .contains(key)) {
+      zoom(1 / factor);
+    } else {
+      final delta = {
+        LogicalKeyboardKey.arrowLeft: Offset(1, 0),
+        LogicalKeyboardKey.arrowRight: Offset(-1, 0),
+        LogicalKeyboardKey.arrowUp: Offset(0, 1),
+        LogicalKeyboardKey.arrowDown: Offset(0, -1),
+      }[key];
+      if (delta == null) return KeyEventResult.ignored;
+      final m = _transform.value.clone();
+      final d = delta * (fast ? 120 : 40);
+      _transform.value = m
+        ..setTranslationRaw(m.entry(0, 3) + d.dx, m.entry(1, 3) + d.dy, 0);
+    }
+    return KeyEventResult.handled;
+  }
+
+  Future<void> _menu(TapUpDetails tap) async {
+    final node = _hit(_transform.toScene(tap.localPosition));
+    if (node == null) return;
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final local = await showMenu<bool>(
+      context: context,
+      position: RelativeRect.fromRect(
+        overlay.globalToLocal(tap.globalPosition) & Size.zero,
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        PopupMenuItem(
+          value: false,
+          child: Text(
+            node.entityType == null
+                ? graphLabel(context, '打开文档', 'Open note')
+                : graphLabel(context, '查看详情', 'View details'),
+          ),
+        ),
+        PopupMenuItem(
+          value: true,
+          child: Text(graphLabel(context, '打开局部图谱', 'Open local graph')),
+        ),
+      ],
+    );
+    if (!mounted || local == null || !widget.data.nodes.contains(node)) return;
+    if (local) {
+      widget.onLocal?.call(node);
+    } else {
+      widget.onOpen(node);
+    }
+  }
+
   @override
   void dispose() {
-    unawaited(_saveLayout());
+    _relayout?.cancel();
+    _focus.dispose();
+    _playback.dispose();
+    _hover.dispose();
     _layoutVersion++;
     _springTicker.dispose();
     _transform.dispose();
@@ -379,72 +528,90 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
             if (mounted) fit();
           });
         }
-        return MouseRegion(
-          cursor: _dragged != null
-              ? SystemMouseCursors.grabbing
-              : _hovered == null
-                  ? SystemMouseCursors.grab
-                  : SystemMouseCursors.click,
-          onHover: (event) {
-            final id = _hit(_transform.toScene(event.localPosition))?.id;
-            if (id != _hovered) setState(() => _hovered = id);
-          },
-          onExit: (_) {
-            if (_hovered != null && _dragged == null) {
-              setState(() => _hovered = null);
-            }
-          },
-          child: Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: _pointerDown,
-            onPointerMove: _pointerMove,
-            onPointerUp: _pointerEnd,
-            onPointerCancel: _pointerEnd,
-            child: GestureDetector(
+        return Focus(
+          focusNode: _focus,
+          onKeyEvent: _navigate,
+          child: MouseRegion(
+            cursor: _dragged != null
+                ? SystemMouseCursors.grabbing
+                : _hovered == null
+                    ? SystemMouseCursors.grab
+                    : SystemMouseCursors.click,
+            onHover: (event) {
+              final id = _hit(_transform.toScene(event.localPosition))?.id;
+              _highlight(id);
+            },
+            onExit: (_) {
+              if (_hovered != null && _dragged == null) {
+                _highlight(null);
+              }
+            },
+            child: Listener(
               behavior: HitTestBehavior.opaque,
-              onTapUp: (details) {
-                if (_didDrag) return;
-                final node = _hit(_transform.toScene(details.localPosition));
-                if (node != null) widget.onOpen(node);
-              },
-              child: ClipRect(
-                child: InteractiveViewer(
-                  transformationController: _transform,
-                  panEnabled: _dragged == null,
-                  scaleEnabled: _dragged == null,
-                  constrained: false,
-                  minScale: 0.02,
-                  maxScale: 5,
-                  boundaryMargin: const EdgeInsets.all(double.infinity),
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      size: _sceneSize,
-                      painter: _GraphPainter(
-                        data: widget.data,
-                        positions: _positions,
-                        groups: _groups,
-                        scale: _scale,
-                        groupFill:
-                            Theme.of(context).brightness == Brightness.dark
-                                ? const Color(0x732C2C2C)
-                                : const Color(0xFFF9F9F9),
-                        nodeColor:
-                            Theme.of(context).brightness == Brightness.dark
-                                ? const Color(0xFFB8B8B8)
-                                : const Color(0xFF626262),
-                        textStyle: textStyle,
-                        typeColors: widget.typeColors,
-                        showArrows: widget.showArrows,
-                        lineColor: widget.typeColors != null
-                            ? const Color(0xFFAEB5C0).withValues(alpha: 0.45)
-                            : Theme.of(context).brightness == Brightness.dark
-                                ? const Color(0xFF747474)
-                                : const Color(0xFFAAAAAA),
-                        highlight: Theme.of(context).colorScheme.primary,
-                        hovered: _hovered ?? widget.selectedId,
-                        labels: widget.showLabels,
-                        unnamed: graphText(context, 'untitled'),
-                        onOpen: widget.onOpen,
+              onPointerDown: _pointerDown,
+              onPointerMove: _pointerMove,
+              onPointerUp: _pointerEnd,
+              onPointerCancel: _pointerEnd,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onSecondaryTapUp: widget.onLocal == null ? null : _menu,
+                onTapUp: (details) {
+                  if (_didDrag) return;
+                  final node = _hit(_transform.toScene(details.localPosition));
+                  if (node != null) widget.onOpen(node);
+                },
+                child: ClipRect(
+                  child: InteractiveViewer(
+                    transformationController: _transform,
+                    panEnabled: _dragged == null,
+                    scaleEnabled: _dragged == null,
+                    constrained: false,
+                    minScale: 0.02,
+                    maxScale: 5,
+                    boundaryMargin: const EdgeInsets.all(double.infinity),
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        size: _sceneSize,
+                        painter: _GraphPainter(
+                          data: _frame,
+                          hits: _hitRegions,
+                          options: widget.options,
+                          emphasis: _hover.value > 0
+                              ? _hover.value
+                              : widget.selectedId == null
+                                  ? 0
+                                  : 1,
+                          background: Theme.of(context).scaffoldBackgroundColor,
+                          viewport: Rect.fromPoints(
+                            _transform.toScene(Offset.zero),
+                            _transform.toScene(size.bottomRight(Offset.zero)),
+                          ),
+                          positions: _positions,
+                          groups: _groups,
+                          scale: _scale,
+                          groupFill:
+                              Theme.of(context).brightness == Brightness.dark
+                                  ? const Color(0x732C2C2C)
+                                  : const Color(0xFFF9F9F9),
+                          nodeColor:
+                              Theme.of(context).brightness == Brightness.dark
+                                  ? const Color(0xFFB8B8B8)
+                                  : const Color(0xFF626262),
+                          textStyle: textStyle,
+                          typeColors: widget.typeColors,
+                          showArrows: widget.showArrows,
+                          lineColor: widget.typeColors != null
+                              ? const Color(0xFFAEB5C0).withValues(alpha: 0.45)
+                              : Theme.of(context).brightness == Brightness.dark
+                                  ? const Color(0xFF747474)
+                                  : const Color(0xFFAAAAAA),
+                          highlight: Theme.of(context).colorScheme.primary,
+                          hovered:
+                              _hover.value > 0 ? _active : widget.selectedId,
+                          labels: widget.showLabels,
+                          unnamed: graphText(context, 'untitled'),
+                          onOpen: widget.onOpen,
+                        ),
                       ),
                     ),
                   ),
@@ -456,289 +623,4 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
       },
     );
   }
-}
-
-class _GraphPainter extends CustomPainter {
-  _GraphPainter({
-    required this.data,
-    required this.positions,
-    required this.groups,
-    required this.groupFill,
-    required this.scale,
-    required this.nodeColor,
-    required this.textStyle,
-    required this.lineColor,
-    required this.highlight,
-    required this.hovered,
-    required this.labels,
-    required this.unnamed,
-    required this.onOpen,
-    required this.typeColors,
-    required this.showArrows,
-  });
-
-  final KnowledgeGraphData data;
-  final Map<String, Offset> positions;
-  final List<List<String>> groups;
-  final Color groupFill;
-  final double scale;
-  final Map<String, Color>? typeColors;
-  final bool showArrows;
-  final Color nodeColor;
-  final TextStyle textStyle;
-  final Color lineColor;
-  final Color highlight;
-  final String? hovered;
-  final bool labels;
-  final String unnamed;
-  final ValueChanged<GraphNode> onOpen;
-
-  static final _circleSamples = List.generate(
-    24,
-    (i) => Offset.fromDirection(2 * math.pi * i / 24),
-  );
-
-  static double _wikiNodeRadius(int links) =>
-      (4 + 1.8 * math.sqrt(links)).clamp(5.0, 20.0);
-
-  // WeKnora takes the hull of padded node disks and rounds its corners.
-  Path _clusterOutline(List<String> group, Map<String, Set<String>> linked) {
-    final padding = math.min(22 / scale, 60.0);
-    final points = <Offset>[];
-    for (final id in group) {
-      final radius = _wikiNodeRadius(linked[id]?.length ?? 0) + padding;
-      final center = positions[id]!;
-      for (final direction in _circleSamples) {
-        points.add(center + direction * radius);
-      }
-    }
-    points.sort(
-      (a, b) => a.dx == b.dx ? a.dy.compareTo(b.dy) : a.dx.compareTo(b.dx),
-    );
-    List<Offset> half(Iterable<Offset> points) {
-      final hull = <Offset>[];
-      for (final point in points) {
-        while (hull.length >= 2) {
-          final a = hull.last - hull[hull.length - 2];
-          final b = point - hull.last;
-          if (a.dx * b.dy - a.dy * b.dx > 0) break;
-          hull.removeLast();
-        }
-        hull.add(point);
-      }
-      return hull..removeLast();
-    }
-
-    final hull = [...half(points), ...half(points.reversed)];
-    final path = Path()..moveTo(hull.first.dx, hull.first.dy);
-    for (var i = 0; i < hull.length; i++) {
-      final p = hull[i];
-      final next = hull[(i + 1) % hull.length];
-      final reach = (next - p).distance * 0.36;
-      final out = next - hull[(i - 1) % hull.length];
-      final into = hull[(i + 2) % hull.length] - p;
-      final c1 = p + out * (reach / out.distance);
-      final c2 = next - into * (reach / into.distance);
-      path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, next.dx, next.dy);
-    }
-    return path..close();
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final neighbors = {hovered};
-    final linked = <String, Set<String>>{};
-    for (final edge in data.edges) {
-      if (typeColors != null) {
-        (linked[edge.source] ??= {}).add(edge.target);
-        (linked[edge.target] ??= {}).add(edge.source);
-      }
-      if (edge.source == hovered) neighbors.add(edge.target);
-      if (edge.target == hovered) neighbors.add(edge.source);
-    }
-    final fill = Paint()..color = groupFill;
-    for (final group in groups) {
-      if (group.length > 1) {
-        canvas.drawPath(_clusterOutline(group, linked), fill);
-      }
-    }
-    final line = Paint()..strokeCap = StrokeCap.round;
-    final lanes = <(String, String), int>{};
-    for (final edge in data.edges) {
-      final a = positions[edge.source];
-      final b = positions[edge.target];
-      if (a == null || b == null) continue;
-      final active = edge.source == hovered || edge.target == hovered;
-      line.color = active
-          ? highlight
-          : hovered != null
-              ? lineColor.withValues(alpha: 0.3)
-              : lineColor;
-      line.strokeWidth = active ? 2.2 : 1.4;
-      if (edge.kind == GraphEdgeKind.relation) {
-        final delta = b - a;
-        if (delta.distance < 1) continue;
-        final direction = delta / delta.distance;
-        final normal = Offset(-direction.dy, direction.dx);
-        final pair = edge.source.compareTo(edge.target) < 0
-            ? (edge.source, edge.target)
-            : (edge.target, edge.source);
-        final lane =
-            lanes.update(pair, (value) => value + 1, ifAbsent: () => 1);
-        final control = (a + b) / 2 + normal * (22 * lane.toDouble());
-        final end = b - (b - control) / (b - control).distance * 12;
-        final path = Path()
-          ..moveTo(a.dx, a.dy)
-          ..quadraticBezierTo(control.dx, control.dy, end.dx, end.dy);
-        line.style = PaintingStyle.stroke;
-        canvas.drawPath(path, line);
-        line.style = PaintingStyle.fill;
-        final angle = math.atan2(end.dy - control.dy, end.dx - control.dx);
-        canvas.drawPath(
-          Path()
-            ..moveTo(end.dx, end.dy)
-            ..lineTo(
-              end.dx - 8 * math.cos(angle - 0.45),
-              end.dy - 8 * math.sin(angle - 0.45),
-            )
-            ..lineTo(
-              end.dx - 8 * math.cos(angle + 0.45),
-              end.dy - 8 * math.sin(angle + 0.45),
-            )
-            ..close(),
-          line,
-        );
-        if (labels || active) {
-          final label = TextPainter(
-            text: TextSpan(
-              text: edge.label,
-              style: textStyle.copyWith(fontSize: 11, color: line.color),
-            ),
-            textDirection: TextDirection.ltr,
-            maxLines: 1,
-            ellipsis: '…',
-          )..layout(maxWidth: 130);
-          label.paint(
-            canvas,
-            (a + b) / 4 +
-                control / 2 +
-                Offset(-label.width / 2, -label.height - 3),
-          );
-          label.dispose();
-        }
-      } else {
-        canvas.drawLine(a, b, line);
-        if (showArrows &&
-            edge.kind == GraphEdgeKind.reference &&
-            (b - a).distance > 28) {
-          void arrow(Offset from, Offset to) {
-            final direction = (to - from) / (to - from).distance;
-            final end = to - direction * 12;
-            final normal = Offset(-direction.dy, direction.dx);
-            canvas.drawPath(
-              Path()
-                ..moveTo(end.dx, end.dy)
-                ..lineTo(
-                  (end - direction * 7 + normal * 3).dx,
-                  (end - direction * 7 + normal * 3).dy,
-                )
-                ..lineTo(
-                  (end - direction * 7 - normal * 3).dx,
-                  (end - direction * 7 - normal * 3).dy,
-                )
-                ..close(),
-              line,
-            );
-          }
-
-          arrow(a, b);
-          if (edge.bidirectional) arrow(b, a);
-        }
-      }
-    }
-    for (final node in data.nodes) {
-      final position = positions[node.id];
-      if (position == null) continue;
-      final active = hovered == node.id;
-      final faded = hovered != null && !neighbors.contains(node.id);
-      const entityColors = {
-        'Person': Color(0xFF4C88D4),
-        'Organization': Color(0xFF8B6DCD),
-        'Location': Color(0xFF39A38B),
-        'Product': Color(0xFFD28745),
-        'Event': Color(0xFFD46F88),
-        'Date': Color(0xFF7B8D55),
-        'Work': Color(0xFF5A9DAF),
-        'Concept': Color(0xFFB18B36),
-        'Resource': Color(0xFF7C86C1),
-        'Category': Color(0xFFAA7FAD),
-        'Operation': Color(0xFFAF7661),
-      };
-      final color = active
-          ? highlight
-          : (typeColors ?? entityColors)[node.entityType] ?? nodeColor;
-      final radius = typeColors == null
-          ? (node.entityType == null ? 7.0 : 10.0)
-          : _wikiNodeRadius(linked[node.id]?.length ?? 0);
-      if (active) {
-        canvas.drawCircle(
-          position,
-          15,
-          Paint()..color = highlight.withValues(alpha: 0.12),
-        );
-      }
-      canvas.drawCircle(
-        position,
-        radius,
-        Paint()..color = color.withValues(alpha: faded ? 0.25 : 1),
-      );
-      if (labels || active) {
-        final painter = TextPainter(
-          text: TextSpan(
-            text: node.label.isEmpty ? unnamed : node.label,
-            style: textStyle.copyWith(
-              fontSize: 13,
-              color: faded
-                  ? textStyle.color?.withValues(alpha: 0.25)
-                  : active
-                      ? highlight
-                      : textStyle.color,
-            ),
-          ),
-          textDirection: TextDirection.ltr,
-          maxLines: 1,
-          ellipsis: '…',
-        )..layout(maxWidth: 150);
-        painter.paint(canvas, position + Offset(-painter.width / 2, 15));
-        painter.dispose();
-      }
-    }
-  }
-
-  @override
-  SemanticsBuilderCallback get semanticsBuilder => (size) => [
-        for (final node in data.nodes)
-          if (positions.containsKey(node.id))
-            CustomPainterSemantics(
-              rect: Rect.fromCenter(
-                center: positions[node.id]!,
-                width: 150,
-                height: 60,
-              ),
-              properties: SemanticsProperties(
-                label: node.label.isEmpty ? unnamed : node.label,
-                button: true,
-                textDirection: TextDirection.ltr,
-                onTap: () => onOpen(node),
-              ),
-            ),
-      ];
-
-  @override
-  bool shouldRepaint(_GraphPainter oldDelegate) => true;
-
-  @override
-  bool shouldRebuildSemantics(_GraphPainter oldDelegate) =>
-      !identical(data, oldDelegate.data) ||
-      !identical(positions, oldDelegate.positions);
 }

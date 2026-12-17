@@ -1,4 +1,5 @@
 import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
+import 'package:appflowy/features/version_history/save_snapshot_button.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/document/presentation/document_collaborators.dart';
 import 'package:appflowy/plugins/shared/share/share_button.dart';
@@ -227,6 +228,16 @@ class _UnifiedViewTopRightActionsContentState
     Color iconColor,
     bool isPrivateSpace,
   ) {
+    final note = isHistoryDocument(widget.view);
+    final share = [
+      if (widget.showShareButton && !isPrivateSpace) ...[
+        ShareButton(
+          key: ValueKey('share_button_${widget.view.id}'),
+          view: widget.view,
+        ),
+        const HSpace(4),
+      ],
+    ];
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -240,13 +251,13 @@ class _UnifiedViewTopRightActionsContentState
           const HSpace(8),
         ] else
           const HSpace(2),
-        if (widget.showShareButton && !isPrivateSpace) ...[
-          ShareButton(
-            key: ValueKey('share_button_${widget.view.id}'),
+        if (note)
+          SaveSnapshotButton(
+            key: ValueKey('snapshot_button_${widget.view.id}'),
             view: widget.view,
-          ),
-          const HSpace(4),
-        ],
+          )
+        else
+          ...share,
         if (widget.showFavoriteButton) ...[
           ViewFavoriteButton(
             key: ValueKey('favorite_button_${widget.view.id}'),
@@ -255,6 +266,7 @@ class _UnifiedViewTopRightActionsContentState
           ),
           const HSpace(4),
         ],
+        if (note) ...share,
         if (_shouldShowFullWindowButton) ...[
           ValueListenableBuilder<bool>(
             valueListenable: FullWindowController.isFullWindow,

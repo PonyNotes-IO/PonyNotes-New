@@ -192,6 +192,91 @@ void main() {
     expect(calls, 2);
   });
 
+  test(
+      'one private upload persists the link; cloud listing overrides local ownership and hides stale shared copies',
+      () async {
+    const identity = 'https://cloud.test|one|workspace';
+    await artifacts.save(
+      identity: identity,
+      document: 'document',
+      message: 'message',
+      independent: true,
+      artifact: {'file_name': 'result.txt', 'file_size': 3, 'index': 0},
+      download: (file) async {
+        await file.writeAsString('abc');
+      },
+    );
+    final calls = <String>[];
+    final service = AgentService(
+      account: () async => account,
+      client: MockClient((request) async {
+        calls.add(request.method);
+        if (request.method == 'PUT') {
+          expect(
+            request.url.path,
+            '/api/file_storage/workspace/blob/pn-agent-v1-document-message-0.txt',
+          );
+          expect(request.bodyBytes, utf8.encode('abc'));
+          return http.Response('{"code":0}', 200);
+        }
+        expect(
+          request.url.path,
+          '/api/ai/agent/conversations/workspace/document/artifacts',
+        );
+        expect(jsonDecode(request.body)['message_id'], 'message');
+        return http.Response('', 204);
+      }),
+    );
+    final item = (await artifacts.list(identity)).single;
+    final url =
+        await service.syncArtifact('workspace', identity, item, artifacts);
+    final local = await artifacts.list(identity);
+    expect(local.single.cloudUrl, url);
+    expect(calls, ['PUT', 'POST']);
+    final row = {
+      ...local.single.metadata,
+      'document': 'document',
+      'document_name': '协作对话',
+      'mine': false,
+      'shared': true,
+      'member': '小东',
+    };
+    final merged = await artifacts.merge(identity, local, [row]);
+    expect(merged.single.cached, isTrue);
+    expect(merged.single.mine, isFalse);
+    expect(merged.single.member, '小东');
+    expect((await artifacts.merge(identity, [], [row])).single.cached, isFalse);
+    expect(await artifacts.merge(identity, merged, []), isEmpty);
+    await expectLater(
+      service.syncArtifact('workspace', identity, merged.single, artifacts),
+      throwsStateError,
+    );
+    expect(calls, ['PUT', 'POST']);
+  });
+
+  test('an authenticated relative cloud path never leaves this workspace',
+      () async {
+    final service = AgentService(
+      account: () async => account,
+      client: MockClient((request) async {
+        expect(
+          request.url.toString(),
+          'https://cloud.test/api/file_storage/workspace/blob/file',
+        );
+        expect(request.headers['Authorization'], 'Bearer login');
+        return http.Response('abc', 200);
+      }),
+    );
+    final dest = File(p.join(temporary.path, 'cloud'));
+    await service.downloadCloudArtifact(
+      'https://cloud.test|one|workspace',
+      'workspace',
+      '/api/file_storage/workspace/blob/file',
+      dest,
+    );
+    expect(await dest.readAsString(), 'abc');
+  });
+
   test('a forged cloud link cannot receive the login token', () async {
     final service = AgentService(
       account: () async => account,

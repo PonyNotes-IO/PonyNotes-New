@@ -1,6 +1,7 @@
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_widgets.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 /// Groups digits in threes, matching the model settings design.
@@ -78,11 +79,74 @@ class ModelSelect extends StatefulWidget {
 
 class _ModelSelectState extends State<ModelSelect> {
   final _focus = FocusNode();
+  // Menus render in the root overlay, outside any enclosing FittedBox, so they
+  // must be sized and styled with the visual transform applied explicitly.
+  double _scale = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateScale());
+  }
 
   @override
   void dispose() {
     _focus.dispose();
     super.dispose();
+  }
+
+  double _measureScale() {
+    final renderObject = context.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return _scale;
+    final matrix = renderObject.getTransformTo(null);
+    var scale = matrix.getMaxScaleOnAxis();
+    if (!scale.isFinite || scale <= 0) return _scale;
+    // RenderFittedBox doesn't report its paint scale through applyPaintTransform.
+    context.visitAncestorElements((element) {
+      final box = element.renderObject;
+      if (box is RenderFittedBox &&
+          box.hasSize &&
+          box.size.width > 0 &&
+          box.size.height > 0 &&
+          box.child != null &&
+          box.child!.hasSize &&
+          box.child!.size.width > 0 &&
+          box.child!.size.height > 0) {
+        final fitted = applyBoxFit(box.fit, box.child!.size, box.size);
+        if (fitted.source.width > 0 && fitted.source.height > 0) {
+          final sx = fitted.destination.width / fitted.source.width;
+          final sy = fitted.destination.height / fitted.source.height;
+          scale *= sx < sy ? sx : sy;
+        }
+      }
+      return true;
+    });
+    return scale.isFinite && scale > 0 ? scale : _scale;
+  }
+
+  void _updateScale() {
+    if (!mounted) return;
+    final scale = _measureScale();
+    if ((scale - _scale).abs() > .001) {
+      setState(() => _scale = scale);
+    }
+  }
+
+  void _toggle(MenuController controller) {
+    _focus.requestFocus();
+    if (controller.isOpen) {
+      controller.close();
+      return;
+    }
+    final scale = _measureScale();
+    if ((scale - _scale).abs() > .001) {
+      setState(() => _scale = scale);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) controller.open();
+      });
+    } else {
+      controller.open();
+    }
   }
 
   @override
@@ -95,17 +159,28 @@ class _ModelSelectState extends State<ModelSelect> {
     final theme = AppFlowyTheme.of(context);
     final foreground = theme.textColorScheme.primary;
     final selected = entries.where((entry) => entry.value == value).firstOrNull;
+    final scale = _scale;
+    final menuTextScaler = TextScaler.linear(
+      MediaQuery.textScalerOf(context).scale(1) * scale,
+    );
+    Widget scaledText(Widget child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: menuTextScaler),
+          child: child,
+        );
     return LayoutBuilder(
       builder: (context, constraints) {
         return MenuAnchor(
           childFocusNode: _focus,
           crossAxisUnconstrained: false,
-          alignmentOffset: const Offset(0, 6),
+          alignmentOffset: Offset(0, 6 * scale),
           style: MenuStyle(
             alignment: AlignmentDirectional.bottomStart,
-            minimumSize: WidgetStatePropertyAll(Size(constraints.maxWidth, 0)),
-            maximumSize:
-                WidgetStatePropertyAll(Size(constraints.maxWidth, 360)),
+            minimumSize: WidgetStatePropertyAll(
+              Size(constraints.maxWidth * scale, 0),
+            ),
+            maximumSize: WidgetStatePropertyAll(
+              Size(constraints.maxWidth * scale, 360 * scale),
+            ),
             backgroundColor:
                 WidgetStatePropertyAll(theme.backgroundColorScheme.primary),
             surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
@@ -116,18 +191,31 @@ class _ModelSelectState extends State<ModelSelect> {
               BorderSide(color: foreground.withValues(alpha: .055)),
             ),
             shape: WidgetStatePropertyAll(
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10 * scale),
+              ),
             ),
-            padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+            padding: WidgetStatePropertyAll(EdgeInsets.all(6 * scale)),
           ),
           menuChildren: [
             for (final entry in entries) ...[
               if (widget.groupLabels[entry.value] case final String heading)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 9, 10, 4),
-                  child: Text(heading,
+                scaledText(
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      10 * scale,
+                      9 * scale,
+                      10 * scale,
+                      4 * scale,
+                    ),
+                    child: Text(
+                      heading,
                       style: TextStyle(
-                          fontSize: 12, color: theme.textColorScheme.tertiary)),
+                        fontSize: 12,
+                        color: theme.textColorScheme.tertiary,
+                      ),
+                    ),
+                  ),
                 ),
               MenuItemButton(
                 key: ValueKey('model-option-${entry.value}'),
@@ -135,44 +223,48 @@ class _ModelSelectState extends State<ModelSelect> {
                     ? null
                     : () => onChanged(entry.value),
                 style: MenuItemButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  minimumSize: const Size(0, 36),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 12 * scale,
+                    vertical: 8 * scale,
+                  ),
+                  minimumSize: Size(0, 36 * scale),
                   backgroundColor: value == entry.value
                       ? foreground.withValues(alpha: .035)
                       : Colors.transparent,
                   foregroundColor: foreground,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(7),
+                    borderRadius: BorderRadius.circular(7 * scale),
                   ),
                 ).copyWith(
                   overlayColor: WidgetStatePropertyAll(
                     foreground.withValues(alpha: .02),
                   ),
                 ),
-                child: Row(
-                  children: [
-                    if (entry.leadingIcon != null) ...[
-                      entry.leadingIcon!,
-                      const SizedBox(width: 8),
+                child: scaledText(
+                  Row(
+                    children: [
+                      if (entry.leadingIcon != null) ...[
+                        entry.leadingIcon!,
+                        SizedBox(width: 8 * scale),
+                      ],
+                      Expanded(
+                        child: entry.labelWidget ??
+                            Text(
+                              entry.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                      ),
+                      if (value == entry.value) ...[
+                        SizedBox(width: 10 * scale),
+                        Icon(Icons.check, size: 16 * scale, color: modelAccent),
+                      ],
                     ],
-                    Expanded(
-                      child: entry.labelWidget ??
-                          Text(
-                            entry.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                    ),
-                    if (value == entry.value) ...[
-                      const SizedBox(width: 10),
-                      const Icon(Icons.check, size: 16, color: modelAccent),
-                    ],
-                  ],
+                  ),
                 ),
               ),
             ],
-            if (widget.menuFooter != null) widget.menuFooter!,
+            if (widget.menuFooter != null) scaledText(widget.menuFooter!),
           ],
           builder: (context, controller, child) => Semantics(
             expanded: controller.isOpen,
@@ -183,14 +275,7 @@ class _ModelSelectState extends State<ModelSelect> {
               },
               child: OutlinedButton(
                 focusNode: _focus,
-                onPressed: onChanged == null
-                    ? null
-                    : () {
-                        _focus.requestFocus();
-                        controller.isOpen
-                            ? controller.close()
-                            : controller.open();
-                      },
+                onPressed: onChanged == null ? null : () => _toggle(controller),
                 style: OutlinedButton.styleFrom(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -205,7 +290,8 @@ class _ModelSelectState extends State<ModelSelect> {
                       ? BorderSide(
                           color: controller.isOpen
                               ? modelAccent
-                              : Colors.transparent)
+                              : Colors.transparent,
+                        )
                       : BorderSide(
                           color: controller.isOpen
                               ? foreground.withValues(alpha: .45)

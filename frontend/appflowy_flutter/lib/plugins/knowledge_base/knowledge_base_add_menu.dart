@@ -1,5 +1,6 @@
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_folder_import_dialog.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_import_dialog.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_manual_editor.dart';
@@ -9,6 +10,7 @@ import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 
 export 'knowledge_base_import_dialog.dart' show KnowledgeBaseAddition;
 
@@ -43,7 +45,9 @@ Future<bool?> showKnowledgeBaseAddition(
     );
     return false;
   }
-  return showDialog<bool>(
+  var uploaded = const <String, String>{};
+  var complete = false;
+  final changed = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
     builder: (_) => switch (addition) {
@@ -58,6 +62,10 @@ Future<bool?> showKnowledgeBaseAddition(
           workspaceName: workspaceName,
         ),
       KnowledgeBaseAddition.files => KnowledgeBaseFileImportDialog(
+          onFilesClosed: (files, allUploaded) {
+            uploaded = files;
+            complete = allUploaded;
+          },
           base: base,
           service: service,
         ),
@@ -68,6 +76,66 @@ Future<bool?> showKnowledgeBaseAddition(
         ),
     },
   );
+  if (context.mounted && changed == true && uploaded.isNotEmpty) {
+    context
+        .read<KnowledgeBaseCubit?>()
+        ?.markUploaded(base.id, uploaded.keys.toSet());
+    if (!complete) return changed;
+    final count = uploaded.length;
+    final title = count == 1
+        ? kbText(context, '${uploaded.values.first} 上传成功',
+            '${uploaded.values.first} uploaded')
+        : kbText(context, '$count 个文件上传成功', '$count files uploaded');
+    final toast = FToast()..init(context);
+    toast.showToast(
+      gravity: ToastGravity.TOP,
+      toastDuration: const Duration(seconds: 4),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: -8, end: 0),
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        builder: (_, y, child) =>
+            Transform.translate(offset: Offset(0, y), child: child),
+        child: Material(
+          shadowColor: Colors.black26,
+          color: Theme.of(context).colorScheme.surface,
+          elevation: 6,
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.check_circle, color: Colors.green, size: 22),
+              const SizedBox(width: 10),
+              Flexible(
+                  child: Semantics(
+                      liveRegion: true,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 3),
+                          Text(
+                              kbText(context, '正在后台解析，完成后即可用于问答。',
+                                  'Parsing in the background. You can ask questions when ready.'),
+                              style: Theme.of(context).textTheme.bodySmall),
+                        ],
+                      ))),
+              IconButton(
+                  tooltip: kbText(context, '关闭', 'Dismiss'),
+                  onPressed: toast.removeCustomToast,
+                  icon: const Icon(Icons.close, size: 16)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+  return changed;
 }
 
 class KnowledgeBaseAddMenu extends StatelessWidget {

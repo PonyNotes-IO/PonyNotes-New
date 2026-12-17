@@ -385,7 +385,7 @@ extension _McpWorkspaceTools on McpTools {
           ).getOrThrow();
         }
     }
-    final fresh = await _view(id);
+    final fresh = await _view(workspace, id);
     return fresh == null
         ? _error('write_unconfirmed', '已提交，页面暂时无法读取。')
         : _ok({'page': _viewToJson(fresh)});
@@ -437,27 +437,47 @@ extension _McpWorkspaceTools on McpTools {
     if (check != null) return check;
     final action = _requiredString(args, 'action');
     if (action == 'list_views') {
+      final scope = await _noteViews(workspace);
       if (args['ancestor_of'] != null) {
-        await _scopedView(workspace, args['ancestor_of'] as String);
-        return _message(
-          await ViewBackendService.getViewAncestors(
-            args['ancestor_of'] as String,
-          ).getOrThrow(),
-        );
+        var view = scope[args['ancestor_of']];
+        if (view == null) return _error('not_found', '页面不存在或无权访问。');
+        final ancestors = <ViewPB>[];
+        while (view != null) {
+          ancestors.add(view);
+          view = scope[view.parentViewId];
+        }
+        return _message(RepeatedViewPB(items: ancestors.reversed));
       }
       if (args['section'] == 'shared') {
-        return _message(await FolderEventGetSharedViews().send().getOrThrow());
+        final shared = await FolderEventGetSharedViews().send().getOrThrow();
+        return _message(
+          RepeatedSharedViewResponsePB(
+            sharedViews: [
+              for (final entry in shared.sharedViews)
+                if ((entry.workspaceId.isEmpty ||
+                        entry.workspaceId == workspace) &&
+                    scope.containsKey(entry.view.id))
+                  SharedViewPB(
+                    view: scope[entry.view.id],
+                    workspaceId: workspace,
+                    accessLevel: entry.accessLevel,
+                  ),
+            ],
+          ),
+        );
       }
       final views = args['section'] == 'private'
-          ? await FolderEventReadPrivateViews(
+          ? (await FolderEventReadPrivateViews(
               GetWorkspaceViewPB(value: workspace),
-            ).send().getOrThrow()
-          : await ViewBackendService.getAllViews().getOrThrow();
+            ).send().getOrThrow())
+              .items
+              .where((v) => scope.containsKey(v.id))
+          : scope.values;
       final offset = _intArg(args, 'offset', 0, 0, 0x7fffffff),
           limit = _intArg(args, 'limit', 100, 1, 500);
       return _ok({
-        'views': views.items.skip(offset).take(limit).map(_viewToJson).toList(),
-        'total': views.items.length,
+        'views': views.skip(offset).take(limit).map(_viewToJson).toList(),
+        'total': views.length,
       });
     }
     final id = args['view_id'] as String? ?? _requiredString(args, 'page_id');

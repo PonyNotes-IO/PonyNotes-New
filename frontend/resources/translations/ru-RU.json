@@ -1235,7 +1235,7 @@
       "fontFamily": {
         "label": "Семейство шрифтов",
         "search": "Поиск",
-        "defaultFont": "Системный"
+        "defaultFont": "Source Han Sans CN"
       },
       "themeMode": {
         "label": "Режим темы",

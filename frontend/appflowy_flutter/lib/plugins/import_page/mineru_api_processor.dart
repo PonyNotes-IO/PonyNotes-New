@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:archive/archive.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'file_upload_service.dart';
+import '../file_library/application/upload_names.dart';
 
 /// Cancellation token for cancelling async operations
 class CancellationToken {
@@ -33,6 +34,7 @@ class MinerUApiProcessor {
   /// Returns a Future that can be cancelled via the returned CancellationToken
   static Future<String> processPdfBytes(
     Uint8List pdfBytes, {
+    String? originalName,
     MinerUMode mode = MinerUMode.professional,
     String? language,
     bool enableOcr = true,
@@ -50,6 +52,7 @@ class MinerUApiProcessor {
       
       // 上传PDF文件到临时服务器或使用文件URL
       final fileUrl = await _uploadPdfFile(pdfBytes, cancellationToken: cancellationToken);
+      await UploadNames.remember(fileUrl, originalName);
       
       // 检查是否已取消
       if (cancellationToken?.isCancelled ?? false) {
@@ -92,6 +95,7 @@ class MinerUApiProcessor {
     final bytes = await pdfFile.readAsBytes();
     return processPdfBytes(
       bytes,
+      originalName: pdfFile.path,
       mode: mode,
       language: language,
       enableOcr: enableOcr,
@@ -114,6 +118,7 @@ class MinerUApiProcessor {
     final bytes = await wordFile.readAsBytes();
     return processWordBytes(
       bytes,
+      originalName: wordFile.path,
       fileExtension: _getWordFileExtension(wordFile.path),
       mode: mode,
       language: language,
@@ -127,6 +132,7 @@ class MinerUApiProcessor {
   /// Process Word bytes with MinerU API
   static Future<String> processWordBytes(
     Uint8List wordBytes, {
+    String? originalName,
     String fileExtension = 'docx', // 'docx' or 'doc'
     MinerUMode mode = MinerUMode.professional,
     String? language,
@@ -145,6 +151,7 @@ class MinerUApiProcessor {
       
       // 上传Word文件到临时服务器
       final fileUrl = await _uploadWordFile(wordBytes, fileExtension, cancellationToken: cancellationToken);
+      await UploadNames.remember(fileUrl, originalName);
       
       // 检查是否已取消
       if (cancellationToken?.isCancelled ?? false) {

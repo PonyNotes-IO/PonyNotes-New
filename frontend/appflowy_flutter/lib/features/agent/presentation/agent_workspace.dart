@@ -156,7 +156,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
   }
 
   Future<void> _send() async {
-    final text = input.text.trim();
+    final draft = input.value;
+    final text = draft.text.trim();
     if (text.isEmpty || submitting || agent.connecting) return;
     setState(() {
       submitting = true;
@@ -165,6 +166,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     _scrollToLatest();
     final version = agent.clearanceVersion;
     final files = <Map<String, dynamic>>[];
+    var accepted = false;
     try {
       validateAgentAttachments(attachments);
       for (final file in attachments) {
@@ -174,7 +176,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           'data': base64Encode(file.bytes!),
         });
       }
-      final accepted = await agent.send(
+      input.clear();
+      accepted = await agent.send(
         text,
         behavior: agent.running ? behavior : 'prompt',
         attachments: files,
@@ -182,7 +185,6 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         initialRequest: initialPending ? agent.chatId : null,
       );
       if (accepted && mounted && version == agent.clearanceVersion) {
-        input.clear();
         attachments.clear();
         selectedReferences.clear();
         if (initialPending) {
@@ -194,6 +196,12 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
       agent.error = '$e';
       agent.changed();
     } finally {
+      if (!accepted &&
+          mounted &&
+          version == agent.clearanceVersion &&
+          input.text.isEmpty) {
+        input.value = draft;
+      }
       if (mounted) setState(() => submitting = false);
     }
   }
@@ -347,6 +355,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                     width: constraints.maxWidth >= 1280 ? 460 : 400,
                     child: AgentArtifactPanel(
                       artifacts: agent.savedArtifacts,
+                      onSync: agent.syncArtifact,
                       initialKey: selectedArtifact,
                       onClose: () => setState(() => artifactPanel = false),
                     ),
@@ -388,6 +397,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
             }
             return AgentArtifactPanel(
               artifacts: agent.savedArtifacts,
+              onSync: agent.syncArtifact,
               initialKey: key,
               onClose: () => Navigator.of(sheetContext).pop(),
             );
@@ -455,9 +465,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
               onNotification: (notification) {
                 if (notification.depth != 0) return false;
                 final following =
-                    notification.direction == ScrollDirection.forward
-                        ? false
-                        : notification.metrics.extentAfter < 72;
+                    notification.direction != ScrollDirection.forward &&
+                        notification.metrics.extentAfter == 0;
                 if (following != _followOutput) {
                   setState(() => _followOutput = following);
                 }
@@ -914,15 +923,20 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
             builder: (context) {
               final local = agent.artifactFiles[
                   agent.artifactKey('${message['id']}', file['index'] as int)];
+              final status = switch ((file['cloud_url'], local)) {
+                (String _, _) => '已同步云端',
+                (_, null) => agent.artifactError == null ? '待保存' : '重试保存',
+                _ => agent.collaborative ? '未同步，打开后重试' : '已保存本地',
+              };
               return TextButton.icon(
                 onPressed: local == null
-                    ? null
+                    ? (agent.savingArtifacts ? null : agent.retryArtifacts)
                     : () => _openArtifact(
                           '${agent.chatId}/${message['id']}/${file['index']}',
                         ),
                 icon: const Icon(Icons.insert_drive_file_outlined, size: 18),
                 label: Text(
-                  '${file['file_name']} · ${local == null ? '待保存' : file['cloud_url'] is String ? '已同步云端' : '已保存本地'}',
+                  '${file['file_name']} · $status',
                   overflow: TextOverflow.ellipsis,
                 ),
               );

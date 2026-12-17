@@ -1203,7 +1203,7 @@
       "fontFamily": {
         "label": "글꼴",
         "search": "검색",
-        "defaultFont": "시스템"
+        "defaultFont": "Source Han Sans CN"
       },
       "themeMode": {
         "label": "테마 모드",

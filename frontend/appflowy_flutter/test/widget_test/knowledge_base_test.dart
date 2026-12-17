@@ -38,6 +38,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'test_asset_bundle.dart';
+
 class _CapturingTabs extends MockBloc<TabsEvent, TabsState>
     implements TabsBloc {
   _CapturingTabs() {
@@ -93,6 +95,13 @@ class _KnowledgeFilesPicker extends FilePickerService {
     expect(type, FileType.custom);
     expect(allowedExtensions, containsAll(['txt', 'docx', 'tiff', 'ogg']));
     expect(allowedExtensions, isNot(contains('mp4')));
+    if (calls >= 2) {
+      final names = calls++ == 2 ? ['first.txt', 'second.txt'] : ['first.txt'];
+      return FilePickerResult([
+        for (final name in names)
+          PlatformFile(name: name, size: 5, bytes: utf8.encode('hello')),
+      ]);
+    }
     return FilePickerResult(
       calls++ == 0
           ? [
@@ -206,10 +215,86 @@ void main() {
       await tester.tap(find.text('Team library'));
       await tester.pumpAndSettle();
       expectPaneBackground('No accessible files');
-      expectPaneBackground('Select an item to view its content.');
+      expectPaneBackground('This library has no files');
     },
     variant: brightness,
   );
+
+  testWidgets('Wiki page opened from graph returns to the same graph',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 850));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final pages = [
+      {'id': 'a', 'title': 'Alpha', 'page_type': 'concept'},
+      {'id': 'b', 'title': 'Beta', 'page_type': 'concept'},
+    ];
+    final cubit = KnowledgeBaseCubit(
+      KnowledgeBaseService(
+        () async => ('https://notes.example/', 'session-token'),
+        client: MockClient((request) async {
+          final data = switch (request.url.pathSegments.last) {
+            'wiki_graph' => {
+                'nodes': pages,
+                'pages': pages,
+                'edges': [
+                  {'source': 'a', 'target': 'b'},
+                ],
+              },
+            'wiki' => {'pages': pages},
+            'wiki_page' => {'content': 'Page body'},
+            _ => {'documents': [], 'sources': [], 'tasks': []},
+          };
+          return http.Response(jsonEncode({'success': true, 'data': data}), 200);
+        }),
+      ),
+    );
+    addTearDown(cubit.close);
+    await tester.pumpWidget(
+      BlocProvider.value(
+        value: cubit,
+        child: AppFlowyTheme(
+          data: AppFlowyDefaultTheme().light(),
+          child: EasyLocalization(
+            supportedLocales: const [Locale('en', 'US')],
+            path: 'assets/translations',
+            assetLoader: const TestBundleAssetLoader(),
+            child: Builder(
+              builder: (context) => MaterialApp(
+                locale: context.locale,
+                supportedLocales: context.supportedLocales,
+                localizationsDelegates: context.localizationDelegates,
+                home: Scaffold(
+                  body: KnowledgeBaseContents(
+                    base: KnowledgeBase.fromJson({
+                      'workspace_id': 'team',
+                      'name': 'Library',
+                      'visibility': 'shared',
+                      'ready': true,
+                    }),
+                    onBack: () {},
+                    onRefreshBases: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Graph'));
+    await tester.pumpAndSettle();
+    final graph = find.byType(KnowledgeGraphCanvas);
+    final canvas = tester.widget<KnowledgeGraphCanvas>(graph);
+    canvas.onOpen(canvas.data.nodes.first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open Wiki page'));
+    await tester.pumpAndSettle();
+    expect(graph, findsNothing);
+    await tester.tap(find.text('Back to graph'));
+    await tester.pumpAndSettle();
+    expect(graph, findsOneWidget);
+  });
 
   testWidgets('finished parsing refreshes the list and selected document',
       (tester) async {
@@ -289,6 +374,7 @@ void main() {
       ),
     );
     addTearDown(cubit.close);
+    cubit.markUploaded('team', {'license'});
     await tester.pumpWidget(
       BlocProvider.value(
         value: cubit,
@@ -310,7 +396,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ListTile, 'License.pdf'));
+    final license = find.widgetWithText(ListTile, 'License.pdf');
+    expect(tester.widget<ListTile>(license).tileColor, isNotNull);
+    expect(find.text('Parsing'), findsOneWidget);
+    await tester.tap(license);
     await tester.pumpAndSettle();
     expect(find.text('Processing'), findsOneWidget);
     expect(find.text('Parsing'), findsOneWidget);
@@ -318,6 +407,7 @@ void main() {
     status = 'completed';
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(license).tileColor, isNull);
     expect(find.text('Parsing'), findsOneWidget);
     expect(find.text('Guide.pdf'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
@@ -481,11 +571,20 @@ void main() {
     addTearDown(cubit.close);
     final tabs = _CapturingTabs();
     addTearDown(tabs.dispose);
+    final workspace = _Workspace();
+    final team = UserWorkspacePB(workspaceId: 'team', name: 'Team');
+    whenListen(workspace, const Stream<UserWorkspaceState>.empty(),
+        initialState: UserWorkspaceState(
+            userProfile: UserProfilePB(),
+            currentWorkspace: team,
+            workspaces: [team]));
+    addTearDown(workspace.close);
     final boundary = GlobalKey();
     await tester.pumpWidget(
       MultiBlocProvider(
         providers: [
           BlocProvider<TabsBloc>.value(value: tabs),
+          BlocProvider<UserWorkspaceBloc>.value(value: workspace),
           BlocProvider<KnowledgeBaseCubit>.value(value: cubit),
         ],
         child: AppFlowyTheme(
@@ -596,12 +695,12 @@ void main() {
     expect(find.textContaining('等待同步'), findsOneWidget);
     await tester.tap(inMiddlePane('产品资料'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('项目计划'));
+    await tester.tap(find.widgetWithText(ListTile, '项目计划'));
     await tester.pumpAndSettle();
     expect(find.text('下周完成知识库联调。', findRichText: true), findsOneWidget);
-    await tester.tap(find.byTooltip('返回'));
-    await tester.pumpAndSettle();
-    expect(find.text('项目计划'), findsOneWidget);
+    expect(
+        tester.widget<ListTile>(find.widgetWithText(ListTile, '项目计划')).selected,
+        isTrue);
     await selectLibraryAction(tester, '返回知识库列表');
     await tester.tap(find.byTooltip('取消最爱'));
     await tester.pumpAndSettle();
@@ -1009,7 +1108,7 @@ void main() {
       expect(plugin.widgetBuilder.viewName, name);
       selected.value = plugin;
       await tester.pumpAndSettle();
-      expect(find.text('$id 的文件'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, '$id 的文件'), findsOneWidget);
     }
 
     await open('我的研究', 'personal');
@@ -1031,7 +1130,8 @@ void main() {
     final middle = find.byKey(const ValueKey('knowledge-base-middle-pane'));
     final middleBounds = tester.getRect(middle);
     final libraryContents = tester.element(middle);
-    final previousContent = find.text('选择左侧条目以查看内容。');
+    final previousContent =
+        find.byKey(const ValueKey('knowledge-base-file-cards-team'));
     expect(previousContent, findsOneWidget);
     await hover('团队手册');
     await tester.tap(sharedAdd);
@@ -1081,7 +1181,8 @@ void main() {
     tester.view.physicalSize = const Size(900, 740);
     await tester.pumpAndSettle();
     final other = find.byTooltip('添加其他连接');
-    await tester.ensureVisible(other);
+    await Scrollable.ensureVisible(tester.element(other), alignment: 0.5);
+    await tester.pumpAndSettle();
     await tester.tap(other);
     await tester.pumpAndSettle();
     expect(find.text('Seafile'), findsOneWidget);
@@ -1339,8 +1440,8 @@ void main() {
     expect(find.text('取消收藏'), findsOneWidget);
     await tester.tap(find.text('重命名'));
     await tester.pumpAndSettle();
-    await tester.enterText(name, '新知识库名称');
-    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.enterText(find.byType(EditableText), '新知识库名称');
+    await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(entry('新知识库名称'), findsOneWidget);
     expect(named('新知识库名称'), findsNWidgets(2));
@@ -1703,7 +1804,7 @@ void main() {
       expect(find.byTooltip(label), findsOneWidget);
     }
     expect(find.byType(TextField), findsNothing);
-    expect(find.text('产品路线图'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, '产品路线图'), findsOneWidget);
     for (final label in ['文件名', '笔记', '文件夹', '网页', '数据源']) {
       expect(find.text(label), findsOneWidget);
     }
@@ -1733,7 +1834,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('官网参考'), findsOneWidget);
 
-    await tester.tap(find.text('产品路线图'));
+    await tester.tap(find.widgetWithText(ListTile, '产品路线图'));
     await tester.pumpAndSettle();
     final middle = find.byKey(const ValueKey('knowledge-base-middle-pane'));
     final documentText = find.text('第三季度产品规划与里程碑。', findRichText: true);
@@ -1821,7 +1922,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('已同步条目：12'), findsOneWidget);
 
-    await tester.tap(find.text('产品路线图'));
+    await tester.tap(find.widgetWithText(ListTile, '产品路线图'));
     await tester.pumpAndSettle();
     await selectLibraryAction(tester, 'Wiki');
     await tester.tap(find.text('模型绑定'));
@@ -1859,7 +1960,7 @@ void main() {
     expect(find.text('此文件暂无 Wiki 页面。'), findsOneWidget);
     expect(find.text('产品概览'), findsNothing);
     expect(find.text('产品概览的 Wiki 正文。'), findsNothing);
-    await tester.tap(find.text('产品路线图'));
+    await tester.tap(find.widgetWithText(ListTile, '产品路线图'));
     await tester.pumpAndSettle();
     expect(tester.widget<ListTile>(fileRow).selected, isTrue);
     await selectLibraryAction(tester, 'Wiki');
@@ -1903,7 +2004,7 @@ void main() {
     await tester.pumpAndSettle();
     await selectLibraryAction(tester, '文档');
     expect(find.text('基本信息'), findsOneWidget);
-    await tester.tap(find.text('产品路线图'));
+    await tester.tap(find.widgetWithText(ListTile, '产品路线图'));
     await tester.pumpAndSettle();
     expect(find.text('基本信息'), findsNothing);
     await selectLibraryAction(tester, '可见性');
@@ -1932,7 +2033,7 @@ void main() {
     await tester.tap(find.text('产品知识库'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Wiki'), findsOneWidget);
-    expect(find.text('产品路线图'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, '产品路线图'), findsOneWidget);
     expect(find.text('产品概览'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -2493,6 +2594,14 @@ void main() {
         }
         expect(
             request.url.path, '/api/knowledge/workspace/library/upload_file');
+        if (request.body.contains('first.txt') || request.body.contains('second.txt')) {
+          final name = request.body.contains('first.txt') ? 'first.txt' : 'second.txt';
+          uploaded.add(name);
+          if (name == 'second.txt' && uploaded.length == 2) {
+            return http.Response('', 503);
+          }
+          return ok({'document_id': name});
+        }
         expect(request.body, isNot(contains('empty.docx')));
         expect(request.body, isNot(contains('video.mp4')));
         expect(request.body, contains('"tag_ids":["tag"]'));
@@ -2501,7 +2610,7 @@ void main() {
         uploaded.add(RegExp(r'name="name"[^\r]*\r\n\r\n([^\r]+)')
             .firstMatch(request.body)!
             .group(1)!);
-        return ok({'document_id': 'uploaded'});
+        return ok({'document_id': uploaded.last});
       }),
     );
     addTearDown(service.close);
@@ -2534,16 +2643,6 @@ void main() {
     final submit = find.byType(FilledButton);
     expect(tester.widget<FilledButton>(submit).onPressed, isNull);
     expect(find.text('Image processing'), findsNWidgets(2));
-    if (capture.isNotEmpty) {
-      await tester.runAsync(() async {
-        final image = await (boundary.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary)
-            .toImage();
-        final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
-        await File(capture).writeAsBytes(bytes.buffer.asUint8List());
-        image.dispose();
-      });
-    }
     tester.view.physicalSize = const Size(390, 760);
     await tester.pumpAndSettle();
     expect(find.byTooltip('Add more files'), findsOneWidget);
@@ -2562,6 +2661,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reference'));
     await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(submit).style!.backgroundColor!.resolve({}),
+        const Color(0xFFFF3800));
+    Future<void> captureUpload(String path) async {
+      if (capture.isEmpty) return;
+      await tester.runAsync(() async {
+        final image = await (boundary.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary)
+            .toImage();
+        final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+        await File(path).writeAsBytes(bytes.buffer.asUint8List());
+        image.dispose();
+      });
+    }
+    await captureUpload(capture);
     await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(uploaded, ['valid.txt', 'notes.tiff', 'record.ogg']);
@@ -2572,6 +2685,35 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'Close'));
     await tester.pumpAndSettle();
     expect(changed, true);
+    expect(find.text('3 files uploaded'), findsNothing);
+    uploaded.clear();
+    changed = null;
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.text('1 uploaded, 1 not uploaded'), findsOneWidget);
+    await captureUpload('$capture.retry.png');
+    expect(changed, isNull);
+    await tester.tap(find.text('Retry failed (1)'));
+    await tester.pumpAndSettle();
+    expect(uploaded, ['first.txt', 'second.txt', 'second.txt']);
+    expect(changed, isTrue);
+    expect(find.byType(KnowledgeBaseFileImportDialog), findsNothing);
+    expect(find.text('2 files uploaded'), findsOneWidget);
+    await captureUpload('$capture.success.png');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('2 files uploaded'), findsNothing);
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.byType(KnowledgeBaseFileImportDialog), findsNothing);
+    expect(find.text('first.txt uploaded'), findsOneWidget);
+    await tester.tap(find.byTooltip('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(find.text('first.txt uploaded'), findsNothing);
   });
 
   testWidgets(

@@ -15,6 +15,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,6 +28,10 @@ class _Service extends AgentService {
   int polls = 0;
   Map<String, dynamic>? sent;
   String? resumePath;
+  String? activeId;
+  bool resumed = true;
+  int resumeFailures = 0;
+  StreamController<Map<String, dynamic>>? live;
   String user = 'user';
   List<Map<String, dynamic>> messages = [];
 
@@ -45,8 +50,13 @@ class _Service extends AgentService {
     if (method == 'POST' && suffix == '/tools') await registration?.future;
     if (suffix.startsWith('/tools?') && method == 'GET') polls++;
     if (suffix.isEmpty) await history?.future;
-    if (suffix == '/prompt-response') return {'resumed': true};
-    return {'messages': messages, 'sources': {}, 'calls': []};
+    if (suffix == '/prompt-response') return {'resumed': resumed};
+    return {
+      'messages': messages,
+      'active_message_id': activeId,
+      'sources': {},
+      'calls': [],
+    };
   }
 
   @override
@@ -58,7 +68,19 @@ class _Service extends AgentService {
     Map<String, dynamic>? body,
   ]) async* {
     if (method == 'POST') sent = body;
-    if (method == 'GET') resumePath = suffix;
+    if (method == 'GET') {
+      resumePath = suffix;
+      if (resumeFailures > 0) {
+        resumeFailures--;
+        throw http.ClientException(
+          'Connection closed before full header was received',
+        );
+      }
+    }
+    if (live != null) {
+      yield* live!.stream;
+      return;
+    }
     yield {
       'response_type': 'scope',
       'data': {'sources': {}},
@@ -305,6 +327,132 @@ void main() {
     await agent.disconnect();
     agent.dispose();
     await tester.pump();
+  });
+
+  for (final stop in [true, false]) {
+    test(
+        'waiting question survives a broken stream before ${stop ? "stop" : "decline"}',
+        () async {
+      final events = StreamController<Map<String, dynamic>>();
+      final service = _Service()
+        ..activeId = 'message'
+        ..resumed = false
+        ..live = events
+        ..messages = [
+          {
+            'id': 'message',
+            'role': 'assistant',
+            'pending_prompt': {'id': 'prompt', 'kind': 'ask_user'},
+          },
+        ];
+      final agent = _Controller(service, mode: 'smart-reasoning');
+      await agent.connect();
+      events.addError(
+        http.ClientException(
+          'Connection closed before full header was received',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(agent.connected, isTrue);
+      expect(agent.error, isNull);
+      expect(agent.prompts.keys, ['prompt']);
+      service
+        ..live = null
+        ..activeId = null
+        ..messages = []
+        ..resumePath = null;
+      if (stop) {
+        await agent.stop();
+        expect(service.calls.where((c) => c.$2 == '/stop'), hasLength(1));
+        expect(service.resumePath, isNull);
+      } else {
+        await agent
+            .answerPrompt(agent.prompts.values.single, {'declined': true});
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          service.calls
+              .where((c) => c.$2 == '/prompt-response')
+              .single
+              .$3!['response'],
+          {'declined': true},
+        );
+        expect(service.resumePath, isNull);
+      }
+      expect(agent.prompts, isEmpty);
+      expect(agent.running, isFalse);
+      expect(agent.error, isNull);
+      expect(await agent.send('接着聊'), isTrue);
+      await agent.disconnect();
+      agent.dispose();
+      await events.close();
+    });
+  }
+
+  test(
+      'an incomplete suspended message waits without replaying its finished stream',
+      () async {
+    final service = _Service()
+      ..activeId = 'message'
+      ..messages = [
+        {
+          'id': 'message',
+          'role': 'assistant',
+          'is_completed': false,
+          'run_state': 'awaiting_input',
+          'pending_prompt': {
+            'id': 'prompt',
+            'kind': 'ask_user',
+            'status': 'suspended',
+          },
+        },
+      ];
+    final agent = _Controller(service);
+    await agent.connect();
+    expect(service.resumePath, isNull);
+    expect(agent.running, isFalse);
+    service
+      ..activeId = null
+      ..messages = [];
+    await agent.answerPrompt(agent.prompts.values.single, {'declined': true});
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      service.resumePath,
+      '/stream?message_id=message&resume_pending_id=prompt',
+    );
+    expect(agent.prompts, isEmpty);
+    await agent.disconnect();
+    agent.dispose();
+  });
+
+  test('a delayed resumed stream retries only the GET', () async {
+    final service = _Service()..resumeFailures = 1;
+    final agent = _Controller(service);
+    await agent.connect();
+    final completed = Completer<void>();
+    agent.addListener(() {
+      if (!agent.running &&
+          service.resumePath != null &&
+          !completed.isCompleted) {
+        completed.complete();
+      }
+    });
+    agent.receive({
+      'response_type': 'agent_prompt_required',
+      'assistant_message_id': 'message',
+      'data': {'pending_id': 'prompt', 'kind': 'ask_user'},
+    });
+    await agent.answerPrompt(agent.prompts.values.single, {'declined': true});
+    expect(agent.running, isTrue);
+    await completed.future.timeout(const Duration(seconds: 5));
+    expect(
+      service.calls.where((c) => c.$2 == '/prompt-response'),
+      hasLength(1),
+    );
+    expect(agent.running, isFalse);
+    expect(agent.connected, isTrue);
+    expect(agent.error, isNull);
+    await agent.disconnect();
+    agent.dispose();
   });
 
   test('answering a suspended question resumes the same message', () async {

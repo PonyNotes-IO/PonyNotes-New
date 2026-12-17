@@ -147,6 +147,7 @@ extension _McpGraphTemplateTools on McpTools {
       graph = KnowledgeGraphCubit(
         workspaceId: workspace,
         focusViewId: args['focus_view_id'] as String?,
+        loadViews: () async => (await _noteViews(workspace)).values.toList(),
         loadLinks: () => NoteLinkService.read(workspaceId: workspace),
         cache: GraphExtractionCache(
           userId: (await _currentProfile())!.id.toString(),
@@ -167,6 +168,9 @@ extension _McpGraphTemplateTools on McpTools {
       graph.cancelExtraction();
     }
     final state = graph.state;
+    final scope = await _noteViews(workspace);
+    final nodes = state.data.nodes.where((n) => scope.containsKey(n.view.id));
+    final ids = nodes.map((n) => n.id).toSet();
     final offset = _intArg(args, 'offset', 0, 0, 0x7fffffff),
         limit = _intArg(args, 'limit', 400, 1, 500);
     return _ok({
@@ -177,7 +181,7 @@ extension _McpGraphTemplateTools on McpTools {
       'failed_extractions': state.failedExtractions,
       'indexed_pages': state.indexedPages,
       'truncated': state.truncated,
-      'nodes': state.data.nodes
+      'nodes': nodes
           .skip(offset)
           .take(limit)
           .map(
@@ -191,6 +195,7 @@ extension _McpGraphTemplateTools on McpTools {
           )
           .toList(),
       'edges': state.data.edges
+          .where((e) => ids.contains(e.source) && ids.contains(e.target))
           .skip(offset)
           .take(limit)
           .map(

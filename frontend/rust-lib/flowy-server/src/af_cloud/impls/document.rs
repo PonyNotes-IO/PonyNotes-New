@@ -29,6 +29,7 @@ fn version_meta(v: client_api::entity::history_dto::DocumentVersionMeta) -> Docu
     created_at: v.created_at,
     reused: v.reused,
     source: v.source,
+    saved_by: v.saved_by,
   }
 }
 
@@ -106,6 +107,18 @@ where
       has_more: result.has_more,
       retention_days: result.retention_days,
       storage_limited: result.storage_limited,
+      block_edits: result
+        .block_edits
+        .into_iter()
+        .map(|edit| DocumentBlockEdit {
+          snapshot_id: edit.snapshot_id,
+          block_id: edit.block_id,
+          editor_name: edit.editor_name,
+          avatar_url: edit.avatar_url,
+          edited_at: edit.edited_at,
+          deleted: edit.deleted,
+        })
+        .collect(),
     })
   }
 

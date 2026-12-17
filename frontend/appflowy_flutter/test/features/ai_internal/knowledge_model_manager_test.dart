@@ -286,12 +286,17 @@ Future<void> pumpModelManager(
   double width = 640,
   bool dark = false,
   double scale = 1,
+  bool fitted = false,
   ThemeData? materialTheme,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, 800);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  final view = AiProviderSettingsView(
+    service: fixture.service,
+    internalService: fixture.internalService,
+  );
   await tester.pumpWidget(
     AppFlowyTheme(
       data:
@@ -305,10 +310,22 @@ Future<void> pumpModelManager(
           child: child!,
         ),
         home: Scaffold(
-          body: AiProviderSettingsView(
-            service: fixture.service,
-            internalService: fixture.internalService,
-          ),
+          body: fitted
+              ? FittedBox(
+                  child: SizedBox(
+                    width: 1200,
+                    height: 960,
+                    child: Builder(
+                      builder: (context) => MediaQuery(
+                        data: MediaQuery.of(context).copyWith(
+                          textScaler: const TextScaler.linear(1.10),
+                        ),
+                        child: view,
+                      ),
+                    ),
+                  ),
+                )
+              : view,
         ),
       ),
     ),
@@ -551,6 +568,10 @@ void main() {
       final theme = Theme.of(tester.element(field));
       expect(theme.textTheme.bodyLarge!.fontSize, 14);
       expect(theme.colorScheme.primary, isNot(modelAccent));
+      expect(
+        theme.switchTheme.trackColor!.resolve({WidgetState.selected}),
+        modelAccent,
+      );
       expect(theme.hoverColor.a, lessThan(.1));
       expect(theme.splashFactory, NoSplash.splashFactory);
       await tester.tap(field);
@@ -621,6 +642,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(option, findsNothing);
     expect(find.text('阿里云 DashScope'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+      'provider menu stays within its field inside a fitted settings dialog',
+      (tester) async {
+    final fixture = ModelApiFixture();
+    addTearDown(fixture.service.close);
+    await pumpModelManager(tester, fixture, width: 1000, fitted: true);
+    await tester.tap(find.text('添加模型'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('model-provider'));
+    final anchor = tester.getRect(field);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    final option = find.byKey(const ValueKey('model-option-aliyun'));
+    final rect = tester.getRect(option);
+    expect(rect.top, greaterThan(anchor.bottom));
+    expect(rect.left, greaterThanOrEqualTo(anchor.left - .5));
+    expect(rect.right, lessThanOrEqualTo(anchor.right + .5));
     expect(tester.takeException(), isNull);
   });
   testWidgets('token sliders and exact inputs persist validated model limits',

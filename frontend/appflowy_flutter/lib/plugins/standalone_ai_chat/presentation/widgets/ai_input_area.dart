@@ -620,7 +620,6 @@ class _AIInputAreaState extends State<AIInputArea> {
                       fontWeight: FontWeight.w500,
                       color:
                           _getButtonTextColor(context, _selectedModel != null),
-                      fontFamily: 'PingFangSC-Medium',
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -907,7 +906,6 @@ class _AIInputAreaState extends State<AIInputArea> {
                 fontWeight: FontWeight.w500,
                 color: _getButtonTextColor(context, isEnabled,
                     isDisabled: isDisabled),
-                fontFamily: 'PingFangSC-Medium',
               ),
             ),
           ),
@@ -1618,7 +1616,6 @@ class _AIInputAreaState extends State<AIInputArea> {
                     fontWeight: FontWeight.w500,
                     color: _getButtonTextColor(context, isEnabled,
                         isDisabled: isDisabled),
-                    fontFamily: 'PingFangSC-Medium',
                   ),
                 ),
               ],

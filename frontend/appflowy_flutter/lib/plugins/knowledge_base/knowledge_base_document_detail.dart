@@ -1,17 +1,30 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:appflowy/features/agent/application/agent_artifact_preview.dart';
+import 'package:appflowy/features/agent/presentation/agent_artifact_panel.dart'
+    show ArtifactRichPreview;
+import 'package:appflowy/features/agent/presentation/agent_office_preview.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_audio_player.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_gallery_viewer.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:appflowy_ui/platform_font.dart';
 import 'package:dotted_border/dotted_border.dart';
+import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
 import 'package:markdown_widget/markdown_widget.dart';
+import 'package:pdfrx/pdfrx.dart'
+    show PdfViewer, PdfViewerController, PdfViewerParams, PdfViewerScrollThumb;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'knowledge_markdown_details.dart';
+
+part 'knowledge_file_preview.dart';
 
 class KnowledgeBaseDocumentDetail extends StatelessWidget {
   const KnowledgeBaseDocumentDetail({
@@ -27,6 +40,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     required this.onGenerateSummary,
     required this.loadChunks,
     required this.loadImage,
+    this.loadOriginal,
     this.loadAudio,
     this.onEdit,
   });
@@ -43,6 +57,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
   final VoidCallback? onEdit;
   final Future<Map<String, dynamic>> Function(int page) loadChunks;
   final Future<Uint8List> Function(String chunkId, String reference) loadImage;
+  final Future<Uint8List> Function()? loadOriginal;
   final Future<Uint8List> Function()? loadAudio;
 
   @override
@@ -252,17 +267,33 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
       'unsupported_format' => kbText(
           context,
           '当前解析引擎不支持此格式。可以转换文件格式，或移除失败条目后换一个引擎重新上传。',
-          'The parser does not accept this format. Convert the file, or remove the failed entry and upload it with another parser.'),
-      'parser_unavailable' => kbText(context, '文件已上传，但文档解析服务不可用。请联系管理员恢复后重试解析。',
-          'The file was uploaded, but the parser is unavailable. Ask your administrator to restore it before retrying.'),
-      'parser_timeout' => kbText(context, '文件已上传，但文档解析超时。请稍后重试解析。',
-          'The file was uploaded, but parsing timed out. Try parsing it again later.'),
-      'speech_model_unavailable' => kbText(context, '文件已上传，但语音识别模型不可用。请检查模型配置。',
-          'The file was uploaded, but the speech recognition model is unavailable. Check the model settings.'),
-      'transcription_failed' => kbText(context, '文件已上传，但转写失败。请检查音频及语音识别模型。',
-          'The file was uploaded, but transcription failed. Check the audio file and speech recognition model.'),
-      'failed' => kbText(context, '文件上传完成，但解析未成功。请检查文件后重试解析。',
-          'The file was uploaded, but parsing failed. Check the file before retrying.'),
+          'The parser does not accept this format. Convert the file, or remove the failed entry and upload it with another parser.',
+        ),
+      'parser_unavailable' => kbText(
+          context,
+          '文件已上传，但文档解析服务不可用。请联系管理员恢复后重试解析。',
+          'The file was uploaded, but the parser is unavailable. Ask your administrator to restore it before retrying.',
+        ),
+      'parser_timeout' => kbText(
+          context,
+          '文件已上传，但文档解析超时。请稍后重试解析。',
+          'The file was uploaded, but parsing timed out. Try parsing it again later.',
+        ),
+      'speech_model_unavailable' => kbText(
+          context,
+          '文件已上传，但语音识别模型不可用。请检查模型配置。',
+          'The file was uploaded, but the speech recognition model is unavailable. Check the model settings.',
+        ),
+      'transcription_failed' => kbText(
+          context,
+          '文件已上传，但转写失败。请检查音频及语音识别模型。',
+          'The file was uploaded, but transcription failed. Check the audio file and speech recognition model.',
+        ),
+      'failed' => kbText(
+          context,
+          '文件上传完成，但解析未成功。请检查文件后重试解析。',
+          'The file was uploaded, but parsing failed. Check the file before retrying.',
+        ),
       _ => null,
     };
     final type = _text(data['type']) ?? entry['type'];
@@ -278,12 +309,18 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
             ? kbText(context, '笔记', 'Note')
             : switch (type) {
                 'url' => kbText(context, '网页', 'Web page'),
-                'folder' => kbText(context, '文件夹', 'Folder'),
+                'folder' => kbText(
+                    context,
+                    '文件夹',
+                    'Folder',
+                  ),
                 _ => kbText(context, '文档', 'Document'),
               });
     final metadata = data['custom_metadata'];
     final audioType = _audioType(data);
-    final audioSource = loadAudio;
+    final audioSource = loadAudio ?? loadOriginal;
+    final extension = _fileType(data)?.toLowerCase();
+    final original = data['can_download'] == true ? loadOriginal : null;
     final summary = _text(data['summary']);
     final summaryBusy = generatingSummary ||
         const {'pending', 'processing'}.contains(data['summary_status']);
@@ -296,7 +333,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
       if (type == 'file' && parseFailure != null)
         _message(context, parseFailure),
       if (showProperties)
-        _section(
+        knowledgeDocumentSection(
           context,
           kbText(context, '基本信息', 'Overview'),
           Column(
@@ -325,7 +362,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
           ),
         ),
       if (showProperties && data.containsKey('custom_metadata'))
-        _section(
+        knowledgeDocumentSection(
           context,
           kbText(context, '自定义元数据', 'Custom metadata'),
           metadata is Map && metadata.isNotEmpty
@@ -352,7 +389,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                 ),
         ),
       if (data.containsKey('summary'))
-        _section(
+        knowledgeDocumentSection(
           context,
           kbText(context, '摘要', 'Summary'),
           _panel(
@@ -387,7 +424,9 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
           ],
         ),
       _DocumentContent(
-        key: const ValueKey('document-content'),
+        key: ValueKey((extension, original != null, data['file_name'], size)),
+        extension: extension,
+        loadOriginal: original,
         data: data,
         isAudio: audioType != null,
         audio: audioType != null &&
@@ -411,13 +450,15 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
         entry['is_note'] == true) {
       return null;
     }
-    final title = entry['title'] as String;
-    return (_text(data?['file_type']) ??
-            _text(entry['file_type']) ??
-            RegExp(r'\.([a-zA-Z][a-zA-Z0-9]{0,7})$')
-                .firstMatch(title)
-                ?.group(1))
-        ?.toUpperCase();
+    final suffix = RegExp(r'\.([a-zA-Z][a-zA-Z0-9]{0,7})$');
+    final name = _text(data?['file_name']) ?? _text(entry['file_name']);
+    final type = _text(data?['file_type']) ?? _text(entry['file_type']);
+    final ext = suffix.firstMatch(name?.trim() ?? '')?.group(1) ??
+        (type != null && !type.contains('/')
+            ? type.replaceFirst('.', '')
+            : null) ??
+        suffix.firstMatch(entry['title'] as String)?.group(1);
+    return ext?.toUpperCase();
   }
 }
 
@@ -464,6 +505,8 @@ class _DocumentContent extends StatefulWidget {
   const _DocumentContent({
     super.key,
     required this.data,
+    required this.extension,
+    required this.loadOriginal,
     required this.isAudio,
     this.audio,
     required this.loadChunks,
@@ -471,6 +514,8 @@ class _DocumentContent extends StatefulWidget {
   });
 
   final Map<String, dynamic> data;
+  final String? extension;
+  final Future<Uint8List> Function()? loadOriginal;
   final bool isAudio;
   final Widget? audio;
   final Future<Map<String, dynamic>> Function(int page) loadChunks;
@@ -524,7 +569,7 @@ class _DocumentContentState extends State<_DocumentContent> {
         future: _chunks,
         builder: (context, snapshot) {
           final total = snapshot.data?['total'];
-          return _section(
+          return knowledgeDocumentSection(
             context,
             kbText(context, '文件内容', 'Document content'),
             Column(
@@ -546,28 +591,30 @@ class _DocumentContentState extends State<_DocumentContent> {
                   ),
                   const SizedBox(height: 8),
                 ],
-                _showChunks || _content == null
-                    ? _chunkContent(context, snapshot)
-                    : _panel(
-                        context,
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            knowledgeBaseMarkdown(context, _content!),
-                            if (widget.data['truncated'] == true) ...[
-                              const SizedBox(height: 12),
-                              _message(
-                                context,
-                                kbText(
-                                  context,
-                                  '预览仅显示部分正文。',
-                                  'This is a partial preview.',
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
+                if (widget.loadOriginal != null &&
+                    _knowledgePreviewLimit(widget.extension) != null)
+                  Offstage(
+                    offstage: _showChunks,
+                    child: KnowledgeFilePreview(
+                      name: _text(widget.data['file_name']) ??
+                          _text(widget.data['title']),
+                      extension: widget.extension!,
+                      size: widget.data['file_size'] as int?,
+                      load: widget.loadOriginal!,
+                      fallback: _showChunks
+                          ? const SizedBox.shrink()
+                          : _textPreview(context, snapshot),
+                      referencedImage: (url, attrs) => _imageInChunks(
+                        snapshot.data?['chunks'] as List? ?? const [],
+                        url,
+                        attrs,
                       ),
+                    ),
+                  )
+                else if (!_showChunks)
+                  _scrollingDocument(context, _textPreview(context, snapshot)),
+                if (_showChunks)
+                  _scrollingDocument(context, _chunkContent(context, snapshot)),
               ],
             ),
             count: total is int && total > 0
@@ -594,6 +641,50 @@ class _DocumentContentState extends State<_DocumentContent> {
         },
       );
 
+  Widget _textPreview(
+    BuildContext context,
+    AsyncSnapshot<Map<String, dynamic>> snapshot,
+  ) =>
+      _content == null
+          ? _chunkContent(context, snapshot)
+          : _readingPanel(
+              context,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _previewText(context, _content!),
+                  if (widget.data['truncated'] == true) ...[
+                    const SizedBox(height: 12),
+                    _message(
+                      context,
+                      kbText(
+                        context,
+                        '预览仅显示部分正文。',
+                        'This is a partial preview.',
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+
+  Widget _previewText(
+    BuildContext context,
+    String text, {
+    ImgBuilder? imageBuilder,
+  }) {
+    if (widget.isAudio ||
+        widget.extension == 'txt' ||
+        widget.extension == 'json') {
+      return _literalText(context, text, widget.extension!);
+    }
+    if (!_showChunks && _spreadsheetTypes.contains(widget.extension)) {
+      final table = _parsedSheet(context, text);
+      if (table != null) return table;
+    }
+    return knowledgeBaseMarkdown(context, text, imageBuilder: imageBuilder);
+  }
+
   Widget _modeButton(BuildContext context, String label, bool chunks) {
     final selected = _showChunks == chunks;
     final style = KnowledgeBaseStyle.of(context);
@@ -611,7 +702,9 @@ class _DocumentContentState extends State<_DocumentContent> {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           minimumSize: const Size(0, 30),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          textStyle: style.label,
+          textStyle: style.label.copyWith(
+            fontFamily: DefaultTextStyle.of(context).style.fontFamily,
+          ),
         ),
         child: Text(label),
       ),
@@ -687,18 +780,7 @@ class _DocumentContentState extends State<_DocumentContent> {
               ),
             )
         else
-          _panel(
-            context,
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final (i, chunk) in chunks.indexed) ...[
-                  if (i != 0) const SizedBox(height: 12),
-                  _chunkMarkdown(context, chunk),
-                ],
-              ],
-            ),
-          ),
+          _readingPanel(context, _parsedPreview(context, chunks)),
         if (_page > 1 || hasNext)
           Wrap(
             alignment: WrapAlignment.end,
@@ -721,6 +803,38 @@ class _DocumentContentState extends State<_DocumentContent> {
     );
   }
 
+  Widget _parsedPreview(BuildContext context, List<Map> chunks) {
+    if (chunks.length == 1) return _chunkMarkdown(context, chunks.first);
+    if (widget.isAudio ||
+        widget.extension == null ||
+        widget.extension == 'txt') {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (i, chunk) in chunks.indexed) ...[
+            if (i != 0) const SizedBox(height: 12),
+            _chunkMarkdown(context, chunk),
+          ],
+        ],
+      );
+    }
+    final text = _joinPreviewBlocks(chunks);
+    return _previewText(
+      context,
+      text,
+      imageBuilder: (url, attrs) => _imageInChunks(chunks, url, attrs),
+    );
+  }
+
+  Widget _imageInChunks(List chunks, String url, Map<String, String> attrs) {
+    for (final chunk in chunks.whereType<Map>()) {
+      if (_text(chunk['content'])?.contains(url) == true) {
+        return _referencedImage(_text(chunk['id']), url, attrs);
+      }
+    }
+    return Text(attrs['alt'] ?? '');
+  }
+
   Widget _chunkMarkdown(BuildContext context, Map chunk) {
     if (widget.isAudio &&
         (chunk['content'] as String).trim() ==
@@ -731,33 +845,38 @@ class _DocumentContentState extends State<_DocumentContent> {
       );
     }
     final id = _text(chunk['id']);
-    return knowledgeBaseMarkdown(
+    return _previewText(
       context,
       chunk['content'] as String,
-      imageBuilder: id == null
-          ? null
-          : (url, attributes) {
-              final label = attributes['alt'] ?? '';
-              if (!const {
-                'resource',
-                'storage',
-                'local',
-                'minio',
-                'cos',
-                'tos',
-                's3',
-                'oss',
-                'ks3',
-                'obs',
-              }.contains(Uri.tryParse(url)?.scheme)) {
-                return Text(label);
-              }
-              return _DocumentImage(
-                key: ValueKey((id, url)),
-                label: label,
-                load: () => widget.loadImage(id, url),
-              );
-            },
+      imageBuilder: (url, attributes) => _referencedImage(id, url, attributes),
+    );
+  }
+
+  Widget _referencedImage(
+    String? id,
+    String url,
+    Map<String, String> attributes,
+  ) {
+    final label = attributes['alt'] ?? '';
+    if (id == null ||
+        !const {
+          'resource',
+          'storage',
+          'local',
+          'minio',
+          'cos',
+          'tos',
+          's3',
+          'oss',
+          'ks3',
+          'obs',
+        }.contains(Uri.tryParse(url)?.scheme)) {
+      return Text(label);
+    }
+    return _DocumentImage(
+      key: ValueKey((id, url)),
+      label: label,
+      load: () => widget.loadImage(id, url),
     );
   }
 }
@@ -789,7 +908,7 @@ class _DocumentImageState extends State<_DocumentImage> {
               ? fallback
               : Image.memory(
                   bytes,
-                  fit: BoxFit.contain,
+                  fit: BoxFit.scaleDown,
                   cacheWidth: 1440,
                   semanticLabel: widget.label,
                   errorBuilder: (_, __, ___) => fallback,
@@ -829,16 +948,17 @@ String _fileSize(int bytes) {
       _ => (null, null),
     };
 
-Widget _section(
+Widget knowledgeDocumentSection(
   BuildContext context,
   String title,
   Widget body, {
   Widget? count,
+  bool dense = false,
   List<Widget> actions = const [],
 }) {
   final style = KnowledgeBaseStyle.of(context);
   return Padding(
-    padding: const EdgeInsets.only(bottom: 28),
+    padding: EdgeInsets.only(bottom: dense ? 16 : 28),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -846,7 +966,7 @@ Widget _section(
           height: 1,
           color: style.border,
         ),
-        const SizedBox(height: 28),
+        SizedBox(height: dense ? 16 : 28),
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -884,7 +1004,7 @@ Widget _section(
               Wrap(spacing: 7, runSpacing: 3, children: actions),
           ],
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: dense ? 10 : 16),
         body,
       ],
     ),
@@ -974,39 +1094,56 @@ Widget knowledgeBaseMarkdown(
 }) {
   final theme = AppFlowyTheme.of(context);
   final style = KnowledgeBaseStyle.of(context);
-  return MarkdownBlock(
-    data: text,
-    generator: knowledgeMarkdownGenerator,
-    config: (style.isDark
-            ? MarkdownConfig.darkConfig
-            : MarkdownConfig.defaultConfig)
-        .copy(
-      configs: [
-        PConfig(
-          textStyle: style.body.copyWith(height: 28 / 16),
-        ),
-        TableConfig(
-          wrapper: (table) => SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: table,
+  return SelectionArea(
+    child: MarkdownBlock(
+      data: text,
+      generator: knowledgeMarkdownGenerator,
+      config: (style.isDark
+              ? MarkdownConfig.darkConfig
+              : MarkdownConfig.defaultConfig)
+          .copy(
+        configs: [
+          PConfig(
+            textStyle: style.body.copyWith(height: 28 / 16),
           ),
-        ),
-        ImgConfig(
-          builder:
-              imageBuilder ?? (_, attributes) => Text(attributes['alt'] ?? ''),
-        ),
-        LinkConfig(
-          style: TextStyle(color: theme.textColorScheme.action),
-          onTap: (value) async {
-            final uri = Uri.tryParse(value);
-            if (uri != null &&
-                uri.host.isNotEmpty &&
-                (uri.scheme == 'https' || uri.scheme == 'http')) {
-              await launchUrl(uri);
-            }
-          },
-        ),
-      ],
+          H1Config(
+            style:
+                style.title.copyWith(fontSize: 24, fontWeight: FontWeight.w600),
+          ),
+          H2Config(
+            style:
+                style.title.copyWith(fontSize: 20, fontWeight: FontWeight.w600),
+          ),
+          H3Config(style: style.title.copyWith(fontWeight: FontWeight.w600)),
+          const ListConfig(marginLeft: 22),
+          TableConfig(
+            defaultColumnWidth: _columnWidth,
+            border: TableBorder.all(color: style.border),
+            headerRowDecoration: BoxDecoration(color: style.fill),
+            headPadding: _cellPadding,
+            bodyPadding: _cellPadding,
+            wrapper: (table) => SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: table,
+            ),
+          ),
+          ImgConfig(
+            builder: imageBuilder ??
+                (_, attributes) => Text(attributes['alt'] ?? ''),
+          ),
+          LinkConfig(
+            style: TextStyle(color: theme.textColorScheme.action),
+            onTap: (value) async {
+              final uri = Uri.tryParse(value);
+              if (uri != null &&
+                  uri.host.isNotEmpty &&
+                  (uri.scheme == 'https' || uri.scheme == 'http')) {
+                await launchUrl(uri);
+              }
+            },
+          ),
+        ],
+      ),
     ),
   );
 }

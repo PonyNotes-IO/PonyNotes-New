@@ -28,6 +28,8 @@ class WorkspaceAgentSettingsDialog extends StatefulWidget {
   const WorkspaceAgentSettingsDialog({
     super.key,
     required this.agent,
+    this.copy = false,
+    this.scopeLabel,
     required this.presets,
     required this.loadKnowledgeBases,
     required this.loadOptions,
@@ -35,6 +37,8 @@ class WorkspaceAgentSettingsDialog extends StatefulWidget {
   });
 
   final Map<String, dynamic>? agent;
+  final bool copy;
+  final String? scopeLabel;
   final List<Map<String, dynamic>> presets;
   final Future<List<Map<String, dynamic>>> Function() loadKnowledgeBases;
   final Future<List<Map<String, dynamic>>> Function(
@@ -68,7 +72,9 @@ class _WorkspaceAgentSettingsDialogState
   late final originalMemory = widget.agent?['memory_enabled'] as bool? ?? true;
   late bool memory = originalMemory;
   late final name = TextEditingController(
-    text: agent?.name ?? (type == 'rag-qa' ? '我的${_presetLabel(type)}' : ''),
+    text: widget.copy
+        ? '${agent!.name} 副本'
+        : agent?.name ?? (type == 'rag-qa' ? '我的${_presetLabel(type)}' : ''),
   );
   late final description = TextEditingController(
     text: agent == null
@@ -171,6 +177,7 @@ class _WorkspaceAgentSettingsDialogState
       a.length == b.length && a.containsAll(b);
 
   bool get _saveKnowledgeScope =>
+      widget.copy ||
       agent?.knowledgeScope != scope ||
       (scope == 'selected' && !_sameChoices(knowledgeBases, originalBases));
 
@@ -209,25 +216,32 @@ class _WorkspaceAgentSettingsDialogState
       error = null;
     });
     try {
+      final advancedSettings = {
+        if (widget.copy) ...advanced,
+        ...changes,
+      };
       await widget.save({
         'name': name.text.trim(),
         'description': description.text.trim(),
         'instructions': instructions.text.trim(),
         'mode': mode,
         if (presets.containsKey(type) &&
-            (agent == null ? mode == _smart : presetChanged))
+            (agent == null ? mode == _smart : widget.copy || presetChanged))
           'agent_type': type,
-        if (agent == null || memory != originalMemory) 'memory_enabled': memory,
+        if (agent == null || widget.copy || memory != originalMemory)
+          'memory_enabled': memory,
         if (_saveKnowledgeScope) 'knowledge_scope': scope,
         if (scope == 'selected' && _saveKnowledgeScope)
           'knowledge_base_ids': knowledgeBases.toList(),
-        if (!_sameChoices(fileTypes, originalFileTypes) || presetChanged)
+        if (widget.copy ||
+            !_sameChoices(fileTypes, originalFileTypes) ||
+            presetChanged)
           'supported_file_types': fileTypes.toList(),
-        if (mentionOnly != originalMentionOnly || presetChanged)
+        if (widget.copy || mentionOnly != originalMentionOnly || presetChanged)
           'retrieve_kb_only_when_mentioned': mentionOnly,
         'multi_turn': mode == _smart || multiTurn,
         'web_search': webSearch,
-        if (changes.isNotEmpty) 'advanced_settings': changes,
+        if (advancedSettings.isNotEmpty) 'advanced_settings': advancedSettings,
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -245,40 +259,51 @@ class _WorkspaceAgentSettingsDialogState
         child: Dialog(
           key: const ValueKey('workspace-agent-settings'),
           insetPadding: const EdgeInsets.all(16),
-          constraints: const BoxConstraints(maxWidth: 1261, maxHeight: 837),
+          constraints: const BoxConstraints.tightFor(width: 1440, height: 1398),
           backgroundColor: _surface,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-            width: 1261,
-            height: 837,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final compact = constraints.maxWidth < 780;
-                final content = _content(compact ? 20 : 40);
-                return compact
-                    ? Column(
-                        children: [
-                          _navigation(compact),
-                          Expanded(child: content),
-                        ],
-                      )
-                    : Row(
-                        children: [
-                          _navigation(compact),
-                          Expanded(child: content),
-                        ],
-                      );
-              },
-            ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 780;
+              final content = _content(compact ? 20 : 40);
+              return compact
+                  ? Column(
+                      children: [
+                        _navigation(compact),
+                        Expanded(child: content),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        _navigation(compact),
+                        Expanded(child: content),
+                      ],
+                    );
+            },
           ),
         ),
       );
 
   Widget _navigation(bool compact) {
+    final groups = {
+      '基础': const [
+        _Section.basic,
+        _Section.prompt,
+        _Section.model,
+        _Section.multiTurn,
+        _Section.questions,
+      ],
+      '知识检索': const [_Section.knowledge, _Section.web],
+      '能力扩展': [
+        _Section.attachments,
+        if (mode == _smart) ...[_Section.tools, _Section.mcp, _Section.skills],
+      ],
+    };
+
     Widget heading(String text) => Padding(
           padding: const EdgeInsets.fromLTRB(10, 16, 10, 4),
           child: Text(text, style: TextStyle(fontSize: 14, color: _muted)),
@@ -333,7 +358,10 @@ class _WorkspaceAgentSettingsDialogState
             child: Wrap(
               spacing: 4,
               runSpacing: 4,
-              children: [for (final target in _Section.values) item(target)],
+              children: [
+                for (final group in groups.values)
+                  for (final target in group) item(target),
+              ],
             ),
           ),
         ),
@@ -359,13 +387,10 @@ class _WorkspaceAgentSettingsDialogState
               ),
             ),
             Divider(height: 1, color: _line),
-            heading('基础'),
-            for (final target in _Section.values.take(5)) item(target),
-            heading('知识检索'),
-            item(_Section.knowledge),
-            item(_Section.web),
-            heading('能力扩展'),
-            for (final target in _Section.values.skip(7)) item(target),
+            for (final group in groups.entries) ...[
+              heading(group.key),
+              for (final target in group.value) item(target),
+            ],
           ],
         ),
       ),
@@ -376,65 +401,35 @@ class _WorkspaceAgentSettingsDialogState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: ListView(
+            child: CustomScrollView(
               key: ValueKey(section),
-              padding: EdgeInsets.symmetric(horizontal: inset),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 30, bottom: 9),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        section == _Section.questions
-                            ? '对话问题推荐'
-                            : section.label,
-                        style: TextStyle(
-                          fontSize: 24,
-                          height: 32 / 24,
-                          fontWeight: FontWeight.w600,
-                          color: _ink,
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: inset),
+                  sliver: SliverMainAxisGroup(
+                    slivers: [
+                      SliverToBoxAdapter(child: _sectionHeader()),
+                      if (section == _Section.prompt)
+                        ..._prompt()
+                      else
+                        SliverList.list(
+                          children: switch (section) {
+                            _Section.basic => _basic(),
+                            _Section.model => _model(),
+                            _Section.multiTurn => _multiTurn(),
+                            _Section.questions => _questions(),
+                            _Section.knowledge => _knowledge(),
+                            _Section.web => _web(),
+                            _Section.attachments => _attachments(),
+                            _Section.tools => _tools(),
+                            _Section.mcp => _mcp(),
+                            _Section.skills => _skills(),
+                            _Section.prompt => const [],
+                          },
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        switch (section) {
-                          _Section.basic => '配置智能体的名称、描述与运行模式',
-                          _Section.prompt => '配置系统提示词，定义智能体的行为和角色',
-                          _Section.model => '配置对话模型、ReRank 等辅助模型及生成参数',
-                          _Section.multiTurn => mode == _smart
-                              ? '智能推理始终保留历史对话，超出模型上下文窗口时会压缩较早的内容。'
-                              : '配置对话历史保留与问题改写',
-                          _Section.questions => '配置开场问题与回答后的上下文追问',
-                          _Section.knowledge => '配置智能体可访问的知识库范围与 FAQ 策略',
-                          _Section.web => '配置智能体的联网搜索能力',
-                          _Section.attachments => '配置对话中图片、语音及其他附件的上传和解析',
-                          _Section.tools => '配置智能体可以使用的工具',
-                          _Section.mcp => '选择智能体可以调用的 MCP 服务',
-                          _Section.skills => '选择智能体可以使用的技能',
-                        },
-                        style: TextStyle(
-                          fontSize: 16,
-                          height: 22 / 16,
-                          color: _muted,
-                        ),
-                      ),
                     ],
                   ),
                 ),
-                ...switch (section) {
-                  _Section.basic => _basic(),
-                  _Section.prompt => _prompt(),
-                  _Section.model => _model(),
-                  _Section.multiTurn => _multiTurn(),
-                  _Section.questions => _questions(),
-                  _Section.knowledge => _knowledge(),
-                  _Section.web => _web(),
-                  _Section.attachments => _attachments(),
-                  _Section.tools => _tools(),
-                  _Section.mcp => _mcp(),
-                  _Section.skills => _skills(),
-                },
               ],
             ),
           ),
@@ -459,6 +454,11 @@ class _WorkspaceAgentSettingsDialogState
               spacing: 20,
               runSpacing: 8,
               children: [
+                if (widget.scopeLabel case final scopeLabel?)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    child: Text('生效范围 · $scopeLabel'),
+                  ),
                 OutlinedButton(
                   onPressed: saving ? null : () => Navigator.pop(context),
                   style: OutlinedButton.styleFrom(
@@ -506,6 +506,43 @@ class _WorkspaceAgentSettingsDialogState
         ],
       );
 
+  Widget _sectionHeader() => Padding(
+        padding: const EdgeInsets.only(top: 30, bottom: 9),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              section == _Section.questions ? '对话问题推荐' : section.label,
+              style: TextStyle(
+                fontSize: 24,
+                height: 32 / 24,
+                fontWeight: FontWeight.w600,
+                color: _ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              switch (section) {
+                _Section.basic => '配置智能体的名称、描述与运行模式',
+                _Section.prompt => '配置系统提示词，定义智能体的行为和角色',
+                _Section.model => '配置对话模型、ReRank 等辅助模型及生成参数',
+                _Section.multiTurn => mode == _smart
+                    ? '智能推理始终保留历史对话，超出模型上下文窗口时会压缩较早的内容。'
+                    : '配置对话历史保留与问题改写',
+                _Section.questions => '配置开场问题与回答后的上下文追问',
+                _Section.knowledge => '配置智能体可访问的知识库范围与 FAQ 策略',
+                _Section.web => '配置智能体的联网搜索能力',
+                _Section.attachments => '配置对话中图片、语音及其他附件的上传和解析',
+                _Section.tools => '配置智能体可以使用的工具',
+                _Section.mcp => '选择智能体可以调用的 MCP 服务',
+                _Section.skills => '选择智能体可以使用的技能',
+              },
+              style: TextStyle(fontSize: 16, height: 22 / 16, color: _muted),
+            ),
+          ],
+        ),
+      );
+
   static const _fileLabels = {
     'pdf': 'PDF',
     'docx': 'Word',
@@ -528,6 +565,7 @@ class _WorkspaceAgentSettingsDialogState
               ('none', '不使用知识库'),
             ],
             _selectKnowledgeScope,
+            prominentSelection: true,
           ),
           height: 122,
           controlWidth: 408,
@@ -903,7 +941,16 @@ class _WorkspaceAgentSettingsDialogState
           _segmented(
             mode,
             const [(_quick, '快速问答'), (_smart, '智能推理')],
-            (value) => setState(() => mode = value),
+            (value) => setState(() {
+              mode = value;
+              // Hidden fields keep their last valid value in changes.
+              if (mode == _quick) {
+                invalidNumbers.removeAll(['迭代次数', 'LLM 调用超时', '授权等待超时（秒）']);
+              } else {
+                invalidNumbers.remove('历史保留轮数');
+              }
+            }),
+            prominentSelection: true,
           ),
           height: 122,
           controlWidth: 230,
@@ -1021,11 +1068,14 @@ class _WorkspaceAgentSettingsDialogState
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                subtitle.trimRight(),
-                style: TextStyle(color: _muted, fontSize: 14, height: 20 / 14),
-              ),
+              if (subtitle.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  subtitle.trimRight(),
+                  style:
+                      TextStyle(color: _muted, fontSize: 14, height: 20 / 14),
+                ),
+              ],
             ],
           );
           final input = SizedBox(width: controlWidth, child: control);
@@ -1068,8 +1118,9 @@ class _WorkspaceAgentSettingsDialogState
   Widget _segmented(
     String selected,
     List<(String, String)> choices,
-    ValueChanged<String> onChanged,
-  ) =>
+    ValueChanged<String> onChanged, {
+    bool prominentSelection = false,
+  }) =>
       Container(
         height: 46,
         padding: const EdgeInsets.all(3),
@@ -1078,6 +1129,9 @@ class _WorkspaceAgentSettingsDialogState
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
+          crossAxisAlignment: prominentSelection
+              ? CrossAxisAlignment.stretch
+              : CrossAxisAlignment.center,
           children: [
             for (final (value, label) in choices)
               Expanded(
@@ -1093,11 +1147,15 @@ class _WorkspaceAgentSettingsDialogState
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      textStyle:
-                          Theme.of(context).textTheme.bodyLarge?.copyWith(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w500,
-                              ),
+                      textStyle: Theme.of(context)
+                          .textTheme
+                          .bodyLarge
+                          ?.copyWith(
+                            fontSize: 16,
+                            fontWeight: prominentSelection && selected == value
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
                     ),
                     child: Text(label),
                   ),
@@ -1149,10 +1207,11 @@ class _WorkspaceAgentSettingsDialogState
 
   Widget _dropdown(
     String label,
-    String value,
+    String? value,
     Map<String, String> choices,
-    ValueChanged<String> onChanged,
-  ) =>
+    ValueChanged<String> onChanged, {
+    String? hint,
+  }) =>
       Semantics(
         label: label,
         child: Container(
@@ -1168,6 +1227,7 @@ class _WorkspaceAgentSettingsDialogState
             child: DropdownButton<String>(
               isExpanded: true,
               value: value,
+              hint: hint == null ? null : Text(hint),
               icon: Icon(Icons.keyboard_arrow_down, size: 20, color: _muted),
               borderRadius: BorderRadius.circular(12),
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(

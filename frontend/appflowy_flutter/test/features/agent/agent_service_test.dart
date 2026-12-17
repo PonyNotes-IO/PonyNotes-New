@@ -509,6 +509,78 @@ void main() {
     );
   });
 
+  test('shared history uses the owner cloud copy without a second upload',
+      () async {
+    final directory = await Directory.systemTemp.createTemp('shared-artifact-');
+    addTearDown(() => directory.delete(recursive: true));
+    final storage = AgentArtifacts(directory: () async => directory);
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/tools')) {
+        return http.Response(
+          request.method == 'GET' ? '{"calls":[]}' : '',
+          request.method == 'GET' ? 200 : 204,
+        );
+      }
+      expect(request.method, 'GET');
+      if (request.url.path.startsWith('/api/file_storage/')) {
+        return http.Response('cloud', 200);
+      }
+      return http.Response(
+        jsonEncode({
+          'visibility': 'shared',
+          'messages': [
+            {
+              'id': 'answer',
+              'role': 'assistant',
+              'content': 'done',
+              'artifacts': [
+                {'file_name': 'report.txt', 'index': 0, 'file_size': 5},
+              ],
+            },
+          ],
+          'cloud_artifacts': {
+            'answer/0': {
+              'message_id': 'answer',
+              'index': 0,
+              'file_name': 'report.txt',
+              'file_size': 5,
+              'cloud_url': '/api/file_storage/workspace/blob/report.txt',
+            },
+          },
+        }),
+        200,
+      );
+    });
+    final controller = AgentController(
+      chatId: 'shared',
+      independent: true,
+      workspaceId: () async => 'workspace',
+      artifacts: storage,
+      service: AgentService(client: client, account: () async => account),
+      internalService: AgentInternalService(
+        account: () async => account,
+        client: MockClient((_) async => http.Response('', 403)),
+      ),
+    )..providerConfig =
+        const AiProviderConfig(modelName: 'managed', isInternal: true);
+    addTearDown(() async {
+      await controller.disconnect();
+      controller.dispose();
+      client.close();
+    });
+    await controller.connect();
+    final timeout = DateTime.now().add(const Duration(seconds: 5));
+    while (controller.savingArtifacts && DateTime.now().isBefore(timeout)) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(controller.artifactError, isNull);
+    expect(controller.savedArtifacts.single.shared, isTrue);
+    expect(await controller.savedArtifacts.single.file.readAsString(), 'cloud');
+    final entries = await storage.list('https://cloud.test|one|workspace');
+    expect(entries.single.shared, isTrue);
+    expect(entries.single.cloudUrl, isNotNull);
+  });
+
   test(
       'a second device restores cloud files even when model credits are unavailable',
       () async {

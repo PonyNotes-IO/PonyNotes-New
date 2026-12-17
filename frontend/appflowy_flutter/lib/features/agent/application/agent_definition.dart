@@ -5,9 +5,12 @@ class AgentDefinition {
     required this.name,
     required this.mode,
     this.description = '',
+    this.avatar,
     this.instructions,
     this.group = 'builtin',
     this.agentWorkspaceId,
+    this.builtinScope,
+    this.builtinConfigured = false,
     this.creatorName,
     this.creatorAvatarUrl,
     this.agentType,
@@ -33,9 +36,14 @@ class AgentDefinition {
         name: value['name'] as String,
         mode: value['mode'] as String,
         description: value['description'] as String? ?? '',
+        avatar: value.containsKey('avatar')
+            ? value['avatar'] as String?
+            : builtins.where((a) => a.id == value['id']).firstOrNull?.avatar,
         instructions: value['instructions'] as String?,
         group: value['group'] as String? ?? 'private',
         agentWorkspaceId: value['folder_id'] as String?,
+        builtinScope: value['builtin_scope'] as String?,
+        builtinConfigured: value['builtin_configured'] == true,
         creatorName: value['creator_name'] as String?,
         creatorAvatarUrl: value['creator_avatar_url'] as String?,
         agentType: value['agent_type'] as String?,
@@ -67,9 +75,15 @@ class AgentDefinition {
   final String name;
   final String mode;
   final String description;
+  final String? avatar;
   final String? instructions;
   final String group;
   final String? agentWorkspaceId;
+  final String? builtinScope;
+  final bool builtinConfigured;
+  bool get hasWorkspaceSettings =>
+      id.startsWith('workspace-') || builtinConfigured;
+  bool get isBuiltin => group == 'builtin';
   final String? creatorName;
   final String? creatorAvatarUrl;
   final String? agentType;
@@ -98,6 +112,7 @@ class AgentDefinition {
         'name': name,
         'mode': mode,
         'description': description,
+        if (avatar != null) 'avatar': avatar,
         'group': group,
         if (agentWorkspaceId != null) 'folder_id': agentWorkspaceId,
         if (sourceTenantId != null) 'source_tenant_id': sourceTenantId,
@@ -124,12 +139,14 @@ class AgentDefinition {
     smartReasoning,
     AgentDefinition(
       id: 'builtin-wiki-researcher',
+      avatar: '📚',
       name: '维基问答',
       mode: 'smart-reasoning',
       description: '专注于在 Wiki 知识库中回答问题的智能体',
     ),
     AgentDefinition(
       id: 'builtin-data-analyst',
+      avatar: '📊',
       name: '数据分析师',
       mode: 'smart-reasoning',
       description: '专业的数据分析智能体，支持对 CSV/Excel 文件进行 SQL 查询和统计分析',

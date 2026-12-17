@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:path/path.dart' as p;
 import 'dart:typed_data';
 import 'package:appflowy_backend/log.dart';
 import 'package:http/http.dart' as http;
@@ -458,7 +459,7 @@ class FileUploadService {
       throw Exception('对不起，您最大可上传的单个文件不能超过3GB');
     }
     final bytes = await file.readAsBytes();
-    final fileName = file.path.split('/').last;
+    final fileName = p.basename(file.path);
     return uploadFile(bytes, fileName);
   }
   

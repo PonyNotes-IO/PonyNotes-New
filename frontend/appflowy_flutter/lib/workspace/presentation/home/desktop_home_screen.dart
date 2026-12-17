@@ -148,6 +148,20 @@ class DesktopHomeScreen extends StatefulWidget {
 
   static const routeName = '/DesktopHomeScreen';
 
+  static void openLatestView(TabsBloc tabs, ViewPB view) {
+    if (view.id.isEmpty) {
+      Log.error(
+        'DesktopHomeScreen: latestView.id is empty, skip opening plugin',
+      );
+      return;
+    }
+
+    // SetLatestView 会回传当前文档，重复打开会清掉图谱来源。
+    if (tabs.state.currentPageManager.plugin.id != view.id) {
+      tabs.openPlugin(view);
+    }
+  }
+
   @override
   State<DesktopHomeScreen> createState() => _DesktopHomeScreenState();
 }
@@ -283,15 +297,10 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
                       listener: (context, state) {
                         final view = state.latestView;
                         if (view != null) {
-                          // 总是打开最新视图，确保启动时恢复上次的视图（包括日历视图）
-                          if (view.id.isEmpty) {
-                            Log.error(
-                              'DesktopHomeScreen: latestView.id is empty, skip opening plugin',
-                            );
-                          } else {
-                            getIt<TabsBloc>().openPlugin(view);
-                          }
-
+                          DesktopHomeScreen.openLatestView(
+                            getIt<TabsBloc>(),
+                            view,
+                          );
                           _switchToSpace(view);
                         }
                       },

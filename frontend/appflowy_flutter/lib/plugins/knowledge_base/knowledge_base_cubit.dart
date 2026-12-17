@@ -10,6 +10,23 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
   final KnowledgeBaseService service;
   final dataSourceBaseId = ValueNotifier<String?>(null);
   final documentChanges = ValueNotifier<(String, int)?>(null);
+  ({String base, Set<String> ids, DateTime until})? _upload;
+
+  void markUploaded(String base, Set<String> ids) {
+    _upload = (
+      base: base,
+      ids: ids,
+      until: DateTime.now().add(const Duration(seconds: 10))
+    );
+  }
+
+  Set<String> takeUploaded(String base) {
+    final upload = _upload;
+    if (upload == null || upload.base != base) return const {};
+    _upload = null;
+    return upload.until.isAfter(DateTime.now()) ? upload.ids : const {};
+  }
+
   int _documentChange = 0;
   int _request = 0;
   bool _workspaceScoped = false;
@@ -24,6 +41,7 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
     ++_request;
     dataSourceBaseId.value = null;
     documentChanges.value = null;
+    _upload = null;
     emit(const AsyncSnapshot.nothing());
     if (_loadRequested) unawaited(load());
   }

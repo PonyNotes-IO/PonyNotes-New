@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:appflowy/plugins/file_library/application/upload_names.dart';
 
 import 'package:appflowy/plugins/document/application/document_data_pb_extension.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
@@ -197,7 +198,10 @@ class DocumentService {
           localFilePath: localFilePath,
           documentId: documentId,
         );
-        return DocumentEventUploadFile(payload).send();
+        final result = await DocumentEventUploadFile(payload).send();
+        final url = result.fold((file) => file.url, (_) => null);
+        if (url != null) await UploadNames.remember(url, localFilePath);
+        return result;
       },
       (r) async {
         return FlowyResult.failure(FlowyError(msg: 'Workspace not found'));

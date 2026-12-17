@@ -249,7 +249,9 @@ String kbError(BuildContext context, Object? error) {
         '你没有此知识库的访问或管理权限，请刷新列表。',
         'Access denied. Refresh your knowledge bases.',
       ),
-    404 when error is KnowledgeBaseException && error.action == 'create' =>
+    404
+        when error is KnowledgeBaseException &&
+            (error.action == 'create' || error.action == 'create_configured') =>
       kbText(
         context,
         '当前知识库服务尚不支持创建，请联系管理员更新。',
@@ -392,7 +394,7 @@ class KnowledgeBaseService {
     return result['data'] as Map<String, dynamic>;
   }
 
-  Future<void> uploadFile(
+  Future<String> uploadFile(
     KnowledgeBase base, {
     required String name,
     required int size,
@@ -422,7 +424,7 @@ class KnowledgeBaseService {
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 120));
     _checkResponse(response, action);
-    _result(response);
+    return _result(response)['document_id'] as String;
   }
 
   Future<List<KnowledgeBaseFolderTag>> folderImportOptions(

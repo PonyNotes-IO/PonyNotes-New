@@ -237,7 +237,6 @@ var TextExtractor = class {
 				right: rIns ? Number(rIns) / 9525 : 0,
 				bottom: bIns ? Number(bIns) / 9525 : 0
 			};
-			const textRuns = [];
 			let fontName = "Arial";
 			let fontSize = isTitlePh ? 44 : phType === "subTitle" ? 24 : 18;
 			let fontWeight = isTitlePh ? "bold" : "normal";
@@ -271,10 +270,7 @@ var TextExtractor = class {
 				const algn = pPr?.getAttribute("algn") || void 0;
 				if (algn && !horizontalAlign) horizontalAlign = algn === "ctr" ? "center" : algn === "r" ? "right" : algn.startsWith("just") ? "justify" : "left";
 				const runs = p.getElementsByTagNameNS("*", "r");
-				let paraText = getParagraphText(p);
-				if (paraText) paraText.split(/\n+/).forEach((t) => {
-					if (t) textRuns.push(t);
-				});
+				const paraText = getParagraphText(p);
 				for (const r of Array.from(runs)) {
 					const rPr = r.getElementsByTagNameNS("*", "rPr")[0];
 					if (rPr) {
@@ -348,7 +344,7 @@ var TextExtractor = class {
 					if (fallback2) color = fallback2;
 				}
 			}
-			const content = textRuns.join(" ").trim();
+			const content = paraItems.map(it => it.text).join("\n").trim();
 			if (opts.context && opts.context !== "slide") {
 				const c = content.toLowerCase();
 				if (c.includes("click to add") || c.includes("click to edit") || c.includes("haga clic para agregar") || c.includes("haga clic para editar") || c.includes("hacer clic para agregar") || c.includes("hacer clic para editar")) continue;
@@ -482,6 +478,15 @@ function safeFontFamily(value) {
 	const font = String(value ?? "").trim();
 	return /^[\p{L}\p{N} ,._-]{1,100}$/u.test(font) ? font : "Arial";
 }
+// Blob URLs live for this viewer's lifetime. Reuse master artwork across slides.
+const imageUrls = new WeakMap();
+async function imageUrl(file) {
+	if (!imageUrls.has(file)) {
+		const data = await file.async("uint8array");
+		imageUrls.set(file, URL.createObjectURL(new Blob([data], { type: imageMimeType(file.name) })));
+	}
+	return imageUrls.get(file);
+}
 function imageMimeType(path) {
 	switch (path.split(".").pop()?.toLowerCase()) {
 		case "jpg":
@@ -524,8 +529,7 @@ var ImageExtractor = class {
 			const normalizedPath = this.normalizePath(relTarget, basePath);
 			const imageFile = zip.file(normalizedPath);
 			if (!imageFile) continue;
-			const binary = await imageFile.async("base64");
-			const dataUri = `data:${imageMimeType(normalizedPath)};base64,${binary}`;
+			const dataUri = await imageUrl(imageFile);
 			const { x, y, cx, cy, rotationDeg } = XmlHelper.getAbsoluteTransform(pic, spTree);
 			const srcRect = pic.getElementsByTagNameNS("*", "srcRect")[0] ?? null;
 			const crop = srcRect ? {
@@ -1256,10 +1260,9 @@ var SlideExtractor = class {
 		this.zip = zip;
 	}
 	/**
-	* Extracts all slides in order and parses their visual elements.
-	* @returns An array of SlideElement lists (one per slide).
+	* Read only the index and theme up front. Parse individual slides on demand.
 	*/
-	async extractSlides() {
+	async openSlides() {
 		const themeXmlStr = await this.zip.file("ppt/theme/theme1.xml")?.async("string");
 		const themeXml = themeXmlStr ? XmlHelper.parseXml(themeXmlStr) : null;
 		const themeColors = XmlHelper.extractThemeColors(themeXml);
@@ -1268,15 +1271,13 @@ var SlideExtractor = class {
 			return parseInt(a.match(/slide(\d+)\.xml$/)?.[1] || "0", 10) - parseInt(b.match(/slide(\d+)\.xml$/)?.[1] || "0", 10);
 		});
 		const slidePaths = await this.getSlidePathsInPresentationOrder(fallbackSlidePaths);
-		const slides = [];
-		for (const slidePath of slidePaths) {
+		return slidePaths.map(slidePath => async () => {
 			const slideXmlStr = await this.zip.file(slidePath).async("string");
 			const slideXml = XmlHelper.parseXml(slideXmlStr);
 			const spTree = slideXml.querySelector("p\\:spTree") || slideXml.getElementsByTagNameNS("*", "spTree")[0];
 			if (!spTree) {
 				console.warn(`Warning: no <spTree> found in ${slidePath}`);
-				slides.push([]);
-				continue;
+				return [];
 			}
 			const relsPath = slidePath.replace("slides/", "slides/_rels/") + ".rels";
 			const relsXml = this.zip.file(relsPath) ? XmlHelper.parseXml(await this.zip.file(relsPath).async("string")) : XmlHelper.parseXml(`<Relationships/>`);
@@ -1344,7 +1345,7 @@ var SlideExtractor = class {
 				...item,
 				zIndex: layer + (item.zIndex ?? 0)
 			}));
-			slides.push([
+			return [
 				...bgElement ? [bgElement] : [],
 				...withLayer(masterShapes, 0),
 				...withLayer(masterImages, 0),
@@ -1357,9 +1358,8 @@ var SlideExtractor = class {
 				...withLayer(slideCharts, 2e4),
 				...withLayer(slideImages, 2e4),
 				...withLayer(slideText, 2e4)
-			]);
-		}
-		return slides;
+			];
+		});
 	}
 	/** Normalize a relative path against a base directory inside ppt folder */
 	resolvePath(target, baseDir) {
@@ -1436,10 +1436,9 @@ var SlideExtractor = class {
 				const fullPath = this.resolvePath(target, baseDir);
 				const file = zip.file(fullPath);
 				if (file) {
-					const binary = await file.async("base64");
 					return {
 						type: "background",
-						imageSrc: `data:${imageMimeType(fullPath)};base64,${binary}`
+						imageSrc: await imageUrl(file)
 					};
 				}
 			}
@@ -1493,7 +1492,7 @@ var PptxReader = class {
 	async load(buffer) {
 		this.zip = await JSZip.loadAsync(buffer);
 		await this.computeSlideBaseSize();
-		return new SlideExtractor(this.zip).extractSlides();
+		return new SlideExtractor(this.zip).openSlides();
 	}
 	/**
 	* Returns slide base size in pixels derived from ppt/presentation.xml sldSz (if available).
@@ -1591,7 +1590,7 @@ function renderImageElement(el) {
 	const rotation = Number.isFinite(el.rotationDeg) && el.rotationDeg ? `transform:rotate(${el.rotationDeg}deg); transform-origin:center;` : "";
 	const src = escapeAttribute(el.src);
 	const crop = el.crop;
-	if (crop && crop.left + crop.right < 1e5 && crop.top + crop.bottom < 1e5) {
+	if (crop && Object.values(crop).some(Boolean) && crop.left + crop.right < 1e5 && crop.top + crop.bottom < 1e5) {
 		const visibleX = 1e5 - crop.left - crop.right;
 		const visibleY = 1e5 - crop.top - crop.bottom;
 		const imageWidth = width * 1e5 / visibleX;
@@ -1607,7 +1606,7 @@ function renderImageElement(el) {
     top: ${y}px;
     width: ${width}px;
     height: ${height}px;
-    object-fit: fill;
+    object-fit: contain;
     ${rotation}
   " />`;
 }
@@ -2476,7 +2475,11 @@ async function pptxToHtml(buffer, config) {
 		baseWidth: base.width,
 		baseHeight: base.height
 	};
-	return slides.map((slideElements) => HtmlRenderer.render(slideElements, opts));
+	const render = async index => HtmlRenderer.render(await slides[index](), opts);
+	if (config?.lazy) return { ...base, count: slides.length, render };
+	const html = [];
+	for (let i = 0; i < slides.length; i++) html.push(await render(i));
+	return html;
 }
 //#endregion
 window.pptxToHtml = pptxToHtml;

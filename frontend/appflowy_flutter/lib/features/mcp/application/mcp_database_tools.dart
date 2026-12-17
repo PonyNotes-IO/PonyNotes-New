@@ -39,9 +39,10 @@ extension _McpDatabaseTools on McpTools {
     if (error != null) return error;
     if (args['action'] == 'list_database_views') {
       final catalog = await DatabaseEventGetDatabases().send().getOrThrow();
+      final scope = await _noteViews(workspace);
       final views = <Map<String, dynamic>>[];
       for (final entry in catalog.items) {
-        final view = await _view(entry.viewId);
+        final view = scope[entry.viewId];
         if (view != null &&
             (view.workspaceId.isEmpty || view.workspaceId == workspace)) {
           views.add(
@@ -107,7 +108,7 @@ extension _McpDatabaseTools on McpTools {
         ? await _requireWriteAccess(workspace)
         : await _validateWorkspace(workspace);
     if (check != null) return check;
-    final view = await _view(id);
+    final view = await _view(workspace, id);
     if (view == null) return _error('not_found', '数据库视图不存在或无权访问。');
     if (view.workspaceId.isNotEmpty && view.workspaceId != workspace) {
       return _error('workspace_mismatch', '数据库不属于当前工作区。');

@@ -26,7 +26,7 @@ use collab_plugins::CollabKVDB;
 use dashmap::DashMap;
 use dashmap::DashSet;
 use flowy_document_pub::cloud::DocumentCloudService;
-use flowy_error::{internal_error, ErrorCode, FlowyError, FlowyResult};
+use flowy_error::{ErrorCode, FlowyError, FlowyResult, internal_error};
 use flowy_link::LinkIndexService;
 use flowy_sqlite::ConnectionPool;
 use flowy_storage_pub::storage::{CreatedUpload, StorageService};
@@ -847,6 +847,7 @@ impl DocumentManager {
         created_at: meta.created_at,
         reused: false,
         source: String::new(),
+        saved_by: String::new(),
       })
       .collect::<Vec<_>>();
 

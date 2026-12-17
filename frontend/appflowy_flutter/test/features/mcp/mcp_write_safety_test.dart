@@ -177,6 +177,45 @@ void main() {
     }
   });
 
+  test('unowned private space and its child are hidden even by direct ID',
+      () async {
+    final registry = tools();
+    // Simulate a private space visible in folder relations but absent from my section.
+    final root = await ViewBackendService.createView(
+      parentViewId: workspaceId,
+      name: 'Hidden space',
+      layoutType: ViewLayoutPB.Document,
+      openAfterCreate: false,
+      section: ViewSectionPB.Public,
+      extra: '{"is_space":true,"space_permission":1}',
+    ).getOrThrow();
+    addTearDown(() async {
+      await ViewBackendService.deleteView(viewId: root.id).getOrThrow();
+    });
+    final child = await ViewBackendService.createView(
+      parentViewId: root.id,
+      name: 'Hidden child',
+      layoutType: ViewLayoutPB.Document,
+      openAfterCreate: false,
+    ).getOrThrow();
+    final request = {'workspace_id': workspaceId};
+    final listed = await registry.executeTool('list_pages', request);
+    expect(listed.isError, isFalse);
+    expect(jsonEncode(body(listed)), isNot(contains(root.id)));
+    final nested = await registry
+        .executeTool('list_pages', {...request, 'parent_id': root.id});
+    expect(nested.isError, isTrue);
+    final read = await registry
+        .executeTool('get_page', {...request, 'page_id': child.id});
+    expect(read.isError, isTrue);
+    expect(jsonEncode(body(read)), isNot(contains(child.name)));
+    final rename = await registry.executeTool(
+        'rename_page', {...request, 'page_id': child.id, 'title': 'Denied'});
+    expect(rename.isError, isTrue);
+    expect((await ViewBackendService.getView(child.id).getOrThrow()).name,
+        child.name);
+  });
+
   test('create_space rejects ambiguous visibility and another workspace',
       () async {
     final registry = tools();

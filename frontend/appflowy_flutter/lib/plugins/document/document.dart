@@ -72,6 +72,7 @@ class DocumentPlugin extends Plugin {
     _pluginType = pluginType;
   }
 
+  final returnGraph = ValueNotifier<Plugin?>(null);
   late PluginType _pluginType;
   late final ViewInfoBloc _viewInfoBloc;
   late final PageAccessLevelBloc _pageAccessLevelBloc;
@@ -110,6 +111,7 @@ class DocumentPlugin extends Plugin {
 
   @override
   void dispose() {
+    returnGraph.dispose();
     _viewInfoBloc.close();
     _pageAccessLevelBloc.close();
     notifier.dispose();
@@ -230,8 +232,14 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
         Positioned(
           top: 0,
           left: UniversalPlatform.isMacOS ? 100 : 16,
-          child: _SidebarExpandFloatingButton(
-            iconColorOverride: isWhiteboard ? const Color(0xFF111111) : null,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _SidebarExpandFloatingButton(
+                iconColorOverride: isWhiteboard ? const Color(0xFF111111) : null,
+              ),
+              GraphBackButton(viewId: view.id),
+            ],
           ),
         ),
         Positioned(
@@ -342,6 +350,46 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
 
   @override
   List<NavigationItem> get navigationItems => [this];
+}
+
+class GraphBackButton extends StatelessWidget {
+  const GraphBackButton({super.key, required this.viewId});
+
+  final String viewId;
+
+  @override
+  Widget build(BuildContext context) {
+    // 桌面分屏会另建文档实例，图谱来源保存在标签页的插件上。
+    final tab = context.watch<PageNotifier?>()?.plugin;
+    if (tab is! DocumentPlugin || tab.id != viewId) {
+      return const SizedBox.shrink();
+    }
+    return ValueListenableBuilder<Plugin?>(
+      valueListenable: tab.returnGraph,
+      builder: (context, graph, _) {
+        if (graph == null) return const SizedBox.shrink();
+        return SizedBox(
+          height: HomeSizes.topActionBarHeight,
+          child: Center(
+            child: FlowyButton(
+              backgroundColor: Theme.of(context).colorScheme.surface,
+              expandText: false,
+              leftIcon: const FlowySvg(FlowySvgs.arrow_back_m),
+              text: FlowyText.medium(
+                Localizations.localeOf(context).languageCode == 'zh'
+                    ? '返回图谱'
+                    : 'Back to graph',
+                fontSize: 14,
+              ),
+              onTap: () => context.read<TabsBloc>().add(
+                TabsEvent.openPlugin(plugin: graph),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// 文档左上角的"展开侧边栏"浮动按钮。

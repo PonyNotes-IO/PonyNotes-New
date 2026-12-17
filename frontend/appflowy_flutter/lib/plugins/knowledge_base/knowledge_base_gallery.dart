@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart'
     show KnowledgeBaseSearchField;
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_gallery_viewer.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:flutter/material.dart';
@@ -12,12 +13,14 @@ class KnowledgeBaseGallery extends StatefulWidget {
     super.key,
     required this.base,
     required this.firstPage,
+    required this.documents,
     required this.service,
     required this.onOpenDocument,
   });
 
   final KnowledgeBase base;
   final Future<Map<String, dynamic>> firstPage;
+  final Future<Map<String, dynamic>>? documents;
   final KnowledgeBaseService service;
   final ValueChanged<String> onOpenDocument;
 
@@ -36,6 +39,43 @@ class _KnowledgeBaseGalleryState extends State<KnowledgeBaseGallery> {
   String? _document;
   int _captionFilter = 0;
   bool _sortByName = false;
+
+  // Share requests with visible tiles without retaining every original image.
+  final _requests = <String, WeakReference<Future<Uint8List>>>{};
+
+  Future<Uint8List> _loadImage(Map<String, dynamic> image) {
+    final id = image['id'] as String;
+    final existing = _requests[id]?.target;
+    if (existing != null) return existing;
+    Future<Uint8List> fetch() async {
+      try {
+        return await widget.service
+            .galleryImage(widget.base, image['document_id'] as String, id);
+      } catch (_) {
+        _requests.remove(id);
+        rethrow;
+      }
+    }
+
+    final request = fetch();
+    _requests[id] = WeakReference(request);
+    return request;
+  }
+
+  Future<void> _open(List<Map<String, dynamic>> items, String id) async {
+    final images = items.where((image) => image['id'] != null).toList();
+    final document = await showDialog<String>(
+      context: context,
+      useSafeArea: false,
+      barrierColor: Colors.black54,
+      builder: (_) => KnowledgeBaseGalleryViewer(
+        images: images,
+        initialIndex: images.indexWhere((image) => image['id'] == id),
+        load: _loadImage,
+      ),
+    );
+    if (mounted && document != null) widget.onOpenDocument(document);
+  }
 
   @override
   void initState() {
@@ -85,9 +125,47 @@ class _KnowledgeBaseGalleryState extends State<KnowledgeBaseGallery> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
+        future: widget.documents,
+        builder: (context, snapshot) => _build(
+          context,
+          (snapshot.data?['documents'] as List? ?? const [])
+              .cast<Map<String, dynamic>>(),
+        ),
+      );
+
+  Widget _build(BuildContext context, List<Map<String, dynamic>> entries) {
     final style = KnowledgeBaseStyle.of(context);
-    final images = _images.values.where((image) {
+    final documents = {..._documents};
+    final placeholders = <Map<String, dynamic>>[];
+    for (final entry in entries) {
+      final id = entry['id'] as String;
+      if (entry['type'] != 'file' ||
+          _documents.containsKey(id) ||
+          !const {'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tif', 'tiff', 'webp'}
+              .contains((entry['file_type'] as String?)?.toLowerCase())) {
+        continue;
+      }
+      final status = entry['status'];
+      final caption = switch (status) {
+        'pending' || 'queued' => kbText(context, '等待解析', 'Queued'),
+        'processing' || 'finalizing' => kbText(context, '解析中', 'Parsing'),
+        'failed' || 'error' => kbText(context, '解析失败', 'Parsing failed'),
+        _ => null,
+      };
+      if (caption == null) continue;
+      final title = entry['title'] as String;
+      documents[id] = title;
+      placeholders.add({
+        'document_id': id,
+        'title': title,
+        'caption': '',
+        'placeholder': caption,
+        'failed': status == 'failed' || status == 'error',
+      });
+    }
+    final items = [...placeholders, ..._images.values];
+    final images = items.where((image) {
       final title = image['title'] as String;
       final caption = image['caption'] as String;
       return (_document == null || image['document_id'] == _document) &&
@@ -159,11 +237,11 @@ class _KnowledgeBaseGalleryState extends State<KnowledgeBaseGallery> {
                   ),
                   _menu<String>(
                     Icons.description_outlined,
-                    _documents[_document] ??
+                    documents[_document] ??
                         kbText(context, '按文档', 'By document'),
                     {
                       '': kbText(context, '全部文档', 'All documents'),
-                      ..._documents,
+                      ...documents,
                     },
                     _document ?? '',
                     (value) => setState(
@@ -224,7 +302,7 @@ class _KnowledgeBaseGalleryState extends State<KnowledgeBaseGallery> {
                       : Text(
                           _syncing
                               ? kbText(context, '等待知识库同步', 'Awaiting sync')
-                              : _images.isEmpty
+                              : items.isEmpty
                                   ? kbText(
                                       context,
                                       '此知识库暂无已解析的图片',
@@ -249,12 +327,12 @@ class _KnowledgeBaseGalleryState extends State<KnowledgeBaseGallery> {
                     itemBuilder: (context, index) {
                       final image = images[index];
                       final document = image['document_id'] as String;
-                      final id = image['id'] as String;
+                      final id = image['id'] as String?;
                       return _GalleryTile(
                         key: ValueKey((document, id)),
                         image: image,
-                        load: () => widget.service
-                            .galleryImage(widget.base, document, id),
+                        load: id == null ? null : () => _loadImage(image),
+                        onOpen: id == null ? null : () => _open(images, id),
                         onOpenDocument: () => widget.onOpenDocument(document),
                       );
                     },
@@ -316,11 +394,13 @@ class _GalleryTile extends StatefulWidget {
     super.key,
     required this.image,
     required this.load,
+    required this.onOpen,
     required this.onOpenDocument,
   });
 
   final Map<String, dynamic> image;
-  final Future<Uint8List> Function() load;
+  final Future<Uint8List> Function()? load;
+  final VoidCallback? onOpen;
   final VoidCallback onOpenDocument;
 
   @override
@@ -328,71 +408,10 @@ class _GalleryTile extends StatefulWidget {
 }
 
 class _GalleryTileState extends State<_GalleryTile> {
-  late Future<Uint8List> _image = widget.load();
+  late Future<Uint8List>? _image = widget.load?.call();
 
   String get _title => widget.image['title'] as String;
   String get _caption => widget.image['caption'] as String;
-
-  Future<void> _open(Uint8List bytes) async {
-    final ocr = widget.image['ocr_text'] as String? ?? '';
-    final openDocument = await showDialog<bool>(
-      context: context,
-      builder: (context) => Dialog(
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 800, maxHeight: 640),
-          child: Column(
-            children: [
-              ListTile(
-                title:
-                    Text(_title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: IconButton(
-                  tooltip: kbText(context, '关闭', 'Close'),
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                ),
-              ),
-              Expanded(
-                child: InteractiveViewer(
-                  maxScale: 5,
-                  child: Center(
-                    child: Image.memory(
-                      bytes,
-                      fit: BoxFit.contain,
-                      semanticLabel: _caption.isEmpty ? _title : _caption,
-                      errorBuilder: (_, __, ___) => _unavailable(context, null),
-                    ),
-                  ),
-                ),
-              ),
-              if (_caption.isNotEmpty || ocr.isNotEmpty)
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (_caption.isNotEmpty) SelectableText(_caption),
-                        if (ocr.isNotEmpty) ...[
-                          Text(kbText(context, '识别文字', 'Recognized text')),
-                          SelectableText(ocr),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              TextButton.icon(
-                onPressed: () => Navigator.pop(context, true),
-                icon: const Icon(Icons.description_outlined, size: 16),
-                label: Text(kbText(context, '查看来源文档', 'Open source document')),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (openDocument == true && mounted) widget.onOpenDocument();
-  }
 
   Widget _unavailable(BuildContext context, Object? error) {
     final status = error is KnowledgeBaseException ? error.status : null;
@@ -424,34 +443,47 @@ class _GalleryTileState extends State<_GalleryTile> {
         builder: (context, snapshot) {
           final bytes = snapshot.data;
           final busy = snapshot.connectionState != ConnectionState.done;
+          final placeholder = widget.image['placeholder'] as String?;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ConstrainedBox(
                 constraints:
                     const BoxConstraints(minHeight: 96, maxHeight: 400),
-                child: InkWell(
-                  onTap: busy
-                      ? null
-                      : bytes == null
-                          ? () => setState(() {
-                                _image = widget.load();
-                              })
-                          : () => _open(bytes),
-                  child: busy
-                      ? const Center(child: CircularProgressIndicator())
-                      : bytes == null
-                          ? _unavailable(context, snapshot.error)
-                          : Image.memory(
-                              bytes,
-                              fit: BoxFit.contain,
-                              cacheWidth: 480,
-                              semanticLabel:
-                                  _caption.isEmpty ? _title : _caption,
-                              errorBuilder: (_, __, ___) =>
-                                  _unavailable(context, null),
-                            ),
-                ),
+                child: placeholder != null
+                    ? SizedBox(
+                        height: 112,
+                        child: Center(
+                          child: widget.image['failed'] == true
+                              ? Icon(
+                                  Icons.broken_image_outlined,
+                                  color: Theme.of(context).colorScheme.error,
+                                )
+                              : Icon(Icons.image_outlined, color: style.muted),
+                        ),
+                      )
+                    : InkWell(
+                        onTap: busy
+                            ? null
+                            : bytes == null
+                                ? () => setState(() {
+                                      _image = widget.load?.call();
+                                    })
+                                : widget.onOpen,
+                        child: busy
+                            ? const Center(child: CircularProgressIndicator())
+                            : bytes == null
+                                ? _unavailable(context, snapshot.error)
+                                : Image.memory(
+                                    bytes,
+                                    fit: BoxFit.contain,
+                                    cacheWidth: 480,
+                                    semanticLabel:
+                                        _caption.isEmpty ? _title : _caption,
+                                    errorBuilder: (_, __, ___) =>
+                                        _unavailable(context, null),
+                                  ),
+                      ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
@@ -459,15 +491,16 @@ class _GalleryTileState extends State<_GalleryTile> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     InkWell(
-                      onTap: bytes == null ? null : () => _open(bytes),
+                      onTap: bytes == null ? null : widget.onOpen,
                       child: Text(
-                        _caption.trim().isEmpty
-                            ? kbText(
-                                context,
-                                '暂无图片描述',
-                                'No image description',
-                              )
-                            : _caption,
+                        placeholder ??
+                            (_caption.trim().isEmpty
+                                ? kbText(
+                                    context,
+                                    '暂无图片描述',
+                                    'No image description',
+                                  )
+                                : _caption),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: style.label.copyWith(color: style.primary),

@@ -1,6 +1,6 @@
 use collab::core::collab_state::SyncState;
 use collab_document::{
-  blocks::{json_str_to_hashmap, Block, BlockAction, DocumentData},
+  blocks::{Block, BlockAction, DocumentData, json_str_to_hashmap},
   document_awareness::{
     DocumentAwarenessPosition, DocumentAwarenessSelection, DocumentAwarenessState,
     DocumentAwarenessUser,
@@ -535,6 +535,8 @@ pub struct DocumentSnapshotMetaPB {
   pub reused: bool,
   #[pb(index = 5)]
   pub source: String,
+  #[pb(index = 6)]
+  pub saved_by: String,
 }
 
 #[derive(Debug, Default, ProtoBuf)]

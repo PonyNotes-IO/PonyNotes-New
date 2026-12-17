@@ -129,7 +129,7 @@ class KnowledgeGraphData {
           .map((node) => node.id)
           .toSet();
       ids = {...matches};
-      for (var level = 0; level < depth.clamp(1, 2); level++) {
+      for (var level = 0; level < depth.clamp(1, 5); level++) {
         final previous = Set<String>.of(ids);
         for (final edge in links) {
           if (previous.contains(edge.source)) ids.add(edge.target);
