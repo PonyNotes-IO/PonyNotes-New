@@ -174,6 +174,27 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
   bool _showTagOptions = true;
   bool _showChunkOptions = false;
   final _chunkChoices = <String, List<String>>{};
+  Map<String, dynamic>? get _imageOptions =>
+      _options['image_options'] as Map<String, dynamic>?;
+  final _imageParams = <String, dynamic>{};
+  String? _imagePipeline;
+  bool _imageVector = false;
+  bool _showImageAdvanced = false;
+  bool _showImageNotes = false;
+
+  String _pipelineSlot(String id, String key) =>
+      key.startsWith('$id.') ? key : '$id.$key';
+
+  List<Map<String, dynamic>> get _imagePipelines =>
+      (_imageOptions?['pipelines'] as List? ?? []).cast<Map<String, dynamic>>();
+
+  Map<String, dynamic>? get _selectedPipeline =>
+      _imagePipelines.where((p) => p['id'] == _imagePipeline).firstOrNull;
+
+  List<Map<String, dynamic>> get _pipelineFields =>
+      (_selectedPipeline?['fields'] as List? ?? [])
+          .cast<Map<String, dynamic>>();
+
   String? _confirmedUrl;
   String? _error;
   bool _busy = false;
@@ -182,12 +203,31 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
   bool get _structuredChunking => _chunk['strategy'] != 'legacy';
   Map<String, dynamic> get _uploadProcess {
     final tokenLimit = int.tryParse(_numbers['token_limit']!.text);
+    final pipeline = _selectedPipeline;
+    final useImages = group('vlm_config')['enabled'] == true;
+    final selectedParams = {
+      if (pipeline != null)
+        for (final field in _pipelineFields)
+          if (['bool', 'enum', 'string'].contains(field['type']))
+            _pipelineSlot(_imagePipeline!, field['key'] as String):
+                _imageParams[_pipelineSlot(
+                        _imagePipeline!, field['key'] as String)] ??
+                    field['default'],
+    };
     return {
       ..._process,
       'asr_config': {
         ..._asr,
         'model_id': _asrModel?['id'] ?? '',
         'language': _asrEnabled ? _asrLanguage : '',
+      },
+      if (_imageOptions != null)
+        'image_vector_enabled': useImages &&
+            _imageOptions?['vector_available'] == true &&
+            _imageVector,
+      if (useImages && pipeline != null) ...{
+        'image_pipeline': _imagePipeline,
+        'image_pipeline_params': selectedParams,
       },
       'chunking_config': {
         for (final entry in _chunk.entries)
@@ -263,6 +303,14 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     _showTagOptions = true;
     _showChunkOptions = false;
     _chunkChoices.clear();
+    _imagePipeline = _imageOptions?['pipeline'] as String?;
+    _imageParams
+      ..clear()
+      ..addAll(
+          (_imageOptions?['params'] as Map?)?.cast<String, dynamic>() ?? {});
+    _imageVector = _imageOptions?['vector_enabled'] == true;
+    _showImageAdvanced = false;
+    _showImageNotes = false;
   }
 
   Future<void> _pickFiles() async {
@@ -476,6 +524,27 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       });
       return false;
     }
+    final tableInstructions = _chunk['table_metadata_instructions'] as String?;
+    if (tableInstructions != null &&
+        utf8.encode(tableInstructions).length > 4000) {
+      setState(() {
+        _section = _Section.images;
+        _error = text('表格元数据生成要求最多 4000 字节。',
+            'Table metadata instructions may use up to 4000 bytes.');
+      });
+      return false;
+    }
+    if (group('vlm_config')['enabled'] == true &&
+        _imagePipeline == 'default' &&
+        _imageParams['default.caption_enabled'] == false &&
+        _imageParams['default.ocr_enabled'] == false) {
+      setState(() {
+        _section = _Section.images;
+        _error = text(
+            '请至少开启图片描述或文字识别。', 'Enable image caption or text recognition.');
+      });
+      return false;
+    }
     for (final name in ['vlm_config', 'asr_config']) {
       if (group(name)['enabled'] == true &&
           (name == 'asr_config' ? _asrModel == null : !modelReady(name))) {
@@ -515,18 +584,23 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     String zh,
     String en, {
     int maxLength = 1000,
+    String fallback = '',
+    String? helperText,
   }) =>
       Padding(
         padding: const EdgeInsets.only(top: 16),
         child: TextFormField(
           key: ValueKey('$name-$field'),
-          initialValue: group(name)[field] as String,
+          initialValue: group(name)[field] as String? ?? fallback,
           enabled: !_busy,
           maxLength: maxLength,
           minLines: 1,
           maxLines: 3,
-          decoration: decoration(text(zh, en)),
-          onChanged: (value) => group(name)[field] = value,
+          decoration: decoration(text(zh, en)).copyWith(
+            helperText: helperText,
+            helperMaxLines: 3,
+          ),
+          onChanged: (value) => group(name)[field] = value.trim(),
         ),
       );
   Widget toggle(
@@ -541,7 +615,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
         value: value,
         onChanged: _busy ? null : changed,
       );
-  Widget model(String name, String kind) {
+  Widget model(String name, String kind, {String? label}) {
     final models = items('models').where((m) => m['type'] == kind).toList();
     if (models.isEmpty) {
       return Text(
@@ -557,7 +631,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       initialValue: group(name)['model_id'] == ''
           ? null
           : group(name)['model_id'] as String,
-      decoration: decoration(text('模型', 'Model')),
+      decoration: decoration(label ?? text('模型', 'Model')),
       items: [
         for (final m in models)
           DropdownMenuItem(
@@ -586,7 +660,9 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             : _webParserRule['engine'] as String,
         _Section.chunks =>
           '${text('分块', 'Chunk')} ${_numbers['chunk_size']!.text} · ${_chunk['enable_parent_child'] == true ? text('父子分块', 'Parent-child') : text('普通分块', 'Standard')}',
-        _Section.images when needs('image') && !modelReady('vlm_config') =>
+        _Section.images
+            when (needs('image') || group('vlm_config')['enabled'] == true) &&
+                !modelReady('vlm_config') =>
           text('待配置', 'Needs attention'),
         _Section.audio when (_needsAudio || _asrEnabled) && !_audioReady =>
           text('待配置', 'Needs attention'),
@@ -1591,6 +1667,257 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     ];
   }
 
+  Widget _imageSelect(
+    String label,
+    String current,
+    Map<String, String> choices,
+    ValueChanged<String> change, {
+    String? help,
+  }) =>
+      DropdownButtonFormField<String>(
+        key: ValueKey('$label/$current'),
+        initialValue: current,
+        isExpanded: true,
+        decoration: decoration(label).copyWith(
+          helperText: help,
+          helperMaxLines: 3,
+        ),
+        items: [
+          for (final entry in choices.entries)
+            DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+        ],
+        onChanged: _busy
+            ? null
+            : (value) {
+                if (value != null) setState(() => change(value));
+              },
+      );
+
+  Widget _imageField(Map<String, dynamic> field) {
+    final name = field['key'] as String;
+    final slot = _pipelineSlot(_imagePipeline!, name);
+    final value = _imageParams[slot] ?? field['default'];
+    final (label, help) = switch (name) {
+      'caption_enabled' => (
+          text('图片描述', 'Image caption'),
+          text('生成图片内容的说明。', 'Describe image content.')
+        ),
+      'ocr_enabled' => (
+          text('文字识别', 'Text recognition'),
+          text('提取图片中的文字。', 'Extract text from images.')
+        ),
+      'preprocess.mode' => (
+          text('文档预处理', 'Document preprocessing'),
+          text('OCR 前尝试摆正并裁剪页面。处理失败时使用原图。',
+              'Straighten and crop the page before OCR. Fall back to the original on failure.')
+        ),
+      'ocr_on_unobserved' => (
+          text('图片属性观察失败时仍执行 OCR', 'Run OCR when observation fails'),
+          text('无法判断图片属性时仍识别文字，避免遗漏正文。',
+              'Extract text even if the image attributes could not be observed.')
+        ),
+      'observation.thinking_enabled' || 'caption.thinking_enabled' => (
+          text('描述时开启思考', 'Enable thinking for captions'),
+          text('让模型先推理再描述，可能增加处理时间。',
+              'Let the model reason before describing the image. This may take longer.')
+        ),
+      'ocr.thinking_enabled' => (
+          text('文字识别时开启思考', 'Enable thinking for OCR'),
+          text('让模型先推理再提取文字，可能增加处理时间。',
+              'Let the model reason before extracting text. This may take longer.')
+        ),
+      _ => (field['label'] as String, field['description'] as String? ?? ''),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: switch (field['type']) {
+        'bool' => SwitchListTile.adaptive(
+            key: ValueKey(slot),
+            contentPadding: EdgeInsets.zero,
+            title: Text(label),
+            subtitle: Text(help),
+            value: value == true,
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _imageParams[slot] = value),
+          ),
+        'enum' => _imageSelect(
+            label,
+            value as String,
+            {
+              for (final choice in (field['options'] as List).cast<String>())
+                choice: switch (choice) {
+                  'off' => text('关闭', 'Off'),
+                  'auto' => text('自动', 'Automatic'),
+                  'always' => text('总是', 'Always'),
+                  _ => choice,
+                },
+            },
+            (value) => _imageParams[slot] = value,
+            help: help),
+        'string' => TextFormField(
+            key: ValueKey(slot),
+            initialValue: value?.toString(),
+            enabled: !_busy,
+            decoration: decoration(label).copyWith(helperText: help),
+            onChanged: (value) => _imageParams[slot] = value,
+          ),
+        _ => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [Text(label), Text(help)],
+          ),
+      },
+    );
+  }
+
+  List<Widget> _imageFields() {
+    final config = group('vlm_config');
+    final options = _imageOptions!;
+    final enabled = config['enabled'] == true;
+    final language = config['description_language'] as String;
+    final pipeline = _selectedPipeline;
+    final fields = _pipelineFields;
+    final advanced = fields.where((f) => f['group'] == 'advanced');
+    final notes = fields.where((f) => f['type'] == 'note');
+    final vectorAvailable = options['vector_available'] == true;
+    final hasModel = items('models').any((m) => m['type'] == 'VLLM');
+    final embedding = options['embedding_model'] as String?;
+    return [
+      Text(text('为本次导入配置图片描述、文字识别和索引。',
+          'Configure image descriptions, text recognition and indexing for this import.')),
+      if (needs('image') && !modelReady('vlm_config'))
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Text(
+            text('本批次包含图片，请开启图像处理并选择视觉模型。',
+                'This batch contains images. Enable image processing and select a vision model.'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+      toggle(
+        '多模态功能',
+        'Multimodal processing',
+        enabled,
+        hasModel
+            ? (value) => _enableMedia('vlm_config', 'VLLM', value, image: true)
+            : null,
+      ),
+      if (enabled || !hasModel)
+        model('vlm_config', 'VLLM',
+            label: text('VLLM 视觉模型（必选）', 'Vision model (required)')),
+      if (enabled) ...[
+        const SizedBox(height: 16),
+        _imageSelect(
+          text('图片描述语言', 'Image description language'),
+          language,
+          {
+            '': text('自动（跟随文档）', 'Automatic (follow document)'),
+            'Chinese': text('简体中文', 'Simplified Chinese'),
+            'English': text('英语', 'English'),
+            'Korean': text('韩语', 'Korean'),
+            'Russian': text('俄语', 'Russian'),
+            if (!['', 'Chinese', 'English', 'Korean', 'Russian']
+                .contains(language))
+              language: language,
+          },
+          (value) => config['description_language'] = value,
+        ),
+        instructions('vlm_config', 'custom_instructions', '图像处理要求（可选）',
+            'Image instructions (optional)'),
+      ],
+      instructions('chunking_config', 'table_metadata_instructions',
+          '表格元数据生成要求', 'Table metadata instructions',
+          maxLength: 4000,
+          fallback: options['table_metadata_instructions'] as String,
+          helperText: text('为 CSV 和 Excel 摘要补充业务背景和字段含义。',
+              'Add business context and field meanings to CSV and Excel summaries.')),
+      if (enabled) ...[
+        const Divider(height: 28),
+        InputDecorator(
+          decoration:
+              decoration(text('图像索引 Embedding 模型', 'Image embedding model')),
+          child: Text(embedding == null || embedding.isEmpty
+              ? text('未配置', 'Not configured')
+              : embedding),
+        ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: Text(text('本次图片向量索引', 'Index image vectors for this import')),
+          subtitle: Text(vectorAvailable
+              ? text('使用知识库绑定的模型生成向量。是否参与检索由知识库设置决定。',
+                  'Use the library’s model. The library settings control image vector retrieval.')
+              : text('需要启用知识库向量索引，并绑定支持图片输入的模型。',
+                  'Requires library vector indexing and a model that accepts images.')),
+          value: vectorAvailable && _imageVector,
+          onChanged: _busy || !vectorAvailable
+              ? null
+              : (value) => setState(() => _imageVector = value),
+        ),
+        if (pipeline != null) ...[
+          const Divider(height: 28),
+          _imageSelect(
+            text('图片解析方案', 'Image parsing pipeline'),
+            _imagePipeline!,
+            {
+              for (final p in _imagePipelines)
+                p['id'] as String: switch (p['id']) {
+                  'default' => text('传统模式', 'Manual'),
+                  'smartocr' => text('智能模式', 'Smart OCR'),
+                  _ => p['name'] as String,
+                },
+            },
+            (value) => _imagePipeline = value,
+            help: _imagePipeline == 'smartocr'
+                ? text('先描述图片并观察属性，再判断是否需要 OCR。',
+                    'Describe and observe the image before deciding whether to run OCR.')
+                : text('按需选择图片描述和文字识别。',
+                    'Choose image caption and OCR as needed.'),
+          ),
+          const SizedBox(height: 12),
+          for (final field in fields)
+            if (field['type'] != 'note' && field['group'] != 'advanced')
+              _imageField(field),
+          if (advanced.isNotEmpty)
+            ExpansionTile(
+              initiallyExpanded: _showImageAdvanced,
+              onExpansionChanged: (value) => _showImageAdvanced = value,
+              tilePadding: EdgeInsets.zero,
+              title: Text(text('高级设置', 'Advanced settings')),
+              children: advanced.map(_imageField).toList(),
+            ),
+          if (notes.isNotEmpty || _imagePipeline == 'smartocr')
+            ExpansionTile(
+              initiallyExpanded: _showImageNotes,
+              onExpansionChanged: (value) => _showImageNotes = value,
+              tilePadding: EdgeInsets.zero,
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              title: Text(text('附加说明', 'Additional details')),
+              children: [
+                ...notes.map(_imageField),
+                if (_imagePipeline == 'smartocr')
+                  Text(text('OCR 触发条件沿用知识库设置。默认识别成段正文或图表中的文字。',
+                      'OCR uses the library’s rules. By default it reads paragraph text and data visualizations.')),
+              ],
+            ),
+        ],
+      ],
+    ];
+  }
+
+  void _enableMedia(String name, String kind, bool value,
+      {required bool image}) {
+    setState(() {
+      group(name)['enabled'] = value;
+      if ((_fileMode || _imageOptions != null && image) &&
+          value &&
+          group(name)['model_id'] == '') {
+        final choices = items('models').where((m) => m['type'] == kind);
+        if (choices.length == 1) group(name)['model_id'] = choices.single['id'];
+      }
+      if (image) _process['enable_multimodel'] = value;
+    });
+  }
+
   List<Widget> sectionFields() {
     switch (_section) {
       case _Section.tags:
@@ -1600,6 +1927,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       case _Section.chunks:
         return _chunkFields(KnowledgeBaseStyle.of(context));
       case _Section.images:
+        if (_imageOptions != null) return _imageFields();
         const name = 'vlm_config';
         final choices = items('models').where((m) => m['type'] == 'VLLM');
         return [
