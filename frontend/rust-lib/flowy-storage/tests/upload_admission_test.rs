@@ -33,6 +33,7 @@ impl StorageUserService for TestUser {
 }
 
 struct TestCloud {
+  present: Mutex<bool>,
   error: Mutex<Option<ErrorCode>>,
   admissions: Mutex<Vec<u64>>,
 }
@@ -68,7 +69,11 @@ impl StorageCloudService for TestCloud {
     ))
   }
   async fn check_object_exists(&self, _: &Uuid, _: &str, _: &str) -> FlowyResult<()> {
-    Err(FlowyError::record_not_found())
+    if *self.present.lock().unwrap() {
+      Ok(())
+    } else {
+      Err(FlowyError::record_not_found())
+    }
   }
   async fn create_upload(
     &self,
@@ -113,6 +118,7 @@ impl StorageCloudService for TestCloud {
   ) -> FlowyResult<()> {
     assert_eq!(upload_id, "admitted-session");
     assert_eq!(parts.len(), 1);
+    *self.present.lock().unwrap() = true;
     Ok(())
   }
 }
@@ -127,6 +133,7 @@ async fn quota_rejection_returns_no_url_or_task_and_offline_still_queues() {
     workspace: Uuid::new_v4(),
   });
   let cloud = Arc::new(TestCloud {
+    present: Mutex::new(false),
     error: Mutex::new(Some(ErrorCode::FileStorageLimitExceeded)),
     admissions: Mutex::new(vec![]),
   });
@@ -235,4 +242,54 @@ async fn quota_rejection_returns_no_url_or_task_and_offline_still_queues() {
   assert!(saved.upload_id.is_empty());
   assert_eq!(*cloud.admissions.lock().unwrap(), vec![5, 5, 5, 5]);
   assert_eq!(manager.get_all_tasks().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn reupload_after_library_delete_restores_only_missing_files() {
+  let root = std::env::temp_dir().join(format!("reupload-{}", Uuid::new_v4()));
+  std::fs::create_dir(&root).unwrap();
+  let user = Arc::new(TestUser {
+    root: root.to_str().unwrap().into(),
+    db: flowy_sqlite::init(root.join("user.db")).unwrap(),
+    workspace: Uuid::new_v4(),
+  });
+  let cloud = Arc::new(TestCloud {
+    present: Mutex::new(false),
+    error: Mutex::new(None),
+    admissions: Mutex::new(vec![]),
+  });
+  let manager = StorageManager::new(cloud.clone(), user.clone());
+  let workspace = user.workspace.to_string();
+  let file = root.join("avatar.png");
+  std::fs::write(&file, b"video").unwrap();
+  let service = &manager.storage_service;
+  let upload = || service.create_upload(&workspace, "123", file.to_str().unwrap());
+  let (first, _) = upload().await.unwrap();
+  let finish = || service.resume_upload(&workspace, "123", &first.file_id);
+  finish().await.unwrap();
+  assert!(upload().await.unwrap().1.is_none());
+  assert_eq!(cloud.admissions.lock().unwrap().len(), 1);
+
+  *cloud.present.lock().unwrap() = false;
+  let (retry, progress) = upload().await.unwrap();
+  assert_eq!(retry.url, first.url);
+  assert!(progress.is_some());
+  assert!(
+    !manager
+      .query_file_state(&retry.url)
+      .await
+      .unwrap()
+      .is_finish
+  );
+  assert!(upload().await.unwrap().1.is_none());
+  finish().await.unwrap();
+  assert!(*cloud.present.lock().unwrap());
+  assert!(
+    manager
+      .query_file_state(&retry.url)
+      .await
+      .unwrap()
+      .is_finish
+  );
+  assert_eq!(cloud.admissions.lock().unwrap().len(), 2);
 }

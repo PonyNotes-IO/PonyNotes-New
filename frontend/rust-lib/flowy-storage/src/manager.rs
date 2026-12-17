@@ -481,8 +481,23 @@ impl StorageService for StorageServiceImpl {
           &record.file_id,
         )?
       };
-      if existing.is_some_and(|existing| existing.upload_error.is_none()) {
-        return Ok::<_, FlowyError>((record, url, true));
+      if let Some(previous) = existing.filter(|file| file.upload_error.is_none()) {
+        if !previous.is_finish {
+          return Ok::<_, FlowyError>((record, url, true));
+        }
+        // A library deletion can leave the completed local upload record behind.
+        if self.network_reachable() {
+          match self
+            .cloud_service
+            .check_object_exists(&workspace_id, &record.parent_dir, &record.file_id)
+            .await
+          {
+            Ok(()) => return Ok((record, url, true)),
+            Err(err) if err.is_record_not_found() => {},
+            Err(err) if err.is_network_unavailable() => return Ok((record, url, false)),
+            Err(err) => return Err(err),
+          }
+        }
       }
       if self.network_reachable() {
         let file_size = tokio::fs::metadata(&record.local_file_path).await?.len();

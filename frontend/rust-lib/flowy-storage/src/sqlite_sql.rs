@@ -63,7 +63,7 @@ pub fn insert_upload_file(
       &upload_file.file_id,
     )?;
     if let Some(previous) = &previous {
-      if previous.upload_error.is_none() {
+      if !previous.is_finish && previous.upload_error.is_none() {
         return Err(FlowyError::new(
           flowy_error::ErrorCode::DuplicateSqliteRecord,
           "Upload file already exists",
