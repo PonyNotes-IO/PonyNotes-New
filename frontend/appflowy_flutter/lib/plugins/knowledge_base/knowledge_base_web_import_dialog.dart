@@ -67,7 +67,12 @@ enum _Section {
 }
 
 class _ImportConfirmationState extends State<_ImportConfirmation> {
-  static const _advancedChunkFields = {'separators', 'token_limit', 'languages'};
+  static const _advancedChunkFields = {
+    'separators',
+    'token_limit',
+    'languages'
+  };
+  static const _questionInstructionsLimit = 4000;
   final _form = GlobalKey<FormState>();
   final _url = TextEditingController();
   final _urlFocus = FocusNode();
@@ -187,8 +192,10 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       'chunking_config': {
         for (final entry in _chunk.entries)
           if (!_advancedChunkFields.contains(entry.key)) entry.key: entry.value,
-        if (_hasChunkOptions && _structuredChunking &&
-            tokenLimit != null && tokenLimit != _chunk['token_limit'])
+        if (_hasChunkOptions &&
+            _structuredChunking &&
+            tokenLimit != null &&
+            tokenLimit != _chunk['token_limit'])
           'token_limit': tokenLimit,
         if (_hasChunkOptions)
           for (final entry in _chunkChoices.entries)
@@ -197,6 +204,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       },
     };
   }
+
   Map<String, dynamic> group(String name) =>
       _process[name] as Map<String, dynamic>;
   List<Map<String, dynamic>> items(String name) =>
@@ -501,16 +509,6 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
         isDense: true,
         border: const OutlineInputBorder(),
       );
-  Widget number(String name, String zh, String en) => Padding(
-        padding: const EdgeInsets.only(bottom: 18),
-        child: TextFormField(
-          key: ValueKey(name),
-          controller: _numbers[name],
-          enabled: !_busy,
-          keyboardType: TextInputType.number,
-          decoration: decoration(text(zh, en)),
-        ),
-      );
   Widget instructions(
     String name,
     String field,
@@ -778,7 +776,6 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     ];
   }
 
-
   Map<String, dynamic> get _webParserRule =>
       (_process['parser_engine_rules'] as List).first as Map<String, dynamic>;
 
@@ -1022,7 +1019,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text(help, style: style.caption.copyWith(color: style.secondary)),
+                Text(help,
+                    style: style.caption.copyWith(color: style.secondary)),
               ],
             );
             if (constraints.maxWidth < 360) {
@@ -1209,7 +1207,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             child: TextButton.icon(
               onPressed: _busy
                   ? null
-                  : () => setState(() => _showChunkOptions = !_showChunkOptions),
+                  : () =>
+                      setState(() => _showChunkOptions = !_showChunkOptions),
               style: TextButton.styleFrom(
                 foregroundColor: style.accent,
                 padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -1274,7 +1273,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
             onChanged: _busy
                 ? null
-                : (value) => setState(() => _chunk['enable_parent_child'] = value),
+                : (value) =>
+                    setState(() => _chunk['enable_parent_child'] = value),
           ),
         ),
       ),
@@ -1441,6 +1441,156 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     ];
   }
 
+  List<Widget> _questionFields(KnowledgeBaseStyle style) {
+    final config = group('question_generation_config');
+    final enabled = config['enabled'] == true;
+    final available = _options['summary_available'] == true;
+    final instructions = config['custom_instructions'] as String;
+    final title = _Section.questions.label(context);
+    final instructionsTitle = text('问题生成要求', 'Question instructions');
+    final fieldStyle = style.label.copyWith(color: style.primary);
+    return [
+      Text(
+        text(
+          '解析文档时调用大模型为每个分块生成相关问题，提高检索召回率。启用后会增加文档解析耗时。',
+          'Generate related questions for each chunk to improve retrieval recall. This adds to document parsing time.',
+        ),
+        style: style.label.copyWith(color: style.secondary),
+      ),
+      const SizedBox(height: 12),
+      _settingRow(
+        style,
+        title: title,
+        help: text(
+          '每个文档分块生成的问题数量（1–10）',
+          'Number of questions per chunk (1–10)',
+        ),
+        controlWidth: 224,
+        control: Row(
+          children: [
+            if (enabled)
+              Expanded(
+                child: Semantics(
+                  label: text('每个分块的问题数量', 'Questions per chunk'),
+                  child: TextFormField(
+                    key: const ValueKey('question_count'),
+                    controller: _numbers['question_count'],
+                    enabled: !_busy,
+                    textAlign: TextAlign.center,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    style: fieldStyle,
+                    decoration: _settingFieldDecoration(style),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              )
+            else
+              const Spacer(),
+            const SizedBox(width: 16),
+            Semantics(
+              label: title,
+              child: Switch(
+                key: const ValueKey('generate_questions'),
+                value: enabled,
+                activeTrackColor: style.accent,
+                activeThumbColor: Colors.white,
+                inactiveTrackColor: style.border,
+                inactiveThumbColor: style.surface,
+                trackOutlineColor:
+                    const WidgetStatePropertyAll(Colors.transparent),
+                onChanged: !_busy && available
+                    ? (value) => setState(() => config['enabled'] = value)
+                    : null,
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 24),
+      if (!available)
+        Text(
+          text(
+            '请在知识库设置中配置摘要模型后开启。',
+            'Set a summary model in the knowledge base settings to enable this option.',
+          ),
+          style: style.caption.copyWith(color: style.secondary),
+        ),
+      if (enabled) ...[
+        Text(
+          instructionsTitle,
+          style: style.label.copyWith(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: style.primary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          text(
+            '指定问题面向的人群、场景和表达方式，系统会保持输出格式一致。',
+            'Describe the audience, use case, and wording. The output format stays consistent.',
+          ),
+          style: style.caption.copyWith(color: style.secondary),
+        ),
+        const SizedBox(height: 16),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: style.fill,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: style.border.withValues(alpha: 0.45)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                label: instructionsTitle,
+                child: TextFormField(
+                  key: const ValueKey(
+                    'question_generation_config-custom_instructions',
+                  ),
+                  initialValue: instructions,
+                  enabled: !_busy,
+                  minLines: 7,
+                  maxLines: 7,
+                  style: fieldStyle,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.deny('\u0000'),
+                    TextInputFormatter.withFunction(
+                      (oldValue, newValue) => newValue.text.runes.length <=
+                              _questionInstructionsLimit
+                          ? newValue
+                          : oldValue,
+                    ),
+                  ],
+                  decoration: InputDecoration(
+                    hintText: text(
+                      '例如，生成客服用户常问的自然语言问题，避免考试题式表达…',
+                      'For example, write natural customer support questions and avoid quiz-style wording…',
+                    ),
+                    hintStyle: style.caption.copyWith(color: style.muted),
+                    contentPadding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
+                    border: InputBorder.none,
+                  ),
+                  onChanged: (value) =>
+                      setState(() => config['custom_instructions'] = value),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                child: Text(
+                  '${instructions.runes.length}/$_questionInstructionsLimit',
+                  textAlign: TextAlign.end,
+                  style: style.caption.copyWith(color: style.muted),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ];
+  }
+
   List<Widget> sectionFields() {
     switch (_section) {
       case _Section.tags:
@@ -1526,43 +1676,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             ),
         ];
       case _Section.questions:
-        final config = group('question_generation_config');
-        return [
-          Text(
-            text(
-              '为每个分块生成检索问题，改善问答召回。',
-              'Generate questions for each chunk to improve retrieval.',
-            ),
-          ),
-          toggle(
-            '生成 AI 问题',
-            'Generate AI questions',
-            config['enabled'] == true,
-            _options['summary_available'] == true
-                ? (value) => setState(() => config['enabled'] = value)
-                : null,
-          ),
-          if (_options['summary_available'] != true)
-            Text(
-              text(
-                '当前知识库未配置问答生成模型。',
-                'No question generation model is configured.',
-              ),
-            ),
-          if (config['enabled'] == true) ...[
-            number(
-              'question_count',
-              '每个分块的问题数（1–10）',
-              'Questions per chunk (1–10)',
-            ),
-            instructions(
-              'question_generation_config',
-              'custom_instructions',
-              '问题生成要求（可选）',
-              'Question instructions (optional)',
-            ),
-          ],
-        ];
+        return _questionFields(KnowledgeBaseStyle.of(context));
     }
   }
 
@@ -1905,7 +2019,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                 ),
                 SizedBox(
                   height: switch (_section) {
-                    _Section.tags || _Section.chunks || _Section.audio => 5,
+                    _Section.tags || _Section.chunks || _Section.audio || _Section.questions => 5,
                     _ => 16,
                   },
                 ),
