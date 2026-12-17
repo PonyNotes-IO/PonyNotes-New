@@ -51,7 +51,6 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
   late KnowledgeBaseCategory _category = widget.category;
   String _query = '';
   KnowledgeBase? _selected;
-  bool _browsing = false;
 
   KnowledgeBaseCubit get _cubit => context.read<KnowledgeBaseCubit>();
 
@@ -79,16 +78,11 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
     final initial =
         bases.where((base) => base.id == widget.currentBaseId).firstOrNull;
     setState(() {
-      _selected = selected ?? (_browsing || _selected != null ? null : initial);
+      _selected = selected ?? (_selected != null ? null : initial);
     });
   }
 
   void _open(KnowledgeBase base) => setState(() => _selected = base);
-
-  void _back() => setState(() {
-        _browsing = true;
-        _selected = null;
-      });
 
   @override
   Widget build(BuildContext context) =>
@@ -98,8 +92,6 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
             ? KnowledgeBaseContents(
                 key: ValueKey(_selected!.id),
                 base: _selected!,
-                onBack: _back,
-                onRefreshBases: () => _cubit.load(),
               )
             : Material(
                 color: homeContentBackgroundColor(context),

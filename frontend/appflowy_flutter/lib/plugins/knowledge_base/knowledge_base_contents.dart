@@ -86,8 +86,6 @@ enum KnowledgeBaseTab {
 
 enum _FileAction { properties, refresh, back }
 
-enum _LibraryAction { search, refresh, visibility, models, sources, back }
-
 class KnowledgeBaseSearchField extends StatefulWidget {
   const KnowledgeBaseSearchField({
     super.key,
@@ -165,13 +163,9 @@ class KnowledgeBaseContents extends StatefulWidget {
   const KnowledgeBaseContents({
     super.key,
     required this.base,
-    required this.onBack,
-    required this.onRefreshBases,
   });
 
   final KnowledgeBase base;
-  final VoidCallback onBack;
-  final VoidCallback onRefreshBases;
 
   @override
   State<KnowledgeBaseContents> createState() => _KnowledgeBaseContentsState();
@@ -237,8 +231,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   final _summaryRequests = <(String, String, String)>{};
   Future<Map<String, dynamic>>? _gallery;
   final _hiddenFileProperties = <String>{};
-  bool _showSearch = false;
-  String _query = '';
   final _collapsedSections = <_Section>{};
 
   String? get _documentId => _isSource ? null : _selected?['id'] as String?;
@@ -725,32 +717,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     });
   }
 
-  Future<void> _onLibraryAction(_LibraryAction action) async {
-    switch (action) {
-      case _LibraryAction.search:
-        setState(() {
-          _showSearch = !_showSearch;
-          _query = '';
-        });
-      case _LibraryAction.refresh:
-        setState(_load);
-        widget.onRefreshBases();
-      case _LibraryAction.visibility:
-        final saved = await showKnowledgeBaseVisibility(
-          context,
-          widget.base,
-          _service,
-        );
-        if (saved && mounted) widget.onRefreshBases();
-      case _LibraryAction.models:
-        await _showModels();
-      case _LibraryAction.sources:
-        _dataSourceBaseId.value = widget.base.id;
-      case _LibraryAction.back:
-        widget.onBack();
-    }
-  }
-
   Widget _libraryHeader() {
     final style = KnowledgeBaseStyle.of(context);
     return Padding(
@@ -784,75 +750,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                   ],
                 ),
               ),
-            ),
-          ),
-          SizedBox.square(
-            dimension: 36,
-            child: PopupMenuButton<_LibraryAction>(
-              tooltip: kbText(context, '知识库操作', 'Library actions'),
-              padding: EdgeInsets.zero,
-              position: PopupMenuPosition.under,
-              icon: Icon(Icons.more_horiz, size: 18, color: style.muted),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-              onSelected: _onLibraryAction,
-              itemBuilder: (context) => [
-                for (final (action, icon, label) in [
-                  if (_libraryTab == null)
-                    (
-                      _LibraryAction.search,
-                      Icons.search,
-                      _showSearch
-                          ? kbText(context, '收起搜索', 'Hide search')
-                          : kbText(context, '搜索当前知识库', 'Search this library'),
-                    ),
-                  (
-                    _LibraryAction.refresh,
-                    Icons.refresh,
-                    kbText(context, '刷新', 'Refresh'),
-                  ),
-                  if (widget.base.canManage) ...[
-                    (
-                      _LibraryAction.visibility,
-                      Icons.visibility_outlined,
-                      kbText(context, '可见性', 'Visibility'),
-                    ),
-                    (
-                      _LibraryAction.models,
-                      Icons.tune,
-                      kbText(context, '模型绑定', 'Model bindings'),
-                    ),
-                    (
-                      _LibraryAction.sources,
-                      Icons.storage_outlined,
-                      kbText(context, '数据源管理', 'Manage data sources'),
-                    ),
-                  ],
-                  (
-                    _LibraryAction.back,
-                    Icons.chevron_left,
-                    kbText(context, '返回知识库列表', 'Back to knowledge bases'),
-                  ),
-                ])
-                  PopupMenuItem(
-                    value: action,
-                    enabled: widget.base.ready ||
-                        (action != _LibraryAction.models &&
-                            action != _LibraryAction.sources),
-                    height: 36,
-                    child: Row(
-                      children: [
-                        Icon(icon, size: 16, color: style.secondary),
-                        const SizedBox(width: 10),
-                        Text(
-                          label,
-                          style: style.label.copyWith(color: style.primary),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
             ),
           ),
           SizedBox(
@@ -1096,26 +993,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _libraryHeader(),
-                        if (_showSearch && !_showWiki)
-                          Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: KnowledgeBaseSearchField(
-                              autofocus: true,
-                              initialQuery: _query,
-                              onChanged: (value) => setState(() {
-                                final query = value.trim().toLowerCase();
-                                if (_query.isEmpty && query.isNotEmpty) {
-                                  _collapsedSections.clear();
-                                }
-                                _query = query;
-                              }),
-                              hint: kbText(
-                                context,
-                                '搜索当前知识库',
-                                'Search within this library',
-                              ),
-                            ),
-                          ),
                         Expanded(
                           child: _showWiki
                               ? _wikiNavigation()
@@ -1666,16 +1543,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }) {
     final style = KnowledgeBaseStyle.of(context);
     final expanded = !_collapsedSections.contains(section);
-    final filtered = entries.where((entry) {
-      final name = entry[section.isSource ? 'name' : 'title'] as String;
-      final folder = entry['folder_path'] as String? ?? '';
-      final task = entry['folder_task'] as KnowledgeBaseFolderTask?;
-      return name.toLowerCase().contains(_query) ||
-          folder.toLowerCase().contains(_query) ||
-          (task?.entries
-                  .any((child) => child.path.toLowerCase().contains(_query)) ??
-              false);
-    }).toList();
+    final items = entries.toList();
     final Widget? note;
     if (snapshot.connectionState != ConnectionState.done) {
       note = const LinearProgressIndicator(minHeight: 2);
@@ -1683,10 +1551,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       note = _listError(snapshot.error, retry);
     } else if (snapshot.data case {'status': 'awaiting_sync'}) {
       note = _hint(kbText(context, '等待知识库同步', 'Awaiting sync'));
-    } else if (filtered.isEmpty && (_query.isNotEmpty || empty != null)) {
-      note = _hint(
-        _query.isEmpty ? empty! : kbText(context, '无匹配内容', 'No matches'),
-      );
+    } else if (items.isEmpty && empty != null) {
+      note = _hint(empty);
     } else {
       note = null;
     }
@@ -1729,8 +1595,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           if (expanded) ...[
             if (note != null) SliverToBoxAdapter(child: note),
             SliverList.builder(
-              itemCount: filtered.length,
-              itemBuilder: (_, index) => _entry(filtered[index], section),
+              itemCount: items.length,
+              itemBuilder: (_, index) => _entry(items[index], section),
             ),
           ],
         ],
@@ -2244,14 +2110,11 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           }
           final files = _topLevelDocuments(snapshot)
               .where((entry) => _Section.forDocument(entry) == _Section.files)
-              .where((entry) => [entry['title'], entry['folder_path']]
-                  .whereType<String>()
-                  .any((value) => value.toLowerCase().contains(_query)))
               .toList();
           if (files.isEmpty) {
-            return _notice(_query.isEmpty
-                ? kbText(context, '此知识库暂无文件', 'This library has no files')
-                : kbText(context, '没有匹配的文件', 'No matching files'));
+            return _notice(
+              kbText(context, '此知识库暂无文件', 'This library has no files'),
+            );
           }
           return GridView.builder(
             key: ValueKey('knowledge-base-file-cards-${widget.base.id}'),

@@ -130,23 +130,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> selectLibraryAction(WidgetTester tester, String label) async {
-    if (['文档', 'Wiki', '图谱', '画廊'].contains(label)) {
-      await tester.tap(find.byTooltip(label));
-      await tester.pumpAndSettle();
-      return;
-    }
-    await tester.tap(find.byTooltip('知识库操作'));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byWidgetPredicate((widget) => widget is PopupMenuItem),
-        matching: find.text(label),
-      ),
-    );
-    await tester.pumpAndSettle();
-  }
-
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
@@ -271,8 +254,6 @@ void main() {
                       'visibility': 'shared',
                       'ready': true,
                     }),
-                    onBack: () {},
-                    onRefreshBases: () {},
                   ),
                 ),
               ),
@@ -388,8 +369,6 @@ void main() {
                 'visibility': 'shared',
                 'ready': true,
               }),
-              onBack: () {},
-              onRefreshBases: () {},
             ),
           ),
         ),
@@ -693,20 +672,28 @@ void main() {
     expect(inMiddlePane('产品资料'), findsOneWidget);
     expect(inMiddlePane('我的研究'), findsOneWidget);
     expect(find.textContaining('等待同步'), findsOneWidget);
+    await tester.tap(find.byTooltip('取消最爱'));
+    await tester.pumpAndSettle();
+    await selectCategory(tester, '最爱知识库  0');
+    expect(find.textContaining('暂无最爱知识库'), findsOneWidget);
+    expect(updates, 3);
+
+    await selectCategory(tester, '私有知识库  2');
     await tester.tap(inMiddlePane('产品资料'));
     await tester.pumpAndSettle();
+    final title = inMiddlePane('产品资料');
+    expect(title, findsOneWidget);
+    expect(find.byTooltip('知识库操作'), findsNothing);
+    expect(find.byTooltip('添加资料'), findsWidgets);
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(find.byType(PopupMenuItem), findsNothing);
     await tester.tap(find.widgetWithText(ListTile, '项目计划'));
     await tester.pumpAndSettle();
     expect(find.text('下周完成知识库联调。', findRichText: true), findsOneWidget);
     expect(
         tester.widget<ListTile>(find.widgetWithText(ListTile, '项目计划')).selected,
         isTrue);
-    await selectLibraryAction(tester, '返回知识库列表');
-    await tester.tap(find.byTooltip('取消最爱'));
-    await tester.pumpAndSettle();
-    await selectCategory(tester, '最爱知识库  0');
-    expect(find.textContaining('暂无最爱知识库'), findsOneWidget);
-    expect(updates, 3);
 
     await tester.tap(find.descendant(of: sidebar, matching: find.text('产品资料')));
     await tester.pumpAndSettle();
@@ -1509,7 +1496,6 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     var sourceFails = true;
-    var denied = false;
     var wikiEnabled = false;
     var boundWikiModel = false;
     final calls = <(String, String?)>[];
@@ -1520,7 +1506,7 @@ void main() {
         final payload = jsonDecode(request.body) as Map<String, dynamic>;
         final wid = payload['workspace_id'] as String?;
         calls.add((action, wid));
-        if (action == 'bases' && denied || action == 'sources' && sourceFails) {
+        if (action == 'sources' && sourceFails) {
           return http.Response('', 503);
         }
         final Map<String, dynamic> data;
@@ -1892,19 +1878,6 @@ void main() {
     expect(tester.takeException(), isNull);
     tester.view.physicalSize = const Size(1180, 740);
     await tester.pumpAndSettle();
-    await selectLibraryAction(tester, '搜索当前知识库');
-    await tester.enterText(find.byType(TextField), '访谈');
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(of: middle, matching: find.text('产品路线图')),
-      findsNothing,
-    );
-    expect(find.text('访谈记录.md'), findsOneWidget);
-    expect(find.text('笔记'), findsOneWidget);
-    expect(find.text('文件名'), findsOneWidget);
-    await tester.tap(find.byTooltip('清除搜索'));
-    await tester.pumpAndSettle();
-    await selectLibraryAction(tester, '收起搜索');
     await tester.tap(find.byTooltip('添加资料'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('链接数据源'));
@@ -1924,7 +1897,8 @@ void main() {
 
     await tester.tap(find.widgetWithText(ListTile, '产品路线图'));
     await tester.pumpAndSettle();
-    await selectLibraryAction(tester, 'Wiki');
+    await tester.tap(find.byTooltip('Wiki'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('模型绑定'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('binding-summary_model_id')));
@@ -1943,7 +1917,8 @@ void main() {
     expect(find.text('产品概览的 Wiki 正文。'), findsOneWidget);
     expect(calls.where((call) => call.$1 == 'wiki_page'), hasLength(1));
 
-    await selectLibraryAction(tester, '图谱');
+    await tester.tap(find.byTooltip('图谱'));
+    await tester.pumpAndSettle();
     final canvas =
         tester.widget<KnowledgeGraphCanvas>(find.byType(KnowledgeGraphCanvas));
     expect(
@@ -1956,16 +1931,19 @@ void main() {
     await tester.tap(find.text('官网参考'));
     await tester.pumpAndSettle();
     expect(find.byType(KnowledgeGraphCanvas), findsNothing);
-    await selectLibraryAction(tester, 'Wiki');
+    await tester.tap(find.byTooltip('Wiki'));
+    await tester.pumpAndSettle();
     expect(find.text('此文件暂无 Wiki 页面。'), findsOneWidget);
     expect(find.text('产品概览'), findsNothing);
     expect(find.text('产品概览的 Wiki 正文。'), findsNothing);
     await tester.tap(find.widgetWithText(ListTile, '产品路线图'));
     await tester.pumpAndSettle();
     expect(tester.widget<ListTile>(fileRow).selected, isTrue);
-    await selectLibraryAction(tester, 'Wiki');
+    await tester.tap(find.byTooltip('Wiki'));
+    await tester.pumpAndSettle();
     expect(find.text('产品概览的 Wiki 正文。'), findsOneWidget);
-    await selectLibraryAction(tester, '图谱');
+    await tester.tap(find.byTooltip('图谱'));
+    await tester.pumpAndSettle();
     final restoredCanvas =
         tester.widget<KnowledgeGraphCanvas>(find.byType(KnowledgeGraphCanvas));
     restoredCanvas.onOpen(restoredCanvas.data.nodes.last);
@@ -1973,7 +1951,8 @@ void main() {
     expect(find.text('用户研究的 Wiki 正文。'), findsOneWidget);
     expect(calls.where((call) => call.$1 == 'wiki_enable'), hasLength(1));
 
-    await selectLibraryAction(tester, '画廊');
+    await tester.tap(find.byTooltip('画廊'));
+    await tester.pumpAndSettle();
     expect(find.text('路线图插图'), findsOneWidget);
     expect(find.text('图片无法预览'), findsNothing);
     expect(calls.where((call) => call.$1 == 'gallery_image'), hasLength(1));
@@ -2002,39 +1981,12 @@ void main() {
     expect(documentText, findsOneWidget);
     await tester.tap(find.text('官网参考'));
     await tester.pumpAndSettle();
-    await selectLibraryAction(tester, '文档');
+    await tester.tap(find.byTooltip('文档'));
+    await tester.pumpAndSettle();
     expect(find.text('基本信息'), findsOneWidget);
     await tester.tap(find.widgetWithText(ListTile, '产品路线图'));
     await tester.pumpAndSettle();
     expect(find.text('基本信息'), findsNothing);
-    await selectLibraryAction(tester, '可见性');
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-
-    await selectLibraryAction(tester, '返回知识库列表');
-    await tester.tap(find.text('另一知识库'));
-    await tester.pumpAndSettle();
-    expect(find.text('另一库的文件'), findsOneWidget);
-    expect(find.text('产品概览的 Wiki 正文。'), findsNothing);
-    expect(find.text('产品路线图'), findsNothing);
-    tester.view.physicalSize = const Size(700, 740);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    denied = true;
-    await selectLibraryAction(tester, '刷新');
-    expect(find.text('另一库的文件'), findsNothing);
-    expect(find.text('知识库暂时无法连接，请稍后重试。'), findsOneWidget);
-    expect(find.byType(ChoiceChip), findsNothing);
-    expect(find.byTooltip('Wiki'), findsNothing);
-    denied = false;
-    await tester.tap(find.text('重试'));
-    await tester.pumpAndSettle();
-    await selectCategory(tester, '私有知识库  1');
-    await tester.tap(find.text('产品知识库'));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Wiki'), findsOneWidget);
-    expect(find.widgetWithText(ListTile, '产品路线图'), findsOneWidget);
-    expect(find.text('产品概览'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -2956,8 +2908,6 @@ void main() {
             home: Scaffold(
               body: KnowledgeBaseContents(
                 base: additionBase,
-                onBack: () {},
-                onRefreshBases: () {},
               ),
             ),
           ),
