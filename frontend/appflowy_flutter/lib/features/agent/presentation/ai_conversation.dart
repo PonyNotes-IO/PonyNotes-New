@@ -26,15 +26,18 @@ class AiConversation extends StatefulWidget {
 }
 
 class _AiConversationState extends State<AiConversation> {
-  late final controller = AgentController(
-    chatId: widget.documentId,
-    documentName: widget.documentName,
-    mode: widget.mode,
-    cloudArtifacts: widget.cloudArtifacts,
+  late final controller = AgentController.attachView(
+    widget.documentId,
+    () => AgentController(
+      chatId: widget.documentId,
+      documentName: widget.documentName,
+      mode: widget.mode,
+      cloudArtifacts: widget.cloudArtifacts,
+    ),
   );
   @override
   void dispose() {
-    controller.dispose();
+    controller.detachView();
     super.dispose();
   }
 

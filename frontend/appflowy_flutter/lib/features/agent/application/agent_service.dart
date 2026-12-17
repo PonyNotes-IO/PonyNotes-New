@@ -30,6 +30,13 @@ class AgentService {
   final Future<List<ViewPB>> Function()? _referenceViews;
   http.Client? _streamClient;
 
+  // Each running conversation owns its own cancellable HTTP stream.
+  AgentService forConversation() => AgentService(
+        client: _client,
+        account: _account,
+        referenceViews: _referenceViews,
+      );
+
   Future<List<AgentDefinition>> agents(
     String workspace, {
     String? expectedIdentity,
@@ -238,21 +245,7 @@ class AgentService {
         ),
       );
     } else {
-      final view = (await ViewBackendService.getView(item.document))
-          .fold((v) => v, (e) => throw StateError(e.msg));
-      final extra = view.extra.isEmpty
-          ? <String, dynamic>{}
-          : Map<String, dynamic>.from(jsonDecode(view.extra) as Map);
-      final files =
-          Map<String, dynamic>.from(extra['agent_artifacts'] as Map? ?? {});
-      files['${item.message}/${item.index}'] = metadata;
-      extra['agent_artifacts'] = files;
-      await accountFor(workspace, identity);
-      (await ViewBackendService.updateView(
-        viewId: item.document,
-        extra: jsonEncode(extra),
-      ))
-          .fold((_) {}, (e) => throw StateError(e.msg));
+      await _updateNoteArtifact(workspace, identity, item, metadata);
     }
     await accountFor(workspace, identity);
     await storage.save(
@@ -265,6 +258,61 @@ class AgentService {
       download: (_) => throw StateError('本地文件已变化，请刷新'),
     );
     return url;
+  }
+
+  Future<void> deleteCloudArtifact(String workspace, AgentArtifact item) async {
+    final identity = item.identity;
+    final url = item.cloudUrl;
+    if (identity == null || url == null || (!item.mine && !item.shared)) {
+      throw StateError('无法删除此云端产物');
+    }
+    final request = await _cloudBlobRequest('DELETE', identity, workspace, url);
+    final prefix = 'pn-agent-v1-${item.document}-${item.message}-${item.index}';
+    final id = request.url.pathSegments.last;
+    if (id != prefix &&
+        !(id.startsWith(prefix) &&
+            RegExp(r'^\.[a-zA-Z0-9]{1,12}$')
+                .hasMatch(id.substring(prefix.length)))) {
+      throw StateError('云端文件与当前产物不匹配');
+    }
+    final result = await _sendJson(request);
+    if (result['code'] != 0) {
+      throw StateError('${result['message'] ?? result['msg'] ?? '云端删除失败'}');
+    }
+    if (!item.independent) {
+      await _updateNoteArtifact(workspace, identity, item, null);
+    }
+  }
+
+  Future<void> _updateNoteArtifact(
+    String workspace,
+    String identity,
+    AgentArtifact item,
+    Map<String, dynamic>? metadata,
+  ) async {
+    await accountFor(workspace, identity);
+    final view = (await ViewBackendService.getView(item.document))
+        .fold((v) => v, (e) => throw StateError(e.msg));
+    final extra = view.extra.isEmpty
+        ? <String, dynamic>{}
+        : Map<String, dynamic>.from(jsonDecode(view.extra) as Map);
+    final files =
+        Map<String, dynamic>.from(extra['agent_artifacts'] as Map? ?? {});
+    final key = '${item.message}/${item.index}';
+    if (metadata != null) {
+      files[key] = metadata;
+    } else {
+      final current = files[key];
+      if (current is! Map || current['cloud_url'] != item.cloudUrl) return;
+      files.remove(key);
+    }
+    extra['agent_artifacts'] = files;
+    await accountFor(workspace, identity);
+    (await ViewBackendService.updateView(
+      viewId: item.document,
+      extra: jsonEncode(extra),
+    ))
+        .fold((_) {}, (e) => throw StateError(e.msg));
   }
 
   Future<String> uploadArtifact(
@@ -332,13 +380,24 @@ class AgentService {
     String url,
     File destination,
   ) async {
-    final account = await _account();
+    await _download(
+      await _cloudBlobRequest('GET', identity, workspace, url),
+      destination,
+    );
+  }
+
+  Future<http.Request> _cloudBlobRequest(
+    String method,
+    String identity,
+    String workspace,
+    String url,
+  ) async {
+    final account = await accountFor(workspace, identity);
     final base = Uri.parse(account.baseUrl);
     final uri = url.startsWith('/api/file_storage/')
         ? Uri.parse('${account.baseUrl}$url')
         : Uri.parse(url);
-    if ('${account.baseUrl}|${account.userId}|$workspace' != identity ||
-        uri.origin != base.origin ||
+    if (uri.origin != base.origin ||
         !uri.path.startsWith(
           '${base.path}/api/file_storage/${Uri.encodeComponent(workspace)}/blob/',
         ) ||
@@ -347,10 +406,9 @@ class AgentService {
         uri.hasFragment) {
       throw StateError('云端产物不属于当前工作区');
     }
-    final request = http.Request('GET', uri)
+    return http.Request(method, uri)
       ..followRedirects = false
       ..headers['Authorization'] = 'Bearer ${account.accessToken}';
-    await _download(request, destination);
   }
 
   Future<void> _download(http.Request request, File destination) async {

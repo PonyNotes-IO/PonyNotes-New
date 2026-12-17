@@ -61,7 +61,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
   bool artifactPanel = false;
   bool _artifactWide = false;
   String? selectedArtifact;
-  bool submitting = false;
+  bool get submitting => agent.submitting;
   String behavior = 'steer';
   late int clearanceVersion;
   bool _followOutput = true;
@@ -74,8 +74,10 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     clearanceVersion = agent.clearanceVersion;
     agent.addListener(_clearRevokedContext);
     agent.addListener(_followConversation);
-    initialPending = widget.initialMessage.isNotEmpty;
-    input.text = widget.initialMessage;
+    initialPending = widget.initialMessage.isNotEmpty &&
+        !agent.submitting &&
+        agent.messages.isEmpty;
+    if (initialPending) input.text = widget.initialMessage;
     attachments.addAll(widget.initialAttachments);
     selectedReferences.addAll(widget.initialReferences);
     WidgetsBinding.instance
@@ -120,8 +122,10 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
   }
 
   Future<void> _openDocument() async {
+    if (!mounted) return;
     try {
-      for (final path in widget.initialImagePaths) {
+      final paths = initialPending ? widget.initialImagePaths : const <String>[];
+      for (final path in paths) {
         final file = File(path);
         if (await file.length() > 5 * 1024 * 1024) {
           throw StateError('图片不超过 5 MB');
@@ -160,11 +164,16 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     final text = draft.text.trim();
     if (text.isEmpty || submitting || agent.connecting) return;
     setState(() {
-      submitting = true;
       _followOutput = true;
     });
     _scrollToLatest();
+    await agent.submit(() => _submit(draft, text));
+  }
+
+  Future<void> _submit(TextEditingValue draft, String text) async {
     final version = agent.clearanceVersion;
+    final initial = initialPending;
+    final onInitialAccepted = widget.onInitialAccepted;
     final files = <Map<String, dynamic>>[];
     var accepted = false;
     try {
@@ -182,15 +191,15 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         behavior: agent.running ? behavior : 'prompt',
         attachments: files,
         contextReferences: selectedReferences.toList(),
-        initialRequest: initialPending ? agent.chatId : null,
+        initialRequest: initial ? agent.chatId : null,
       );
-      if (accepted && mounted && version == agent.clearanceVersion) {
-        attachments.clear();
-        selectedReferences.clear();
-        if (initialPending) {
+      if (accepted && version == agent.clearanceVersion) {
+        if (mounted) {
+          attachments.clear();
+          selectedReferences.clear();
           initialPending = false;
-          await widget.onInitialAccepted?.call();
         }
+        if (initial) await onInitialAccepted?.call();
       }
     } catch (e) {
       agent.error = '$e';
@@ -202,7 +211,6 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           input.text.isEmpty) {
         input.value = draft;
       }
-      if (mounted) setState(() => submitting = false);
     }
   }
 
@@ -804,7 +812,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: () => agent.retryUpload(),
+            onPressed: submitting ? null : () => agent.submit(agent.retryUpload),
             icon: const Icon(Icons.refresh, size: 16),
             label: const Text('重新上传'),
           ),

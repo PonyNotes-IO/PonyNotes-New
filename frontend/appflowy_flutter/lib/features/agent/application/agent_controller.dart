@@ -56,6 +56,74 @@ class AgentController extends ChangeNotifier {
         cloudArtifacts = Map<String, dynamic>.from(cloudArtifacts),
         _workspace = workspaceId ?? AIChatViewService.getCurrentWorkspaceId;
   static final _instances = <AgentController>{};
+  static final _viewSessions = <String, AgentController>{};
+
+  static AgentController attachView(
+    String chatId,
+    AgentController Function() create,
+  ) {
+    final controller = _viewSessions.putIfAbsent(chatId, create);
+    controller._viewCount++;
+    return controller;
+  }
+
+  static bool isRunningInBackground(String chatId) {
+    final controller = _viewSessions[chatId];
+    return controller != null &&
+        controller._viewCount == 0 &&
+        controller._hasWork;
+  }
+
+  static void forgetViewSession(String chatId) {
+    _viewSessions.remove(chatId)?._closeIfIdle();
+  }
+
+  int _viewCount = 0;
+  bool _cleanupScheduled = false;
+  bool _submitting = false;
+  bool get submitting => _submitting;
+
+  bool get _hasWork =>
+      connecting ||
+      submitting ||
+      running ||
+      _streamOpen ||
+      _stopping ||
+      _historyRefresh != null ||
+      savingArtifacts ||
+      (connected && (interactions.isNotEmpty || prompts.isNotEmpty));
+
+  void detachView() {
+    _viewCount--;
+    _closeIfIdle();
+  }
+
+  void _closeIfIdle() {
+    if (_disposed || _viewCount != 0 || _cleanupScheduled) return;
+    _cleanupScheduled = true;
+    // ChangeNotifier cannot be disposed while delivering a stream update.
+    scheduleMicrotask(() {
+      _cleanupScheduled = false;
+      if (_disposed || _viewCount != 0) return;
+      if (identical(_viewSessions[chatId], this)) {
+        if (_hasWork) return;
+        _viewSessions.remove(chatId);
+      }
+      dispose();
+    });
+  }
+
+  Future<void> submit<T>(Future<T> Function() action) async {
+    if (submitting) return;
+    _submitting = true;
+    changed();
+    try {
+      await action();
+    } finally {
+      _submitting = false;
+      changed();
+    }
+  }
 
   /// MCP controls the same live session as the UI; never creates a second run.
   static AgentController? forWorkspaceConversation(
@@ -75,10 +143,15 @@ class AgentController extends ChangeNotifier {
   static final accountClearance = ValueNotifier(0);
   static Future<void> revokeAll() async {
     await McpTools.revokeSessionState();
+    final sessions = _viewSessions.values.toList();
+    _viewSessions.clear();
     accountClearance.value++;
     await Future.wait(
       _instances.toList().map((controller) => controller.disconnect()),
     );
+    for (final controller in sessions) {
+      controller._closeIfIdle();
+    }
   }
 
   final String chatId;
@@ -175,7 +248,11 @@ class AgentController extends ChangeNotifier {
   bool get canRetryUpload => _pendingRetry != null && !running;
 
   void changed() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    notifyListeners();
+    if (_viewCount == 0 && identical(_viewSessions[chatId], this)) {
+      _closeIfIdle();
+    }
   }
 
   Future<bool> _isCurrent() async {
@@ -528,12 +605,14 @@ class AgentController extends ChangeNotifier {
       changed();
       return false;
     }
+    final epoch = _epoch;
     if (mode == 'smart-reasoning' && selectedAgent?.sourceTenantId == null) {
       await _registerNoteTools();
     }
+    if (epoch != _epoch || !connected) return false;
     final run = ++_run;
-    final epoch = _epoch;
     await _closeStream();
+    if (epoch != _epoch || run != _run || !connected) return false;
     final accepted = Completer<bool>();
     running = true;
     canControlRun = true;
@@ -1067,8 +1146,13 @@ class AgentController extends ChangeNotifier {
     changed();
   }
 
-  Future<void> _reloadHistory() => _historyRefresh ??=
-      _readHistory().whenComplete(() => _historyRefresh = null);
+  Future<void> _reloadHistory() =>
+      _historyRefresh ??= _readHistory().whenComplete(
+        () {
+          _historyRefresh = null;
+          if (identical(_viewSessions[chatId], this)) _closeIfIdle();
+        },
+      );
 
   Future<void> _readHistory({String? stoppingMessage}) async {
     if (_workspaceId == null || _disposed || !connected) return;
@@ -1324,16 +1408,40 @@ class AgentController extends ChangeNotifier {
               ),
       ];
 
-  void markSynced(AgentArtifact item, String url) {
+  void updateArtifactCloudLink(AgentArtifact item, String? url) {
     final key = artifactKey(item.message, item.index);
-    _cachedCloudUrls[key] = url;
-    cloudArtifacts[key] = {...item.metadata, 'cloud_url': url};
+    if (url == null) {
+      _cachedCloudUrls.remove(key);
+      cloudArtifacts.remove(key);
+      if (item.shared) artifactFiles.remove(key);
+    } else {
+      _cachedCloudUrls[key] = url;
+      cloudArtifacts[key] = {...item.metadata, 'cloud_url': url};
+    }
     for (final message in messages.where((m) => m['id'] == item.message)) {
+      if (url == null && item.shared) {
+        message['artifacts'] = (message['artifacts'] as List? ?? [])
+            .where((file) => file is! Map || file['index'] != item.index)
+            .toList();
+        continue;
+      }
       for (final file
           in (message['artifacts'] as List? ?? []).whereType<Map>()) {
-        if (file['index'] == item.index) file['cloud_url'] = url;
+        if (file['index'] != item.index) continue;
+        if (url == null) {
+          file.remove('cloud_url');
+        } else {
+          file['cloud_url'] = url;
+        }
       }
     }
+    changed();
+  }
+
+  void forgetLocalArtifact(AgentArtifact item) {
+    final key = artifactKey(item.message, item.index);
+    artifactFiles.remove(key);
+    _cachedCloudUrls.remove(key);
     changed();
   }
 
@@ -1356,7 +1464,8 @@ class AgentController extends ChangeNotifier {
     }
     final url =
         await service.syncArtifact(_workspaceId!, _identity!, item, artifacts);
-    if (epoch == _epoch && await _isCurrent()) markSynced(item, url);
+    if (epoch == _epoch && await _isCurrent())
+      updateArtifactCloudLink(item, url);
   }
 
   Future<void> retryArtifacts() async {
@@ -1445,11 +1554,14 @@ class AgentController extends ChangeNotifier {
                   ),
           );
           if (epoch != _epoch || !await _isCurrent()) return;
+          if (file == null) continue;
           artifactFiles[key] = file;
           if (url != null) _cachedCloudUrls[key] = url;
           if (collaborative && url == null) {
             artifactError = '共享产物未同步，请检查工作区云空间后重试';
-          } else if (cloudSync && url == null) {
+          } else if (cloudSync &&
+              url == null &&
+              !await artifacts.wasCloudDeleted(file)) {
             await syncArtifact(
               savedArtifacts.firstWhere(
                 (item) => item.message == id && item.index == index,

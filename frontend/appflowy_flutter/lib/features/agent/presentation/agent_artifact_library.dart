@@ -72,12 +72,12 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
   late Future<List<AgentArtifact>> entries = _load();
   late bool members = widget.members;
   String? selected;
-  String? removedCopy;
   bool showDetail = false;
   bool _expanded = false;
   final _previewKey = GlobalKey();
   final _cloudButtonKey = GlobalKey();
   final _pendingFiles = <String, Future<File>>{};
+  final _syncing = <String>{};
   bool cloudUnavailable = false;
 
   Future<List<AgentArtifact>> _load() async {
@@ -86,13 +86,12 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
     if (workspace == null) throw StateError('请先打开工作区');
     final identity = await service.identity(workspace);
     final local = await storage.list(identity);
-    List<dynamic> remote;
+    List<dynamic>? remote;
     try {
       remote = await service.cloudArtifacts(workspace, identity);
       cloudUnavailable = false;
     } catch (_) {
       cloudUnavailable = true;
-      remote = [];
     }
     final result = await storage.merge(identity, local, remote);
     if (await service.identity(workspace) != identity ||
@@ -113,17 +112,23 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
   }
 
   Future<void> _sync(AgentArtifact item) async {
-    if (widget.sync != null) {
-      await widget.sync!(item);
-    } else {
-      final workspace = await _workspace(item);
-      final url =
-          await service.syncArtifact(workspace, item.identity!, item, storage);
-      await _workspace(item);
-      AgentController.forWorkspaceConversation(workspace, item.document)
-          ?.markSynced(item, url);
+    if (_deleting || _syncing.contains(item.key)) return;
+    setState(() => _syncing.add(item.key));
+    try {
+      if (widget.sync != null) {
+        await widget.sync!(item);
+      } else {
+        final workspace = await _workspace(item);
+        final url = await service.syncArtifact(
+            workspace, item.identity!, item, storage);
+        await _workspace(item);
+        AgentController.forWorkspaceConversation(workspace, item.document)
+            ?.updateArtifactCloudLink(item, url);
+      }
+      if (_active) _refresh();
+    } finally {
+      if (mounted) setState(() => _syncing.remove(item.key));
     }
-    if (_active) _refresh();
   }
 
   // Preview and Save As can start before the same remote copy has finished.
@@ -155,7 +160,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
       ),
     );
     await _workspace(item);
-    return result;
+    return result!;
   }
 
   Future<Uint8List> _bytes(AgentArtifact item) async =>
@@ -269,6 +274,8 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
   }
 
   Future<void> _delete(AgentArtifact item) async {
+    if (_deleting || _syncing.contains(item.key)) return;
+    final fromCloud = item.cloudUrl != null;
     setState(() => _deleting = true);
     try {
       final confirmed = await showDialog<bool>(
@@ -276,10 +283,14 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
         builder: (context) => ValueListenableBuilder<int>(
           valueListenable: AgentController.accountClearance,
           builder: (context, value, _) => AlertDialog(
-            title: const Text('删除本地产物？'),
+            title: Text(fromCloud ? '删除云端产物？' : '删除本地产物？'),
             content: Text(
               value == clearance
-                  ? '将删除「${item.name}」的本地副本，不会删除来源对话或云端文件。'
+                  ? item.shared
+                      ? '将从工作区云空间删除「${item.name}」并释放占用空间。所有成员都将无法再从产物列表打开此文件。'
+                      : fromCloud
+                          ? '将从云空间删除「${item.name}」并释放占用空间。已有的本地副本会保留。'
+                          : '将删除「${item.name}」的本地副本。来源对话和云端文件会保留。'
                   : '账号已切换，请重新打开产物页。',
             ),
             actions: [
@@ -305,16 +316,34 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
         if (delete != null) {
           await delete(item);
         } else {
-          await _workspace(item);
-          await storage.delete(item.identity!, item);
+          final workspace = await _workspace(item);
+          final controller = AgentController.forWorkspaceConversation(
+              workspace, item.document);
+          if (fromCloud) {
+            if (!item.shared) {
+              try {
+                await _pendingFiles[item.key];
+              } catch (_) {
+                // A failed preview never created a local copy to retain.
+              }
+            }
+            await _workspace(item);
+            await service.deleteCloudArtifact(workspace, item);
+            if (!item.shared)
+              await storage.clearCloudLink(item.identity!, item);
+            controller?.updateArtifactCloudLink(item, null);
+          } else {
+            await storage.delete(item.identity!, item);
+            controller?.forgetLocalArtifact(item);
+          }
         }
-        if (item.cloudUrl != null) removedCopy = item.key;
-      });
-      if (_active) {
-        showDetail = false;
-        _expanded = false;
+        if (!_active) return;
+        if (!fromCloud || item.shared) {
+          showDetail = false;
+          _expanded = false;
+        }
         _refresh();
-      }
+      });
     } finally {
       if (mounted) setState(() => _deleting = false);
     }
@@ -365,7 +394,9 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
   }
 
   Widget _browser(List<AgentArtifact> files, AppFlowyThemeData tokens) {
-    final all = files.where((f) => f.shared == members).toList();
+    final all = files
+        .where((f) => f.shared == members && (!f.shared || f.cloudUrl != null))
+        .toList();
     final kinds = {
       LibraryFileKind.all,
       LibraryFileKind.document,
@@ -552,7 +583,6 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
                             ),
                           ),
                           onTap: () => setState(() {
-                            removedCopy = null;
                             selected = item.key;
                             showDetail = true;
                           }),
@@ -649,6 +679,10 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
             : '工作区成员';
     final facts = [
       property(
+        '存储位置',
+        Text(item.cloudUrl == null ? '本地' : '已同步至云端'),
+      ),
+      property(
         '生成',
         Text(
           DateFormat('yyyy-MM-dd HH:mm:ss').format(item.createdAt.toLocal()),
@@ -721,7 +755,12 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
         if (!wide && !_expanded)
           BackButton(onPressed: () => setState(() => showDetail = false)),
         if (!wide) const Spacer(),
-        ArtifactCloudButton(key: _cloudButtonKey, item: item, onSync: _sync),
+        ArtifactCloudButton(
+          key: _cloudButtonKey,
+          item: item,
+          onSync: _sync,
+          enabled: !_deleting,
+        ),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
             foregroundColor: style.accent,
@@ -730,7 +769,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             padding: const EdgeInsets.symmetric(horizontal: 12),
           ),
-          onPressed: _saving == null ? () => _save(item) : null,
+          onPressed: _saving == null && !_deleting ? () => _save(item) : null,
           icon: const Icon(Icons.download_outlined, size: 18),
           label: Text(_saving == item.key ? '正在保存…' : '下载'),
         ),
@@ -740,33 +779,29 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
             onPressed: () => setState(() => _expanded = false),
             icon: Icon(Icons.fullscreen_exit, color: style.secondary),
           )
-        else if (item.cached && item.key != removedCopy)
+        else if (item.shared
+            ? item.cloudUrl != null
+            : item.mine && (item.cached || item.cloudUrl != null))
           IconButton(
-            tooltip: '删除本地产物',
+            tooltip: item.cloudUrl != null ? '删除云端产物' : '删除本地产物',
             onPressed:
-                _deleting || _saving == item.key ? null : () => _delete(item),
+                _deleting || _saving == item.key || _syncing.contains(item.key)
+                    ? null
+                    : () => _delete(item),
             icon: Icon(Icons.delete_outline, size: 18, color: style.secondary),
           ),
       ],
     );
-    final preview = removedCopy == item.key
-        ? Center(
-            child: TextButton.icon(
-              onPressed: () => setState(() => removedCopy = null),
-              icon: const Icon(Icons.cloud_download_outlined),
-              label: const Text('从云端重新加载预览'),
-            ),
-          )
-        : KeyedSubtree(
-            key: _previewKey,
-            child: KnowledgeFilePreview(
-              key: ValueKey((item.key, item.name, item.size, item.createdAt)),
-              name: item.name,
-              extension: extension,
-              size: item.size,
-              load: () => _bytes(item),
-            ),
-          );
+    final preview = KeyedSubtree(
+      key: _previewKey,
+      child: KnowledgeFilePreview(
+        key: ValueKey((item.key, item.name, item.size, item.createdAt)),
+        name: item.name,
+        extension: extension,
+        size: item.size,
+        load: () => _bytes(item),
+      ),
+    );
     final inset = wide ? 24.0 : 16.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
