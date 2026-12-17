@@ -1273,6 +1273,10 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         child: AgentReferenceField(
           controller: input,
           selected: selectedReferences,
+          attachments: attachments,
+          onAttachmentRemoved: submitting
+              ? null
+              : (file) => setState(() => attachments.remove(file)),
           enabled: !submitting && !agent.running && !agent.connecting,
           smartMode: agent.mode == 'smart-reasoning',
           onModeChanged: widget.showModeSelector ? agent.configureMode : null,
@@ -1375,36 +1379,13 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
               ),
             ],
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AgentComposerInput(
-                key: ValueKey(clearanceVersion),
-                controller: input,
-                focusNode: inputFocus,
-                onImagePasted: submitting || agent.running
-                    ? null
-                    : (file) => _addAttachments([file]),
-              ),
-              if (attachments.isNotEmpty)
-                Wrap(
-                  spacing: 6,
-                  children: attachments
-                      .map(
-                        (file) => InputChip(
-                          label: Text(file.name),
-                          tooltip: '待上传',
-                          onDeleted: submitting
-                              ? null
-                              : () => setState(
-                                    () => attachments.remove(file),
-                                  ),
-                        ),
-                      )
-                      .toList(),
-                ),
-            ],
+          child: AgentComposerInput(
+            key: ValueKey(clearanceVersion),
+            controller: input,
+            focusNode: inputFocus,
+            onImagePasted: submitting || agent.running
+                ? null
+                : (file) => _addAttachments([file]),
           ),
         ),
       ),

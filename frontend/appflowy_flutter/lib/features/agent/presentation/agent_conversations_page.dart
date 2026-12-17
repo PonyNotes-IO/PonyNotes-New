@@ -422,6 +422,9 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                 child: AgentReferenceField(
                   controller: input,
                   selected: selectedReferences,
+                  attachments: files,
+                  onAttachmentRemoved: (file) =>
+                      setState(() => files.remove(file)),
                   enabled: enabled,
                   smartMode: smart,
                   onModeChanged: (value) => setState(() {
@@ -538,19 +541,6 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                         enabled: enabled,
                         onImagePasted: (file) => _addAttachments([file]),
                       ),
-                      if (files.isNotEmpty)
-                        Wrap(
-                          spacing: 8,
-                          children: files
-                              .map(
-                                (f) => InputChip(
-                                  label: Text(f.name),
-                                  onDeleted: () =>
-                                      setState(() => files.remove(f)),
-                                ),
-                              )
-                              .toList(),
-                        ),
                       if (uploadError != null)
                         Text(
                           uploadError!,

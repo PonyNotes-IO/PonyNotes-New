@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
@@ -18,6 +19,8 @@ class AgentReferenceField extends StatefulWidget {
     required this.onChanged,
     required this.load,
     required this.child,
+    this.attachments = const [],
+    this.onAttachmentRemoved,
     this.enabled = true,
     this.builder,
     this.smartMode = true,
@@ -28,6 +31,8 @@ class AgentReferenceField extends StatefulWidget {
   final ValueChanged<List<AgentReference>> onChanged;
   final Future<List<AgentReference>> Function() load;
   final Widget child;
+  final List<PlatformFile> attachments;
+  final ValueChanged<PlatformFile>? onAttachmentRemoved;
   final bool enabled;
   final Widget Function(Widget field, Widget referenceButton)? builder;
   final bool smartMode;
@@ -70,6 +75,17 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
     (kind: 'file', label: '文件', icon: Icons.folder_outlined),
     (kind: 'note', label: '笔记', icon: Icons.insert_drive_file_outlined),
   ];
+
+  static const _imageExtensions = {
+    'png',
+    'jpg',
+    'jpeg',
+    'webp',
+    'gif',
+    'bmp',
+    'tif',
+    'tiff',
+  };
 
   @override
   void initState() {
@@ -1112,6 +1128,59 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
     );
   }
 
+  Widget _draftTag({
+    Key? key,
+    required Color backgroundColor,
+    required IconData icon,
+    required String name,
+    required String tooltip,
+    required String removeTooltip,
+    Color? iconColor,
+    VoidCallback? onDeleted,
+  }) =>
+      InputChip(
+        key: key,
+        backgroundColor: backgroundColor,
+        disabledColor: backgroundColor,
+        surfaceTintColor: Colors.transparent,
+        side: BorderSide.none,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+        padding: const EdgeInsets.only(left: 6, right: 2),
+        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        avatarBoxConstraints: const BoxConstraints.tightFor(
+          width: 14,
+          height: 14,
+        ),
+        avatar: Icon(
+          icon,
+          size: 14,
+          color: iconColor ?? _foreground.withValues(alpha: .65),
+        ),
+        labelStyle: TextStyle(
+          fontSize: 12,
+          height: 1.3,
+          fontWeight: FontWeight.w400,
+          color: _foreground.withValues(alpha: .85),
+        ),
+        label: Tooltip(
+          message: tooltip,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 160),
+            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        ),
+        deleteIcon: const Icon(Icons.close, size: 12),
+        deleteIconColor: _foreground.withValues(alpha: .5),
+        deleteIconBoxConstraints: const BoxConstraints.tightFor(
+          width: 20,
+          height: 20,
+        ),
+        deleteButtonTooltipMessage: removeTooltip,
+        onDeleted: onDeleted,
+      );
+
   @override
   Widget build(BuildContext context) {
     final referenceButton = CompositedTransformTarget(
@@ -1138,60 +1207,19 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
       AppFlowyTheme.maybeOf(context)?.surfaceColorScheme.layer01 ??
           Theme.of(context).colorScheme.surface,
     );
-    final references = [
+    final onAttachmentRemoved = widget.onAttachmentRemoved;
+    final tags = [
       for (final reference in widget.selected)
-        InputChip(
+        _draftTag(
           key: ValueKey('agent-reference-${reference.key}'),
           backgroundColor: tagColor,
-          disabledColor: tagColor,
-          surfaceTintColor: Colors.transparent,
-          side: BorderSide.none,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(6),
-          ),
-          padding: const EdgeInsets.only(left: 6, right: 2),
-          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-          visualDensity: VisualDensity.compact,
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          avatarBoxConstraints: const BoxConstraints.tightFor(
-            width: 14,
-            height: 14,
-          ),
-          avatar: Icon(
-            reference.kind == 'base'
-                ? Icons.menu_book_outlined
-                : _categories.firstWhere((c) => c.kind == reference.kind).icon,
-            size: 14,
-            color: reference.kind == 'base'
-                ? const Color(0xFFFF4D00)
-                : _foreground.withValues(alpha: .65),
-          ),
-          labelStyle: TextStyle(
-            fontSize: 12,
-            height: 1.3,
-            fontWeight: FontWeight.w400,
-            color: _foreground.withValues(alpha: .85),
-          ),
-          label: Tooltip(
-            message: reference.subtitle.isEmpty
-                ? reference.name
-                : '${reference.name}\n${reference.subtitle}',
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 160),
-              child: Text(
-                reference.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-          deleteIcon: const Icon(Icons.close, size: 12),
-          deleteIconColor: _foreground.withValues(alpha: .5),
-          deleteIconBoxConstraints: const BoxConstraints.tightFor(
-            width: 20,
-            height: 20,
-          ),
-          deleteButtonTooltipMessage: '移除引用：${reference.name}',
+          icon: _categories.firstWhere((c) => c.kind == reference.kind).icon,
+          iconColor: reference.kind == 'base' ? const Color(0xFFFF4D00) : null,
+          name: reference.name,
+          tooltip: reference.subtitle.isEmpty
+              ? reference.name
+              : '${reference.name}\n${reference.subtitle}',
+          removeTooltip: '移除引用：${reference.name}',
           onDeleted: widget.enabled
               ? () => widget.onChanged(
                     widget.selected
@@ -1201,16 +1229,28 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
               : null,
         ),
       if (widget.selected.length >= 20) const Text('最多引用 20 项'),
+      for (final file in widget.attachments)
+        _draftTag(
+          backgroundColor: tagColor,
+          icon: _imageExtensions.contains(file.extension?.toLowerCase())
+              ? Icons.image_outlined
+              : Icons.insert_drive_file_outlined,
+          name: file.name,
+          tooltip: '${file.name}\n待上传',
+          removeTooltip: '移除附件：${file.name}',
+          onDeleted: onAttachmentRemoved == null
+              ? null
+              : () => onAttachmentRemoved(file),
+        ),
     ];
-    // Keep the selected sources above the draft in both composer states.
     final field = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (references.isNotEmpty)
+        if (tags.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Wrap(spacing: 6, runSpacing: 6, children: references),
+            child: Wrap(spacing: 6, runSpacing: 6, children: tags),
           ),
         widget.child,
       ],
