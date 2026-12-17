@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
@@ -118,13 +119,31 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
   bool parserReady(String ext) => parsers(ext).any(
         (engine) => engine['id'] == (_engines[ext] ?? format(ext)?['engine']),
       );
+  Map<String, dynamic> get _asr => group('asr_config');
+  Iterable<Map<String, dynamic>> get _asrModels =>
+      items('models').where((model) => model['type'] == 'ASR');
+  Map<String, dynamic>? get _asrModel =>
+      _asrModels.where((model) => model['id'] == _asr['model_id']).firstOrNull;
+  bool get _needsAudio {
+    if (_fileMode) return needs('audio');
+    final name = Uri.tryParse(_confirmedUrl ?? '')?.pathSegments.lastOrNull;
+    return name != null &&
+        const {'mp3', 'wav', 'm4a', 'flac', 'ogg'}
+            .any((ext) => name.toLowerCase().endsWith('.$ext'));
+  }
+
+  bool get _asrEnabled => _asr['enabled'] == true;
+  String get _asrLanguage => (_asr['language'] as String? ?? '').trim();
+  bool get _audioReady =>
+      _asrEnabled &&
+      _asrModel != null &&
+      _pending.every((file) => audioModelProblem(file) == null);
+
   String? audioModelProblem(PlatformFile file) {
-    if (format(extension(file))?['kind'] != 'audio' ||
-        !modelReady('asr_config')) return null;
-    final entry = items('models')
-        .where((m) =>
-            m['type'] == 'ASR' && m['id'] == group('asr_config')['model_id'])
-        .firstOrNull;
+    if (format(extension(file))?['kind'] != 'audio' || !_asrEnabled) {
+      return null;
+    }
+    final entry = _asrModel;
     final formats = entry?['audio_formats'] as List?;
     if (formats != null &&
         formats.isNotEmpty &&
@@ -140,10 +159,6 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     }
     return null;
   }
-
-  bool get _audioReady =>
-      modelReady('asr_config') &&
-      _pending.every((file) => audioModelProblem(file) == null);
 
   Iterable<Map<String, dynamic>> parsers(String ext) => items('engines').where(
         (engine) => (engine['file_types'] as List).contains(ext),
@@ -164,6 +179,11 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     final tokenLimit = int.tryParse(_numbers['token_limit']!.text);
     return {
       ..._process,
+      'asr_config': {
+        ..._asr,
+        'model_id': _asrModel?['id'] ?? '',
+        'language': _asrEnabled ? _asrLanguage : '',
+      },
       'chunking_config': {
         for (final entry in _chunk.entries)
           if (!_advancedChunkFields.contains(entry.key)) entry.key: entry.value,
@@ -364,7 +384,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
 
   Future<void> _confirm() async {
     if (_busy || !_form.currentState!.validate()) return;
-    if ((_fileMode || _confirmedUrl != null) && !_validateNumbers()) return;
+    if ((_fileMode || _confirmedUrl != null) && !_validateSettings()) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -381,6 +401,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
         setState(() {
           _loadOptions(options);
           _confirmedUrl = _url.text.trim();
+          if (_needsAudio && !_audioReady) _section = _Section.audio;
         });
       } else {
         for (final entry in _numbers.entries) {
@@ -409,7 +430,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     }
   }
 
-  bool _validateNumbers() {
+  bool _validateSettings() {
     for (final (name, min, max) in [
       ('chunk_size', 100, 4000),
       ('chunk_overlap', 0, 500),
@@ -448,7 +469,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       return false;
     }
     for (final name in ['vlm_config', 'asr_config']) {
-      if (group(name)['enabled'] == true && group(name)['model_id'] == '') {
+      if (group(name)['enabled'] == true &&
+          (name == 'asr_config' ? _asrModel == null : !modelReady(name))) {
         setState(() {
           _section = name == 'vlm_config' ? _Section.images : _Section.audio;
           _error = text(
@@ -458,6 +480,18 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
         });
         return false;
       }
+    }
+    if (_asrEnabled &&
+        (utf8.encode(_asrLanguage).length > 32 ||
+            _asrLanguage.contains('\u0000'))) {
+      setState(() {
+        _section = _Section.audio;
+        _error = text(
+          '请使用简短的语言代码，例如 zh 或 en。',
+          'Enter a short language code, for example zh or en.',
+        );
+      });
+      return false;
     }
     return true;
   }
@@ -556,14 +590,13 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
           '${text('分块', 'Chunk')} ${_numbers['chunk_size']!.text} · ${_chunk['enable_parent_child'] == true ? text('父子分块', 'Parent-child') : text('普通分块', 'Standard')}',
         _Section.images when needs('image') && !modelReady('vlm_config') =>
           text('待配置', 'Needs attention'),
-        _Section.audio when needs('audio') && !_audioReady =>
+        _Section.audio when (_needsAudio || _asrEnabled) && !_audioReady =>
           text('待配置', 'Needs attention'),
         _Section.images => group('vlm_config')['enabled'] == true
             ? text('已开启', 'On')
             : text('未开启', 'Off'),
-        _Section.audio => group('asr_config')['enabled'] == true
-            ? text('已开启', 'On')
-            : text('未开启', 'Off'),
+        _Section.audio =>
+          _asrEnabled ? _asrModel!['name'] as String : text('未开启', 'Off'),
         _Section.summary => _process['summary_enabled'] == true
             ? text('已开启', 'On')
             : text('未开启', 'Off'),
@@ -954,12 +987,13 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     );
   }
 
-  Widget _chunkRow(
+  Widget _settingRow(
     KnowledgeBaseStyle style, {
     required String title,
     required String help,
     required Widget control,
     double controlWidth = 256,
+    bool isRequired = false,
   }) {
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -972,8 +1006,15 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             final label = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
+                Text.rich(
+                  TextSpan(
+                    text: title,
+                    children: [
+                      if (isRequired)
+                        TextSpan(
+                            text: ' *', style: TextStyle(color: style.accent)),
+                    ],
+                  ),
                   style: style.label.copyWith(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
@@ -1010,6 +1051,24 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     );
   }
 
+  InputDecoration _settingFieldDecoration(KnowledgeBaseStyle style) {
+    final radius = BorderRadius.circular(11);
+    return InputDecoration(
+      filled: true,
+      fillColor: style.fill,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      border: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(color: style.accent),
+      ),
+    );
+  }
+
   List<Widget> _chunkFields(KnowledgeBaseStyle style) {
     final strategyTitle = text('分块策略', 'Chunking strategy');
     final parentTitle = text('父子分块', 'Parent-child chunks');
@@ -1021,19 +1080,10 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             fontWeight: FontWeight.w500,
           ),
         );
-    final fieldDecoration = InputDecoration(
-      filled: true,
-      fillColor: style.fill,
-      isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      border: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide.none),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: radius,
-        borderSide: BorderSide(color: style.accent),
-      ),
-    );
-    Widget size(String field, String title, String help, {bool enabled = true}) {
-      return _chunkRow(
+    final fieldDecoration = _settingFieldDecoration(style);
+    Widget size(String field, String title, String help,
+        {bool enabled = true}) {
+      return _settingRow(
         style,
         title: title,
         help: help,
@@ -1064,7 +1114,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     ) {
       final separators = field == 'separators';
       final initial = (_chunk[field] as List).cast<String>();
-      return _chunkRow(
+      return _settingRow(
         style,
         title: title,
         help: help,
@@ -1098,7 +1148,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
         style: style.label.copyWith(color: style.secondary),
       ),
       const SizedBox(height: 12),
-      _chunkRow(
+      _settingRow(
         style,
         title: strategyTitle,
         help: text(
@@ -1204,7 +1254,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
           ),
         ],
       ],
-      _chunkRow(
+      _settingRow(
         style,
         title: parentTitle,
         help: text(
@@ -1243,6 +1293,154 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     ];
   }
 
+  List<Widget> _audioFields(KnowledgeBaseStyle style) {
+    final enabledLabel = text('启用音频语音识别', 'Enable audio transcription');
+    final modelLabel = text('ASR 模型', 'ASR model');
+    final languageLabel = text('音频语言提示', 'Audio language hint');
+    final models = _asrModels.toList();
+    final field = _settingFieldDecoration(style).copyWith(
+      hintStyle: style.label.copyWith(color: style.muted),
+    );
+    final warning = switch (models) {
+      [] => text(
+          '暂无可用 ASR 模型。请在模型配置中添加后重新打开此窗口。',
+          'Add an ASR model in Model Settings and reopen this dialog.',
+        ),
+      _ when _audioReady => null,
+      _ when _asrEnabled && _asrModel != null => text(
+          '部分音频不符合所选模型的格式或大小限制。请更换模型或移除对应文件。',
+          'Some audio files do not meet this model’s format or size limits. Change the model or remove those files.',
+        ),
+      _ when _needsAudio => text(
+          '含音频内容，请启用语音识别并选择模型。',
+          'This batch contains audio. Enable transcription and select an ASR model.',
+        ),
+      _ when _asrEnabled => text('请选择 ASR 模型。', 'Select an ASR model.'),
+      _ => null,
+    };
+    return [
+      Text(
+        text(
+          '配置语音识别（ASR），将上传的音频转写成可检索的文本。常见格式包括 mp3、wav、m4a、flac、ogg。暂不支持视频上传。',
+          'Use speech recognition (ASR) to transcribe uploaded audio into searchable text. Common formats include MP3, WAV, M4A, FLAC and OGG. Video uploads are unsupported.',
+        ),
+        style: style.label.copyWith(color: style.secondary, height: 1.5),
+      ),
+      if (warning != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 22),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: style.fill,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: Row(
+                  children: [
+                    Icon(Icons.error, size: 17, color: style.accent),
+                    const SizedBox(width: 9),
+                    Expanded(child: Text(warning, style: style.caption)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      _settingRow(
+        style,
+        title: enabledLabel,
+        help: text(
+          '上传音频后，系统自动将语音转写为文本，用于解析和检索。',
+          'Transcribe audio automatically for parsing and search.',
+        ),
+        controlWidth: 58,
+        control: Semantics(
+          label: enabledLabel,
+          child: Switch(
+            key: const ValueKey('asr-enabled'),
+            value: _asrEnabled,
+            activeTrackColor: style.accent,
+            onChanged: _busy || (models.isEmpty && !_asrEnabled)
+                ? null
+                : (value) => setState(() {
+                      _asr['enabled'] = value;
+                      if (_fileMode &&
+                          value &&
+                          _asrModel == null &&
+                          models.length == 1) {
+                        _asr['model_id'] = models.single['id'];
+                      }
+                    }),
+          ),
+        ),
+      ),
+      if (_asrEnabled) ...[
+        _settingRow(
+          style,
+          title: modelLabel,
+          help: text('用于将音频转写为文本，例如 OpenAI Whisper。',
+              'Transcribes audio into text, for example with OpenAI Whisper.'),
+          isRequired: true,
+          controlWidth: 380,
+          control: Semantics(
+            label: modelLabel,
+            child: DropdownButtonFormField<String>(
+              key: const ValueKey('asr_config-model'),
+              initialValue: _asrModel?['id'] as String?,
+              isExpanded: true,
+              decoration: field,
+              icon: const Icon(Icons.expand_more, size: 18),
+              dropdownColor: style.surface,
+              borderRadius: BorderRadius.circular(11),
+              hint: Text(text('选择模型', 'Select model')),
+              items: [
+                for (final model in models)
+                  DropdownMenuItem(
+                    value: model['id'] as String,
+                    child: Text(model['name'] as String,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: _busy || models.isEmpty
+                  ? null
+                  : (value) => setState(() => _asr['model_id'] = value),
+            ),
+          ),
+        ),
+        _settingRow(
+          style,
+          title: languageLabel,
+          help: text(
+            '可选。指定主要语种可提高部分模型的识别稳定性，留空时自动检测。',
+            'Optional. A language hint can improve recognition for some models. Leave it blank for auto-detection.',
+          ),
+          controlWidth: 380,
+          control: Semantics(
+            label: languageLabel,
+            child: TextFormField(
+              key: const ValueKey('asr_config-language'),
+              initialValue: _asr['language'] as String?,
+              enabled: !_busy,
+              maxLength: 32,
+              textInputAction: TextInputAction.done,
+              decoration: field.copyWith(
+                hintText: text('例如 zh、en，留空自动检测', 'e.g. zh or en'),
+                counterText: '',
+              ),
+              onChanged: (value) {
+                _asr['language'] = value;
+                if (_error != null) setState(() => _error = null);
+              },
+            ),
+          ),
+        ),
+      ],
+    ];
+  }
+
   List<Widget> sectionFields() {
     switch (_section) {
       case _Section.tags:
@@ -1252,75 +1450,62 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       case _Section.chunks:
         return _chunkFields(KnowledgeBaseStyle.of(context));
       case _Section.images:
-      case _Section.audio:
-        final image = _section == _Section.images;
-        final name = image ? 'vlm_config' : 'asr_config';
-        final kind = image ? 'VLLM' : 'ASR';
-        final available = items('models').any((m) => m['type'] == kind);
+        const name = 'vlm_config';
+        final choices = items('models').where((m) => m['type'] == 'VLLM');
         return [
           Text(
-            image
-                ? _fileMode
-                    ? text('使用视觉模型理解图片，也可识别文档中的配图。',
-                        'Use a vision model to read images, including images in documents.')
-                    : text('识别网页中的图片内容并生成描述。',
-                        'Read images in the web page and generate descriptions.')
-                : _fileMode
-                    ? text('使用语音识别模型将音频转成可检索的文字。不支持视频。',
-                        'Transcribe audio into searchable text. Video is not supported.')
-                    : text('对支持的音频来源进行语音识别；普通网页正文不需要开启。',
-                        'Transcribe supported audio sources. Plain web text does not require this.'),
+            _fileMode
+                ? text('使用视觉模型理解图片，也可识别文档中的配图。',
+                    'Use a vision model to read images, including images in documents.')
+                : text('识别网页中的图片内容并生成描述。',
+                    'Read images in the web page and generate descriptions.'),
           ),
-          if (needs(image ? 'image' : 'audio') && !modelReady(name))
+          if (needs('image') && !modelReady(name))
             Padding(
               padding: const EdgeInsets.only(top: 12),
               child: Text(
-                image
-                    ? text('本批次包含图片，请开启图像处理并选择视觉模型。',
-                        'This batch contains images. Enable image processing and select a vision model.')
-                    : text('本批次包含音频，请开启音频处理并选择语音识别模型。',
-                        'This batch contains audio. Enable audio processing and select a speech recognition model.'),
+                text('本批次包含图片，请开启图像处理并选择视觉模型。',
+                    'This batch contains images. Enable image processing and select a vision model.'),
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-          if (!image && needs('audio') && modelReady(name) && !_audioReady)
-            Text(text('有音频超出此模型的格式或大小限制，请更换模型或移除该文件。',
-                'An audio file exceeds this model’s format or size limits. Choose another model or remove the file.')),
           toggle(
-            image ? '启用图像处理' : '启用音频处理',
-            image ? 'Enable image processing' : 'Enable audio processing',
+            '启用图像处理',
+            'Enable image processing',
             group(name)['enabled'] == true,
-            available
+            choices.isNotEmpty
                 ? (value) => setState(() {
                       group(name)['enabled'] = value;
-                      if (_fileMode && value && group(name)['model_id'] == '') {
-                        final choices =
-                            items('models').where((m) => m['type'] == kind);
-                        if (choices.length == 1)
-                          group(name)['model_id'] = choices.single['id'];
+                      if (_fileMode &&
+                          value &&
+                          group(name)['model_id'] == '' &&
+                          choices.length == 1) {
+                        group(name)['model_id'] = choices.single['id'];
                       }
-                      if (image) _process['enable_multimodel'] = value;
+                      _process['enable_multimodel'] = value;
                     })
                 : null,
           ),
-          if (!available || group(name)['enabled'] == true) model(name, kind),
+          if (choices.isEmpty || group(name)['enabled'] == true)
+            model(name, 'VLLM'),
           if (group(name)['enabled'] == true) ...[
             instructions(
               name,
-              image ? 'description_language' : 'language',
+              'description_language',
               '语言（可选，如 zh、en）',
               'Language (optional, e.g. zh, en)',
               maxLength: 32,
             ),
-            if (image)
-              instructions(
-                name,
-                'custom_instructions',
-                '图像处理要求（可选）',
-                'Image instructions (optional)',
-              ),
+            instructions(
+              name,
+              'custom_instructions',
+              '图像处理要求（可选）',
+              'Image instructions (optional)',
+            ),
           ],
         ];
+      case _Section.audio:
+        return _audioFields(KnowledgeBaseStyle.of(context));
       case _Section.summary:
         return [
           Text(text('解析后生成文档摘要。', 'Generate a summary after parsing.')),
@@ -1708,7 +1893,9 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                 Semantics(
                   header: true,
                   child: Text(
-                    _section.label(context),
+                    _section == _Section.audio
+                        ? text('音频语音识别', 'Audio transcription')
+                        : _section.label(context),
                     style: style.title.copyWith(
                       fontSize: 24,
                       height: 1.3,
@@ -1717,9 +1904,10 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                   ),
                 ),
                 SizedBox(
-                  height: _section == _Section.tags || _section == _Section.chunks
-                      ? 5
-                      : 16,
+                  height: switch (_section) {
+                    _Section.tags || _Section.chunks || _Section.audio => 5,
+                    _ => 16,
+                  },
                 ),
                 ...sectionFields(),
               ],
@@ -1774,8 +1962,11 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
               minimumSize: const Size(154, 38),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            onPressed:
-                _busy || (_fileMode && !_canUploadFiles) ? null : _confirm,
+            onPressed: _busy ||
+                    (_fileMode && !_canUploadFiles) ||
+                    (!_fileMode && _needsAudio && !_audioReady)
+                ? null
+                : _confirm,
             child: Text(_submitLabel()),
           ),
         ],
