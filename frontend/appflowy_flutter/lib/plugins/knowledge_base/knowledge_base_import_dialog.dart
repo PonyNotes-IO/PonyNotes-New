@@ -39,6 +39,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
   final _errors = <_ImportItem, String>{};
   final _collapsedSpaces = <(_NoteScope, String)>{};
   final _collapsedScopes = <_NoteScope>{};
+  final _filterFocus = FocusNode();
   bool _busy = false;
   bool _changed = false;
   String _query = '';
@@ -62,6 +63,12 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _pick();
     });
+  }
+
+  @override
+  void dispose() {
+    _filterFocus.dispose();
+    super.dispose();
   }
 
   Future<void> _pick() async {
@@ -190,6 +197,134 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
         _NoteScope.other => text('工作区笔记', 'Workspace notes'),
       };
 
+  Widget _buildScopeFilter(
+    KnowledgeBaseStyle style, {
+    required bool enabled,
+    required double maxWidth,
+  }) {
+    final label = Theme.of(context).textTheme.labelLarge?.merge(style.label) ??
+        style.label;
+    final accentFill =
+        style.accent.withValues(alpha: style.isDark ? 0.18 : 0.09);
+    final accentBorder = style.accent.withValues(alpha: 0.45);
+    final itemShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(8),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.all(4),
+      child: MenuAnchor(
+        childFocusNode: _filterFocus,
+        consumeOutsideTap: true,
+        alignmentOffset: const Offset(0, 8),
+        style: MenuStyle(
+          alignment: AlignmentDirectional.bottomStart,
+          padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+          backgroundColor: WidgetStatePropertyAll(style.surface),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          shadowColor:
+              WidgetStatePropertyAll(Colors.black.withValues(alpha: 0.24)),
+          elevation: const WidgetStatePropertyAll(6),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: style.border),
+            ),
+          ),
+        ),
+        menuChildren: [
+          for (final scope in const [
+            _NoteScope.all,
+            _NoteScope.private,
+            _NoteScope.collaborative,
+          ])
+            Semantics(
+              selected: scope == _filter,
+              child: MenuItemButton(
+                onPressed:
+                    enabled ? () => setState(() => _filter = scope) : null,
+                style: MenuItemButton.styleFrom(
+                  minimumSize: const Size(154, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.standard,
+                  backgroundColor: scope == _filter ? accentFill : null,
+                  foregroundColor: style.primary,
+                  overlayColor: style.secondary,
+                  textStyle: label.copyWith(
+                    fontWeight:
+                        scope == _filter ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                  shape: itemShape,
+                ),
+                trailingIcon: SizedBox(
+                  width: 16,
+                  child: scope == _filter
+                      ? Icon(Icons.check_rounded, size: 16, color: style.accent)
+                      : null,
+                ),
+                child: Text(_scopeLabel(scope)),
+              ),
+            ),
+        ],
+        builder: (context, controller, _) {
+          final open = controller.isOpen;
+          final active = enabled && (open || _filter != _NoteScope.all);
+          return Tooltip(
+            message: text('筛选笔记', 'Filter notes'),
+            child: Semantics(
+              expanded: open,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxWidth),
+                child: TextButton(
+                  focusNode: _filterFocus,
+                  onPressed: enabled
+                      ? () => open ? controller.close() : controller.open()
+                      : null,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.standard,
+                    foregroundColor: style.primary,
+                    disabledForegroundColor: style.muted,
+                    backgroundColor: active ? accentFill : style.surface,
+                    disabledBackgroundColor: Colors.transparent,
+                    overlayColor: active ? style.accent : style.secondary,
+                    textStyle: label.copyWith(fontWeight: FontWeight.w600),
+                    side:
+                        BorderSide(color: active ? accentBorder : style.border),
+                    shape: itemShape,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _scopeLabel(_filter),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        open
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 16,
+                        color: active ? style.accent : style.muted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildDialog(BuildContext context) {
     final style = KnowledgeBaseStyle.of(context);
     final unavailable = !_canImportNotes;
@@ -235,87 +370,51 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                     borderRadius: BorderRadius.circular(12),
                     side: BorderSide(color: style.border),
                   ),
-                  child: Row(
-                    children: [
-                      PopupMenuButton<_NoteScope>(
-                        enabled: interactive,
-                        initialValue: _filter,
-                        position: PopupMenuPosition.under,
-                        tooltip: text('筛选笔记', 'Filter notes'),
-                        onSelected: (value) => setState(() => _filter = value),
-                        itemBuilder: (context) => [
-                          for (final scope in const [
-                            _NoteScope.all,
-                            _NoteScope.private,
-                            _NoteScope.collaborative,
-                          ])
-                            PopupMenuItem(
-                              value: scope,
-                              child: Text(_scopeLabel(scope)),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => Row(
+                      children: [
+                        _buildScopeFilter(
+                          style,
+                          enabled: interactive,
+                          maxWidth: constraints.maxWidth * 0.55,
+                        ),
+                        Expanded(
+                          child: TextField(
+                            enabled: interactive,
+                            onChanged: (value) => setState(
+                              () => _query = value.trim().toLowerCase(),
                             ),
-                        ],
-                        child: Container(
-                          height: 40,
-                          padding: const EdgeInsetsDirectional.fromSTEB(
-                            14,
-                            0,
-                            7,
-                            0,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _scopeLabel(_filter),
-                                style: style.label.copyWith(
-                                  color: style.primary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              Icon(
-                                Icons.arrow_drop_down,
-                                size: 18,
+                            style: style.label.copyWith(color: style.primary),
+                            decoration: InputDecoration(
+                              hintText: text('搜索笔记', 'Search notes'),
+                              hintStyle:
+                                  style.label.copyWith(color: style.muted),
+                              prefixIcon: Icon(
+                                Icons.search,
+                                size: 17,
                                 color: style.muted,
                               ),
-                            ],
+                              prefixIconConstraints: const BoxConstraints(
+                                minWidth: 32,
+                              ),
+                              isDense: true,
+                              contentPadding:
+                                  const EdgeInsetsDirectional.fromSTEB(
+                                0,
+                                10,
+                                10,
+                                10,
+                              ),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              disabledBorder: InputBorder.none,
+                              filled: false,
+                            ),
                           ),
                         ),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          enabled: interactive,
-                          onChanged: (value) => setState(
-                            () => _query = value.trim().toLowerCase(),
-                          ),
-                          style: style.label.copyWith(color: style.primary),
-                          decoration: InputDecoration(
-                            hintText: text('搜索笔记', 'Search notes'),
-                            hintStyle: style.label.copyWith(color: style.muted),
-                            prefixIcon: Icon(
-                              Icons.search,
-                              size: 17,
-                              color: style.muted,
-                            ),
-                            prefixIconConstraints: const BoxConstraints(
-                              minWidth: 32,
-                            ),
-                            isDense: true,
-                            contentPadding:
-                                const EdgeInsetsDirectional.fromSTEB(
-                              0,
-                              10,
-                              10,
-                              10,
-                            ),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            disabledBorder: InputBorder.none,
-                            filled: false,
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
