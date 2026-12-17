@@ -1279,29 +1279,40 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
           'Characters shared by adjacent chunks (0–500). An overlap preserves context at the break.',
         ),
       ),
-      if (_hasChunkOptions) ...[
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Semantics(
-            expanded: _showChunkOptions,
-            child: TextButton.icon(
-              onPressed: _busy
-                  ? null
-                  : () =>
-                      setState(() => _showChunkOptions = !_showChunkOptions),
-              style: TextButton.styleFrom(
-                foregroundColor: style.accent,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-              ),
-              icon: Icon(
-                _showChunkOptions ? Icons.expand_less : Icons.expand_more,
-                size: 18,
-              ),
-              label: Text(text('更多处理选项', 'More processing options')),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Semantics(
+          expanded: _showChunkOptions,
+          child: TextButton.icon(
+            onPressed: _busy
+                ? null
+                : () =>
+                    setState(() => _showChunkOptions = !_showChunkOptions),
+            style: TextButton.styleFrom(
+              foregroundColor: style.accent,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
             ),
+            icon: Icon(
+              _showChunkOptions ? Icons.expand_less : Icons.expand_more,
+              size: 18,
+            ),
+            label: Text(text('更多处理选项', 'More processing options')),
           ),
         ),
-        if (_showChunkOptions) ...[
+      ),
+      if (_showChunkOptions)
+        if (!_hasChunkOptions)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              text(
+                '当前服务暂不支持在上传时修改分隔符、Token 上限和语言提示。本次导入将使用知识库设置。',
+                'This server uses the library settings for separators, token limits, and language hints.',
+              ),
+              style: style.caption.copyWith(color: style.secondary),
+            ),
+          )
+        else ...[
           choices(
             'separators',
             text('分隔符', 'Separators'),
@@ -1332,7 +1343,6 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             knowledgeBaseChunkLanguageLabels(context),
           ),
         ],
-      ],
       _settingRow(
         style,
         title: parentTitle,
