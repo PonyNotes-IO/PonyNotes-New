@@ -170,6 +170,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       );
   Map<String, dynamic> _options = {};
   Map<String, dynamic> _process = {};
+  bool get _summaryAvailable => _options['summary_available'] == true;
+  bool get _summaryEnabled => _process['summary_enabled'] == true;
   _Section _section = _Section.tags;
   bool _showTagOptions = true;
   bool _showChunkOptions = false;
@@ -671,9 +673,11 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             : text('未开启', 'Off'),
         _Section.audio =>
           _asrEnabled ? _asrModel!['name'] as String : text('未开启', 'Off'),
-        _Section.summary => _process['summary_enabled'] == true
-            ? text('已开启', 'On')
-            : text('未开启', 'Off'),
+        _Section.summary => !_summaryAvailable
+            ? text('待配置', 'Needs attention')
+            : _summaryEnabled
+                ? text('已开启', 'On')
+                : text('未开启', 'Off'),
         _Section.questions =>
           group('question_generation_config')['enabled'] == true
               ? text(
@@ -1985,32 +1989,78 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       case _Section.audio:
         return _audioFields(KnowledgeBaseStyle.of(context));
       case _Section.summary:
-        return [
-          Text(text('解析后生成文档摘要。', 'Generate a summary after parsing.')),
-          toggle(
-            '生成文档摘要',
-            'Generate document summary',
-            _process['summary_enabled'] == true,
-            _options['summary_available'] == true
-                ? (value) => setState(() => _process['summary_enabled'] = value)
-                : null,
-          ),
-          if (_options['summary_available'] != true)
-            Text(
-              text(
-                '当前知识库未配置摘要模型。',
-                'No summary model is configured for this knowledge base.',
-              ),
-            ),
-        ];
+        return _summaryFields(KnowledgeBaseStyle.of(context));
       case _Section.questions:
         return _questionFields(KnowledgeBaseStyle.of(context));
     }
   }
 
+  List<Widget> _summaryFields(KnowledgeBaseStyle style) {
+    final title = text('生成文档摘要', 'Generate document summary');
+    return [
+      Text(
+        text(
+          '为本次导入的文档选择是否自动生成摘要。',
+          'Choose whether to automatically summarize the documents in this import.',
+        ),
+        style: style.label.copyWith(color: style.secondary, fontSize: 15),
+      ),
+      const SizedBox(height: 44),
+      MergeSemantics(
+        child: Row(
+          children: [
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 318),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: style.body.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _summaryAvailable
+                            ? text(
+                                '默认开启。关闭后跳过摘要生成，文档解析、索引及其他处理步骤仍按配置执行。',
+                                'On by default. Turning it off skips summaries. Parsing, indexing and other processing follow your settings.',
+                              )
+                            : text(
+                                '当前知识库未配置摘要模型。文档仍可正常解析和索引。',
+                                'This knowledge base needs a summary model to generate summaries. Documents can still be parsed and indexed.',
+                              ),
+                        style: style.label.copyWith(color: style.secondary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Switch(
+              key: const ValueKey('import-summary-switch'),
+              value: _summaryEnabled,
+              activeTrackColor: style.accent,
+              activeThumbColor: Colors.white,
+              inactiveTrackColor: style.border,
+              inactiveThumbColor: style.surface,
+              trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+              onChanged: _summaryAvailable && !_busy
+                  ? (value) => setState(() => _process['summary_enabled'] = value)
+                  : null,
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
   Widget _panelHeader(Widget title, KnowledgeBaseStyle style) {
     return Container(
-      constraints: const BoxConstraints(minHeight: 58),
+      constraints: const BoxConstraints(minHeight: 62),
       padding: const EdgeInsets.only(left: 21, right: 10),
       decoration: BoxDecoration(
         border: Border(
@@ -2255,7 +2305,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                   padding: const EdgeInsets.only(bottom: 6),
                   child: ListTile(
                     dense: true,
-                    minTileHeight: 66,
+                    minTileHeight: 70,
                     minLeadingWidth: 20,
                     horizontalTitleGap: 12,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 15),
@@ -2327,7 +2377,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
           ],
           Padding(
             padding: wide
-                ? const EdgeInsets.fromLTRB(29, 28, 29, 24)
+                ? const EdgeInsets.fromLTRB(31, 32, 29, 24)
                 : const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2347,7 +2397,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                 ),
                 SizedBox(
                   height: switch (_section) {
-                    _Section.tags || _Section.chunks || _Section.audio || _Section.questions => 5,
+                    _Section.tags || _Section.chunks || _Section.audio || _Section.questions || _Section.summary => 5,
                     _ => 16,
                   },
                 ),
@@ -2636,14 +2686,14 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       insetPadding: EdgeInsets.symmetric(
-        horizontal: (size.width * 0.062).clamp(12.0, 88.0),
-        vertical: (size.height * 0.061).clamp(12.0, 58.0),
+        horizontal: (size.width * 0.024).clamp(12.0, 32.0),
+        vertical: (size.height * 0.021).clamp(12.0, 22.0),
       ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
-        width: 1240,
-        height: 824,
+        width: 1296,
+        height: 860,
         child: Form(
           key: _form,
           child: LayoutBuilder(
@@ -2689,7 +2739,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                   ),
                   divider,
                   SizedBox(
-                    width: (constraints.maxWidth * 0.205).clamp(154.0, 254.0),
+                    width: (constraints.maxWidth * 0.205).clamp(154.0, 266.0),
                     child: _parsingNavigation(style),
                   ),
                   divider,
