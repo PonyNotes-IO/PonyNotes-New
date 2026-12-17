@@ -1414,33 +1414,39 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
           _panelHeader(
             Row(
               children: [
-                Flexible(
-                  child: Text(
-                    text('上传确认', 'Confirm upload'),
-                    style: headingStyle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          text('上传确认', 'Confirm upload'),
+                          style: headingStyle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        constraints: const BoxConstraints(minWidth: 36),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: style.primary.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          '$count',
+                          style: style.label.copyWith(
+                            color: style.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 12),
-                Container(
-                  constraints: const BoxConstraints(minWidth: 36),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: style.primary.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    '$count',
-                    style: style.label.copyWith(
-                      color: style.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const Spacer(),
+                const SizedBox(width: 4),
                 IconButton(
                   tooltip: _fileMode
                       ? text('继续添加文件', 'Add more files')
