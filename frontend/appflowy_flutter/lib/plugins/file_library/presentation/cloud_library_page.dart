@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 
 import '../application/cloud_library_service.dart';
+import 'cloud_file_delete_dialog.dart';
 import 'library_file.dart';
 
 class CloudLibraryPage extends StatefulWidget {
@@ -111,45 +112,12 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
 
   Future<void> _delete(CloudFile file) async {
     if (!_active || _saving != null || _deleting != null) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除云端文件？'),
-        scrollable: true,
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                file.name,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 4),
-              Text('${file.location} · ${libraryFileSize(file.size)}'),
-              const SizedBox(height: 16),
-              Text(
-                file.isAvatar
-                    ? '将移除当前头像并释放云空间。删除后无法恢复。'
-                    : '将永久删除云端原件并释放空间。所有引用此文件的地方都将无法再打开它。',
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('永久删除'),
-          ),
-        ],
-      ),
+    final confirmed = await showCloudFileDeleteDialog(
+      context,
+      fileName: file.name,
+      location: file.location,
+      size: file.size,
+      isAvatar: file.isAvatar,
     );
     if (confirmed != true || !_active || !_visible || _deleting != null) return;
     setState(() => _deleting = file);
