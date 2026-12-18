@@ -203,6 +203,147 @@ void main() {
     variant: brightness,
   );
 
+  testWidgets(
+      'FAQ batch dialog selects entries and confirms native tag changes',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1120, 830));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final entries = [
+      {
+        'id': 42,
+        'standard_question': 'First question',
+        'answers': ['First answer'],
+        'is_enabled': true
+      },
+      {
+        'id': 43,
+        'standard_question': 'Second question',
+        'answers': ['Second answer'],
+        'is_enabled': false
+      },
+    ];
+    final writes = <Map<String, dynamic>>[];
+    final requests = <Map<String, dynamic>>[];
+    final cubit = KnowledgeBaseCubit(KnowledgeBaseService(
+      () async => ('https://notes.example', 'session-token'),
+      client: MockClient((request) async {
+        final data = jsonDecode(request.body) as Map<String, dynamic>;
+        requests.add(data);
+        final Map<String, dynamic> response;
+        switch (request.url.pathSegments.last) {
+          case 'bases':
+            response = {
+              'bases': [
+                {
+                  'id': 'faq-library',
+                  'workspace_id': 'team',
+                  'name': 'FAQ library',
+                  'type': 'faq',
+                  'visibility': 'shared',
+                  'can_write': true,
+                  'ready': true,
+                },
+              ],
+            };
+          case 'faq_read':
+            expect(data['base_id'], 'faq-library');
+            if (data['operation'] == 'tags') {
+              response = {
+                'total': 1,
+                'data': [
+                  {'seq_id': 17, 'name': 'Support'}
+                ]
+              };
+            } else {
+              final matches =
+                  data['keyword'] == 'Second' ? [entries.last] : entries;
+              response = {'total': matches.length, 'data': matches};
+            }
+          case 'faq_write':
+            writes.add(data);
+            for (final entry in entries
+                .where((e) => (data['ids'] as List).contains(e['id']))) {
+              if (data['operation'] == 'tag') entry['tag_name'] = 'Support';
+              if (data['operation'] == 'disable') entry['is_enabled'] = false;
+            }
+            response = {};
+          default:
+            throw StateError('Unexpected request: ${request.url}');
+        }
+        return http.Response(
+            jsonEncode({'success': true, 'data': response}), 200);
+      }),
+    ));
+    addTearDown(cubit.close);
+    await tester.pumpWidget(
+      BlocProvider.value(
+        value: cubit,
+        child: AppFlowyTheme(
+          data: AppFlowyDefaultTheme().light(),
+          child: const MaterialApp(
+            home: Scaffold(
+              body: KnowledgeBaseView(
+                category: KnowledgeBaseCategory.shared,
+                currentBaseId: 'faq-library',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Entry actions').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Batch actions'));
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(Dialog);
+    Finder inBatch(Finder matching) =>
+        find.descendant(of: dialog, matching: matching);
+    expect(inBatch(find.text('1 selected')), findsOneWidget);
+    await tester.tap(inBatch(find.text('First question')));
+    await tester.pumpAndSettle();
+    expect(inBatch(find.text('First answer')), findsOneWidget);
+    await tester.tap(inBatch(find.byType(Checkbox)).last);
+    await tester.pumpAndSettle();
+    expect(inBatch(find.text('2 selected')), findsOneWidget);
+
+    await tester.tap(inBatch(find.text('Set tags in bulk')));
+    await tester.pumpAndSettle();
+    expect(find.text('Set the tag for 2 selected entries'), findsOneWidget);
+    expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Confirm'))
+            .onPressed,
+        isNull);
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Support').last);
+    await tester.pumpAndSettle();
+    expect(writes, isEmpty);
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(writes.single, containsPair('operation', 'tag'));
+    expect(writes.single, containsPair('ids', [42, 43]));
+    expect(writes.single, containsPair('tag_id', 17));
+    expect(inBatch(find.text('Support')), findsNWidgets(2));
+    expect(inBatch(find.text('0 selected')), findsOneWidget);
+
+    await tester.tap(inBatch(find.byType(Switch)).first);
+    await tester.pumpAndSettle();
+    expect(writes.last, containsPair('operation', 'disable'));
+    expect(writes.last, containsPair('ids', [42]));
+    expect(tester.widget<Switch>(inBatch(find.byType(Switch)).first).value,
+        isFalse);
+
+    await tester.enterText(inBatch(find.byType(TextField)), 'Second');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(requests.last, containsPair('keyword', 'Second'));
+    expect(inBatch(find.text('First question')), findsNothing);
+    expect(inBatch(find.text('Second question')), findsOneWidget);
+  });
+
   testWidgets('Wiki page opened from graph returns to the same graph',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 850));

@@ -19,6 +19,7 @@ import 'knowledge_base_service.dart';
 import 'knowledge_base_settings.dart';
 import 'knowledge_base_style.dart';
 
+part 'knowledge_base_faq_batch.dart';
 part 'knowledge_base_faq_dialogs.dart';
 
 class KnowledgeBaseFaq extends StatefulWidget {
@@ -36,12 +37,10 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
 
   late Future<Map<String, dynamic>> _entries;
   Future<Map<String, dynamic>>? _detail;
-  final Set<int> _checked = {};
   Timer? _debounce;
   int? _selected;
   int _page = 1;
   String _keyword = '';
-  bool _batch = false;
   bool _busy = false;
   bool _savingEdit = false;
 
@@ -86,7 +85,6 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
 
   void _reload({bool firstPage = false}) => setState(() {
         if (firstPage) _page = 1;
-        _checked.clear();
         _entries = _read('list', {'page': _page, 'keyword': _keyword});
       });
 
@@ -138,34 +136,12 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
     if (_busy || !_canWrite || _savingEdit || ids.isEmpty) return;
     setState(() => _busy = true);
     try {
-      if (operation == 'delete') {
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text(_t('删除 FAQ 条目', 'Delete FAQ entries')),
-            content: Text(
-              _t(
-                '确定删除选中的 ${ids.length} 条问答？',
-                'Delete the ${ids.length} selected entries?',
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(_t('取消', 'Cancel')),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(_t('删除', 'Delete')),
-              ),
-            ],
-          ),
-        );
-        if (confirmed != true || !mounted) return;
+      if (operation == 'delete' &&
+          !await _confirmFaqDelete(context, ids.length)) {
+        return;
       }
-      final tag = operation == 'tag' ? await _pickTag(context, _read) : null;
-      if (!mounted || operation == 'tag' && tag == null) return;
-      await _write(operation, {'ids': ids, if (tag != null) 'tag_id': tag.$1});
+      if (!mounted) return;
+      await _write(operation, {'ids': ids});
       if (!mounted) return;
       if (ids.contains(_selected)) {
         _select(operation == 'delete' ? null : _selected);
@@ -176,6 +152,35 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _openBatch(Map<String, dynamic> entry) async {
+    if (_busy || !_canWrite || _savingEdit) return;
+    final base = widget.base;
+    final service = _service;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _FaqBatchDialog(
+        initialEntry: entry,
+        initialPage: _page,
+        initialKeyword: _keyword,
+        read: (operation, [params = const {}]) => service.post(
+          'faq_read',
+          {...base.target, 'operation': operation, ...params},
+        ),
+        write: (operation, [params = const {}]) => service.post(
+          'faq_write',
+          {...base.target, 'operation': operation, ...params},
+        ),
+        onChanged: (operation, ids) {
+          if (!mounted) return;
+          if (ids.contains(_selected)) {
+            _select(operation == 'delete' ? null : _selected);
+          }
+          _reload();
+        },
+      ),
+    );
   }
 
   Future<void> _import() async {
@@ -316,43 +321,6 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
                 builder: (_, snapshot) => _entryList(snapshot, style),
               ),
             ),
-            if (_batch)
-              Wrap(
-                children: [
-                  PopupMenuButton<String>(
-                    enabled: _checked.isNotEmpty && !_busy && !_savingEdit,
-                    tooltip: _t('批量处理', 'Batch actions'),
-                    icon: const Icon(Icons.checklist),
-                    onSelected: (operation) =>
-                        _manage(operation, _checked.toList()),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'enable',
-                        child: Text(_t('启用', 'Enable')),
-                      ),
-                      PopupMenuItem(
-                        value: 'disable',
-                        child: Text(_t('禁用', 'Disable')),
-                      ),
-                      PopupMenuItem(
-                        value: 'tag',
-                        child: Text(_t('设置标签', 'Set tag')),
-                      ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Text(_t('删除', 'Delete')),
-                      ),
-                    ],
-                  ),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      _batch = false;
-                      _checked.clear();
-                    }),
-                    child: Text(_t('退出批量处理', 'Exit batch mode')),
-                  ),
-                ],
-              ),
           ],
         ),
       );
@@ -426,15 +394,8 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
     final id = entry['id'] as int;
     final enabled = entry['is_enabled'] == true;
     final selected = _selected == id;
-    final count =
-        '${_faqTexts(entry['similar_questions']).length} ${_t('相似问', 'similar')}  '
-        '${_faqTexts(entry['negative_questions']).length} ${_t('反例', 'negative')}  '
-        '${_faqTexts(entry['answers']).length} ${_t('答案', 'answers')}';
-    final date =
-        DateTime.tryParse(entry['updated_at']?.toString() ?? '')?.toLocal();
-    final dateLabel = date == null
-        ? ''
-        : MaterialLocalizations.of(context).formatCompactDate(date);
+    final count = _faqEntryCount(context, entry);
+    final dateLabel = _faqEntryDate(context, entry);
     final radius = BorderRadius.circular(10);
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
@@ -450,38 +411,11 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
         ),
         child: InkWell(
           borderRadius: radius,
-          onTap: _busy || _savingEdit
-              ? null
-              : () {
-                  if (_batch) {
-                    setState(
-                      () => _checked.contains(id)
-                          ? _checked.remove(id)
-                          : _checked.add(id),
-                    );
-                  } else if (!selected) {
-                    _select(id);
-                  }
-                },
+          onTap: _busy || _savingEdit || selected ? null : () => _select(id),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(9, 4, 6, 7),
             child: Row(
               children: [
-                if (_batch)
-                  Checkbox(
-                    value: _checked.contains(id),
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.compact,
-                    onChanged: _busy
-                        ? null
-                        : (value) => setState(() {
-                              if (value == true) {
-                                _checked.add(id);
-                              } else {
-                                _checked.remove(id);
-                              }
-                            }),
-                  ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -499,7 +433,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
                               ),
                             ),
                           ),
-                          if (_canWrite && !_batch)
+                          if (_canWrite)
                             PopupMenuButton<String>(
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(minWidth: 130),
@@ -511,10 +445,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
                               ),
                               onSelected: (operation) {
                                 if (operation == 'batch') {
-                                  setState(() {
-                                    _batch = true;
-                                    _checked.add(id);
-                                  });
+                                  unawaited(_openBatch(entry));
                                 } else {
                                   unawaited(_manage(operation, [id]));
                                 }
