@@ -510,7 +510,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
     final updatedAt = _faqEntryUpdatedAt(entry);
     final updatedTime = updatedAt == null
         ? null
-        : DateFormat('yyyy/MM/dd HH:mm:ss').format(updatedAt);
+        : DateFormat('yyyy/MM/dd').format(updatedAt);
     final radius = BorderRadius.circular(10);
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
