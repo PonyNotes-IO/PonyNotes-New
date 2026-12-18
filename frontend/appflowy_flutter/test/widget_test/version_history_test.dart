@@ -10,6 +10,7 @@ import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/shared/share/share_bloc.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/startup/startup.dart';
+import 'package:appflowy/util/int64_extension.dart';
 import 'package:appflowy/workspace/application/favorite/favorite_bloc.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/application/view_info/view_info_bloc.dart';
@@ -96,7 +97,6 @@ class _HistoryIndex extends VersionHistoryService {
 class _History extends VersionHistoryService {
   int saves = 0;
   int restores = 0;
-  final blockRestores = <(String, String)>[];
   final edits = <DocumentBlockEditPB>[];
   final gets = <String>[];
   int pageSize = 50;
@@ -180,33 +180,6 @@ class _History extends VersionHistoryService {
       return pendingGets[snapshotId]!.future;
     }
     return contents[snapshotId]!.deepCopy();
-  }
-
-  @override
-  Future<DocumentSnapshotMetaPB> restoreBlock(
-    String documentId,
-    String snapshotId,
-    String blockId, {
-    required DocumentDataPB expected,
-  }) async {
-    expect(documentId, 'document');
-    expect(expected, current);
-    blockRestores.add((snapshotId, blockId));
-    final backup = store(
-      DocumentSnapshotMetaPB(
-        snapshotId: 'before-block',
-        objectId: documentId,
-        createdAt: Int64(1793840500000),
-      ),
-    );
-    final source = contents[snapshotId]!.blocks[blockId]!;
-    if (current.blocks.containsKey(blockId)) {
-      current.blocks[blockId]!.data = source.data;
-    } else {
-      current.blocks[blockId] = source.deepCopy()..parentId = current.pageId;
-      current.meta.childrenMap[current.pageId]!.children.insert(1, blockId);
-    }
-    return backup;
   }
 
   @override
@@ -470,7 +443,7 @@ void main() {
         DocumentBlockEditPB(
           snapshotId: 'v$i',
           blockId: 'p0',
-          editorName: '谷润文',
+          editorName: const ['林远', '林安', '吴清', '周青', '林晓', '陈晨', '谷润文'][i],
           editedAt: time,
         ),
       );
@@ -706,6 +679,126 @@ void main() {
     expect(isHistoryDocument(ViewPB(layout: ViewLayoutPB.Whiteboard)), isFalse);
   });
 
+  Future<void> openLatestDay(WidgetTester tester, _History service) async {
+    final time = service.versions.first.createdAt.toDateTime();
+    await tester.tap(find.byKey(ValueKey(DateUtils.dateOnly(time))));
+    await finishComparison(tester);
+  }
+
+  void expectHighlighted(
+    WidgetTester tester,
+    String id, {
+    bool deleted = false,
+  }) {
+    final block = find.byKey(ValueKey('history-block-$deleted-$id'));
+    expect(tester.widget<Container>(block).foregroundDecoration, isNotNull);
+    final viewport = tester.getRect(find.byType(AppFlowyEditor));
+    expect(viewport.contains(tester.getCenter(block)), isTrue);
+  }
+
+  testWidgets(
+      'an edit scrolls to offscreen paragraphs within the same snapshot',
+      (tester) async {
+    final service = exampleHistory();
+    service.contents['v5'] = DocumentDataPBFromTo.fromDocument(
+      Document(
+        root: pageNode(
+          children: [
+            for (var i = 0; i < 100; i++)
+              paragraphNode(text: '草稿 5 · $i')..id = 'p$i',
+          ],
+        ),
+      ),
+    )!;
+    service.edits.removeWhere((e) => e.snapshotId == 'v5');
+    for (final id in ['p88', 'p45']) {
+      service.edits.add(
+        DocumentBlockEditPB(
+          snapshotId: 'v5',
+          editorName: '陈晨',
+          blockId: id,
+          blockType: 'paragraph',
+        ),
+      );
+    }
+    await openExample(tester, service);
+    await openLatestDay(tester, service);
+    final row = find.text('陈晨编辑了段落');
+    await tester.tap(row);
+    await finishComparison(tester);
+    expectHighlighted(tester, 'p45');
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expectHighlighted(tester, 'p88');
+    expect(service.gets, ['v6', 'v5']);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expectHighlighted(tester, 'p45');
+    expect(service.restores, 0);
+  });
+
+  testWidgets('each day keeps its newest time across paging and selection',
+      (tester) async {
+    final service = exampleHistory()..pageSize = 2;
+    final times = [
+      DateTime(2026, 12, 18, 14, 22),
+      DateTime(2026, 12, 18, 13, 55),
+      DateTime(2026, 12, 18, 13, 41),
+      DateTime(2026, 12, 16, 11, 42),
+      DateTime(2026, 12, 16, 0, 1),
+      DateTime(2026, 12, 15, 23, 59),
+      DateTime(2026, 12, 15, 22),
+    ];
+    for (final (index, version) in service.versions.indexed) {
+      version.createdAt = Int64(times[index].millisecondsSinceEpoch);
+    }
+    service.edits.removeWhere((edit) => edit.blockId != 'p0');
+    for (final edit in service.edits) {
+      final version = service.versions.firstWhere(
+        (version) => version.snapshotId == edit.snapshotId,
+      );
+      edit.editedAt = version.snapshotId == 'v2'
+          ? version.createdAt
+          : version.createdAt - Int64(120000);
+    }
+    await openExample(tester, service);
+    expect(find.textContaining('13:41'), findsNothing);
+    await openLatestDay(tester, service);
+    expect(find.text('谷润文编辑了段落'), findsOneWidget);
+    expect(find.text('12月16日 11:42'), findsNothing);
+    expect(find.byIcon(Icons.chevron_right), findsNothing);
+    expect(find.text('12月18日 13:39'), findsNothing);
+    expect(service.gets, ['v6']);
+    expect(
+      tester.getTopLeft(find.text('12月18日 13:55')).dy,
+      lessThan(tester.getTopLeft(find.text('12月18日 13:41')).dy),
+    );
+    await tester.tap(find.text('12月18日 13:41'));
+    await finishComparison(tester);
+    expect(service.gets.last, 'v4');
+    expect(find.text('12月18日 13:41'), findsNWidgets(2));
+    expect(find.text('12月18日 14:22'), findsNWidgets(2));
+    expect(find.textContaining('草稿 4 · 0', findRichText: true), findsOneWidget);
+    expectHighlighted(tester, 'p0');
+    await capture(tester, 'day-expanded');
+    await tester.tap(find.text('12月18日 14:22').first);
+    await tester.pumpAndSettle();
+    expect(find.text('12月18日 13:39'), findsNothing);
+    await tester.tap(find.text('加载更多'));
+    await tester.pumpAndSettle();
+    expect(find.text('12月16日 11:42'), findsOneWidget);
+    expect(find.text('12月15日 23:59'), findsOneWidget);
+    await capture(tester, 'day-collapsed');
+    await tester.tap(find.text('12月16日 11:42'));
+    await finishComparison(tester);
+    expect(find.text('12月16日 11:42'), findsNWidgets(3));
+    expect(find.text('12月16日 00:01'), findsOneWidget);
+    expect(find.text('12月15日 23:59'), findsNothing);
+    await tester.tap(find.text('12月16日 11:42').first);
+    await tester.pumpAndSettle();
+    expect(find.text('12月15日 23:59'), findsOneWidget);
+  });
+
   testWidgets(
       'desktop opens on an unmarked version; diff compares with its predecessor only',
       (tester) async {
@@ -718,19 +811,10 @@ void main() {
       tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
       isFalse,
     );
-    expect(find.byKey(const ValueKey('v6')), findsNothing);
-    expect(find.byKey(const ValueKey('v5')), findsOneWidget);
+    expect(find.text('陈晨编辑了段落'), findsNothing);
     expect(service.gets, ['v6']);
     expect(find.textContaining('草稿', findRichText: true), findsNothing);
-    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
-    await mouse.addPointer();
-    await mouse.moveTo(
-      tester
-          .getCenter(find.byKey(const ValueKey('select-block-false-heading'))),
-    );
-    await tester.pumpAndSettle();
     await capture(tester, 'original');
-    await mouse.removePointer();
     tester.view.physicalSize = const Size(1922, 1311);
     await tester.pumpAndSettle();
     await tester.tap(toggle);
@@ -747,7 +831,8 @@ void main() {
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('history-block-true-p0')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('v5')));
+    await openLatestDay(tester, service);
+    await tester.tap(find.text('陈晨编辑了段落'));
     await finishComparison(tester);
     expect(tester.widget<CupertinoSwitch>(toggle).value, isFalse);
     await tester.tap(toggle);
@@ -800,87 +885,75 @@ void main() {
     await capture(tester, 'changes');
   });
 
-  testWidgets(
-      'retrying the timeline preserves the unmarked preview and pending editors',
+  testWidgets('one snapshot groups editor actions and restores the entire note',
       (tester) async {
     final service = exampleHistory();
-    service.edits.add(
+    final latest = service.versions.first;
+    service.edits.addAll([
       DocumentBlockEditPB(
         blockId: 'p2',
         editorName: '阿文',
-        editedAt: service.versions.first.createdAt,
+        editedAt: latest.createdAt,
       ),
-    );
-    await openExample(tester, service);
-    final failed = service.pendingGets['v5'] = Completer<DocumentDataPB>();
-    await tester.tap(find.byKey(const ValueKey('expand-version')));
-    await tester.pump();
-    failed.completeError(FlowyError(msg: 'offline'));
-    await tester.pumpAndSettle();
-    service.pendingGets.clear();
-    await tester.tap(find.text('重试'));
-    await finishComparison(tester);
-    expect(find.text('阿文编辑了段落'), findsOneWidget);
-    expect(find.text('谷润文编辑了段落'), findsOneWidget);
-    expect(find.byType(CupertinoSwitch), findsNothing);
-    expect(find.byKey(const ValueKey('history-block-true-p0')), findsNothing);
-  });
-
-  testWidgets(
-      'removed content can be selected from the earlier snapshot without restoring the entire document',
-      (tester) async {
-    final service = exampleHistory();
-    final old = service.contents['v5']!;
-    final missing = old.blocks['p0']!;
-    final doc = service.current;
-    doc.meta.childrenMap[doc.blocks[doc.pageId]!.childrenId]!.children
-        .remove('p0');
-    doc.blocks.remove('p0');
-    service.edits.insert(
-      0,
       DocumentBlockEditPB(
         snapshotId: 'v6',
-        blockId: 'p0',
-        editorName: '小林',
-        editedAt: service.versions.first.createdAt,
-        deleted: true,
+        editorName: '谷润文',
+        blockType: 'paragraph',
+        editedAt: latest.createdAt,
       ),
-    );
-    service.contents['v6'] = doc.deepCopy();
+      DocumentBlockEditPB(
+        snapshotId: 'v5',
+        editorName: '小林',
+        blockType: 'image',
+        deleted: true,
+        editedAt: latest.createdAt,
+      ),
+    ]);
     await openExample(tester, service);
-    await tester.tap(find.byKey(const ValueKey('expand-version')));
-    await finishComparison(tester);
-    expect(find.text('谷润文编辑了段落'), findsOneWidget);
-    expect(find.text('谷润文删除了段落'), findsNothing);
-    await tester.tap(find.text('小林删除了段落'));
+    await openLatestDay(tester, service);
+    final current = find.byKey(const ValueKey('current-version'));
+    for (final label in ['阿文编辑了段落', '谷润文编辑了段落', '马同学编辑了标题、段落']) {
+      expect(
+        find.descendant(of: current, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+    await tester.tap(find.text('马同学编辑了标题、段落'));
     await tester.pumpAndSettle();
+    expectHighlighted(tester, 'heading');
+    await tester.tap(find.text('马同学编辑了标题、段落'));
+    await tester.pumpAndSettle();
+    expectHighlighted(tester, 'p1');
+    await tester.tap(find.text('阿文编辑了段落'));
+    await tester.pumpAndSettle();
+    expectHighlighted(tester, 'p2');
     expect(
-      tester.widget<CupertinoSwitch>(find.byType(CupertinoSwitch)).value,
-      isTrue,
+      find.descendant(of: current, matching: find.text('11月15日 21:38')),
+      findsOneWidget,
     );
-    expect(
-      tester
-          .widget<HistoryDiffView>(find.byType(HistoryDiffView))
-          .preview
-          .focus
-          .value,
-      (id: missing.id, previous: true),
+    final before = service.current.deepCopy();
+    expect(find.text('小林删除了图片'), findsOneWidget);
+    await tester.tap(find.text('陈晨编辑了段落'));
+    await finishComparison(tester);
+    expectHighlighted(tester, 'p0');
+    expect(service.gets, ['v6', 'v5']);
+    await tester.tapAt(
+      tester.getCenter(find.byKey(const ValueKey('history-block-false-p0'))),
     );
+    await tester.pumpAndSettle();
+    await capture(tester, 'timeline');
     await tester.tap(find.byKey(const ValueKey('history-restore')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('此块已删除'), findsOneWidget);
+    expect(find.textContaining('恢复会替换整篇正文'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(service.restores, 0);
-    expect(service.blockRestores, isEmpty);
-    expect(doc.blocks.containsKey('p0'), isFalse);
-    final sibling = doc.blocks['p1']!.deepCopy();
+    expect(service.current, before);
     await confirmRestore(tester);
     await finishComparison(tester);
-    expect(service.blockRestores, [('v5', 'p0')]);
-    expect(service.restores, 0);
-    expect(doc.blocks['p0']!.data, missing.data);
-    expect(doc.blocks['p1'], sibling);
+    expect(service.restores, 1);
+    expect(service.current, service.contents['v5']);
+    expect(service.contents['v6'], before);
   });
 
   testWidgets(
@@ -888,171 +961,95 @@ void main() {
       (tester) async {
     final service = exampleHistory();
     await openExample(tester, service);
-    final failed = service.pendingGets['v5'] = Completer<DocumentDataPB>();
+    await openLatestDay(tester, service);
+    await tester.tap(find.text('陈晨编辑了段落'));
+    await finishComparison(tester);
+    final failed = service.pendingGets['v4'] = Completer<DocumentDataPB>();
     await tester.tap(find.byType(CupertinoSwitch));
     await tester.pump();
     failed.completeError(FlowyError(msg: 'offline'));
     await tester.pumpAndSettle();
     expect(find.text('重试'), findsOneWidget);
     expect(
-      find.textContaining(paragraphs.first, findRichText: true),
+      find.textContaining('草稿 5 · 0', findRichText: true),
       findsOneWidget,
     );
     final lateResponse =
-        service.pendingGets['v5'] = Completer<DocumentDataPB>();
+        service.pendingGets['v4'] = Completer<DocumentDataPB>();
     await tester.tap(find.text('重试'));
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('v4')));
+    await tester.ensureVisible(find.text('周青编辑了段落'));
+    await tester.tap(find.text('周青编辑了段落'));
     await finishComparison(tester);
-    lateResponse.complete(service.contents['v5']!);
+    lateResponse.complete(service.contents['v4']!);
     await tester.pumpAndSettle();
     expect(
       tester.widget<CupertinoSwitch>(find.byType(CupertinoSwitch)).value,
       isFalse,
     );
-    expect(find.textContaining('草稿 4 · 0', findRichText: true), findsOneWidget);
+    expect(find.textContaining('草稿 3 · 0', findRichText: true), findsOneWidget);
     expect(find.textContaining('草稿 5 · 0', findRichText: true), findsNothing);
     expect(find.text('重试'), findsNothing);
   });
 
-  testWidgets(
-      'timeline attributes edits, targets a single block, and confirms before restoring',
+  testWidgets('legacy deletions keep their attribution after a failed fetch',
       (tester) async {
     final service = exampleHistory();
-    await openExample(tester, service, size: const Size(1962, 1320));
-    await tester.tap(find.byKey(const ValueKey('expand-version')));
-    await finishComparison(tester);
-    expect(find.text('谷润文编辑了段落'), findsOneWidget);
-    expect(find.text('马同学编辑了标题'), findsOneWidget);
-    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
-    await mouse.addPointer();
-    await mouse.moveTo(
-      tester.getCenter(find.byKey(const ValueKey('select-block-false-p0'))),
-    );
-    await tester.pumpAndSettle();
-    await capture(tester, 'timeline');
-    await mouse.removePointer();
-    await tester.tap(find.text('谷润文编辑了段落'));
-    await tester.pumpAndSettle();
-    final pane = tester.widget<HistoryDiffView>(find.byType(HistoryDiffView));
-    expect(pane.preview.focus.value, (id: 'p0', previous: false));
-    await capture(tester, 'timeline-selected');
-    final before = service.current.deepCopy();
-    await tester.tap(find.byKey(const ValueKey('history-restore')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('只将选中的块恢复到'), findsOneWidget);
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-    expect(service.blockRestores, isEmpty);
-    await confirmRestore(tester);
-    await finishComparison(tester);
-    expect(service.blockRestores, [('v5', 'p0')]);
-    expect(service.restores, 0);
-    before.blocks['p0']!.data = service.contents['v5']!.blocks['p0']!.data;
-    expect(service.current, before);
-    expect(
-      service.contents['v6']!.blocks['p0']!.data,
-      contains(paragraphs.first),
-    );
-  });
-
-  testWidgets(
-      'the timeline scrolls to an offscreen nested block and the native request only targets that block',
-      (tester) async {
-    final service = _History();
-    final time = Int64(DateTime(2026, 11, 15, 21, 38).millisecondsSinceEpoch);
-    final data = DocumentDataPBFromTo.fromDocument(
-      Document(
-        root: pageNode(
-          children: [
-            for (var i = 0; i < 110; i++)
-              paragraphNode(text: 'Report section $i'),
-            bulletedListNode(
-              text: 'Section 111',
-              children: [paragraphNode(text: 'A nested edit')..id = 'nested'],
-            ),
-            for (var i = 112; i < 160; i++)
-              paragraphNode(text: 'Report section $i'),
-          ],
+    final doc = service.current;
+    doc.meta.childrenMap[doc.blocks[doc.pageId]!.childrenId]!.children
+        .remove('p0');
+    doc.blocks.remove('p0');
+    service.contents['v6'] = doc.deepCopy();
+    service.edits
+      ..removeWhere((e) => e.snapshotId == 'v6')
+      ..add(
+        DocumentBlockEditPB(
+          snapshotId: 'v6',
+          blockId: 'p0',
+          editorName: '小林',
+          editedAt: service.versions.first.createdAt,
+          deleted: true,
         ),
-      ),
-    )!;
-    service.current = data.deepCopy();
-    service.current.blocks['nested']!.data =
-        '{"delta":[{"insert":"Earlier text"}]}';
-    service
-        .store(DocumentSnapshotMetaPB(snapshotId: 'previous', createdAt: time));
-    service.current = data.deepCopy();
-    service
-        .store(DocumentSnapshotMetaPB(snapshotId: 'latest', createdAt: time));
-    service.edits.add(
-      DocumentBlockEditPB(
-        snapshotId: 'latest',
-        blockId: 'nested',
-        editorName: 'Ari',
-        editedAt: time,
-      ),
-    );
-    await mount(tester, service);
-    final block = find.byKey(const ValueKey('history-block-false-nested'));
-    expect(block, findsNothing);
-    await tester.tap(find.byKey(const ValueKey('expand-version')));
+      );
+    await openExample(tester, service);
+    final failed = service.pendingGets['v5'] = Completer<DocumentDataPB>();
+    await tester.tap(find.text('11月15日 21:38').first);
+    await tester.pump();
+    failed.completeError(FlowyError(msg: 'offline'));
+    await tester.pumpAndSettle();
+    service.pendingGets.clear();
+    await tester.tap(find.text('重试'));
     await finishComparison(tester);
-    await tester.tap(find.text('Ari edited a paragraph'));
-    await tester.pumpAndSettle();
-    expect(block, findsOneWidget);
-    final rect = tester.getRect(find.byType(HistoryDiffView));
-    expect(rect.contains(tester.getCenter(block)), isTrue);
-    final preview =
-        tester.widget<HistoryDiffView>(find.byType(HistoryDiffView)).preview;
-    expect(preview.focus.value, (id: 'nested', previous: false));
-    await tester.tapAt(tester.getCenter(block));
-    await tester.pumpAndSettle();
-    expect(preview.focus.value, isNull);
-    await tester.tapAt(tester.getCenter(block));
-    await tester.pumpAndSettle();
-    expect(preview.focus.value, (id: 'nested', previous: false));
-    final calls = <String>[];
-    Dispatch.requestProxy = (bytes) async {
-      final request = FFIRequest.fromBuffer(bytes);
-      calls.add(request.event);
-      final query = DocumentHistoryQueryPB.fromBuffer(request.payload);
-      expect(query.documentId, 'document');
-      expect(query.snapshotId, 'previous');
-      expect(query.blockId, 'nested');
-      expect(query.expected, data);
-      return FFIResponse(
-        code: FFIStatusCode.Ok,
-        payload: DocumentSnapshotMetaPB(snapshotId: 'backup').writeToBuffer(),
-      ).writeToBuffer();
-    };
-    addTearDown(() => Dispatch.requestProxy = null);
-    final backup = await VersionHistoryService()
-        .restoreBlock('document', 'previous', 'nested', expected: data);
-    expect(backup.snapshotId, 'backup');
-    expect(calls, ['RestoreDocumentBlock']);
+    expect(find.text('小林删除了段落'), findsOneWidget);
+    expect(find.byKey(const ValueKey('history-block-true-p0')), findsNothing);
+    await tester.tap(find.text('小林删除了段落'));
+    await finishComparison(tester);
+    expect(
+      tester.widget<CupertinoSwitch>(find.byType(CupertinoSwitch)).value,
+      isTrue,
+    );
+    expectHighlighted(tester, 'p0', deleted: true);
+    expect(service.restores, 0);
   });
 
   testWidgets(
-      'old snapshots support direct block selection and paging across comparison boundaries',
+      'unattributed snapshots compare and restore across page boundaries',
       (tester) async {
     final service = exampleHistory()..pageSize = 2;
     service.edits.clear();
     await openExample(tester, service, brightness: Brightness.dark);
+    await openLatestDay(tester, service);
     await tester.tap(find.byKey(const ValueKey('v5')));
     await finishComparison(tester);
     await tester.tap(find.byKey(const ValueKey('history-show-diff')));
     await finishComparison(tester);
     expect(service.gets.last, 'v4');
-    await tester.tap(find.byKey(const ValueKey('select-block-false-p0')));
-    await tester.pumpAndSettle();
-    final pane = tester.widget<HistoryDiffView>(find.byType(HistoryDiffView));
-    expect(pane.preview.focus.value, (id: 'p0', previous: false));
+    expect(find.textContaining('草稿 4 · 0', findRichText: true), findsOneWidget);
     await capture(tester, 'changes-dark');
     await confirmRestore(tester);
     await finishComparison(tester);
-    expect(service.blockRestores, [('v5', 'p0')]);
-    expect(service.restores, 0);
+    expect(service.current, service.contents['v5']);
+    expect(service.restores, 1);
   });
 
   testWidgets(
@@ -1228,6 +1225,7 @@ void main() {
     final historical = service.current.writeToBuffer();
     service.current = changedDocument();
     final newer = service.current.writeToBuffer();
+    await openLatestDay(tester, service);
     await tester.tap(find.byKey(const ValueKey('current-version')));
     await finishComparison(tester);
     await tester.tap(find.byKey(const ValueKey('one')));
@@ -1272,6 +1270,7 @@ void main() {
     expect(service.versions.length, 2);
     expect(service.contents['backup-1']!.writeToBuffer(), newer);
     service.pendingRestore = null;
+    await openLatestDay(tester, service);
     await tester.tap(find.byKey(const ValueKey('backup-1')));
     await finishComparison(tester);
     await confirmRestore(tester);
@@ -1308,12 +1307,14 @@ void main() {
     final second = await service.save('document');
     final newer = service.current.writeToBuffer();
     await mount(tester, service);
+    await openLatestDay(tester, service);
     await tester.tap(find.byKey(ValueKey(first.snapshotId)));
     await finishComparison(tester);
     await confirmRestore(tester);
     await finishComparison(tester);
     expect(service.current.writeToBuffer(), older);
     expect(service.versions.length, 2);
+    await openLatestDay(tester, service);
     await tester.tap(find.byKey(ValueKey(second.snapshotId)));
     await finishComparison(tester);
     await confirmRestore(tester);
@@ -1374,6 +1375,7 @@ void main() {
     expect(service.versions.length, 1);
     service.current = changedDocument();
     final before = service.current.writeToBuffer();
+    await openLatestDay(tester, service);
     await tester.tap(find.byKey(const ValueKey('current-version')));
     await finishComparison(tester);
     await tester.tap(find.byTooltip('Back to versions'));

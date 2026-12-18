@@ -100,6 +100,7 @@ pub struct DocumentVersionMeta {
 pub struct DocumentBlockEdit {
   pub snapshot_id: String,
   pub block_id: String,
+  pub block_type: String,
   pub editor_name: String,
   pub avatar_url: String,
   pub edited_at: i64,

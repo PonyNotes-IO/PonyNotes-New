@@ -34,17 +34,6 @@ class HistoryDiff {
   bool get hasChanges => added > 0 || removed > 0;
 }
 
-bool historyBlockDiffers(
-  DocumentDataPB current,
-  DocumentDataPB snapshot,
-  String id,
-) {
-  final block = snapshot.blocks[id];
-  if (block == null || block.ty == 'page') return false;
-  if (!current.blocks.containsKey(id)) return true;
-  return _line(current, id, 0).signature != _line(snapshot, id, 0).signature;
-}
-
 // Runs off the UI isolate; compare semantic content, not internal block IDs.
 HistoryDiff compareHistory((DocumentDataPB, DocumentDataPB) documents) {
   final current = _lines(documents.$1);

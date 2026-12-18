@@ -113,6 +113,7 @@ where
         .map(|edit| DocumentBlockEdit {
           snapshot_id: edit.snapshot_id,
           block_id: edit.block_id,
+          block_type: edit.block_type,
           editor_name: edit.editor_name,
           avatar_url: edit.avatar_url,
           edited_at: edit.edited_at,

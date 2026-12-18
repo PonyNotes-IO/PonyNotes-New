@@ -1,6 +1,4 @@
-import 'package:appflowy/features/version_history/version_history_diff.dart';
 import 'package:appflowy/features/version_history/version_history_diff_view.dart';
-import 'package:appflowy/util/int64_extension.dart';
 import 'package:appflowy/workspace/presentation/widgets/user_avatar.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -44,7 +42,6 @@ class VersionTile extends StatelessWidget {
     required this.active,
     required this.expanded,
     required this.onSelect,
-    required this.onExpand,
     this.tooltip = '',
   });
 
@@ -53,7 +50,6 @@ class VersionTile extends StatelessWidget {
   final bool active;
   final bool expanded;
   final VoidCallback? onSelect;
-  final VoidCallback? onExpand;
   final String tooltip;
 
   @override
@@ -62,106 +58,81 @@ class VersionTile extends StatelessWidget {
     final muted = colors.onSurface.withValues(alpha: .67);
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: expanded
-              ? Border.all(color: colors.onSurface.withValues(alpha: .05))
-              : null,
-          boxShadow: expanded
-              ? const [
-                  BoxShadow(
-                    color: Color(0x10000000),
-                    blurRadius: 10,
-                    offset: Offset(0, 2),
-                  ),
-                ]
-              : null,
-        ),
-        child: Material(
-          color: expanded
-              ? colors.surface
-              : active
-                  ? colors.onSurface.withValues(alpha: .035)
-                  : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          clipBehavior: Clip.antiAlias,
-          child: Semantics(
-            selected: active,
-            button: true,
-            child: InkWell(
-              onTap: onSelect,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 4, 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            date,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              height: 1.45,
-                              letterSpacing: -.35,
-                              fontWeight: FontWeight.w500,
-                            ),
+      child: Material(
+        color: active
+            ? colors.onSurface.withValues(alpha: expanded ? .05 : .035)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: Semantics(
+          selected: active,
+          expanded: expanded,
+          button: true,
+          child: InkWell(
+            onTap: onSelect,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 4, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          date,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            height: 1.45,
+                            letterSpacing: -.35,
+                            fontWeight: FontWeight.w500,
                           ),
-                          const SizedBox(height: 5),
-                          Tooltip(
-                            message: tooltip.isEmpty ? label : tooltip,
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.circle,
-                                  color: historyAccent,
-                                  size: 6,
-                                ),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: muted,
-                                      fontSize: 13,
-                                      height: 1.4,
-                                    ),
+                        ),
+                        const SizedBox(height: 5),
+                        Tooltip(
+                          message: tooltip.isEmpty ? label : tooltip,
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.circle,
+                                color: historyAccent,
+                                size: 6,
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: muted,
+                                    fontSize: 13,
+                                    height: 1.4,
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    if (active)
-                      IconButton(
-                        key: const ValueKey('expand-version'),
-                        constraints: const BoxConstraints.tightFor(
-                          width: 28,
-                          height: 34,
-                        ),
-                        padding: EdgeInsets.zero,
-                        tooltip: (expanded
-                                ? 'versionHistory.collapse'
-                                : 'versionHistory.expand')
-                            .tr(),
-                        onPressed: onExpand,
-                        icon: Icon(
-                          expanded
-                              ? Icons.keyboard_arrow_down
-                              : Icons.chevron_right,
-                          size: 17,
-                          color: muted,
-                        ),
-                      ),
-                  ],
-                ),
+                  ),
+                  SizedBox(
+                    width: 28,
+                    child: Icon(
+                      expanded
+                          ? Icons.keyboard_arrow_down
+                          : Icons.chevron_right,
+                      semanticLabel: (expanded
+                              ? 'versionHistory.collapse'
+                              : 'versionHistory.expand')
+                          .tr(),
+                      size: 17,
+                      color: muted,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -171,70 +142,81 @@ class VersionTile extends StatelessWidget {
   }
 }
 
-typedef BlockRecord = ({
-  HistoryBlock block,
-  String type,
-  DocumentBlockEditPB? edit
-});
-
-List<BlockRecord> blockRecords(
-  DocumentDataPB data,
-  DocumentDataPB? previous,
-  HistoryDiff? diff,
-  List<DocumentBlockEditPB> edits,
-) {
-  final records = <BlockRecord>[];
-  final known = <String>{};
-  void add(String id, DocumentBlockEditPB? edit) {
-    if (id == data.pageId || id == previous?.pageId) return;
-    final block = data.blocks[id] ?? previous?.blocks[id];
-    if (block == null) return;
-    known.add(id);
-    records.add(
-      (
-        block: (id: id, previous: !data.blocks.containsKey(id)),
-        type: block.ty,
-        edit: edit
-      ),
-    );
-  }
-
-  for (final edit in edits) {
-    add(edit.blockId, edit);
-  }
-  for (final line in diff?.lines ?? const <HistoryDiffLine>[]) {
-    if (line.change == HistoryChange.unchanged) continue;
-    final id = line.afterId ?? line.beforeId!;
-    if (!known.contains(id)) add(id, null);
-  }
-  return records;
-}
-
-class BlockTimelineTile extends StatelessWidget {
-  const BlockTimelineTile({
+class SnapshotTimelineTile extends StatelessWidget {
+  const SnapshotTimelineTile({
     super.key,
-    required this.record,
+    required this.edits,
+    required this.time,
+    required this.fallback,
+    required this.legacyType,
     required this.selected,
     required this.onTap,
   });
 
-  final BlockRecord record;
+  final List<DocumentBlockEditPB> edits;
+  final String time;
+  final String fallback;
+  final String Function(String id) legacyType;
   final bool selected;
-  final VoidCallback? onTap;
+  final ValueChanged<List<DocumentBlockEditPB>>? onTap;
+
+  String _summary(BuildContext context, List<DocumentBlockEditPB> activity) {
+    if (activity.isEmpty) return fallback;
+    final editor = activity.first;
+    final separator = context.locale.languageCode == 'zh' ? '、' : ', ';
+    final types = activity
+        .map(
+          (edit) => _typeLabel(
+            edit.blockType.isNotEmpty
+                ? edit.blockType
+                : legacyType(edit.blockId),
+          ),
+        )
+        .toSet()
+        .join(separator);
+    if (editor.editorName.isEmpty) {
+      return '$types · ${'versionHistory.unknownEditor'.tr()}';
+    }
+    final action =
+        editor.deleted ? 'versionHistory.deleted' : 'versionHistory.edited';
+    return action.tr(namedArgs: {'name': editor.editorName, 'block': types});
+  }
+
+  Widget _line(BuildContext context, List<DocumentBlockEditPB> activity) {
+    final title = _summary(context, activity);
+    return Tooltip(
+      message: title,
+      child: InkWell(
+        onTap: onTap == null ? null : () => onTap!(activity),
+        child: Text(
+          title,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 14,
+            height: 1.45,
+            fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final edit = record.edit;
-    final name = edit?.editorName ?? '';
-    final url = edit?.avatarUrl ?? '';
-    final type = _typeLabel(record.type);
-    final action = edit?.deleted == true
-        ? 'versionHistory.deleted'
-        : 'versionHistory.edited';
-    final title = name.isEmpty
-        ? '$type · ${'versionHistory.unknownEditor'.tr()}'
-        : action.tr(namedArgs: {'name': name, 'block': type});
+    final name = edits.firstOrNull?.editorName ?? '';
+    final url = edits.firstOrNull?.avatarUrl ?? '';
+    final groups = <({String name, String avatar, bool deleted}),
+        List<DocumentBlockEditPB>>{};
+    for (final edit in edits) {
+      final key = (
+        name: edit.editorName,
+        avatar: edit.avatarUrl,
+        deleted: edit.deleted,
+      );
+      (groups[key] ??= []).add(edit);
+    }
     return Stack(
       children: [
         PositionedDirectional(
@@ -251,7 +233,9 @@ class BlockTimelineTile extends StatelessWidget {
           button: true,
           child: InkWell(
             borderRadius: BorderRadius.circular(7),
-            onTap: onTap,
+            onTap: onTap == null
+                ? null
+                : () => onTap!(groups.values.firstOrNull ?? edits),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
               child: Row(
@@ -279,31 +263,20 @@ class BlockTimelineTile extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Tooltip(
-                          message: title,
-                          child: Text(
-                            title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              height: 1.45,
-                              fontWeight:
-                                  selected ? FontWeight.w500 : FontWeight.w400,
-                            ),
+                        if (groups.isEmpty)
+                          _line(context, edits)
+                        else
+                          for (final activity in groups.values)
+                            _line(context, activity),
+                        const SizedBox(height: 4),
+                        Text(
+                          time,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.4,
+                            color: colors.onSurface.withValues(alpha: .64),
                           ),
                         ),
-                        if (edit != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            historyTime(context, edit.editedAt.toDateTime()),
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.4,
-                              color: colors.onSurface.withValues(alpha: .64),
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ),
