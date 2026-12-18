@@ -34,11 +34,16 @@ Color historyMark(BuildContext context, HistoryChange change) {
 /// The preview tree is disposable. A removed block can share its ID with the
 /// replacement, so keep its snapshot identity separate from the render ID.
 class HistoryPreview {
-  HistoryPreview(this.data, {DocumentDataPB? previous, HistoryDiff? diff}) {
+  HistoryPreview(
+    this.data, {
+    DocumentDataPB? previous,
+    HistoryDiff? diff,
+    Set<HistoryBlock>? deleted,
+  }) {
     final document = data.toDocument();
     if (document == null) throw StateError('Invalid document');
     if (previous != null && diff != null) {
-      _markChanges(document, previous, diff);
+      _markChanges(document, previous, diff, deleted);
     }
     editor = EditorState(document: document)..editable = false;
     scroll = EditorScrollController(editorState: editor);
@@ -54,6 +59,7 @@ class HistoryPreview {
     Document document,
     DocumentDataPB previous,
     HistoryDiff diff,
+    Set<HistoryBlock>? deleted,
   ) {
     final nodes = <String, Node>{};
     void index(Node node) {
@@ -67,11 +73,16 @@ class HistoryPreview {
     final anchors = <String, Node>{previous.pageId: document.root};
     for (final line in diff.lines) {
       final after = nodes[line.afterId];
-      if (line.change == HistoryChange.added && after != null) {
+      if (deleted == null && line.change == HistoryChange.added && after != null) {
         added.add(after);
       }
       if (line.beforeId == null || line.beforeId == previous.pageId) continue;
       if (line.change == HistoryChange.removed) {
+        // Jumping to a deletion with diffs off reveals only the requested blocks.
+        if (deleted != null &&
+            !deleted.contains((id: line.beforeId!, previous: true))) {
+          continue;
+        }
         final block = previous.blocks[line.beforeId]!;
         final node = block.toNode(meta: previous.meta).copyWith();
         removed[node] = block.id;

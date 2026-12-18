@@ -275,6 +275,12 @@ void main() {
     }
   });
 
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    getIt.registerFactory<KeyValueStorage>(DartKeyValue.new);
+  });
+  tearDown(() => getIt.reset());
+
   Future<void> finishComparison(WidgetTester tester) async {
     await tester.runAsync(() async {
       final deadline = DateTime.now().add(const Duration(seconds: 10));
@@ -400,6 +406,11 @@ void main() {
     });
   }
 
+  Future<void> waitForToastToClose(WidgetTester tester) async {
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+  }
+
   Future<void> confirmRestore(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey('history-restore')));
     await tester.pumpAndSettle();
@@ -463,6 +474,7 @@ void main() {
   Future<void> openExample(
     WidgetTester tester,
     _History service, {
+    String documentId = 'document',
     Brightness brightness = Brightness.light,
     Size size = const Size(1922, 1306),
   }) async {
@@ -481,7 +493,7 @@ void main() {
           body: Center(
             child: TextButton(
               onPressed: () => VersionHistoryPage(
-                view: ViewPB(id: 'document', name: title),
+                view: ViewPB(id: documentId, name: title),
                 service: service,
               ).open(context),
               child: const Text('打开历史版本'),
@@ -533,7 +545,6 @@ void main() {
     final state = TabsState();
     when(() => tabs.state).thenReturn(state);
     getIt.registerSingleton<TabsBloc>(tabs);
-    getIt.registerSingleton<KeyValueStorage>(DartKeyValue());
     getIt.registerFactoryParam<ShareBloc, ViewPB, void>((_, __) => share);
     final saves = <String>[];
     final saved = Completer<DocumentSnapshotMetaPB>();
@@ -576,7 +587,6 @@ void main() {
       state.dispose();
       await info.close();
       await favorites.close();
-      await getIt.reset();
     });
     await mount(
       tester,
@@ -627,8 +637,7 @@ void main() {
     saved.complete(service.versions.first);
     await tester.pumpAndSettle();
     expect(find.text('历史版本已保存'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 4));
-    await tester.pumpAndSettle();
+    await waitForToastToClose(tester);
     await tester.tap(find.byType(MoreViewActions));
     await tester.pumpAndSettle();
     final history = find.text('历史版本', findRichText: true);
@@ -911,6 +920,53 @@ void main() {
     expect(find.byType(Dialog), findsNothing);
   });
 
+  testWidgets('diff preference survives version changes, reopening and other documents',
+      (tester) async {
+    final first = exampleHistory();
+    final toggle = find.byKey(const ValueKey('history-show-diff'));
+    final removed = find.byKey(const ValueKey('history-block-true-p0'));
+    Future<void> closeHistory() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(VersionHistoryPage), findsNothing);
+    }
+
+    await openExample(tester, first);
+    await tester.tap(toggle);
+    await finishComparison(tester);
+    await openLatestDay(tester, first);
+    await tester.tap(find.byKey(const ValueKey('v5')));
+    await finishComparison(tester);
+    expect(tester.widget<CupertinoSwitch>(toggle).value, isTrue);
+    expect(find.text('草稿 4 · 0'), findsOneWidget);
+    await closeHistory();
+
+    SharedPreferences.resetStatic();
+    final second = exampleHistory()..versions.removeRange(2, 7);
+    await openExample(tester, second, documentId: 'other');
+    expect(tester.widget<CupertinoSwitch>(toggle).value, isTrue);
+    expect(removed, findsOneWidget);
+    await capture(tester, 'diff-other-document');
+    await openLatestDay(tester, second);
+    await tester.tap(find.byKey(const ValueKey('v5')));
+    await finishComparison(tester);
+    expect(tester.widget<CupertinoSwitch>(toggle).value, isTrue);
+    expect(tester.widget<CupertinoSwitch>(toggle).onChanged, isNull);
+    expect(removed, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('current-version')));
+    await finishComparison(tester);
+    expect(removed, findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(removed, findsNothing);
+    await closeHistory();
+
+    SharedPreferences.resetStatic();
+    await openExample(tester, first);
+    expect(tester.widget<CupertinoSwitch>(toggle).value, isFalse);
+    expect(removed, findsNothing);
+  });
+
   testWidgets(
       'new heading stays before removed paragraphs in the merged preview',
       (tester) async {
@@ -1022,6 +1078,11 @@ void main() {
     expect(service.restores, 1);
     expect(service.current, service.contents['v5']);
     expect(service.contents['v6'], before);
+    final toast = find.widgetWithText(DesktopToast, '已还原，切换前的内容已保存到历史版本。');
+    expect(toast, findsOneWidget);
+    await capture(tester, 'restored');
+    await waitForToastToClose(tester);
+    expect(toast, findsNothing);
   });
 
   testWidgets(
@@ -1038,6 +1099,8 @@ void main() {
     failed.completeError(FlowyError(msg: 'offline'));
     await tester.pumpAndSettle();
     expect(find.text('重试'), findsOneWidget);
+    expect(tester.widget<CupertinoSwitch>(find.byType(CupertinoSwitch)).value,
+        isTrue);
     expect(
       find.textContaining('草稿 5 · 0', findRichText: true),
       findsOneWidget,
@@ -1053,8 +1116,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester.widget<CupertinoSwitch>(find.byType(CupertinoSwitch)).value,
-      isFalse,
+      isTrue,
     );
+    expect(find.textContaining('草稿 2 · 0', findRichText: true), findsOneWidget);
     expect(find.textContaining('草稿 3 · 0', findRichText: true), findsOneWidget);
     expect(find.textContaining('草稿 5 · 0', findRichText: true), findsNothing);
     expect(find.text('重试'), findsNothing);
@@ -1095,9 +1159,10 @@ void main() {
     await finishComparison(tester);
     expect(
       tester.widget<CupertinoSwitch>(find.byType(CupertinoSwitch)).value,
-      isTrue,
+      isFalse,
     );
     expectVisibleBlock(tester, 'p0', deleted: true);
+    expect(find.byKey(const ValueKey('history-block-true-p1')), findsNothing);
     expect(service.restores, 0);
   });
 
@@ -1119,6 +1184,8 @@ void main() {
     await finishComparison(tester);
     expect(service.current, service.contents['v5']);
     expect(service.restores, 1);
+    await capture(tester, 'restored-dark');
+    await waitForToastToClose(tester);
   });
 
   testWidgets(
@@ -1302,9 +1369,7 @@ void main() {
     expect(find.byType(HistoryDiffView), findsOneWidget);
     expect(find.textContaining('Current changes to preserve'), findsNothing);
     expect(find.text('Create a copy'), findsNothing);
-    ScaffoldMessenger.of(tester.element(find.byType(HistoryDiffView)))
-        .clearSnackBars();
-    await tester.pumpAndSettle();
+    await waitForToastToClose(tester);
     final boundary = tester.renderObject<RenderRepaintBoundary>(
       find.byKey(const ValueKey('history-capture')),
     );
@@ -1349,6 +1414,7 @@ void main() {
     expect(service.versions.length, 2);
     expect(service.restores, 2);
     expect(service.saves, 1);
+    await waitForToastToClose(tester);
     expect(tester.takeException(), isNull);
   });
 
@@ -1364,6 +1430,7 @@ void main() {
     expect(service.saves, 2);
     expect(service.versions.single.writeToBuffer(), first.writeToBuffer());
     expect(find.text('Current content is already saved'), findsOneWidget);
+    await waitForToastToClose(tester);
   });
 
   testWidgets(
@@ -1395,6 +1462,7 @@ void main() {
       [second.snapshotId, first.snapshotId],
     );
     expect(service.saves, 2);
+    await waitForToastToClose(tester);
   });
 
   testWidgets('incompatible native response explains restart and permits retry',
@@ -1458,9 +1526,7 @@ void main() {
     expect(service.current.writeToBuffer(), before);
     expect(service.versions.length, 1);
     expect(find.textContaining('Cloud storage is full.'), findsOneWidget);
-    ScaffoldMessenger.of(tester.element(find.byType(HistoryDiffView)))
-        .clearSnackBars();
-    await tester.pumpAndSettle();
+    await waitForToastToClose(tester);
     final boundary = tester.renderObject<RenderRepaintBoundary>(
       find.byKey(const ValueKey('history-capture')),
     );

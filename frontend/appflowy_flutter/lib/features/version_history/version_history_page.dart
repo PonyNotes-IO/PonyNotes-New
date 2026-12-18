@@ -1,9 +1,13 @@
+import 'package:appflowy/core/config/kv.dart';
+import 'package:appflowy/core/config/kv_keys.dart';
 import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
 import 'package:appflowy/features/version_history/version_history_diff.dart';
 import 'package:appflowy/features/version_history/version_history_diff_view.dart';
 import 'package:appflowy/features/version_history/version_history_service.dart';
 import 'package:appflowy/features/version_history/version_history_timeline.dart';
+import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/util/int64_extension.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -51,7 +55,7 @@ class VersionHistoryPage extends StatefulWidget {
           child: SizedBox(
             width: 1124,
             height: 746,
-            child: ScaffoldMessenger(child: this),
+            child: this,
           ),
         );
       },
@@ -65,6 +69,7 @@ class VersionHistoryPage extends StatefulWidget {
 class _VersionHistoryPageState extends State<VersionHistoryPage> {
   late final service =
       widget.service ?? VersionHistoryService(workspaceId: widget.workspaceId);
+  final preferences = getIt<KeyValueStorage>();
   final items = <DocumentSnapshotMetaPB>[];
   final edits = <String, List<DocumentBlockEditPB>>{};
   // A null target represents the live document, including a matching snapshot.
@@ -113,6 +118,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   int get previousIndex => metadata == null ? 0 : items.indexOf(metadata!) + 1;
   DocumentSnapshotMetaPB? get previousMeta =>
       items.elementAtOrNull(previousIndex);
+  bool get canCompare => previousMeta != null || hasMore;
   bool get canRestore =>
       !busy &&
       !loadingPreview &&
@@ -126,7 +132,11 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   @override
   void initState() {
     super.initState();
-    load();
+    preferences.get(KVKeys.showHistoryDiff).then((value) {
+      if (!mounted) return;
+      showDiff = value == 'true';
+      load();
+    });
   }
 
   @override
@@ -143,16 +153,12 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     }
   }
 
-  void notify(String message) {
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          content: Text(message),
-        ),
-      );
+  void notifyError(Object error) {
+    if (!mounted) return;
+    showToastNotification(
+      message: historyErrorText(error),
+      type: ToastificationType.error,
+    );
   }
 
   Future<void> load({bool more = false}) async {
@@ -165,7 +171,6 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
         selected = null;
         latestIsCurrent = false;
         timelineDay = null;
-        showDiff = false;
         comparing = false;
         previewError = null;
         loadingPreview = false;
@@ -216,10 +221,10 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     try {
       final saved = await service.save(widget.view.id);
       if (!mounted) return;
-      notify(historySaveMessage(saved));
+      showToastNotification(message: historySaveMessage(saved));
       await load();
     } catch (e) {
-      if (mounted) notify(historyErrorText(e));
+      notifyError(e);
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -234,7 +239,6 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     setState(() {
       selected = item;
       showNarrowPreview = openPreview;
-      showDiff = false;
       difference = null;
       previous = null;
       comparing = false;
@@ -255,11 +259,15 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
       final diff =
           saved == null ? null : await compute(compareHistory, (saved, live));
       if (!mounted || ticket != request) return;
-      final next = HistoryPreview(item == null ? live : saved!);
+      final matches = item == null && diff != null && !diff.hasChanges;
+      final next = HistoryPreview(
+        item == null ? live : saved!,
+        previous: showDiff && item == null && !matches ? saved : null,
+        diff: diff,
+      );
       setState(() {
         current = live;
         if (item == null) {
-          final matches = diff != null && !diff.hasChanges;
           if (latestIsCurrent != matches) {
             latestIsCurrent = matches;
             groupVersions();
@@ -275,6 +283,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
         replacePreview(next);
         loadingPreview = false;
       });
+      if (showDiff && difference == null && canCompare) await showChanges();
     } catch (e) {
       if (mounted && request == ticket) {
         setState(() {
@@ -322,25 +331,37 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     }
   }
 
-  void displayChanges(bool value) {
-    if (value == showDiff || preview == null) return;
+  void displayChanges({Set<HistoryBlock>? deleted}) {
     final next = HistoryPreview(
       preview!.data,
-      previous: value ? previous : null,
-      diff: value ? difference : null,
+      previous: showDiff || deleted != null ? previous : null,
+      diff: difference,
+      deleted: deleted,
     );
     final anchors = preview!.anchors;
-    setState(() {
-      replacePreview(next);
-      showDiff = value;
-    });
+    setState(() => replacePreview(next));
     if (anchors.isNotEmpty) next.reveal(anchors);
   }
 
-  Future<void> toggleDiff(bool value) async {
+  Future<void> showChanges() async {
     final ticket = request;
-    if (value && !await compare(() => toggleDiff(true))) return;
-    if (mounted && ticket == request) displayChanges(value);
+    if (await compare(showChanges) && mounted && ticket == request) {
+      displayChanges();
+    }
+  }
+
+  Future<void> toggleDiff(bool value) async {
+    setState(() {
+      showDiff = value;
+      comparisonError = null;
+    });
+    final saved = preferences.set(KVKeys.showHistoryDiff, value.toString());
+    if (value) {
+      await showChanges();
+    } else if (difference != null) {
+      displayChanges();
+    }
+    await saved;
   }
 
   List<DocumentBlockEditPB> editsFor(DocumentSnapshotMetaPB? item) {
@@ -418,10 +439,10 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
         expected: expected,
       );
       if (!mounted) return;
-      notify('versionHistory.restored'.tr());
+      showToastNotification(message: 'versionHistory.restored'.tr());
       await load();
     } catch (e) {
-      if (mounted) notify(historyErrorText(e));
+      notifyError(e);
     } finally {
       if (mounted) setState(() => restoring = false);
     }
@@ -550,7 +571,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
       final ticket = request;
       final compared = await compare(() => openSnapshot(target, activity));
       if (!mounted || request != ticket) return;
-      if (compared) displayChanges(true);
+      if (compared) displayChanges(deleted: changes);
     }
     preview!.reveal(changes);
   }
@@ -740,15 +761,15 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   }
 
   Widget diffToggle() {
-    final enabled = previousMeta != null || hasMore;
-    final onChanged =
-        !enabled || comparing || busy || loadingPreview ? null : toggleDiff;
+    final onChanged = !canCompare || comparing || busy || preview == null
+        ? null
+        : toggleDiff;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (showDiff) const _DiffLegend(),
+        if (showDiff && difference != null) const _DiffLegend(),
         Tooltip(
-          message: enabled
+          message: canCompare
               ? 'versionHistory.previousToCurrent'.tr()
               : 'versionHistory.noPrevious'.tr(),
           child: InkWell(
