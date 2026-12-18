@@ -61,7 +61,6 @@ class _SettingsAccountViewState extends State<SettingsAccountView> {
         final currentSubscription = settingsState.currentSubscription;
         final isLoadingSubscription =
             settingsState.isLoadingCurrentSubscription;
-        final theme = AppFlowyTheme.of(context);
         return BlocProvider<SettingsUserViewBloc>(
           create: (context) =>
               getIt<SettingsUserViewBloc>(param1: latestUserProfile)
@@ -163,7 +162,7 @@ class _SettingsAccountViewState extends State<SettingsAccountView> {
           child: Center(
             child: FlowyText(
               LocaleKeys.button_closeAccount.tr(),
-              fontSize: 14,
+              fontSize: 15,
               color: theme.textColorScheme.secondary,
             ),
           ),
@@ -204,7 +203,6 @@ class _AccountQuickActionsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = AppFlowyTheme.of(context);
     final storageUsage = _buildStorageUsageSubtitle();
     final isCloudSignedIn =
         context.read<SettingsDialogBloc>().state.userProfile.userAuthType ==
@@ -267,62 +265,44 @@ class _AccountQuickActionsSection extends StatelessWidget {
     required bool showArrow,
   }) {
     final theme = AppFlowyTheme.of(context);
-    final trailingText = trailing == _aiUsageTrailingSentinel
-        ? FutureBuilder<String>(
-            future: _loadAiUsageSubtitle(context),
-            builder: (context, snapshot) {
-              return FlowyText(
-                snapshot.data ?? '',
-                fontSize: 14,
-                color: theme.textColorScheme.secondary,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                maxLines: 1,
-              );
-            },
-          )
-        : trailing.isEmpty
-            ? const SizedBox.shrink()
-            : FlowyText(
-                trailing,
-                fontSize: 14,
-                color: theme.textColorScheme.secondary,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                maxLines: 1,
-              );
+    Widget valueText(String value) => FlowyText(
+          value,
+          fontSize: 15,
+          color: theme.textColorScheme.secondary,
+          textAlign: TextAlign.end,
+          maxLines: null,
+        );
 
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.symmetric(vertical: theme.spacing.m),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-         FlowyText(
+          Expanded(
+            flex: 3,
+            child: FlowyText.medium(
               title,
               fontSize: 16,
               color: theme.textColorScheme.primary,
-              overflow: TextOverflow.visible,
-              maxLines: 1,
+              maxLines: null,
             ),
-          Spacer(),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: trailingText,
-              ),
-              if (showArrow) ...[
-                const SizedBox(width: 4),
-                const Icon(
-                  Icons.arrow_forward_ios,
-                  size: 16,
-                  color: Colors.grey,
-                ),
-              ],
-            ],
           ),
+          if (trailing.isNotEmpty) ...[
+            const HSpace(12),
+            Expanded(
+              flex: 4,
+              child: trailing == _aiUsageTrailingSentinel
+                  ? FutureBuilder<String>(
+                      future: _loadAiUsageSubtitle(context),
+                      builder: (context, snapshot) =>
+                          valueText(snapshot.data ?? ''),
+                    )
+                  : valueText(trailing),
+            ),
+          ],
+          if (showArrow) ...[
+            const HSpace(4),
+            const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
+          ],
         ],
       ),
     );
