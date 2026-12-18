@@ -19,6 +19,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki_history.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_graph.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:collection/collection.dart';
@@ -1932,33 +1933,15 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
 
   Future<void> _addDocumentTag(String id) async {
     final base = widget.base;
-    var input = '';
     final name = await showDialog<String>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(kbText(dialog, '添加标签', 'Add tag')),
-        content: TextField(
-          autofocus: true,
-          maxLength: 64,
-          decoration:
-              InputDecoration(labelText: kbText(dialog, '标签名称', 'Tag name')),
-          onChanged: (value) => input = value.trim(),
-          onSubmitted: (value) {
-            if (value.trim().isNotEmpty) Navigator.pop(dialog, value.trim());
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: Text(kbText(dialog, '取消', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (input.isNotEmpty) Navigator.pop(dialog, input);
-            },
-            child: Text(kbText(dialog, '添加', 'Add')),
-          ),
-        ],
+      barrierColor: AppFlowyTheme.of(context).surfaceColorScheme.overlay,
+      builder: (dialog) => AFTextFieldDialog(
+        title: kbText(dialog, '添加标签', 'Add tag'),
+        initialValue: '',
+        hintText: kbText(dialog, '标签名称', 'Tag name'),
+        maxLength: 64,
+        confirmLabel: kbText(dialog, '添加', 'Add'),
       ),
     );
     if (name == null || !mounted || widget.base != base) return;
