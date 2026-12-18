@@ -339,6 +339,14 @@ String kbError(BuildContext context, Object? error) {
         '当前服务未提供此操作，或文档已移除。',
         'The server does not offer this action or the document was removed.',
       ),
+    409
+        when error is KnowledgeBaseException &&
+            error.action == 'edit_document_summary' =>
+      kbText(
+        context,
+        '摘要已更新或正在生成。请复制草稿，刷新文档后再试。',
+        'The summary changed or is being generated. Copy your draft and refresh the document before trying again.',
+      ),
     409 => kbText(
         context,
         '操作冲突，请刷新后重试。',

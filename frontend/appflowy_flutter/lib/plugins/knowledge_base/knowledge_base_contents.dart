@@ -643,6 +643,23 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     }
   }
 
+  Future<void> _saveSummary(String id, String expected, String summary) async {
+    final base = widget.base;
+    await _service.fileView('edit_document_summary', base, id, {
+      'expected_summary': expected,
+      'summary': summary,
+    });
+    if (!mounted ||
+        base.id != widget.base.id ||
+        base.workspaceId != widget.base.workspaceId) {
+      return;
+    }
+    _updateDetail(() {
+      if (_documentId == id) _preview = _document(id)..ignore();
+      _loadDocuments();
+    });
+  }
+
   void _reloadLibraryTab() {
     if (_libraryTab == KnowledgeBaseTab.gallery) {
       _gallery = _request('gallery')..ignore();
@@ -2289,6 +2306,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           .contains((widget.base.workspaceId, widget.base.id, id)),
       onGenerateSummary:
           widget.base.canWrite ? () => _generateSummary(id) : null,
+      onSaveSummary: widget.base.canWrite
+          ? (expected, summary) => _saveSummary(id, expected, summary)
+          : null,
       onEdit: widget.base.canWrite
           ? () => _addContent(KnowledgeBaseAddition.editor, documentId: id)
           : null,
