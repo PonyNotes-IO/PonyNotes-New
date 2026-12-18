@@ -9,6 +9,7 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
 
   final KnowledgeBaseService service;
   final dataSourceBaseId = ValueNotifier<String?>(null);
+  final newDocumentBaseId = ValueNotifier<String?>(null);
   final documentChanges = ValueNotifier<(String, int)?>(null);
   ({String base, Set<String> ids, DateTime until})? _upload;
 
@@ -40,6 +41,7 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
     _workspaceId = workspaceId;
     ++_request;
     dataSourceBaseId.value = null;
+    newDocumentBaseId.value = null;
     documentChanges.value = null;
     _upload = null;
     emit(const AsyncSnapshot.nothing());
@@ -81,6 +83,7 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
   @override
   Future<void> close() {
     dataSourceBaseId.dispose();
+    newDocumentBaseId.dispose();
     documentChanges.dispose();
     service.close();
     return super.close();

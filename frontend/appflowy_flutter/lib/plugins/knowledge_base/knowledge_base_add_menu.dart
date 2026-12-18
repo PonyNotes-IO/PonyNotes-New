@@ -220,6 +220,13 @@ class KnowledgeBaseAddMenu extends StatelessWidget {
             onImportWebPage
           ),
           (
+            'editor',
+            '在线编辑',
+            'Edit online',
+            FlowySvgs.toolbar_link_edit_m,
+            add(KnowledgeBaseAddition.editor),
+          ),
+          (
             'source',
             '链接数据源',
             'Link data source',

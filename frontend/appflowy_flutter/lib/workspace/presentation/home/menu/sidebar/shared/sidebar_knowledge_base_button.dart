@@ -37,7 +37,7 @@ class _SidebarKnowledgeBaseButtonState
 
   KnowledgeBaseCubit get _cubit => context.read<KnowledgeBaseCubit>();
 
-  void _open(Object? target, {bool dataSources = false}) =>
+  void _open(Object? target, {bool dataSources = false, bool newDocument = false}) =>
       CalendarUnsavedGuard.instance.maybeConfirmLeave(context, () {
         if (!mounted ||
             (target is KnowledgeBase &&
@@ -51,6 +51,8 @@ class _SidebarKnowledgeBaseButtonState
         }
         _cubit.dataSourceBaseId.value =
             dataSources && target is KnowledgeBase ? target.id : null;
+        _cubit.newDocumentBaseId.value =
+            newDocument && target is KnowledgeBase ? target.id : null;
         context.read<TabsBloc>().add(
               TabsEvent.openPlugin(
                 plugin: makePlugin(
@@ -100,6 +102,10 @@ class _SidebarKnowledgeBaseButtonState
     KnowledgeBase base,
     KnowledgeBaseAddition addition,
   ) async {
+    if (addition == KnowledgeBaseAddition.editor) {
+      _open(base, newDocument: true);
+      return;
+    }
     final cubit = _cubit;
     final changed =
         await showKnowledgeBaseAddition(context, base, cubit.service, addition);

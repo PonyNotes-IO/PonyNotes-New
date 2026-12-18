@@ -70,6 +70,21 @@ class DocumentBloc extends Bloc<DocumentEvent, DocumentState> {
   static DocumentBloc? findOpen(String documentId) =>
       _documentBlocMap[documentId]?.firstOrNull;
 
+  static Future<void> flushDocumentChanges(String documentId) async {
+    final editors = _documentBlocMap[documentId]?.toList();
+    if (editors == null || editors.isEmpty) {
+      throw StateError('Document is not open');
+    }
+    for (final editor in editors) {
+      await editor._waitForPendingWrites();
+      if (editor._reportedSaveError || editor.isClosing ||
+          editor.state.editorState == null || editor.state.isDeleted ||
+          editor.state.forceClose || editor.state.error != null) {
+        throw StateError('Document is not ready to sync');
+      }
+    }
+  }
+
   static Future<void> flushPendingChanges() async {
     await Future.wait(
       _documentBlocMap.values

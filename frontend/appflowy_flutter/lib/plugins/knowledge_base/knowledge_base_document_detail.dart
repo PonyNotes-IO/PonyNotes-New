@@ -231,7 +231,8 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
-          if (data?['can_edit'] == true && onEdit != null)
+          if (onEdit != null &&
+              (data?['can_edit'] == true || entry['is_note'] == true))
             IconButton(
               onPressed: onEdit,
               tooltip: kbText(context, '在线编辑', 'Edit online'),
