@@ -8,7 +8,6 @@ Future<bool?> showCloudFileDeleteDialog(
   required String fileName,
   required String location,
   required int size,
-  required bool isAvatar,
 }) {
   return showDialog<bool>(
     context: context,
@@ -80,9 +79,7 @@ Future<bool?> showCloudFileDeleteDialog(
               ),
               SizedBox(height: theme.spacing.l),
               Text(
-                isAvatar
-                    ? '将移除当前头像并释放云空间。删除后无法恢复。'
-                    : '将永久删除云端原件并释放空间。所有引用此文件的地方都将无法再打开它。',
+                '将永久删除云端原件并释放空间。所有引用此文件的地方都将无法再打开它。',
                 style: theme.textStyle.body.standard(color: text.secondary),
               ),
             ],

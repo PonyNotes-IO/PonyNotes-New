@@ -117,7 +117,6 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
       fileName: file.name,
       location: file.location,
       size: file.size,
-      isAvatar: file.isAvatar,
     );
     if (confirmed != true || !_active || !_visible || _deleting != null) return;
     setState(() => _deleting = file);
@@ -560,9 +559,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
     return InkWell(
       borderRadius: BorderRadius.circular(8),
       highlightColor: style.primary.withValues(alpha: .06),
-      onTap: file.canOpen && _deleting == null
-          ? () => setState(() => _selected = file)
-          : null,
+      onTap: _deleting == null ? () => setState(() => _selected = file) : null,
       child: SizedBox(
         height: wide ? 50 : 58,
         child: _columns(
@@ -619,12 +616,6 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
   }
 
   Widget _action(CloudFile file, KnowledgeBaseStyle style) {
-    if (!file.canOpen) {
-      return Tooltip(
-        message: '云端未提供原文件地址',
-        child: Icon(Icons.info_outline, size: 18, color: style.muted),
-      );
-    }
     if (file == _saving || file == _deleting) {
       return const Center(
         child: SizedBox.square(

@@ -25,7 +25,6 @@ void main() {
           : AppFlowyDefaultTheme().light(fontFamily: font);
       final fileName = dark ? '通天之路1.4.2.zip' : '团队共享的季度报告和项目归档材料（最终版）.zip';
       bool? result;
-      var isAvatar = false;
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundary,
@@ -42,10 +41,9 @@ void main() {
                       onPressed: () async {
                         result = await showCloudFileDeleteDialog(
                           context,
-                          fileName: isAvatar ? 'avatar.jpg' : fileName,
-                          location: isAvatar ? '个人头像' : '新的地球 / 文件',
+                          fileName: fileName,
+                          location: '新的地球 / 文件',
                           size: 78014054,
-                          isAvatar: isAvatar,
                         );
                       },
                       child: const Text('删除文件'),
@@ -75,12 +73,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(result, false);
 
-      isAvatar = !dark;
       await tester.tap(open);
       await tester.pumpAndSettle();
-      if (isAvatar) {
-        expect(find.textContaining('将移除当前头像'), findsOneWidget);
-      }
       await tester.tap(find.text('永久删除'));
       await tester.pumpAndSettle();
       expect(result, true);
