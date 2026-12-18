@@ -19,6 +19,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki_history.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_graph.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:collection/collection.dart';
@@ -85,8 +86,6 @@ enum KnowledgeBaseTab {
 }
 
 enum _FileAction { properties, refresh, back }
-
-enum _LibraryAction { search, refresh, visibility, models, sources, back }
 
 class KnowledgeBaseSearchField extends StatefulWidget {
   const KnowledgeBaseSearchField({
@@ -165,13 +164,9 @@ class KnowledgeBaseContents extends StatefulWidget {
   const KnowledgeBaseContents({
     super.key,
     required this.base,
-    required this.onBack,
-    required this.onRefreshBases,
   });
 
   final KnowledgeBase base;
-  final VoidCallback onBack;
-  final VoidCallback onRefreshBases;
 
   @override
   State<KnowledgeBaseContents> createState() => _KnowledgeBaseContentsState();
@@ -187,6 +182,30 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   AsyncSnapshot<List<KnowledgeBaseFolderTask>> _folders =
       const AsyncSnapshot.waiting();
   String? _selectedFolderId;
+  Set<String> _folderDocumentIds = const {};
+  DialogRoute<void>? _folderDialog;
+  StateSetter? _setDialogState;
+
+  void _setFolders(List<KnowledgeBaseFolderTask> tasks) {
+    _folders = AsyncSnapshot.withData(ConnectionState.done, tasks);
+    _folderDocumentIds = {
+      for (final task in tasks)
+        for (final entry in task.entries)
+          if (entry.documentId case final String id) id,
+    };
+    if (_selectedFolderId != null &&
+        !tasks.any((task) => task.id == _selectedFolderId)) {
+      _clearSelection();
+    }
+  }
+
+  Iterable<Map<String, dynamic>> _topLevelDocuments(
+    AsyncSnapshot<Map<String, dynamic>> snapshot,
+  ) =>
+      (snapshot.data?['documents'] as List? ?? const [])
+          .cast<Map<String, dynamic>>()
+          .where((entry) => !_folderDocumentIds.contains(entry['id']));
+
   final _folderRetries = <(String, String, String)>{};
   int _folderRequest = 0;
   Future<Map<String, dynamic>>? _sources;
@@ -213,8 +232,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   final _summaryRequests = <(String, String, String)>{};
   Future<Map<String, dynamic>>? _gallery;
   final _hiddenFileProperties = <String>{};
-  bool _showSearch = false;
-  String _query = '';
   final _collapsedSections = <_Section>{};
 
   String? get _documentId => _isSource ? null : _selected?['id'] as String?;
@@ -242,6 +259,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   @override
   void dispose() {
     _highlightTimer?.cancel();
+    _dismissFolderDialog();
     _documentsPoll?.cancel();
     _folderPoll?.cancel();
     _documentChanges.removeListener(_onDocumentsChanged);
@@ -255,10 +273,17 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   void _loadDocuments({bool reloadFolders = true}) {
-    if (reloadFolders && widget.base.ready) unawaited(_loadFolders());
     _reloadLibraryTab();
     _documentsPoll?.cancel();
-    final request = _files = _request('documents');
+    final documents = _request('documents');
+    // Only expose the list once its folder membership is known.
+    final folders = reloadFolders && widget.base.ready ? _loadFolders() : null;
+    final request = _files = folders == null
+        ? documents
+        : documents.then((data) async {
+            await folders;
+            return data;
+          });
     request.then((data) {
       if (!mounted || request != _files) return;
       _documentsUpdated(
@@ -282,10 +307,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         (task) => !task.isPending && pending.contains(task.id),
       );
       setState(() {
-        _folders = AsyncSnapshot.withData(ConnectionState.done, tasks);
-        if (!tasks.any((task) => task.id == _selectedFolderId)) {
-          _selectedFolderId = null;
-        }
+        _setFolders(tasks);
         if (polling && finished) _loadDocuments(reloadFolders: false);
       });
       if (tasks.any((task) => task.isPending)) _scheduleFolderPoll();
@@ -295,8 +317,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       // existing file list or show a permanent error for an unavailable route.
       if (error is KnowledgeBaseException && error.status == 404) {
         setState(() {
-          _folders = const AsyncSnapshot.withData(ConnectionState.done, []);
-          _selectedFolderId = null;
+          _setFolders(const []);
         });
       } else if (polling &&
           _folders.hasData &&
@@ -351,7 +372,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       setState(() {
         final tasks = _folders.data;
         if (tasks != null) {
-          _folders = AsyncSnapshot.withData(ConnectionState.done, [
+          _setFolders([
             for (final folder in tasks)
               if (folder.id == updated.id) updated else folder,
           ]);
@@ -392,7 +413,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       } else if (!mapEquals(entry, _selected)) {
         final statusChanged = entry['status'] != _selected?['status'] ||
             entry['summary_status'] != _selected?['summary_status'];
-        setState(() {
+        _updateDetail(() {
           _selected = entry;
           if (statusChanged && _preview != null) {
             _preview = _document(id)..ignore();
@@ -484,6 +505,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       ++_folderRequest;
       _selectedFolderId = null;
       _folders = const AsyncSnapshot.waiting();
+      _folderDocumentIds = const {};
     }
     if (changedBase) {
       _highlightTimer?.cancel();
@@ -515,6 +537,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   void _clearSelection() {
+    _dismissFolderDialog();
     _selectedFolderId = null;
     _selected = null;
     _preview = null;
@@ -550,7 +573,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     if (base.id == widget.base.id &&
         documentId != null &&
         _documentId == documentId) {
-      setState(() {
+      _updateDetail(() {
         _preview = _document(documentId);
       });
     }
@@ -560,7 +583,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   void _open(
     Map<String, dynamic> entry, {
     bool source = false,
-    String? folderId,
   }) {
     if (source &&
         widget.base.canManage &&
@@ -573,7 +595,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     if (_selected?['id'] == entry['id'] && _isSource == source) return;
     setState(() {
       _clearSelection();
-      _selectedFolderId = folderId;
       _selected = entry;
       _isSource = source;
       _loadFileView();
@@ -598,7 +619,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final base = widget.base;
     final key = (base.workspaceId, base.id, id);
     if (!_summaryRequests.add(key)) return;
-    setState(() {});
+    _updateDetail(() {});
     try {
       await _service.fileView('regenerate_summary', base, id);
       if (!mounted ||
@@ -606,7 +627,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           base.workspaceId != widget.base.workspaceId) {
         return;
       }
-      setState(() {
+      _updateDetail(() {
         _loadDocuments();
         if (_documentId == id) _preview = _document(id)..ignore();
       });
@@ -619,8 +640,25 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         SnackBar(content: Text(kbError(context, error))),
       );
     } finally {
-      if (mounted) setState(() => _summaryRequests.remove(key));
+      if (mounted) _updateDetail(() => _summaryRequests.remove(key));
     }
+  }
+
+  Future<void> _saveSummary(String id, String expected, String summary) async {
+    final base = widget.base;
+    await _service.fileView('edit_document_summary', base, id, {
+      'expected_summary': expected,
+      'summary': summary,
+    });
+    if (!mounted ||
+        base.id != widget.base.id ||
+        base.workspaceId != widget.base.workspaceId) {
+      return;
+    }
+    _updateDetail(() {
+      if (_documentId == id) _preview = _document(id)..ignore();
+      _loadDocuments();
+    });
   }
 
   void _reloadLibraryTab() {
@@ -697,32 +735,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     });
   }
 
-  Future<void> _onLibraryAction(_LibraryAction action) async {
-    switch (action) {
-      case _LibraryAction.search:
-        setState(() {
-          _showSearch = !_showSearch;
-          _query = '';
-        });
-      case _LibraryAction.refresh:
-        setState(_load);
-        widget.onRefreshBases();
-      case _LibraryAction.visibility:
-        final saved = await showKnowledgeBaseVisibility(
-          context,
-          widget.base,
-          _service,
-        );
-        if (saved && mounted) widget.onRefreshBases();
-      case _LibraryAction.models:
-        await _showModels();
-      case _LibraryAction.sources:
-        _dataSourceBaseId.value = widget.base.id;
-      case _LibraryAction.back:
-        widget.onBack();
-    }
-  }
-
   Widget _libraryHeader() {
     final style = KnowledgeBaseStyle.of(context);
     return Padding(
@@ -732,92 +744,28 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           Expanded(
             child: Align(
               alignment: AlignmentDirectional.centerStart,
-              child: PopupMenuButton<_LibraryAction>(
-                tooltip: kbText(context, '知识库操作', 'Library actions'),
-                position: PopupMenuPosition.under,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                onSelected: _onLibraryAction,
-                itemBuilder: (context) => [
-                  for (final (action, icon, label) in [
-                    if (_libraryTab == null)
-                      (
-                        _LibraryAction.search,
-                        Icons.search,
-                        _showSearch
-                            ? kbText(context, '收起搜索', 'Hide search')
-                            : kbText(context, '搜索当前知识库', 'Search this library'),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.base.icon != null) ...[
+                      KnowledgeBaseIcon(
+                        base: widget.base,
+                        fallback: Icons.auto_stories_outlined,
+                        size: 16,
                       ),
-                    (
-                      _LibraryAction.refresh,
-                      Icons.refresh,
-                      kbText(context, '刷新', 'Refresh'),
-                    ),
-                    if (widget.base.canManage) ...[
-                      (
-                        _LibraryAction.visibility,
-                        Icons.visibility_outlined,
-                        kbText(context, '可见性', 'Visibility'),
-                      ),
-                      (
-                        _LibraryAction.models,
-                        Icons.tune,
-                        kbText(context, '模型绑定', 'Model bindings'),
-                      ),
-                      (
-                        _LibraryAction.sources,
-                        Icons.storage_outlined,
-                        kbText(context, '数据源管理', 'Manage data sources'),
-                      ),
+                      const SizedBox(width: 6),
                     ],
-                    (
-                      _LibraryAction.back,
-                      Icons.chevron_left,
-                      kbText(context, '返回知识库列表', 'Back to knowledge bases'),
-                    ),
-                  ])
-                    PopupMenuItem(
-                      value: action,
-                      enabled: widget.base.ready ||
-                          (action != _LibraryAction.models &&
-                              action != _LibraryAction.sources),
-                      height: 36,
-                      child: Row(
-                        children: [
-                          Icon(icon, size: 16, color: style.secondary),
-                          const SizedBox(width: 10),
-                          Text(
-                            label,
-                            style: style.label.copyWith(color: style.primary),
-                          ),
-                        ],
+                    Flexible(
+                      child: Text(
+                        widget.base.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: style.title,
                       ),
                     ),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (widget.base.icon != null) ...[
-                        KnowledgeBaseIcon(
-                          base: widget.base,
-                          fallback: Icons.auto_stories_outlined,
-                          size: 16,
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      Flexible(
-                        child: Text(
-                          widget.base.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: style.title,
-                        ),
-                      ),
-                    ],
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -864,8 +812,77 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     }
   }
 
+  Widget _fileSettings(String? documentId) {
+    final style = KnowledgeBaseStyle.of(context);
+    return PopupMenuButton<_FileAction>(
+      tooltip: kbText(context, '文件设置', 'File settings'),
+      enabled: documentId != null,
+      padding: EdgeInsets.zero,
+      position: PopupMenuPosition.under,
+      icon: Icon(
+        Icons.settings_outlined,
+        size: 19,
+        color: documentId == null
+            ? style.muted
+            : style.secondary,
+      ),
+      onSelected: (action) {
+        if (documentId == null || documentId != _documentId) {
+          return;
+        }
+        if (action == _FileAction.back) {
+          _closeDetail();
+          return;
+        }
+        if (action == _FileAction.refresh) {
+          _refreshDetail(documentId);
+          return;
+        }
+        _updateDetail(() {
+          if (_hiddenFileProperties.contains(documentId)) {
+            _hiddenFileProperties.remove(documentId);
+          } else {
+            _hiddenFileProperties.add(documentId);
+          }
+        });
+      },
+      itemBuilder: (context) {
+        final visible =
+            !_hiddenFileProperties.contains(documentId);
+        return [
+          CheckedPopupMenuItem(
+            value: _FileAction.properties,
+            checked: visible,
+            child: Text(
+              kbText(
+                context,
+                '显示文件属性',
+                'Show file properties',
+              ),
+            ),
+          ),
+          PopupMenuItem(
+            value: _FileAction.refresh,
+            child: Text(
+              kbText(
+                context,
+                '刷新详情',
+                'Refresh details',
+              ),
+            ),
+          ),
+          PopupMenuItem(
+            value: _FileAction.back,
+            child: Text(kbText(context, '返回', 'Back')),
+          ),
+        ];
+      },
+    );
+  }
+
   Widget _toolbar() {
-    final documentId = _libraryTab == null ? _documentId : null;
+    final documentId =
+        _libraryTab == null && _folderDialog == null ? _documentId : null;
     final style = KnowledgeBaseStyle.of(context);
     final chinese = Localizations.localeOf(context).languageCode == 'zh';
     final toolbarWidth = chinese ? 398.0 : 450.0;
@@ -964,70 +981,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                     child: Material(
                       color: style.fill,
                       borderRadius: radius,
-                      child: PopupMenuButton<_FileAction>(
-                        tooltip: kbText(context, '文件设置', 'File settings'),
-                        enabled: documentId != null,
-                        padding: EdgeInsets.zero,
-                        position: PopupMenuPosition.under,
-                        icon: Icon(
-                          Icons.settings_outlined,
-                          size: 19,
-                          color: documentId == null
-                              ? style.muted
-                              : style.secondary,
-                        ),
-                        onSelected: (action) {
-                          if (documentId == null || documentId != _documentId) {
-                            return;
-                          }
-                          if (action == _FileAction.back) {
-                            _closeDetail();
-                            return;
-                          }
-                          if (action == _FileAction.refresh) {
-                            _refreshDetail(documentId);
-                            return;
-                          }
-                          setState(() {
-                            if (_hiddenFileProperties.contains(documentId)) {
-                              _hiddenFileProperties.remove(documentId);
-                            } else {
-                              _hiddenFileProperties.add(documentId);
-                            }
-                          });
-                        },
-                        itemBuilder: (context) {
-                          final visible =
-                              !_hiddenFileProperties.contains(documentId);
-                          return [
-                            CheckedPopupMenuItem(
-                              value: _FileAction.properties,
-                              checked: visible,
-                              child: Text(
-                                kbText(
-                                  context,
-                                  '显示文件属性',
-                                  'Show file properties',
-                                ),
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: _FileAction.refresh,
-                              child: Text(
-                                kbText(
-                                  context,
-                                  '刷新详情',
-                                  'Refresh details',
-                                ),
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: _FileAction.back,
-                              child: Text(kbText(context, '返回', 'Back')),
-                            ),
-                          ];
-                        },
-                      ),
+                      child: _fileSettings(documentId),
                     ),
                   ),
                 ],
@@ -1057,26 +1011,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _libraryHeader(),
-                        if (_showSearch && !_showWiki)
-                          Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: KnowledgeBaseSearchField(
-                              autofocus: true,
-                              initialQuery: _query,
-                              onChanged: (value) => setState(() {
-                                final query = value.trim().toLowerCase();
-                                if (_query.isEmpty && query.isNotEmpty) {
-                                  _collapsedSections.clear();
-                                }
-                                _query = query;
-                              }),
-                              hint: kbText(
-                                context,
-                                '搜索当前知识库',
-                                'Search within this library',
-                              ),
-                            ),
-                          ),
                         Expanded(
                           child: _showWiki
                               ? _wikiNavigation()
@@ -1146,10 +1080,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       FutureBuilder<Map<String, dynamic>>(
         future: _files,
         builder: (context, snapshot) {
-          final entries = (snapshot.data?['documents'] as List? ?? [])
-              .cast<Map<String, dynamic>>();
           final documents = <_Section, List<Map<String, dynamic>>>{};
-          for (final entry in entries) {
+          for (final entry in _topLevelDocuments(snapshot)) {
             (documents[_Section.forDocument(entry)] ??= []).add(entry);
           }
           final folders = documents[_Section.folders] ?? [];
@@ -1629,16 +1561,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }) {
     final style = KnowledgeBaseStyle.of(context);
     final expanded = !_collapsedSections.contains(section);
-    final filtered = entries.where((entry) {
-      final name = entry[section.isSource ? 'name' : 'title'] as String;
-      final folder = entry['folder_path'] as String? ?? '';
-      final task = entry['folder_task'] as KnowledgeBaseFolderTask?;
-      return name.toLowerCase().contains(_query) ||
-          folder.toLowerCase().contains(_query) ||
-          (task?.entries
-                  .any((child) => child.path.toLowerCase().contains(_query)) ??
-              false);
-    }).toList();
+    final items = entries.toList();
     final Widget? note;
     if (snapshot.connectionState != ConnectionState.done) {
       note = const LinearProgressIndicator(minHeight: 2);
@@ -1646,10 +1569,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       note = _listError(snapshot.error, retry);
     } else if (snapshot.data case {'status': 'awaiting_sync'}) {
       note = _hint(kbText(context, '等待知识库同步', 'Awaiting sync'));
-    } else if (filtered.isEmpty && (_query.isNotEmpty || empty != null)) {
-      note = _hint(
-        _query.isEmpty ? empty! : kbText(context, '无匹配内容', 'No matches'),
-      );
+    } else if (items.isEmpty && empty != null) {
+      note = _hint(empty);
     } else {
       note = null;
     }
@@ -1692,8 +1613,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           if (expanded) ...[
             if (note != null) SliverToBoxAdapter(child: note),
             SliverList.builder(
-              itemCount: filtered.length,
-              itemBuilder: (_, index) => _entry(filtered[index], section),
+              itemCount: items.length,
+              itemBuilder: (_, index) => _entry(items[index], section),
             ),
           ],
         ],
@@ -1910,6 +1831,10 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         await _downloadDocument(id, entry);
         return;
       }
+      if (action == KnowledgeDocumentAction.edit) {
+        await _addContent(KnowledgeBaseAddition.editor, documentId: id);
+        return;
+      }
       if (action == KnowledgeDocumentAction.tags) {
         final detail = await _document(id);
         if (!mounted || widget.base != base) return;
@@ -2001,40 +1926,22 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     }
   }
 
-  void _refreshDetail(String id) => setState(() {
+  void _refreshDetail(String id) => _updateDetail(() {
         _preview = _document(id);
         _loadDocuments();
       });
 
   Future<void> _addDocumentTag(String id) async {
     final base = widget.base;
-    var input = '';
     final name = await showDialog<String>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(kbText(dialog, '添加标签', 'Add tag')),
-        content: TextField(
-          autofocus: true,
-          maxLength: 64,
-          decoration:
-              InputDecoration(labelText: kbText(dialog, '标签名称', 'Tag name')),
-          onChanged: (value) => input = value.trim(),
-          onSubmitted: (value) {
-            if (value.trim().isNotEmpty) Navigator.pop(dialog, value.trim());
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: Text(kbText(dialog, '取消', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (input.isNotEmpty) Navigator.pop(dialog, input);
-            },
-            child: Text(kbText(dialog, '添加', 'Add')),
-          ),
-        ],
+      barrierColor: AppFlowyTheme.of(context).surfaceColorScheme.overlay,
+      builder: (dialog) => AFTextFieldDialog(
+        title: kbText(dialog, '添加标签', 'Add tag'),
+        initialValue: '',
+        hintText: kbText(dialog, '标签名称', 'Tag name'),
+        maxLength: 64,
+        confirmLabel: kbText(dialog, '添加', 'Add'),
       ),
     );
     if (name == null || !mounted || widget.base != base) return;
@@ -2058,7 +1965,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final base = widget.base;
     final key = (base.workspaceId, base.id, id);
     if (!_downloads.add(key)) return;
-    setState(() {});
+    _updateDetail(() {});
     try {
       final manual = data['type'] == 'manual' || data['is_note'] == true;
       final bytes = manual &&
@@ -2115,15 +2022,81 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         );
     } finally {
       _downloads.remove(key);
-      if (mounted) setState(() {});
+      if (mounted) _updateDetail(() {});
     }
   }
 
-  void _closeDetail() => setState(() {
-        final folderId = _selectedFolderId;
-        _clearSelection();
-        _selectedFolderId = folderId;
-      });
+  // The dialog lives on a separate route from the folder grid.
+  void _updateDetail(VoidCallback update) {
+    setState(update);
+    _setDialogState?.call(() {});
+  }
+
+  Future<void> _openFolderDocument(Map<String, dynamic> entry) async {
+    final id = entry['id'] as String;
+    late final DialogRoute<void> route;
+    route = DialogRoute<void>(
+      context: context,
+      builder: (dialog) => Dialog(
+        backgroundColor: KnowledgeBaseStyle.of(dialog).surface,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          width: 800,
+          child: StatefulBuilder(
+            builder: (context, update) {
+              if (!mounted || _folderDialog != route) {
+                return const SizedBox.shrink();
+              }
+              _setDialogState = update;
+              return Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      _fileSettings(id),
+                      const CloseButton(),
+                    ],
+                  ),
+                  Expanded(child: _documentDetail(_selected ?? entry, id)),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    _folderDialog = route;
+    _selected = entry;
+    _isSource = false;
+    _preview = _document(id)..ignore();
+    await Navigator.of(context, rootNavigator: true).push(route);
+    if (!mounted || _folderDialog != route) return;
+    _folderDialog = null;
+    _setDialogState = null;
+    _selected = null;
+    _preview = null;
+  }
+
+  void _dismissFolderDialog() {
+    final route = _folderDialog;
+    if (route == null) return;
+    _folderDialog = null;
+    _setDialogState = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (route.isActive) route.navigator?.removeRoute(route);
+    });
+  }
+
+  void _closeDetail() {
+    final route = _folderDialog;
+    if (route != null) {
+      route.navigator?.pop();
+    } else {
+      setState(_clearSelection);
+    }
+  }
 
   Widget _fileCards() => FutureBuilder<Map<String, dynamic>>(
         future: _files,
@@ -2139,17 +2112,13 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           if (snapshot.data?['status'] == 'awaiting_sync') {
             return _notice(kbText(context, '等待知识库同步', 'Awaiting sync'));
           }
-          final files = (snapshot.data?['documents'] as List? ?? const [])
-              .cast<Map<String, dynamic>>()
+          final files = _topLevelDocuments(snapshot)
               .where((entry) => _Section.forDocument(entry) == _Section.files)
-              .where((entry) => [entry['title'], entry['folder_path']]
-                  .whereType<String>()
-                  .any((value) => value.toLowerCase().contains(_query)))
               .toList();
           if (files.isEmpty) {
-            return _notice(_query.isEmpty
-                ? kbText(context, '此知识库暂无文件', 'This library has no files')
-                : kbText(context, '没有匹配的文件', 'No matching files'));
+            return _notice(
+              kbText(context, '此知识库暂无文件', 'This library has no files'),
+            );
           }
           return GridView.builder(
             key: ValueKey('knowledge-base-file-cards-${widget.base.id}'),
@@ -2288,7 +2257,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     if (_libraryTab != null) return _wikiView();
     final folder =
         _folders.data?.firstWhereOrNull((task) => task.id == _selectedFolderId);
-    if (folder != null && _selected == null) {
+    if (folder == null && _folderDialog != null) return _fileCards();
+    if (folder != null) {
       return FutureBuilder<Map<String, dynamic>>(
         future: _files,
         builder: (context, snapshot) => _folderDetail(
@@ -2305,6 +2275,10 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final id = _documentId;
     if (entry == null) return _fileCards();
     if (id == null) return _sourceDetail(entry);
+    return _documentDetail(entry, id);
+  }
+
+  Widget _documentDetail(Map<String, dynamic> entry, String id) {
     return KnowledgeBaseDocumentDetail(
       key: ValueKey((widget.base.workspaceId, widget.base.id, id)),
       entry: entry,
@@ -2319,6 +2293,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           .contains((widget.base.workspaceId, widget.base.id, id)),
       onGenerateSummary:
           widget.base.canWrite ? () => _generateSummary(id) : null,
+      onSaveSummary: widget.base.canWrite
+          ? (expected, summary) => _saveSummary(id, expected, summary)
+          : null,
       onEdit: widget.base.canWrite
           ? () => _addContent(KnowledgeBaseAddition.editor, documentId: id)
           : null,
@@ -2416,7 +2393,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                         document: document,
                         onOpen: document == null
                             ? null
-                            : () => _open(document, folderId: task.id),
+                            : () => _openFolderDocument(document),
                       );
                     },
                   ),

@@ -20,7 +20,7 @@ void main() {
   test(
       'generated names cannot escape storage and accounts keep separate copies',
       () async {
-    Future<File> save(String identity) => artifacts.save(
+    Future<File?> save(String identity) => artifacts.save(
           identity: identity,
           document: '../document',
           message: '../message',
@@ -34,9 +34,9 @@ void main() {
             await file.writeAsBytes([1, 2, 3]);
           },
         );
-    final own = await save('account-one');
+    final own = (await save('account-one'))!;
     expect((await artifacts.list('account-one')).single.independent, true);
-    final other = await save('account-two');
+    final other = (await save('account-two'))!;
     expect(p.isWithin(temporary.path, own.path), true);
     expect(p.extension(own.path), '.pdf');
     expect(own.path, isNot(other.path));
@@ -219,6 +219,14 @@ void main() {
           expect(request.bodyBytes, utf8.encode('abc'));
           return http.Response('{"code":0}', 200);
         }
+        if (request.method == 'DELETE') {
+          expect(
+            request.url.path,
+            '/api/file_storage/workspace/blob/pn-agent-v1-document-message-0.txt',
+          );
+          expect(request.headers['authorization'], 'Bearer login');
+          return http.Response('{"code":0}', 200);
+        }
         expect(
           request.url.path,
           '/api/ai/agent/conversations/workspace/document/artifacts',
@@ -233,6 +241,10 @@ void main() {
     final local = await artifacts.list(identity);
     expect(local.single.cloudUrl, url);
     expect(calls, ['PUT', 'POST']);
+    final offline = await artifacts.merge(identity, local, null);
+    final deletedElsewhere = await artifacts.merge(identity, local, []);
+    expect(offline.single.cloudUrl, url);
+    expect(deletedElsewhere.single.cloudUrl, isNull);
     final row = {
       ...local.single.metadata,
       'document': 'document',
@@ -252,6 +264,23 @@ void main() {
       throwsStateError,
     );
     expect(calls, ['PUT', 'POST']);
+    await service.deleteCloudArtifact('workspace', local.single);
+    await artifacts.clearCloudLink(identity, local.single);
+    expect(calls, ['PUT', 'POST', 'DELETE']);
+    final retained = (await artifacts.list(identity)).single;
+    expect(retained.cloudUrl, isNull);
+    expect(await retained.file.readAsString(), 'abc');
+    final otherMemberRow = {
+      ...row,
+      'cloud_url':
+          '/api/file_storage/workspace/blob/pn-agent-v1-document-message-0.txt',
+    };
+    final uncached =
+        (await artifacts.merge(identity, [], [otherMemberRow])).single;
+    expect(uncached.cached, isFalse);
+    expect(uncached.mine, isFalse);
+    await service.deleteCloudArtifact('workspace', uncached);
+    expect(calls.last, 'DELETE');
   });
 
   test('an authenticated relative cloud path never leaves this workspace',

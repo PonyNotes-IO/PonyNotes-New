@@ -196,11 +196,7 @@ class _Cloud extends DocumentService {
             'uid': 7,
             'uuid': 'account',
             'metadata': {
-              if (!empty &&
-                  !deletes.contains(
-                    'user/asset/image/person/account/file/avatar.jpg',
-                  ))
-                'avatar_file_size': 512,
+              'avatar_file_size': 512,
               'icon_url':
                   'https://cloud.test/pony/api/user/asset/image/person/account/file/avatar.jpg',
             },
@@ -235,6 +231,8 @@ class _Cloud extends DocumentService {
         return data([if (!empty) blob('读书笔记.txt', 4096, 2, _other)]);
       case 'file_storage/$_workspace/blobs':
         return data([
+          blob('user_icon_$_asset', 1024, 28),
+          blob('7_$_asset', 2048, 29),
           if (!empty) ...[
             blob('演示文稿.pptx', 1200000, 30),
             if (generated) ...[
@@ -242,6 +240,7 @@ class _Cloud extends DocumentService {
               blob('whiteboard_image_${'a' * 40}.png', 114, 22),
               blob('document_1700000000000.docx', 115, 22),
               blob('document_2026.docx', 116, 22),
+              blob('用户头像.jpg', 117, 22),
             ],
             blob('十二月_项目预算.xlsx', 56000, 28),
             blob('${_view}_$_asset', 256000, 27),
@@ -348,8 +347,6 @@ class _Cloud extends DocumentService {
         return http.Response.bytes(List.filled(256000, 1), 200);
       case 'file_storage/$_workspace/blob/十二月_项目预算.xlsx':
         return http.Response.bytes(List.filled(56000, 2), 200);
-      case 'user/asset/image/person/account/file/avatar.jpg':
-        return http.Response.bytes(List.filled(512, 3), 200);
       default:
         fail('Unexpected request: $path');
     }
@@ -398,18 +395,13 @@ void main() {
     expect(cloud.deletes, hasLength(2));
   });
 
-  test('legacy files and avatars use the exact listed cloud object', () async {
+  test('legacy file deletion uses the exact listed cloud object', () async {
     final cloud = _Cloud();
     addTearDown(cloud.service.close);
     final library = await cloud.service.load();
     await cloud.service
         .delete(library.files.singleWhere((f) => f.name.endsWith('.xlsx')));
-    await cloud.service.delete(library.files.singleWhere((f) => f.isAvatar));
-    expect(cloud.deletes, [
-      'file_storage/$_workspace/blob/十二月_项目预算.xlsx',
-      'user/asset/image/person/account/file/avatar.jpg',
-    ]);
-    expect((await cloud.service.load()).files.any((f) => f.isAvatar), isFalse);
+    expect(cloud.deletes, ['file_storage/$_workspace/blob/十二月_项目预算.xlsx']);
   });
 
   testWidgets('delete from preview confirms, then refreshes files and usage',
@@ -471,6 +463,7 @@ void main() {
     expect(name(114), startsWith('白板图片 '));
     expect(name(115), startsWith('导入文档 '));
     expect(name(116), 'document_2026.docx');
+    expect(name(117), '用户头像.jpg');
   });
 
   test(
@@ -506,7 +499,7 @@ void main() {
     expect(library.incomplete, isFalse);
     expect(library.usedBytes, 1342177280);
     expect(library.totalBytes, 5 << 30);
-    expect(library.files, hasLength(11));
+    expect(library.files, hasLength(10));
     expect(cloud.notes, [_view]);
     expect(library.files.map((f) => f.name), contains('通天之路1.4.2.zip'));
     expect(library.files.map((f) => f.name), contains('山海 日落.原图.jpg'));
@@ -520,7 +513,7 @@ void main() {
       isFalse,
     );
     expect(cloud.requests.any((p) => p.contains('/blob/')), isFalse);
-    for (final entry in [('山海 日落', 1), ('十二月_项目预算', 2), ('账号头像', 3)]) {
+    for (final entry in [('山海 日落', 1), ('十二月_项目预算', 2)]) {
       final file =
           library.files.singleWhere((f) => f.name.startsWith(entry.$1));
       final bytes = await cloud.service.preview(file);
@@ -645,7 +638,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('资料库'), findsOneWidget);
       expect(find.text('团队资料'), findsNothing);
-      expect(find.textContaining('11 个文件'), findsOneWidget);
+      expect(find.textContaining('10 个文件'), findsOneWidget);
       expect(find.textContaining('已用 '), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
       await captureLibrary(tester, boundary, 'cloud-library-${variant.name}');
@@ -676,6 +669,9 @@ void main() {
         tester.getTopLeft(find.text('新手指南.pdf')).dy,
         lessThan(tester.getTopLeft(find.text('演示文稿.pptx')).dy),
       );
+      await tester.enterText(find.byType(TextField), '头像');
+      await tester.pumpAndSettle();
+      expect(find.text('没有匹配的资料'), findsOneWidget);
       await tester.enterText(find.byType(TextField), '通天之路');
       await tester.pumpAndSettle();
       expect(find.text('通天之路1.4.2.zip'), findsOneWidget);
@@ -742,7 +738,11 @@ void main() {
     cloud.empty = true;
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
+    // The account and both workspace avatar uploads still consume storage.
     expect(find.text('还没有云端文件'), findsOneWidget);
+    expect(find.textContaining('已用 ${libraryFileSize(1342177280)} /'),
+        findsOneWidget);
+    expect(cloud.deletes, isEmpty);
     cloud.empty = false;
     await tester.tap(find.byTooltip('刷新资料库'));
     await tester.pumpAndSettle();

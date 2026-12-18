@@ -48,6 +48,23 @@ class AgentArtifact {
         'shared': shared,
       };
   String get key => '$document/$message/$index';
+
+  AgentArtifact withoutCloudLink() => AgentArtifact(
+        document: document,
+        message: message,
+        index: index,
+        name: name,
+        size: size,
+        file: file,
+        createdAt: createdAt,
+        documentName: documentName,
+        independent: independent,
+        shared: shared,
+        mine: mine,
+        member: member,
+        cached: cached,
+        identity: identity,
+      );
 }
 
 /// Account-scoped durable copies; generated names never become filesystem paths.
@@ -94,8 +111,20 @@ class AgentArtifacts {
       throw StateError('当前工作区找不到该产物');
     }
 
-    await file.delete();
     final metadata = File(p.join(folder.path, '$id.artifact.json'));
+    if (!artifact.shared && artifact.cloudUrl == null) {
+      // History still has the source file; remember the local deletion.
+      final deleted = File(p.join(folder.path, '$id.deleted'));
+      deleted.createSync();
+      try {
+        file.deleteSync();
+      } catch (_) {
+        deleted.deleteSync();
+        rethrow;
+      }
+    } else {
+      await file.delete();
+    }
     if (await metadata.exists()) await metadata.delete();
   }
 
@@ -107,18 +136,39 @@ class AgentArtifacts {
     return File(p.join(root.path, '$id$safe'));
   }
 
+  Future<void> clearCloudLink(String identity, AgentArtifact item) async {
+    final root = await folder(identity, item.document);
+    final file = _file(root, item.message, item.index, item.name);
+    // Keep an explicit cloud deletion from triggering automatic upload.
+    await File('${file.path}.cloud-deleted').create();
+    final id = p.basenameWithoutExtension(file.path);
+    final metadata = File(p.join(root.path, '$id.artifact.json'));
+    if (!await metadata.exists()) return;
+    final data =
+        jsonDecode(await metadata.readAsString()) as Map<String, dynamic>;
+    if (data['cloud_url'] != item.cloudUrl) return;
+    data.remove('cloud_url');
+    await _writeMetadata(metadata, data);
+  }
+
+  Future<bool> wasCloudDeleted(File file) =>
+      File('${file.path}.cloud-deleted').exists();
+
   Future<List<AgentArtifact>> merge(
     String identity,
     List<AgentArtifact> local,
-    List<dynamic> remote,
+    List<dynamic>? remote,
   ) async {
     final localByKey = {for (final item in local) item.key: item};
     final result = {
       for (final item in local)
-        if (!item.shared) item.key: item,
+        if (!item.shared)
+          item.key: remote != null && item.independent && item.cloudUrl != null
+              ? item.withoutCloudLink()
+              : item,
     };
     final scope = await _scope(identity);
-    for (final row in remote.cast<Map>()) {
+    for (final row in remote?.cast<Map>() ?? const <Map>[]) {
       final document = row['document'] as String;
       final message = row['message_id'] as String;
       final index = row['index'] as int;
@@ -153,7 +203,7 @@ class AgentArtifacts {
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
 
-  Future<File> save({
+  Future<File?> save({
     required String identity,
     required String document,
     required String message,
@@ -177,6 +227,9 @@ class AgentArtifacts {
       artifact['file_name'] as String,
     );
     final id = p.basenameWithoutExtension(file.path);
+    final deleted = File(p.join(root.path, '$id.deleted'));
+    final local = artifact['cloud_url'] == null && artifact['shared'] != true;
+    if (local && await deleted.exists()) return null;
     final type = await FileSystemEntity.type(file.path, followLinks: false);
     if (type != FileSystemEntityType.notFound &&
         type != FileSystemEntityType.file) {
@@ -190,34 +243,40 @@ class AgentArtifacts {
         if (await pending.length() != artifact['file_size']) {
           throw StateError('文件下载不完整，请重试');
         }
-        await pending.rename(file.path);
+        if (local && deleted.existsSync()) return null;
+        pending.renameSync(file.path);
       } finally {
         if (await pending.exists()) await pending.delete();
       }
     }
     final metadata = File(p.join(root.path, '$id.artifact.json'));
-    final pendingMetadata = File('${metadata.path}.${const Uuid().v4()}.part');
-    await pendingMetadata.writeAsString(
-      jsonEncode({
-        'document': document,
-        'message': message,
-        'index': artifact['index'],
-        'name': artifact['file_name'],
-        'size': artifact['file_size'],
-        'file': p.basename(file.path),
-        'created_at': (DateTime.tryParse('${artifact['created_at']}') ??
-                await file.lastModified())
-            .toUtc()
-            .toIso8601String(),
-        'shared': artifact['shared'] == true,
-        'document_name': documentName,
-        'cloud_url': artifact['cloud_url'],
-        'independent': independent,
-      }),
-      flush: true,
-    );
-    await pendingMetadata.rename(metadata.path);
+    await _writeMetadata(metadata, {
+      'document': document,
+      'message': message,
+      'index': artifact['index'],
+      'name': artifact['file_name'],
+      'size': artifact['file_size'],
+      'file': p.basename(file.path),
+      'created_at': (DateTime.tryParse('${artifact['created_at']}') ??
+              await file.lastModified())
+          .toUtc()
+          .toIso8601String(),
+      'shared': artifact['shared'] == true,
+      'document_name': documentName,
+      'cloud_url': artifact['cloud_url'],
+      'independent': independent,
+    });
     return file;
+  }
+
+  Future<void> _writeMetadata(File metadata, Map<String, dynamic> data) async {
+    final pendingMetadata = File('${metadata.path}.${const Uuid().v4()}.part');
+    try {
+      await pendingMetadata.writeAsString(jsonEncode(data), flush: true);
+      await pendingMetadata.rename(metadata.path);
+    } finally {
+      if (await pendingMetadata.exists()) await pendingMetadata.delete();
+    }
   }
 
   /// Enumerate only this server/account/workspace, never other account folders.

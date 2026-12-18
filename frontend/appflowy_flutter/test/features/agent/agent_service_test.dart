@@ -413,7 +413,7 @@ void main() {
     expect(controller.messages.length, 3);
   });
 
-  test('generated files stay local until cloud sync is explicitly enabled',
+  test('generated files stay local until the file is explicitly uploaded',
       () async {
     final directory =
         await Directory.systemTemp.createTemp('agent-local-output-');
@@ -488,7 +488,6 @@ void main() {
     while (controller.savingArtifacts && DateTime.now().isBefore(timeout)) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
-    expect(controller.cloudSync, false);
     expect(uploads, 0);
     expect(controller.artifactError, isNull);
     expect(await controller.artifactFiles['answer/0']!.readAsString(), 'local');
@@ -496,17 +495,31 @@ void main() {
       (controller.messages.single['artifacts'] as List).single,
       isNot(contains('cloud_url')),
     );
-    await controller.configureCloudSync(true);
-    expect(controller.cloudSync, true);
-    expect(uploads, 1);
-    expect(controller.artifactError, contains('quota exceeded'));
-    expect(await controller.artifactFiles['answer/0']!.readAsString(), 'local');
-    expect(
-      (await SharedPreferences.getInstance()).getBool(
-        'ponynotes.agent.artifacts.https://cloud.test|one|workspace|collaborative-document',
-      ),
-      true,
+    await expectLater(
+      controller.syncArtifact(controller.savedArtifacts.single),
+      throwsA(isA<StateError>().having(
+          (error) => error.message, 'message', contains('quota exceeded'))),
     );
+    expect(uploads, 1);
+    expect(await controller.artifactFiles['answer/0']!.readAsString(), 'local');
+    expect(controller.savedArtifacts.single.cloudUrl, isNull);
+    // Once a user explicitly removes a cloud copy, keep this artifact local
+    // even if automatic sync is enabled for the conversation.
+    await controller.artifacts.clearCloudLink(
+      'https://cloud.test|one|workspace',
+      controller.savedArtifacts.single,
+    );
+    await controller.configureCloudSync(true);
+    expect(controller.cloudSync, isTrue);
+    expect(uploads, 1);
+    await controller.artifacts.delete(
+      'https://cloud.test|one|workspace',
+      controller.savedArtifacts.single,
+    );
+    controller.forgetLocalArtifact(controller.savedArtifacts.single);
+    await controller.saveArtifacts();
+    expect(controller.savedArtifacts, isEmpty);
+    expect(uploads, 1);
   });
 
   test('shared history uses the owner cloud copy without a second upload',

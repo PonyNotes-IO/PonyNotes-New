@@ -17,6 +17,7 @@ import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/workspace/application/view/view_publish_service.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy/workspace/presentation/panels/publish_notifier.dart';
+import 'package:appflowy/workspace/presentation/settings/shared/settings_header.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
@@ -77,43 +78,40 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
     final colors = theme.textColorScheme;
+    final tabHeight = MediaQuery.textScalerOf(context).scale(22) + 12;
     return DefaultTabController(
       length: 2,
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 18, 20, 16),
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '共享发布',
-              style: theme.textStyle.title
-                  .enhanced(color: colors.primary)
-                  .copyWith(fontSize: 18, height: 22 / 18),
+            SettingsHeader(
+              title: '共享发布',
+              descriptionBuilder: (_) => Text(
+                '在这里管理您共享的笔记和发布的笔记',
+                textAlign: TextAlign.center,
+                style: theme.textStyle.body.standard(color: colors.secondary),
+              ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              '在这里管理您共享的笔记和发布的笔记',
-              style: theme.textStyle.caption.standard(color: colors.secondary),
-            ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 24),
             TabBar(
               isScrollable: true,
               tabAlignment: TabAlignment.start,
-              padding: const EdgeInsetsDirectional.only(start: 6),
               labelColor: colors.primary,
               unselectedLabelColor: colors.secondary,
-              labelStyle: theme.textStyle.caption.enhanced(),
-              unselectedLabelStyle: theme.textStyle.caption.standard(),
-              labelPadding: const EdgeInsets.symmetric(horizontal: 9),
+              labelStyle: theme.textStyle.heading4.enhanced(),
+              unselectedLabelStyle: theme.textStyle.heading4.standard(),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 14),
               dividerHeight: 0,
               indicatorSize: TabBarIndicatorSize.tab,
               indicator: BoxDecoration(
                 color: theme.fillColorScheme.contentHover,
                 borderRadius: BorderRadius.circular(6),
               ),
-              tabs: const [
-                Tab(height: 24, text: '共享'),
-                Tab(height: 24, text: '发布'),
+              tabs: [
+                Tab(height: tabHeight, text: '共享'),
+                Tab(height: tabHeight, text: '发布'),
               ],
             ),
             const SizedBox(height: 12),
@@ -448,26 +446,26 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+        final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
         return SingleChildScrollView(
           key: PageStorageKey(shared ? 'shared-table' : 'published-table'),
           scrollDirection: Axis.horizontal,
           child: SizedBox(
-            width: math.max(constraints.maxWidth, 500 * scale),
+            width: math.max(constraints.maxWidth, 576 * scale),
             height: constraints.maxHeight,
             child: Column(
               children: [
                 divider,
                 DefaultTextStyle(
-                  style: theme.textStyle.caption
-                      .standard(color: theme.textColorScheme.secondary)
-                      .copyWith(fontSize: 11),
+                  style: theme.textStyle.body.enhanced(
+                    color: theme.textColorScheme.secondary,
+                  ),
                   child: _tableRow(
                     title: const Text('文件标题名称'),
                     time: Text(shared ? '共享时间' : '发布时间'),
                     access: const Text('访问权限'),
                     action: const Text('操作'),
-                    minHeight: 26,
+                    minHeight: 36,
                   ),
                 ),
                 divider,
@@ -483,7 +481,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
                                   : Text(
                                       error ?? (shared ? '暂无共享内容' : '暂无发布'),
                                       textAlign: TextAlign.center,
-                                      style: theme.textStyle.body.standard(
+                                      style: theme.textStyle.heading4.standard(
                                         color: error == null
                                             ? theme.textColorScheme.secondary
                                             : theme.textColorScheme.error,
@@ -493,11 +491,9 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
                           ),
                         )
                       : DefaultTextStyle(
-                          style: theme.textStyle.body
-                              .standard(
-                                color: theme.textColorScheme.primary,
-                              )
-                              .copyWith(fontSize: 12),
+                          style: theme.textStyle.heading4.standard(
+                            color: theme.textColorScheme.primary,
+                          ),
                           child: ListView.builder(
                             itemCount: count,
                             itemBuilder: (context, index) => Column(
@@ -525,9 +521,9 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
     required Widget time,
     required Widget access,
     required Widget action,
-    double minHeight = 31,
+    double minHeight = 46,
   }) {
-    final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: minHeight),
       child: Padding(
@@ -536,12 +532,12 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
           children: [
             Expanded(flex: 12, child: title),
             const SizedBox(width: 12),
-            Expanded(flex: 8, child: time),
+            Expanded(flex: 9, child: time),
             const SizedBox(width: 12),
-            Expanded(flex: 5, child: access),
+            Expanded(flex: 8, child: access),
             const SizedBox(width: 12),
             SizedBox(
-              width: 76 * scale,
+              width: 96 * scale,
               child: Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: action,
@@ -576,9 +572,11 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
             style: TextButton.styleFrom(
               foregroundColor: const Color(0xFFFF3800),
               padding: EdgeInsets.zero,
-              minimumSize: const Size(0, 27),
+              minimumSize: const Size(0, 32),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: theme.textStyle.caption.enhanced(),
+              textStyle: theme.textStyle.heading4.standard(
+                weight: FontWeight.w500,
+              ),
             ),
             child: const Text('查看成员'),
           ),
@@ -617,10 +615,10 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
           color: theme.textColorScheme.primary.withValues(alpha: 0.14),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        minimumSize: const Size(0, 27),
+        minimumSize: const Size(0, 32),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        textStyle: theme.textStyle.caption.standard(),
+        textStyle: theme.textStyle.heading4.standard(),
       ),
       child: Text(label, maxLines: 1),
     );

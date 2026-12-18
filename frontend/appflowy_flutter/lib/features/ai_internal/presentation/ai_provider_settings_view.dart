@@ -15,12 +15,14 @@ class AiProviderSettingsView extends StatefulWidget {
     super.key,
     this.onSaved,
     this.creatorName = '',
+    this.headerEndPadding = 0,
     this.workspaceId,
     this.service,
     this.internalService,
   });
   final ValueChanged<AiProviderConfig>? onSaved;
   final String creatorName;
+  final double headerEndPadding;
   final String? workspaceId;
   final KnowledgeModelService? service;
   final AgentInternalService? internalService;
@@ -232,6 +234,7 @@ class _AiProviderSettingsViewState extends State<AiProviderSettingsView> {
             Expanded(child: heading),
             const SizedBox(width: 16),
             _addButton(context),
+            SizedBox(width: widget.headerEndPadding),
           ],
         );
       },

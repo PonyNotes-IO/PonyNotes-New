@@ -338,6 +338,8 @@ void main() {
     addTearDown(tester.view.reset);
     final boundary = GlobalKey();
     final calls = <String>[];
+    var privateSynced = false;
+    var otherMemberDeleted = false;
     AgentArtifact cloud(
       AgentArtifact item, {
       required bool shared,
@@ -367,15 +369,26 @@ void main() {
               embedded: true,
               members: members,
               load: () async => [
-                if (calls.isEmpty)
+                if (!privateSynced)
                   files.first
                 else
                   cloud(files.first, shared: false),
-                cloud(files[1], shared: true, mine: false),
+                if (!otherMemberDeleted)
+                  cloud(files[1], shared: true, mine: false),
                 cloud(files.last, shared: true),
               ],
               sync: (item) async {
                 calls.add(item.key);
+                privateSynced = true;
+              },
+              delete: (item) async {
+                expect(item.cloudUrl, isNotNull);
+                if (item.shared) {
+                  expect(item.mine, isFalse);
+                  otherMemberDeleted = true;
+                } else {
+                  privateSynced = false;
+                }
               },
             ),
           ),
@@ -385,12 +398,28 @@ void main() {
     expect(find.text('共 1 个文件'), findsOneWidget);
     expect(find.text(files.last.name), findsNothing);
     expect(find.text('分析结果.json'), findsNothing);
+    expect(tester.widget<Icon>(find.byIcon(Icons.cloud_upload_outlined)).color,
+        Colors.white);
+    expect(find.byTooltip('删除本地产物'), findsOneWidget);
+    await captureLibrary(tester, boundary, 'artifact-local');
     await tester.tap(find.byIcon(Icons.cloud_upload_outlined));
     await settleArtifactFiles(tester);
     expect(calls, [files.first.key]);
     expect(find.text('共 1 个文件'), findsOneWidget);
     expect(find.text('项目会议记录'), findsOneWidget);
-    expect(find.byTooltip('已同步到云端'), findsOneWidget);
+    expect(find.byTooltip('已同步至云端'), findsOneWidget);
+    expect(
+        tester.widget<Icon>(find.byIcon(Icons.cloud_done_outlined).last).color,
+        const Color(0xFF159448));
+    await captureLibrary(tester, boundary, 'artifact-synced');
+    await tester.tap(find.byTooltip('删除云端产物'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除云端产物？'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, '删除'));
+    await settleArtifactFiles(tester);
+    expect(find.text('共 1 个文件'), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_upload_outlined), findsOneWidget);
+    expect(find.byTooltip('删除本地产物'), findsOneWidget);
     await tester.pumpWidget(library(true));
     await settleArtifactFiles(tester);
     expect(find.text('共 2 个文件'), findsOneWidget);
@@ -398,13 +427,24 @@ void main() {
     expect(find.text('数据整理'), findsOneWidget);
     expect(find.text('项目行动清单.md'), findsNothing);
     expect(find.byIcon(Icons.cloud_upload_outlined), findsNothing);
-    expect(find.byTooltip('已同步到云端'), findsOneWidget);
+    expect(find.byTooltip('已同步至云端'), findsOneWidget);
     await captureLibrary(tester, boundary, 'artifact-members');
+    expect(find.byTooltip('删除本地产物'), findsNothing);
+    await tester.tap(find.byTooltip('删除云端产物'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除云端产物？'), findsOneWidget);
+    expect(find.textContaining('所有成员'), findsOneWidget);
+    await captureLibrary(tester, boundary, 'artifact-members-delete');
+    await tester.tap(find.widgetWithText(TextButton, '删除'));
+    await settleArtifactFiles(tester);
+    expect(find.text('共 1 个文件'), findsOneWidget);
+    expect(find.text(files[1].name), findsNothing);
+    expect(await tester.runAsync(files[1].file.exists), isTrue);
     await tester.tap(find.widgetWithText(ListTile, files.last.name));
     await settleArtifactFiles(tester);
     expect(find.text('我'), findsOneWidget);
     expect(find.text(files.last.documentName), findsOneWidget);
-    expect(find.byTooltip('已同步到云端'), findsOneWidget);
+    expect(find.byTooltip('已同步至云端'), findsOneWidget);
     expect(calls, [files.first.key]);
   });
 

@@ -382,6 +382,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
           key: ValueKey(workspace.workspaceId),
           workspaceId: workspace.workspaceId,
           creatorName: user.name,
+          // Keep the add action clear of the overlaid close button.
+          headerEndPadding: 40,
         );
       // return const SizedBox.shrink();
     }

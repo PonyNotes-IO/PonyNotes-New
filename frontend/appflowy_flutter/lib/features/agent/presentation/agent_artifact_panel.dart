@@ -17,9 +17,11 @@ class ArtifactCloudButton extends StatefulWidget {
     super.key,
     required this.item,
     required this.onSync,
+    this.enabled = true,
   });
   final AgentArtifact item;
   final Future<void> Function(AgentArtifact) onSync;
+  final bool enabled;
   @override
   State<ArtifactCloudButton> createState() => _ArtifactCloudButtonState();
 }
@@ -32,13 +34,19 @@ class _ArtifactCloudButtonState extends State<ArtifactCloudButton> {
     final key = widget.item.key;
     final busy = _pending.contains(key);
     final synced = widget.item.cloudUrl != null;
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
     return IconButton(
+      style: !synced && !busy && !dark
+          ? IconButton.styleFrom(
+              backgroundColor: theme.colorScheme.inverseSurface)
+          : null,
       tooltip: synced
-          ? '已同步到云端'
+          ? '已同步至云端'
           : widget.item.shared
               ? '重试同步至云空间'
               : '上传至云空间（占用工作区主人的订阅空间）',
-      onPressed: synced || busy
+      onPressed: synced || busy || !widget.enabled
           ? null
           : () async {
               setState(() => _pending.add(key));
@@ -63,9 +71,11 @@ class _ArtifactCloudButtonState extends State<ArtifactCloudButton> {
           : Icon(
               synced ? Icons.cloud_done_outlined : Icons.cloud_upload_outlined,
               size: 22,
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? const Color(0xFF69D590)
-                  : const Color(0xFF159448),
+              color: synced
+                  ? dark
+                      ? const Color(0xFF69D590)
+                      : const Color(0xFF159448)
+                  : Colors.white,
             ),
     );
   }
@@ -193,7 +203,7 @@ class _AgentArtifactPanelState extends State<AgentArtifactPanel> {
                               ),
                             ),
                             subtitle: Text(
-                              '${libraryFileSize(item.size)} · ${item.cloudUrl != null ? '已同步到云端' : '本地已保存'}',
+                              '${libraryFileSize(item.size)} · ${item.cloudUrl != null ? '已同步至云端' : '本地已保存'}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -5,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 import 'package:appflowy/workspace/presentation/settings/shared/settings_body.dart';
-import 'package:appflowy/workspace/presentation/settings/shared/settings_category.dart';
+import 'package:appflowy/workspace/presentation/settings/shared/setting_list_tile.dart';
 import 'package:appflowy/workspace/presentation/settings/shared/settings_category_spacer.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy/workspace/presentation/widgets/toggle/toggle.dart';
@@ -139,55 +141,57 @@ class _SettingsWorkspaceManagementViewState
 
   @override
   Widget build(BuildContext context) {
+    final theme = AppFlowyTheme.of(context);
     return SettingsBody(
       title: '空间管理',
-      description: '管理您的空间设置和配置',
-      autoSeparate:
-          false, // control separators manually to avoid duplicate dividers
-      headerTrailingBuilder: (context) => _buildRightButton(),
+      descriptionBuilder: (_) => Text(
+        '管理您的空间设置和配置',
+        textAlign: TextAlign.center,
+        style: theme.textStyle.body.standard(
+          color: theme.textColorScheme.secondary,
+        ),
+      ),
+      autoSeparate: false,
       children: [
-        // 创建团队协作区权限设置
         _buildCreatePermissionSection(),
-        // keep a single visual separator between the two sections
         const SettingsCategorySpacer(),
-        // 团队协作区列表
-        _buildTeamWorkspaceTable()
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: _buildRightButton(),
+        ),
+        _buildTeamWorkspaceTable(),
       ],
     );
   }
 
   Widget _buildCreatePermissionSection() {
     if (_isLoading) {
-      return const SettingsCategory(
-        title: '正在加载设置...',
-        children: [],
+      return const SettingListTile(
+        label: '正在加载设置...',
+        size: SettingListTileSize.large,
       );
     }
 
-    return SettingsCategory(
-      title: '仅空间所有者可以创建团队协作区',
-      description: '仅允许空间所有者创建团队协作区',
-      actions: [
-            Toggle(
-              value: _onlyOwnerCanCreateTeamWorkspace,
-              onChanged: (value) {
-            // value == true means turning on (limit to owners)
-            // value == false means turning off (allow all members)
-            final message =
-                value ? '限定此空间只有空间所有者可以创建团队协作区？' : '允许此空间的所有成员创建团队协作区？';
-
+    return SettingListTile(
+      size: SettingListTileSize.large,
+      label: '仅空间所有者可以创建团队协作区',
+      hint: '仅允许空间所有者创建团队协作区',
+      trailing: [
+        Toggle(
+          value: _onlyOwnerCanCreateTeamWorkspace,
+          onChanged: (value) {
+            final message = value
+                ? '限定此空间只有空间所有者可以创建团队协作区？'
+                : '允许此空间的所有成员创建团队协作区？';
             showSimpleConfirmDialog(
               context: context,
               message: message,
               confirmText: '确认',
-              onConfirm: () {
-                _updateWorkspaceSetting(value);
-              },
+              onConfirm: () => _updateWorkspaceSetting(value),
             );
-              },
-            ),
-          ],
-      children: const [],
+          },
+        ),
+      ],
     );
   }
 
@@ -213,108 +217,86 @@ class _SettingsWorkspaceManagementViewState
             child: Center(
               child: FlowyText(
                 '暂无团队协作区',
-                fontSize: 14,
+                fontSize: 16,
                 color: Theme.of(context).hintColor,
               ),
             ),
           );
         }
 
-        return Column(
-          children: [
-            // 表格头部
-            _buildTableHeader(),
-            // 表格内容 - 使用 Space 行组件
-            ...spaces.map((space) {
-              return _SpaceRow(
-                space: space,
-                userProfile: widget.userProfile,
-                workspaceId: widget.workspace.workspaceId,
-                role: widget.workspace.role,
-              );
-            }),
-          ],
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: math.max(constraints.maxWidth, 640 * scale),
+                child: Column(
+                  children: [
+                    _buildTableHeader(),
+                    for (final space in spaces)
+                      _SpaceRow(
+                        space: space,
+                        userProfile: widget.userProfile,
+                        workspaceId: widget.workspace.workspaceId,
+                        role: widget.workspace.role,
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
     );
   }
 
   Widget _buildTableHeader() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 5,
-            child: FlowyText(
-              '团队协作区',
-              fontSize: 12,
-              color: Theme.of(context).hintColor,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          Expanded(
-            flex: 4,
-            child: FlowyText(
-              '所有者',
-              fontSize: 12,
-              color: Theme.of(context).hintColor,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          Expanded(
-            flex: 4,
-            child: FlowyText(
-              '访问权限',
-              fontSize: 12,
-              color: Theme.of(context).hintColor,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          Expanded(
-            flex: 3,
-            child: FlowyText(
-                  '更新时间',
-                  fontSize: 12,
-                  color: Theme.of(context).hintColor,
-                  fontWeight: FontWeight.w500,
-            ),
-          ),
-          // 管理 列 header保持占位以保证列宽对齐（省略号位于该列）
-          Expanded(
-            flex: 2,
-            child: const SizedBox.shrink(),
-          ),
-        ],
+    final theme = AppFlowyTheme.of(context);
+    return DefaultTextStyle(
+      style: theme.textStyle.body.enhanced(
+        color: theme.textColorScheme.secondary,
+      ),
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Expanded(flex: 5, child: Text('团队协作区')),
+            Expanded(flex: 4, child: Text('所有者')),
+            Expanded(flex: 4, child: Text('访问权限')),
+            Expanded(flex: 3, child: Text('更新时间')),
+            Spacer(flex: 2),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildRightButton() {
-    return SizedBox(
-      width: 140,
-      height: 28,
-      child: FlowyButton(
-        onTap: () async {
-          PopoverContainer.maybeOf(context)?.closeAll();
-          await Future.delayed(Duration.zero);
-          if (!mounted) return;
-          final spaceBloc = context.read<SpaceBloc>();
-          await showDialog(
-            context: context,
-            builder: (dialogCtx) => Dialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12.0),
-              ),
-              child: BlocProvider.value(
-                value: spaceBloc,
-                child: const CreateSpacePopup(),
-              ),
+    return FlowyButton(
+      useIntrinsicWidth: true,
+      onTap: () async {
+        PopoverContainer.maybeOf(context)?.closeAll();
+        await Future.delayed(Duration.zero);
+        if (!mounted) return;
+        final spaceBloc = context.read<SpaceBloc>();
+        await showDialog(
+          context: context,
+          builder: (dialogCtx) => Dialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12.0),
             ),
-          );
-        },
-        margin: EdgeInsets.zero,
-        text: Center(child: FlowyText.regular('新建团队协作区', fontSize: 12,color: Theme.of(context).colorScheme.primary,)),
+            child: BlocProvider.value(
+              value: spaceBloc,
+              child: const CreateSpacePopup(),
+            ),
+          ),
+        );
+      },
+      text: FlowyText.medium(
+        '新建团队协作区',
+        fontSize: 16,
+        color: Theme.of(context).colorScheme.primary,
       ),
     );
   }
@@ -449,7 +431,7 @@ class _SpaceRowState extends State<_SpaceRow> {
                     children: [
                       FlowyText(
                         name,
-                        fontSize: 14,
+                        fontSize: 16,
                         fontWeight: FontWeight.w500,
                         overflow: TextOverflow.ellipsis,
                         maxLines: 1,
@@ -457,7 +439,7 @@ class _SpaceRowState extends State<_SpaceRow> {
                       const VSpace(2),
                       FlowyText(
                         '协作区',
-                        fontSize: 12,
+                        fontSize: 14,
                         color: Theme.of(context).hintColor,
                       ),
                     ],
@@ -472,7 +454,7 @@ class _SpaceRowState extends State<_SpaceRow> {
               widget.userProfile.name.isNotEmpty
                   ? widget.userProfile.name
                   : widget.userProfile.email,
-              fontSize: 14,
+              fontSize: 16,
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
             ),
@@ -526,7 +508,7 @@ class _SpaceRowState extends State<_SpaceRow> {
             flex: 3,
             child: FlowyText(
               updateTime,
-              fontSize: 14,
+              fontSize: 16,
             ),
           ),
           Expanded(
@@ -1474,7 +1456,7 @@ class _SpacePermissionActionList extends StatelessWidget {
               FlowyText.regular(
                 _permissionLabel(permission),
                 color: theme.textColorScheme.primary,
-                fontSize: 14,
+                fontSize: 16,
               ),
               if (onPermissionChanged != null)
                 FlowySvg(FlowySvgs.arrow_down_s,)

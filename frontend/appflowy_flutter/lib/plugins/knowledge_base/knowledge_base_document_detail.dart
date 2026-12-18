@@ -43,6 +43,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     this.loadOriginal,
     this.loadAudio,
     this.onEdit,
+    this.onSaveSummary,
   });
 
   final Map<String, dynamic> entry;
@@ -54,6 +55,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
   final VoidCallback onRefresh;
   final bool generatingSummary;
   final VoidCallback? onGenerateSummary;
+  final Future<void> Function(String expected, String summary)? onSaveSummary;
   final VoidCallback? onEdit;
   final Future<Map<String, dynamic>> Function(int page) loadChunks;
   final Future<Uint8List> Function(String chunkId, String reference) loadImage;
@@ -321,14 +323,6 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     final audioSource = loadAudio ?? loadOriginal;
     final extension = _fileType(data)?.toLowerCase();
     final original = data['can_download'] == true ? loadOriginal : null;
-    final summary = _text(data['summary']);
-    final summaryBusy = generatingSummary ||
-        const {'pending', 'processing'}.contains(data['summary_status']);
-    final summaryMessage = summaryBusy
-        ? kbText(context, '正在生成摘要…', 'Generating summary…')
-        : data['summary_status'] == 'failed'
-            ? _summaryFailure(context, data['summary_failure_reason'])
-            : null;
     return [
       if (type == 'file' && parseFailure != null)
         _message(context, parseFailure),
@@ -389,42 +383,22 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                 ),
         ),
       if (data.containsKey('summary'))
-        knowledgeDocumentSection(
-          context,
-          kbText(context, '摘要', 'Summary'),
-          _panel(
-            context,
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (summaryMessage != null) _message(context, summaryMessage),
-                if (summary != null)
-                  knowledgeBaseMarkdown(context, summary)
-                else if (summaryMessage == null)
-                  _message(
-                    context,
-                    kbText(context, '暂无摘要。', 'No summary yet.'),
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            if (onGenerateSummary != null &&
-                data['can_generate_summary'] == true)
-              TextButton(
-                onPressed: summaryBusy ? null : onGenerateSummary,
-                child: Text(
-                  data['summary_status'] == 'failed'
-                      ? kbText(context, '重试生成摘要', 'Retry summary')
-                      : summary == null
-                          ? kbText(context, '生成摘要', 'Generate summary')
-                          : kbText(context, '重新生成摘要', 'Regenerate summary'),
-                ),
-              ),
-          ],
+        _DocumentSummary(
+          key: const ValueKey('document-summary'),
+          data: data,
+          generating: generatingSummary,
+          onGenerate:
+              data['can_generate_summary'] == true ? onGenerateSummary : null,
+          onSave: data['can_edit_summary'] == true ? onSaveSummary : null,
         ),
       _DocumentContent(
-        key: ValueKey((extension, original != null, data['file_name'], size)),
+        key: ValueKey((
+          extension,
+          original != null,
+          data['file_name'],
+          size,
+          data['file_revision'],
+        )),
         extension: extension,
         loadOriginal: original,
         data: data,
@@ -459,6 +433,167 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
             : null) ??
         suffix.firstMatch(entry['title'] as String)?.group(1);
     return ext?.toUpperCase();
+  }
+}
+
+class _DocumentSummary extends StatefulWidget {
+  const _DocumentSummary({
+    super.key,
+    required this.data,
+    required this.generating,
+    required this.onGenerate,
+    required this.onSave,
+  });
+
+  final Map<String, dynamic> data;
+  final bool generating;
+  final VoidCallback? onGenerate;
+  final Future<void> Function(String expected, String summary)? onSave;
+
+  @override
+  State<_DocumentSummary> createState() => _DocumentSummaryState();
+}
+
+class _DocumentSummaryState extends State<_DocumentSummary> {
+  String? _original;
+  String _draft = '';
+  bool _saving = false;
+  Object? _error;
+
+  Future<void> _save() async {
+    final save = widget.onSave;
+    if (_saving || save == null) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    var saved = false;
+    try {
+      await save(_original!, _draft);
+      saved = true;
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    } finally {
+      if (mounted) {
+        setState(() {
+          if (saved) _original = null;
+          _saving = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = widget.data;
+    final status = data['summary_status'];
+    final summary = _text(data['summary']);
+    final busy =
+        widget.generating || const {'pending', 'processing'}.contains(status);
+    final message = busy
+        ? kbText(context, '正在生成摘要…', 'Generating summary…')
+        : status == 'failed'
+            ? _summaryFailure(context, data['summary_failure_reason'])
+            : null;
+    final style = KnowledgeBaseStyle.of(context);
+    final editing = _original != null;
+    final title = kbText(context, '摘要', 'Summary');
+    return knowledgeDocumentSection(
+      context,
+      title,
+      editing
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  initialValue: _original,
+                  onChanged: (value) => _draft = value,
+                  autofocus: true,
+                  readOnly: _saving,
+                  minLines: 4,
+                  maxLines: 10,
+                  style: style.body,
+                  decoration: InputDecoration(
+                    labelText: title,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                if (_error case final error?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: _message(context, kbError(context, error)),
+                  ),
+                const SizedBox(height: 8),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: _saving
+                          ? null
+                          : () => setState(() => _original = null),
+                      child: Text(kbText(context, '取消', 'Cancel')),
+                    ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: style.accent,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: _saving || busy || widget.onSave == null
+                          ? null
+                          : _save,
+                      child: Text(
+                        _saving
+                            ? kbText(context, '保存中…', 'Saving…')
+                            : kbText(context, '保存', 'Save'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            )
+          : _panel(
+              context,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (message != null) _message(context, message),
+                  if (summary != null)
+                    knowledgeBaseMarkdown(context, summary)
+                  else if (message == null)
+                    _message(
+                      context,
+                      kbText(context, '暂无摘要。', 'No summary yet.'),
+                    ),
+                ],
+              ),
+            ),
+      actions: [
+        if (!editing && widget.onSave != null)
+          IconButton(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                      final current = data['summary'];
+                      _draft = current is String ? current : '';
+                      _original = _draft;
+                      _error = null;
+                    }),
+            tooltip: kbText(context, '编辑摘要', 'Edit summary'),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+          ),
+        if (!editing && widget.onGenerate != null)
+          IconButton(
+            onPressed: busy ? null : widget.onGenerate,
+            tooltip: status == 'failed'
+                ? kbText(context, '重试生成摘要', 'Retry summary')
+                : summary == null
+                    ? kbText(context, '生成摘要', 'Generate summary')
+                    : kbText(context, '重新生成摘要', 'Regenerate summary'),
+            icon: const Icon(Icons.refresh, size: 18),
+          ),
+      ],
+    );
   }
 }
 

@@ -46,6 +46,7 @@ class KnowledgeBase {
       : id = (json['id'] ?? json['workspace_id']) as String,
         workspaceId = json['workspace_id'] as String,
         name = json['name'] as String,
+        type = (json['type'] as String?) ?? 'document',
         icon = (json['icon'] as Map<String, dynamic>?)?['name'] as String?,
         iconColor =
             (json['icon'] as Map<String, dynamic>?)?['color'] as String?,
@@ -58,6 +59,7 @@ class KnowledgeBase {
   final String id;
   final String workspaceId;
   final String name;
+  final String type;
   final String? icon;
   final String? iconColor;
   final String visibility;
@@ -66,6 +68,7 @@ class KnowledgeBase {
   final bool canWrite;
   final bool ready;
 
+  bool get isFaq => type == 'faq';
   bool get canDelete => canManage && id != workspaceId;
 
   Map<String, String> get target =>
@@ -151,7 +154,11 @@ String kbError(BuildContext context, Object? error) {
           '此笔记没有可导入的正文。',
           'This note has no text to import.'
         ),
-      ('import_notes' || 'save_manual', 413) => (
+      ('manual_edit', 415) => (
+          '在线编辑仅支持 UTF-8 编码的 Markdown 文本。',
+          'Online editing requires UTF-8 Markdown text.'
+        ),
+      ('import_notes' || 'manual_edit' || 'save_manual', 413) => (
           '正文超过 20 万字符。',
           'The content exceeds 200,000 characters.'
         ),
@@ -335,6 +342,14 @@ String kbError(BuildContext context, Object? error) {
         context,
         '当前服务未提供此操作，或文档已移除。',
         'The server does not offer this action or the document was removed.',
+      ),
+    409
+        when error is KnowledgeBaseException &&
+            error.action == 'edit_document_summary' =>
+      kbText(
+        context,
+        '摘要已更新或正在生成。请复制草稿，刷新文档后再试。',
+        'The summary changed or is being generated. Copy your draft and refresh the document before trying again.',
       ),
     409 => kbText(
         context,
@@ -530,6 +545,18 @@ class KnowledgeBaseService {
       throw KnowledgeBaseException(404, action: action);
     }
     return data;
+  }
+
+  Future<Uint8List> exportFaq(KnowledgeBase base, String format) async {
+    final response = await _post('faq_export', {
+      ...base.target,
+      'format': format,
+    });
+    if (response.headers['content-type']?.split(';').first !=
+        'application/octet-stream') {
+      throw const KnowledgeBaseException(415, action: 'faq_export');
+    }
+    return response.bodyBytes;
   }
 
   Future<Uint8List> downloadDocument(

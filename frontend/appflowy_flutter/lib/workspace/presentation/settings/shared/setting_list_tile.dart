@@ -4,6 +4,17 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flutter/material.dart';
 
+enum SettingListTileSize {
+  compact(14, 10),
+  standard(16, 13),
+  large(18, 14);
+
+  const SettingListTileSize(this.label, this.hint);
+
+  final double label;
+  final double hint;
+}
+
 class SettingListTile extends StatelessWidget {
   const SettingListTile({
     super.key,
@@ -11,6 +22,7 @@ class SettingListTile extends StatelessWidget {
     this.resetButtonKey,
     required this.label,
     this.hint,
+    this.size = SettingListTileSize.compact,
     this.trailing,
     this.subtitle,
     this.onResetRequested,
@@ -18,6 +30,7 @@ class SettingListTile extends StatelessWidget {
 
   final String label;
   final String? hint;
+  final SettingListTileSize size;
   final String? resetTooltipText;
   final Key? resetButtonKey;
   final List<Widget>? trailing;
@@ -26,6 +39,7 @@ class SettingListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = size == SettingListTileSize.compact;
     return Row(
       children: [
         Expanded(
@@ -34,15 +48,17 @@ class SettingListTile extends StatelessWidget {
             children: [
               FlowyText.medium(
                 label,
-                fontSize: 14,
-                overflow: TextOverflow.ellipsis,
+                fontSize: size.label,
+                maxLines: compact ? 1 : null,
+                overflow: compact ? TextOverflow.ellipsis : TextOverflow.clip,
               ),
               if (hint != null)
                 Padding(
-                  padding: const EdgeInsets.only(top:4,bottom: 4),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
                   child: FlowyText.regular(
                     hint!,
-                    fontSize: 10,
+                    fontSize: size.hint,
+                    maxLines: compact ? 1 : null,
                     color: Theme.of(context).hintColor,
                   ),
                 ),

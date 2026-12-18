@@ -403,7 +403,14 @@ class _SidebarKnowledgeBaseButtonState
                 ),
                 SizedBox.square(
                   dimension: 28,
-                  child: KnowledgeBaseAddMenu(
+                  child: base.isFaq
+                      ? IconButton(
+                          padding: EdgeInsets.zero,
+                          tooltip: kbText(context, '打开 FAQ 条目', 'Open FAQ entries'),
+                          onPressed: () => _open(base),
+                          icon: Icon(Icons.add, size: 17, color: appearance.muted),
+                        )
+                      : KnowledgeBaseAddMenu(
                     key: ValueKey(
                       'knowledge-base-add-${category.name}-${base.id}',
                     ),

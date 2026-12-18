@@ -21,6 +21,7 @@ enum _Panel {
     'Model configuration',
     Icons.view_in_ar_outlined,
   ),
+  faq('基础', 'General', 'FAQ 设置', 'FAQ settings', Icons.help_outline),
   vector('基础', 'General', '向量存储', 'Vector storage', Icons.storage_outlined),
   parser(
     '索引与解析',
@@ -233,7 +234,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   KnowledgeBase? _created;
   String? _requestBody, _requestId;
   bool get _creating => widget.createCategory != null;
-  bool get _faq => value('type') == 'faq';
+  bool get _faq =>
+      value('type', _creating ? 'document' : widget.base.type) == 'faq';
+  bool get _editingFaq => !_creating && _faq;
   bool get _rag => value('indexing_strategy.vector_enabled', true) == true;
   bool get _wiki => value('indexing_strategy.wiki_enabled') == true;
   String get _title => switch (widget.createCategory) {
@@ -409,10 +412,19 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     setState(() => _panel = panel);
   }
 
-  Widget _label(String s) => Padding(
+  Widget _label(String s, {bool requiredField = false}) => Padding(
         padding: const EdgeInsets.only(top: 18, bottom: 8),
-        child: Text(
-          s,
+        child: Text.rich(
+          TextSpan(
+            text: s,
+            children: [
+              if (requiredField)
+                TextSpan(
+                  text: ' *',
+                  style: TextStyle(color: KnowledgeBaseStyle.of(context).accent),
+                ),
+            ],
+          ),
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
       );
@@ -447,6 +459,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     String? help,
     String? hint,
     dynamic fallback,
+    bool requiredField = false,
+    bool showCounter = true,
   }) {
     final current = value(path, fallback);
     final controller = _controllers.putIfAbsent(
@@ -465,9 +479,21 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       minLines: lines,
       maxLines: lines,
       maxLength: limit,
+      buildCounter: showCounter
+          ? null
+          : (_, {required currentLength, required isFocused, maxLength}) => null,
       textAlign:
           help != null && min != null ? TextAlign.center : TextAlign.start,
-      decoration: _decoration.copyWith(errorText: _invalid[path], hintText: hint),
+      decoration: _decoration.copyWith(
+        errorText: _invalid[path],
+        hintText: hint,
+        hintStyle: _editingFaq
+            ? TextStyle(color: KnowledgeBaseStyle.of(context).muted)
+            : null,
+        contentPadding: _editingFaq
+            ? const EdgeInsets.symmetric(horizontal: 16, vertical: 12)
+            : null,
+      ),
       keyboardType: min != null ? TextInputType.number : null,
       onChanged: (s) {
         dynamic parsed = s;
@@ -516,7 +542,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (help == null)
-          _label(label)
+          _label(label, requiredField: requiredField)
         else ...[
           _fieldLabel(label, help),
           const SizedBox(height: 12),
@@ -662,14 +688,16 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     String label,
     String selected,
     Map<String, String> labels,
-    ValueChanged<String>? onChanged,
-  ) {
+    ValueChanged<String>? onChanged, {
+    bool requiredField = false,
+    String? help,
+  }) {
     final style = KnowledgeBaseStyle.of(context);
     final radius = BorderRadius.circular(6);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _label(label),
+        _label(label, requiredField: requiredField),
         Container(
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
@@ -715,6 +743,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             ],
           ),
         ),
+        if (help != null) ...[const SizedBox(height: 8), _hint(help)],
       ],
     );
   }
@@ -744,7 +773,155 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     );
   }
 
+  Future<void> _changeVisibility() async {
+    if (await widget.onVisibility!() && mounted) _changed = true;
+  }
+
+  List<Widget> _faqBasic() {
+    final style = KnowledgeBaseStyle.of(context);
+    final id = value('id', widget.base.id) as String;
+    return [
+      _hint(
+        t(
+          '设置知识库的名称和描述信息',
+          'Set the name and description of this knowledge base.',
+        ),
+      ),
+      _label(t('知识库 ID', 'Knowledge base ID')),
+      _hint(
+        t('API 集成时可使用此 ID 指定知识库', 'Use this ID in WeKnora API requests.'),
+      ),
+      const SizedBox(height: 14),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: style.surface,
+              border: Border.all(color: style.border),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 16, end: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SelectableText(
+                      id,
+                      style: style.body.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: t('复制 ID', 'Copy ID'),
+                    color: style.secondary,
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.copy_outlined, size: 17),
+                    onPressed: () => Clipboard.setData(ClipboardData(text: id)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 6),
+      _segments(
+        t('知识库类型', 'Knowledge base type'),
+        'faq',
+        {'document': t('文档', 'Document'), 'faq': t('问答', 'FAQ')},
+        null,
+        help: t(
+          '问答库适合管理结构化的问答数据。',
+          'FAQ libraries organize structured questions and answers.',
+        ),
+      ),
+      const SizedBox(height: 6),
+      _input(
+        'name',
+        t('知识库名称', 'Knowledge base name'),
+        requiredField: true,
+        limit: 100,
+        showCounter: false,
+        hint: t('请输入知识库名称', 'Enter a knowledge base name'),
+      ),
+      const SizedBox(height: 8),
+      _input(
+        'description',
+        t('知识库描述', 'Description'),
+        lines: 3,
+        limit: 4000,
+        hint: t('请输入知识库描述', 'Enter a knowledge base description'),
+      ),
+    ];
+  }
+
+  List<Widget> _faqSettings() {
+    const indexMode = 'faq_config.index_mode';
+    const questionMode = 'faq_config.question_index_mode';
+    final style = KnowledgeBaseStyle.of(context);
+    return [
+      _hint(
+        t(
+          '设置 FAQ 知识库的索引策略和问答组织方式',
+          'Choose what to index and how to group questions in this FAQ library.',
+        ),
+      ),
+      const SizedBox(height: 14),
+      _segments(
+        t('索引方式', 'Indexing mode'),
+        value(indexMode, 'question_answer') as String,
+        {
+          'question_only': t('仅标准问/相似问', 'Standard and similar questions'),
+          'question_answer': t('标准问 + 答案', 'Standard question + answers'),
+        },
+        (next) => _set(indexMode, next),
+        requiredField: true,
+        help: t(
+          '仅索引问题可提升精度，索引问答可提高召回率。',
+          'Indexing questions alone can improve precision. Adding answers can improve recall.',
+        ),
+      ),
+      const SizedBox(height: 6),
+      _segments(
+        t('问题索引方式', 'Question indexing'),
+        value(questionMode, 'combined') as String,
+        {
+          'combined': t('合并索引', 'Combined'),
+          'separate': t('分别索引', 'Separate'),
+        },
+        (next) => _set(questionMode, next),
+        requiredField: true,
+        help: t(
+          '合并索引会将标准问和相似问放在一起。分别索引会单独索引每个问题，检索更精确，需要更多存储。',
+          'Combined indexing groups the standard and similar questions. Separate indexing can improve precision and uses more storage.',
+        ),
+      ),
+      const SizedBox(height: 32),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: style.fill,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          child: Text(
+            t(
+              'FAQ 条目支持标准问、相似问、反例和多个答案。可在知识库详情中编辑条目或批量导入。',
+              'FAQ entries support a standard question, similar questions, counterexamples, and multiple answers. Edit or bulk import entries from the library.',
+            ),
+            style: style.label,
+          ),
+        ),
+      ),
+    ];
+  }
+
   List<Widget> _basic() {
+    if (_editingFaq) return _faqBasic();
     final type = value('type', 'document') as String;
     return [
       _hint(
@@ -758,9 +935,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         contentPadding: EdgeInsets.zero,
         title: Text(t('可见性', 'Visibility')),
         trailing: const Icon(Icons.chevron_right, size: 18),
-        onTap: () async {
-          if (await widget.onVisibility!() && mounted) _changed = true;
-        },
+        onTap: _changeVisibility,
       ),
       _label(t('知识库 ID', 'Knowledge base ID')),
       _hint(t('API 集成时可使用此 ID 指定知识库', 'Use this ID in WeKnora API requests.')),
@@ -1427,6 +1602,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     switch (_panel) {
       case _Panel.basic:
         return _basic();
+      case _Panel.faq:
+        return _faqSettings();
       case _Panel.models:
         return [
           _hint(
@@ -1444,7 +1621,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             wiki: value('wiki_config.synthesis_model_id', '') as String,
             showWiki: value('type') != 'faq',
             locked: _locked,
-            embeddingRequired:
+            embeddingRequired: _editingFaq ||
                 value('indexing_strategy.vector_enabled', true) == true ||
                     value('indexing_strategy.keyword_enabled', true) == true,
             onChanged: _set,
@@ -1890,9 +2067,34 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     if (_original == null) return Center(child: _retry(_error, _load));
     return ListView(
       key: PageStorageKey('${_panel.name}-settings-content'),
-      padding: const EdgeInsets.fromLTRB(28, 22, 28, 24),
+      padding: _editingFaq
+          ? const EdgeInsets.fromLTRB(34, 24, 34, 24)
+          : const EdgeInsets.fromLTRB(28, 22, 28, 24),
       children: [
-        if (_creating || _panel == _Panel.storage)
+        if (_editingFaq && _panel == _Panel.basic)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  t(_panel.zh, _panel.en),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: _changeVisibility,
+                style: TextButton.styleFrom(
+                  foregroundColor: KnowledgeBaseStyle.of(context).secondary,
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(t('可见性', 'Visibility')),
+              ),
+            ],
+          )
+        else if (_creating || _panel == _Panel.storage)
           Row(children: [
             Expanded(child: Text(t(_panel.zh, _panel.en),
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600))),
@@ -1911,7 +2113,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                   ? t('图像处理配置', 'Image processing settings')
                   : _panel == _Panel.chunk
                       ? t('分块处理', 'Chunk processing')
-                      : t(_panel.zh, _panel.en),
+                      : _panel == _Panel.faq
+                          ? t('问答', 'FAQ')
+                          : t(_panel.zh, _panel.en),
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 6),
@@ -1920,21 +2124,28 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     );
   }
 
-  Iterable<_Panel> get _panels => value('type') == 'faq'
-      ? const [
+  Iterable<_Panel> get _panels => _faq
+      ? [
           _Panel.basic,
           _Panel.models,
-          _Panel.vector,
+          if (_creating) _Panel.vector else _Panel.faq,
           _Panel.activity,
         ].where((panel) => !_creating || panel != _Panel.activity)
-      : _Panel.values.where((panel) => (!_creating || (panel != _Panel.sources && panel != _Panel.activity)));
+      : _Panel.values.where(
+          (panel) =>
+              panel != _Panel.faq &&
+              (!_creating ||
+                  (panel != _Panel.sources && panel != _Panel.activity)),
+        );
   Widget _nav(KnowledgeBaseStyle style) => Material(
         color: style.fill,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: _editingFaq
+                  ? const EdgeInsets.symmetric(horizontal: 20, vertical: 14)
+                  : const EdgeInsets.all(16),
               child: Text(
                 _title,
                 style: const TextStyle(
@@ -1943,22 +2154,32 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                 ),
               ),
             ),
-            const Divider(height: 1),
+            Divider(height: 1, color: _editingFaq ? style.border : null),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.all(8),
+                padding: _editingFaq
+                    ? const EdgeInsets.fromLTRB(10, 2, 10, 8)
+                    : const EdgeInsets.all(8),
                 children: [
                   for (final panel in _panels) ...[
                     if (panel.index == 0 ||
                         _Panel.values[panel.index - 1].group != panel.group)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 12, 4, 4),
+                        padding: EdgeInsets.fromLTRB(
+                          8,
+                          _editingFaq ? 8 : 12,
+                          4,
+                          4,
+                        ),
                         child: _hint(t(panel.group, panel.groupEn)),
                       ),
                     ListTile(
                       key: ValueKey('settings-${panel.name}'),
                       dense: true,
-                      visualDensity: VisualDensity.compact,
+                      minTileHeight: _editingFaq ? 34 : null,
+                      visualDensity: _editingFaq
+                          ? VisualDensity.standard
+                          : VisualDensity.compact,
                       contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                       horizontalTitleGap: 6,
                       minLeadingWidth: 18,
@@ -1966,7 +2187,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       selected: panel == _panel,
-                      selectedColor: panel == _Panel.storage ? style.accent : style.primary,
+                      selectedColor: _editingFaq || panel == _Panel.storage
+                          ? style.accent
+                          : style.primary,
                       selectedTileColor: style.border,
                       leading: Icon(panel.icon, size: 17),
                       title: Text(t(panel.zh, panel.en)),
@@ -1993,7 +2216,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       child: Dialog(
         clipBehavior: Clip.antiAlias,
         backgroundColor: style.surface,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        insetPadding: _editingFaq
+            ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)
+            : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1080, maxHeight: 810),
@@ -2003,7 +2228,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               child: Row(
                 children: [
                   if (box.maxWidth >= 650)
-                    SizedBox(width: 178, child: _nav(style)),
+                    SizedBox(width: _editingFaq ? 194 : 178, child: _nav(style)),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2052,8 +2277,10 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                             ),
                           Divider(height: 1, thickness: 1, color: style.border),
                           Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 28, vertical: 14),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: _editingFaq ? 34 : 28,
+                              vertical: _editingFaq ? 10 : 14,
+                            ),
                             child: Wrap(
                               alignment: WrapAlignment.end,
                               spacing: 16,

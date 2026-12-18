@@ -150,7 +150,7 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
         row(
           title,
           help,
-          _ChunkChoices(
+          KnowledgeBaseChunkChoices(
             key: ValueKey(key),
             title: title,
             placeholder: placeholder,
@@ -161,16 +161,6 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
             onChanged: (items) => change(key, items),
           ),
         );
-    final separatorNames = {
-      '\n\n': t(r'双换行（\n\n）', r'Blank line (\n\n)'),
-      '\n': t(r'单换行（\n）', r'Newline (\n)'),
-      '。': t('中文句号（。）', 'Period (。)'),
-      '？': t('问号（？）', 'Question mark (？)'),
-      ';': t('英文分号（;）', 'Semicolon (;)'),
-      '；': t('中文分号（；）', 'Semicolon (；)'),
-      '！': t('感叹号（！）', 'Exclamation mark (！)'),
-      ' ': t('空格', 'Space'),
-    };
     return [
       _hint(
         t(
@@ -264,7 +254,7 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
           '按所选顺序寻找切分边界。留空使用引擎默认值。',
           'Look for boundaries in the selected order. Leave empty for engine defaults.',
         ),
-        separatorNames,
+        knowledgeBaseChunkSeparatorLabels(context),
         t('引擎默认', 'Engine defaults'),
       ),
       row(
@@ -370,11 +360,7 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
               '为结构识别指定语言。留空时由引擎自动检测。',
               'Choose language hints for structure detection. Leave empty for automatic detection.',
             ),
-            {
-              'zh': t('中文', 'Chinese'),
-              'en': t('英语', 'English'),
-              'de': t('德语', 'German'),
-            },
+            knowledgeBaseChunkLanguageLabels(context),
             t('自动检测', 'Auto-detect'),
           ),
         ],
@@ -383,8 +369,28 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
   }
 }
 
-class _ChunkChoices extends StatefulWidget {
-  const _ChunkChoices({
+Map<String, String> knowledgeBaseChunkSeparatorLabels(BuildContext context) {
+  String t(String zh, String en) => kbText(context, zh, en);
+  return {
+    '\n\n': t(r'双换行（\n\n）', r'Blank line (\n\n)'),
+    '\n': t(r'单换行（\n）', r'Newline (\n)'),
+    '。': t('中文句号（。）', 'Period (。)'),
+    '？': t('问号（？）', 'Question mark (？)'),
+    ';': t('英文分号（;）', 'Semicolon (;)'),
+    '；': t('中文分号（；）', 'Semicolon (；)'),
+    '！': t('感叹号（！）', 'Exclamation mark (！)'),
+    ' ': t('空格', 'Space'),
+  };
+}
+
+Map<String, String> knowledgeBaseChunkLanguageLabels(BuildContext context) => {
+      'zh': kbText(context, '中文', 'Chinese'),
+      'en': kbText(context, '英语', 'English'),
+      'de': kbText(context, '德语', 'German'),
+    };
+
+class KnowledgeBaseChunkChoices extends StatefulWidget {
+  const KnowledgeBaseChunkChoices({
     super.key,
     required this.title,
     required this.placeholder,
@@ -393,20 +399,26 @@ class _ChunkChoices extends StatefulWidget {
     required this.enabled,
     required this.allowCustom,
     required this.onChanged,
+    this.maxSelections,
+    this.maxCustomLength,
   });
   final String title, placeholder;
   final Map<String, String> options;
   final List<String> selected;
   final bool enabled;
   final bool allowCustom;
+  final int? maxSelections, maxCustomLength;
   final ValueChanged<List<String>> onChanged;
   @override
-  State<_ChunkChoices> createState() => _ChunkChoicesState();
+  State<KnowledgeBaseChunkChoices> createState() => _ChunkChoicesState();
 }
 
-class _ChunkChoicesState extends State<_ChunkChoices> {
+class _ChunkChoicesState extends State<KnowledgeBaseChunkChoices> {
   bool open = false;
   final custom = TextEditingController();
+  bool get canAdd =>
+      widget.maxSelections == null ||
+      widget.selected.length < widget.maxSelections!;
   @override
   void dispose() {
     custom.dispose();
@@ -417,7 +429,7 @@ class _ChunkChoicesState extends State<_ChunkChoices> {
     final items = [...widget.selected];
     if (items.contains(key)) {
       items.remove(key);
-    } else {
+    } else if (canAdd) {
       items.add(key);
     }
     widget.onChanged(items);
@@ -425,9 +437,10 @@ class _ChunkChoicesState extends State<_ChunkChoices> {
 
   void addCustom() {
     final key = custom.text;
-    if (key.isEmpty) return;
-    if (!widget.selected.contains(key))
+    if (key.isEmpty || !canAdd) return;
+    if (!widget.selected.contains(key)) {
       widget.onChanged([...widget.selected, key]);
+    }
     custom.clear();
   }
 
@@ -502,7 +515,9 @@ class _ChunkChoicesState extends State<_ChunkChoices> {
                   FilterChip(
                     label: Text(item.value),
                     selected: widget.selected.contains(item.key),
-                    onSelected: (_) => toggle(item.key),
+                    onSelected: canAdd || widget.selected.contains(item.key)
+                        ? (_) => toggle(item.key)
+                        : null,
                     visualDensity: VisualDensity.compact,
                   ),
               ],
@@ -511,13 +526,16 @@ class _ChunkChoicesState extends State<_ChunkChoices> {
               TextField(
                 key: PageStorageKey('custom-${widget.title}'),
                 controller: custom,
+                enabled: canAdd,
+                maxLength: widget.maxCustomLength,
                 onSubmitted: (_) => addCustom(),
                 decoration: InputDecoration(
+                  counterText: '',
                   hintText: kbText(context, '添加自定义项', 'Add custom value'),
                   suffixIcon: IconButton(
                     icon: const Icon(Icons.add),
                     tooltip: kbText(context, '添加', 'Add'),
-                    onPressed: addCustom,
+                    onPressed: canAdd ? addCustom : null,
                   ),
                 ),
               ),

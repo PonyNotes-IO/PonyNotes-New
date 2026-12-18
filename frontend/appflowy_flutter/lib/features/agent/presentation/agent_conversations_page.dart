@@ -79,7 +79,15 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     if (!mounted) return;
     setState(() => this.thinking = thinking);
     final id = AgentConversations.requestedConversation.value;
-    if (id != null) _selectRequested(id);
+    if (id != null) {
+      _selectRequested(id);
+    } else if (active == null &&
+        AgentConversations.requestedPrompt.value == null) {
+      final background = sessions.entries
+          .where((row) => AgentController.isRunningInBackground(row.id))
+          .firstOrNull;
+      if (background != null && !revoked) _open(background);
+    }
     _prompt();
   }
 
@@ -119,7 +127,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
 
   void _revoke() {
     active?.removeListener(_activity);
-    active?.dispose();
+    active?.detachView();
     active = null;
     selectedAgent = null;
     sessions.clear();
@@ -145,23 +153,26 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   }) {
     if (active?.chatId == row.id) return;
     active?.removeListener(_activity);
-    active?.dispose();
-    active = widget.controllerFactory?.call(row, sessions.workspaceId!) ??
-        AgentController(
-          chatId: row.id,
-          documentName: row.title,
-          independent: true,
-          collaborative: row.shared,
-          initialThinking: thinking,
-          service: sessions.service,
-          workspaceId: () async => sessions.workspaceId,
-        );
+    active?.detachView();
+    active = AgentController.attachView(
+      row.id,
+      () => widget.controllerFactory?.call(row, sessions.workspaceId!) ??
+          AgentController(
+            chatId: row.id,
+            documentName: row.title,
+            independent: true,
+            collaborative: row.shared,
+            initialThinking: thinking,
+            service: sessions.service.forConversation(),
+            workspaceId: sessions.workspace,
+          ),
+    );
     if (smartMode != null) active!.configureMode(smartMode);
     if (useSelectedAgent && smartMode != null && selectedAgent != null) {
       active!.configureAgent(selectedAgent!);
     }
     active!.addListener(_activity);
-    wasRunning = false;
+    wasRunning = active!.running;
     setState(() {
       initialMessage = message;
       initialFiles = attachments;
@@ -236,6 +247,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       if (!mounted || revoked || identity != sessions.identity || !removed) {
         return;
       }
+      AgentController.forgetViewSession(row.id);
       if (active?.chatId == row.id) _closeActive();
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('对话已删除')));
@@ -251,7 +263,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
 
   void _closeActive() {
     active?.removeListener(_activity);
-    active?.dispose();
+    active?.detachView();
     setState(() {
       active = null;
       wasRunning = false;
@@ -309,7 +321,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     AgentConversations.requestedConversation.removeListener(_requested);
     AgentConversations.requestedPrompt.removeListener(_prompt);
     active?.removeListener(_activity);
-    active?.dispose();
+    active?.detachView();
     if (widget.conversations == null) sessions.dispose();
     input.dispose();
     inputFocus.dispose();
@@ -410,6 +422,9 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                 child: AgentReferenceField(
                   controller: input,
                   selected: selectedReferences,
+                  attachments: files,
+                  onAttachmentRemoved: (file) =>
+                      setState(() => files.remove(file)),
                   enabled: enabled,
                   smartMode: smart,
                   onModeChanged: (value) => setState(() {
@@ -526,19 +541,6 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                         enabled: enabled,
                         onImagePasted: (file) => _addAttachments([file]),
                       ),
-                      if (files.isNotEmpty)
-                        Wrap(
-                          spacing: 8,
-                          children: files
-                              .map(
-                                (f) => InputChip(
-                                  label: Text(f.name),
-                                  onDeleted: () =>
-                                      setState(() => files.remove(f)),
-                                ),
-                              )
-                              .toList(),
-                        ),
                       if (uploadError != null)
                         Text(
                           uploadError!,
@@ -563,19 +565,22 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
         builder: (context, _) => LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= 820;
+            final shown = active;
             final content = revoked
                 ? const Center(child: Text('账号或工作区已切换，请重新打开问 AI'))
-                : active == null
+                : shown == null
                     ? _welcome()
                     : AgentWorkspace(
-                        key: ValueKey(active),
-                        controller: active!,
+                        key: ValueKey(shown),
+                        controller: shown,
                         initialMessage: initialMessage,
                         initialAttachments: initialFiles,
                         initialReferences: initialReferences,
                         onInitialAccepted: () async {
+                          if (!mounted || active != shown) return;
                           initialMessage = '';
                           initialFiles = [];
+                          initialReferences = [];
                           await _load();
                         },
                       );

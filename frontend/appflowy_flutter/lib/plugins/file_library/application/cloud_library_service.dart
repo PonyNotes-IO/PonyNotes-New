@@ -33,15 +33,12 @@ class CloudFile {
   });
   final String? noteId;
   final bool locked;
-  bool get isAvatar => _path?.startsWith('/api/user/') == true;
   final bool isArtifact;
   final String name;
   final String location;
   final int size;
   final DateTime? modified;
-  final String? _path;
-
-  bool get canOpen => _path != null;
+  final String _path;
 }
 
 class CloudLibrary {
@@ -169,23 +166,6 @@ class CloudLibraryService {
     int? bytes(dynamic value) =>
         value is num ? (value * (1 << 30)).round() : null;
     final files = [for (final workspace in workspaces) ...workspace.files];
-    final metadata = user['metadata'];
-    if (metadata is Map) {
-      final size = int.tryParse('${metadata['avatar_file_size']}') ?? 0;
-      if (size > 0) {
-        final prefix = '/api/user/asset/image/person/${user['uuid']}/file/';
-        final id = _fileId(account, metadata['icon_url'], prefix);
-        files.add(
-          CloudFile._(
-            '账号头像${id == null ? '' : p.extension(id)}',
-            '个人设置',
-            size,
-            null,
-            id == null ? null : '$prefix${Uri.encodeComponent(id)}',
-          ),
-        );
-      }
-    }
     _listed = files.toSet();
     return CloudLibrary(
       files,
@@ -234,7 +214,7 @@ class CloudLibraryService {
               ),
             ),
       );
-      if (file != null) files[file._path!] = file;
+      if (file != null) files[file._path] = file;
     }
 
     for (final item in artifacts?.whereType<Map>() ?? const <Map>[]) {
@@ -430,6 +410,7 @@ class CloudLibraryService {
     }
 
     final parent = parts[1]!;
+    if (_avatarParent.hasMatch(parent)) return null;
     final key = parts[2]!;
     final title = (views?[parent]?['name'] as String?)?.trim();
     // The blob index by itself includes other members' private views and trash.
@@ -443,13 +424,8 @@ class CloudLibraryService {
         : mime is String && mime != 'application/octet-stream'
             ? extensionFromMime(mime)
             : null;
-    final avatar = parent == 'user_icon' || RegExp(r'^\d+$').hasMatch(parent);
     final image = lookupMimeType('file.$suffix')?.startsWith('image/') == true;
-    final base = avatar
-        ? '用户头像'
-        : image
-            ? '图片'
-            : '附件';
+    final base = image ? '图片' : '附件';
     final source = title != null && title.isNotEmpty ? title : '笔记附件';
     final path =
         '$root/v1/blob/${Uri.encodeComponent(parent)}/${Uri.encodeComponent(key)}';
@@ -457,7 +433,7 @@ class CloudLibraryService {
     return CloudFile._(
       originalName(path) ??
           _fallbackName(base, stamp, suffix == null ? '' : '.$suffix'),
-      avatar ? '个人设置' : '$location / $source',
+      '$location / $source',
       size,
       stamp,
       path,
@@ -503,6 +479,8 @@ class CloudLibraryService {
 
   // BlobPathV1 stores <parent>_<base64url digest>.<ext>; both parts may contain '_'.
   static final _multipart = RegExp(r'^(.+)_([A-Za-z0-9_-]{43}=\.[^/\\]*)$');
+  // Mobile uploads avatars under user_icon, desktop under the numeric user ID.
+  static final _avatarParent = RegExp(r'^(?:user_icon|\d+)$');
   static final _viewId =
       RegExp(r'^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$');
   static bool _segment(String id) =>
@@ -543,25 +521,23 @@ class CloudLibraryService {
   Future<bool> delete(CloudFile file) async {
     final account = await _current();
     final path = file._path;
-    if (path == null || file.locked || !_listed.contains(file)) {
+    if (file.locked || !_listed.contains(file)) {
       throw StateError('文件不可删除');
     }
     final uri = Uri.parse('${account.baseUrl}$path');
     final id = file.noteId;
-    final workspace = Uri.parse(path).pathSegments[2];
+    final parts = Uri.parse(path).pathSegments;
+    final workspace = parts[2];
     final edit = id != null && !file.isArtifact;
-    if (!file.isAvatar) {
-      final meta =
-          await _data<Map>(account, path.replaceFirst('/blob/', '/metadata/'));
-      final parts = Uri.parse(path).pathSegments;
-      final key = parts[3] == 'v1' ? '${parts[5]}_${parts[6]}' : parts.last;
-      if (meta['workspace_id'] != workspace ||
-          meta['file_id'] != key ||
-          meta['file_size'] != file.size ||
-          (!file.isArtifact &&
-              file.modified != DateTime.tryParse('${meta['modified_at']}'))) {
-        throw StateError('云端文件已变化');
-      }
+    final meta =
+        await _data<Map>(account, path.replaceFirst('/blob/', '/metadata/'));
+    final key = parts[3] == 'v1' ? '${parts[5]}_${parts[6]}' : parts.last;
+    if (meta['workspace_id'] != workspace ||
+        meta['file_id'] != key ||
+        meta['file_size'] != file.size ||
+        (!file.isArtifact &&
+            file.modified != DateTime.tryParse('${meta['modified_at']}'))) {
+      throw StateError('云端文件已变化');
     }
     if (edit) {
       await DocumentBloc.flushPendingChanges();
@@ -693,7 +669,7 @@ class CloudLibraryService {
 
   Stream<List<int>> openRead(CloudFile file) async* {
     final account = await _current();
-    final response = await _request(account, file._path!);
+    final response = await _request(account, file._path);
     var remaining = file.size;
     await for (final chunk
         in response.stream.timeout(const Duration(seconds: 60))) {
