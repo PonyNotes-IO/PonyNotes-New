@@ -46,6 +46,7 @@ class KnowledgeBase {
       : id = (json['id'] ?? json['workspace_id']) as String,
         workspaceId = json['workspace_id'] as String,
         name = json['name'] as String,
+        type = (json['type'] as String?) ?? 'document',
         icon = (json['icon'] as Map<String, dynamic>?)?['name'] as String?,
         iconColor =
             (json['icon'] as Map<String, dynamic>?)?['color'] as String?,
@@ -58,6 +59,7 @@ class KnowledgeBase {
   final String id;
   final String workspaceId;
   final String name;
+  final String type;
   final String? icon;
   final String? iconColor;
   final String visibility;
@@ -66,6 +68,7 @@ class KnowledgeBase {
   final bool canWrite;
   final bool ready;
 
+  bool get isFaq => type == 'faq';
   bool get canDelete => canManage && id != workspaceId;
 
   Map<String, String> get target =>
@@ -530,6 +533,18 @@ class KnowledgeBaseService {
       throw KnowledgeBaseException(404, action: action);
     }
     return data;
+  }
+
+  Future<Uint8List> exportFaq(KnowledgeBase base, String format) async {
+    final response = await _post('faq_export', {
+      ...base.target,
+      'format': format,
+    });
+    if (response.headers['content-type']?.split(';').first !=
+        'application/octet-stream') {
+      throw const KnowledgeBaseException(415, action: 'faq_export');
+    }
+    return response.bodyBytes;
   }
 
   Future<Uint8List> downloadDocument(

@@ -2,6 +2,7 @@ import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_faq.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
@@ -89,10 +90,15 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
       BlocListener<KnowledgeBaseCubit, AsyncSnapshot<List<KnowledgeBase>>>(
         listener: (_, state) => _onBases(state),
         child: _selected != null
-            ? KnowledgeBaseContents(
-                key: ValueKey(_selected!.id),
-                base: _selected!,
-              )
+            ? _selected!.isFaq
+                ? KnowledgeBaseFaq(
+                    key: ValueKey(_selected!.id),
+                    base: _selected!,
+                  )
+                : KnowledgeBaseContents(
+                    key: ValueKey(_selected!.id),
+                    base: _selected!,
+                  )
             : Material(
                 color: homeContentBackgroundColor(context),
                 child: Row(
