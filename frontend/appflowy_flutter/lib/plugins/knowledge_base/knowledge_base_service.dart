@@ -154,7 +154,11 @@ String kbError(BuildContext context, Object? error) {
           '此笔记没有可导入的正文。',
           'This note has no text to import.'
         ),
-      ('import_notes' || 'save_manual', 413) => (
+      ('manual_edit', 415) => (
+          '在线编辑仅支持 UTF-8 编码的 Markdown 文本。',
+          'Online editing requires UTF-8 Markdown text.'
+        ),
+      ('import_notes' || 'manual_edit' || 'save_manual', 413) => (
           '正文超过 20 万字符。',
           'The content exceeds 200,000 characters.'
         ),

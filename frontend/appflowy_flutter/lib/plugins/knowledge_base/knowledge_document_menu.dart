@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 enum KnowledgeDocumentAction {
   tags('编辑标签', 'Edit tags', Icons.sell_outlined),
   download('下载', 'Download', Icons.download_outlined),
+  edit('在线编辑', 'Edit online', Icons.edit_outlined),
   rebuild('重建知识', 'Rebuild knowledge', Icons.refresh),
   directory('展开目录', 'Expand directory', Icons.folder_outlined),
   move('移动', 'Move', Icons.swap_horiz),
@@ -58,13 +59,21 @@ class DocumentMoreButton extends StatelessWidget {
           final items = <PopupMenuEntry<KnowledgeDocumentAction>>[];
           for (final action in KnowledgeDocumentAction.values) {
             final isDelete = action == KnowledgeDocumentAction.delete;
-            final enabled = action == KnowledgeDocumentAction.directory ||
-                canWrite &&
-                    (action != KnowledgeDocumentAction.download ||
-                        (entry['can_download'] ??
-                                (entry['type'] != 'url' &&
-                                    entry['type'] != 'folder')) ==
-                            true);
+            final enabled = switch (action) {
+              KnowledgeDocumentAction.directory => true,
+              KnowledgeDocumentAction.download => canWrite &&
+                  (entry['can_download'] ??
+                          (entry['type'] != 'url' &&
+                              entry['type'] != 'folder')) ==
+                      true,
+              KnowledgeDocumentAction.edit => canWrite &&
+                  (entry['can_edit'] ??
+                          (entry['type'] == 'manual' &&
+                              entry['is_note'] != true &&
+                              entry['status'] != 'deleting')) ==
+                      true,
+              _ => canWrite,
+            };
             if (isDelete) {
               items.add(PopupMenuDivider(
                 height: 10,

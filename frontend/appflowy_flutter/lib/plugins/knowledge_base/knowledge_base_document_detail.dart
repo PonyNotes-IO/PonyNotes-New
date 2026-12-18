@@ -392,7 +392,13 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
           onSave: data['can_edit_summary'] == true ? onSaveSummary : null,
         ),
       _DocumentContent(
-        key: ValueKey((extension, original != null, data['file_name'], size)),
+        key: ValueKey((
+          extension,
+          original != null,
+          data['file_name'],
+          size,
+          data['file_revision'],
+        )),
         extension: extension,
         loadOriginal: original,
         data: data,

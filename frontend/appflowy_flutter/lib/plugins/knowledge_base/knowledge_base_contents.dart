@@ -1830,6 +1830,10 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         await _downloadDocument(id, entry);
         return;
       }
+      if (action == KnowledgeDocumentAction.edit) {
+        await _addContent(KnowledgeBaseAddition.editor, documentId: id);
+        return;
+      }
       if (action == KnowledgeDocumentAction.tags) {
         final detail = await _document(id);
         if (!mounted || widget.base != base) return;

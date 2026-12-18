@@ -30,6 +30,7 @@ class _KnowledgeBaseManualEditorState extends State<KnowledgeBaseManualEditor> {
   late bool _loading = widget.documentId != null;
   bool _saving = false;
   bool _preview = false;
+  bool _uploadedMarkdown = false;
   String? _revision;
   String? _error;
   String text(String zh, String en) => kbText(context, zh, en);
@@ -62,6 +63,7 @@ class _KnowledgeBaseManualEditorState extends State<KnowledgeBaseManualEditor> {
         'document_id': widget.documentId,
       });
       if (!mounted) return;
+      _uploadedMarkdown = result['uploaded_markdown'] == true;
       _title.text = result['title'] as String;
       _content.text = result['content'] as String? ?? '';
       _revision = result['revision'] as String;
@@ -90,7 +92,10 @@ class _KnowledgeBaseManualEditorState extends State<KnowledgeBaseManualEditor> {
           'document_id': widget.documentId,
           'revision': _revision,
         },
-        'title': _title.text.trim(),
+        if (_uploadedMarkdown)
+          'uploaded_markdown': true
+        else
+          'title': _title.text.trim(),
         'content': _content.text,
         'status': status,
       });
@@ -142,15 +147,21 @@ class _KnowledgeBaseManualEditorState extends State<KnowledgeBaseManualEditor> {
                     child: Text(text('重试', 'Retry')),
                   ),
                 if (editable) ...[
-                  TextFormField(
-                    controller: _title,
-                    enabled: !_saving,
-                    maxLength: 100,
-                    decoration: InputDecoration(labelText: text('标题', 'Title')),
-                    validator: (value) => value == null || value.trim().isEmpty
-                        ? text('请输入标题。', 'Enter a title.')
-                        : null,
-                  ),
+                  if (_uploadedMarkdown)
+                    Text(_title.text,
+                        maxLines: 1, overflow: TextOverflow.ellipsis)
+                  else
+                    TextFormField(
+                      controller: _title,
+                      enabled: !_saving,
+                      maxLength: 100,
+                      decoration:
+                          InputDecoration(labelText: text('标题', 'Title')),
+                      validator: (value) =>
+                          value == null || value.trim().isEmpty
+                              ? text('请输入标题。', 'Enter a title.')
+                              : null,
+                    ),
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton.icon(
@@ -198,13 +209,15 @@ class _KnowledgeBaseManualEditorState extends State<KnowledgeBaseManualEditor> {
             onPressed: _saving ? null : () => Navigator.of(context).pop(false),
             child: Text(text('取消', 'Cancel')),
           ),
-          OutlinedButton(
-            onPressed: editable && !_saving ? () => _save('draft') : null,
-            child: Text(text('保存草稿', 'Save draft')),
-          ),
+          if (!_uploadedMarkdown && editable)
+            OutlinedButton(
+              onPressed: _saving ? null : () => _save('draft'),
+              child: Text(text('保存草稿', 'Save draft')),
+            ),
           FilledButton(
             onPressed: editable && !_saving ? () => _save('publish') : null,
-            child: Text(text('发布', 'Publish')),
+            child: Text(
+                _uploadedMarkdown ? text('保存', 'Save') : text('发布', 'Publish')),
           ),
         ],
       ),
