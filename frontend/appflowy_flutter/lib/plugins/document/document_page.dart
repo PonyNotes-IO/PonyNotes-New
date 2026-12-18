@@ -15,6 +15,7 @@ import 'package:appflowy/plugins/document/presentation/editor_drop_handler.dart'
 import 'package:appflowy/plugins/document/presentation/editor_notification.dart';
 import 'package:appflowy/plugins/document/presentation/editor_page.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/ai/widgets/ai_writer_scroll_wrapper.dart';
+import 'package:appflowy/plugins/document/presentation/desktop_document_layout.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/cover/document_immersive_cover.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/plugins.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/shared_context/shared_context.dart';
@@ -66,6 +67,7 @@ class DocumentPage extends StatefulWidget {
     this.fixedTitle,
     this.showShareAndFavorite = false,
     this.viewInfoBloc,
+    this.wrapDesktopHeader,
   });
 
   final ViewPB view;
@@ -76,6 +78,9 @@ class DocumentPage extends StatefulWidget {
   final List<PickerTabType> tabs;
   final bool showShareAndFavorite; // 是否显示分享和收藏工具栏
   final ViewInfoBloc? viewInfoBloc; // 可选：外部传入的 ViewInfoBloc
+
+  /// Adds the host's actions to the pinned desktop toolbar.
+  final Widget Function(Widget header)? wrapDesktopHeader;
 
   @override
   State<DocumentPage> createState() => _DocumentPageState();
@@ -517,7 +522,14 @@ class _DocumentPageState extends State<DocumentPage>
             // the banner only shows on desktop
             if (state.isDeleted && PlatformInfo.isDesktopOrTablet)
               buildBanner(context),
-            Expanded(child: child),
+            Expanded(
+              child: !PlatformInfo.isMobile && widget.wrapDesktopHeader != null
+                  ? DesktopDocumentLayout(
+                      wrapDesktopHeader: widget.wrapDesktopHeader!,
+                      child: child,
+                    )
+                  : child,
+            ),
             if (canEditDocument && !state.isDeleted)
               const _DocumentSaveStatus(),
           ],
@@ -630,12 +642,7 @@ class _DocumentPageState extends State<DocumentPage>
             ),
           ),
           const Spacer(),
-          // Favorite, share and more actions. On mobile the outer
-          // MobileViewPageImmersiveAppBar / UnifiedViewTopRightActions
-          // overlays are intentionally not rendered (see document.dart's
-          // _buildContentWithToolbar). Private-space documents do not expose
-          // the share action; collaborative-space documents keep the legacy
-          // mobile toolbar behavior.
+          // Mobile has its own toolbar. Hide sharing in private spaces.
           Row(
             children: [
               if (FeatureFlag.syncDocument.isOn) ...[
