@@ -10,29 +10,26 @@ String historyTime(BuildContext context, DateTime time) => DateFormat(
       context.locale.toString(),
     ).format(time);
 
-String _typeLabel(String type) {
-  final key = switch (type) {
-    'heading' => 'heading',
-    'paragraph' => 'paragraph',
-    'grid' || 'board' || 'calendar' => 'database',
-    'image' || 'multi_image' => 'image',
-    'simple_table' ||
-    'table' ||
-    'simple_table_cell' ||
-    'simple_table_row' =>
-      'table',
-    'bulleted_list' ||
-    'numbered_list' ||
-    'todo_list' ||
-    'toggle_list' =>
-      'list',
-    'code' => 'code',
-    'quote' => 'quote',
-    'file' => 'file',
-    _ => 'block',
-  };
-  return 'versionHistory.$key'.tr();
-}
+String _typeKey(String type) => switch (type) {
+      'heading' => 'heading',
+      'paragraph' => 'paragraph',
+      'grid' || 'board' || 'calendar' => 'database',
+      'image' || 'multi_image' => 'image',
+      'simple_table' ||
+      'table' ||
+      'simple_table_cell' ||
+      'simple_table_row' =>
+        'table',
+      'bulleted_list' ||
+      'numbered_list' ||
+      'todo_list' ||
+      'toggle_list' =>
+        'list',
+      'code' => 'code',
+      'quote' => 'quote',
+      'file' => 'file',
+      _ => 'block',
+    };
 
 class VersionTile extends StatelessWidget {
   const VersionTile({
@@ -158,65 +155,54 @@ class SnapshotTimelineTile extends StatelessWidget {
   final String fallback;
   final String Function(String id) legacyType;
   final bool selected;
-  final ValueChanged<List<DocumentBlockEditPB>>? onTap;
+  final VoidCallback? onTap;
 
-  String _summary(BuildContext context, List<DocumentBlockEditPB> activity) {
-    if (activity.isEmpty) return fallback;
-    final editor = activity.first;
-    final separator = context.locale.languageCode == 'zh' ? '、' : ', ';
-    final types = activity
-        .map(
-          (edit) => _typeLabel(
-            edit.blockType.isNotEmpty
-                ? edit.blockType
-                : legacyType(edit.blockId),
-          ),
-        )
-        .toSet()
-        .join(separator);
-    if (editor.editorName.isEmpty) {
-      return '$types · ${'versionHistory.unknownEditor'.tr()}';
+  String _summary(String author) {
+    final types = <String>{};
+    var deletedOnly = true;
+    for (final edit in edits) {
+      if (!edit.deleted) deletedOnly = false;
+      if (types.length < 3) {
+        final type = edit.blockType.isNotEmpty
+            ? edit.blockType
+            : legacyType(edit.blockId);
+        types.add(_typeKey(type));
+      }
+      if (types.length >= 3 && !deletedOnly) break;
     }
-    final action =
-        editor.deleted ? 'versionHistory.deleted' : 'versionHistory.edited';
-    return action.tr(namedArgs: {'name': editor.editorName, 'block': types});
-  }
+    final action = deletedOnly ? 'deleted' : 'edited';
+    if (types.length >= 3) {
+      return 'versionHistory.${action}Multiple'.tr(namedArgs: {'name': author});
+    }
 
-  Widget _line(BuildContext context, List<DocumentBlockEditPB> activity) {
-    final title = _summary(context, activity);
-    return Tooltip(
-      message: title,
-      child: InkWell(
-        onTap: onTap == null ? null : () => onTap!(activity),
-        child: Text(
-          title,
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.45,
-            fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-          ),
-        ),
-      ),
+    final first = types.contains('heading') ? 'heading' : types.first;
+    final label = 'versionHistory.$first'.tr();
+    final content = types.length == 1
+        ? label
+        : 'versionHistory.contentPair'.tr(
+            namedArgs: {
+              'first': label,
+              'second':
+                  'versionHistory.${types.firstWhere((t) => t != first)}'.tr(),
+            },
+          );
+    return 'versionHistory.$action'.tr(
+      namedArgs: {'name': author, 'block': content},
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final name = edits.firstOrNull?.editorName ?? '';
-    final url = edits.firstOrNull?.avatarUrl ?? '';
-    final groups = <({String name, String avatar, bool deleted}),
-        List<DocumentBlockEditPB>>{};
-    for (final edit in edits) {
-      final key = (
-        name: edit.editorName,
-        avatar: edit.avatarUrl,
-        deleted: edit.deleted,
-      );
-      (groups[key] ??= []).add(edit);
-    }
+    final editor = edits.where((e) => e.editorName.isNotEmpty).firstOrNull;
+    final name = editor?.editorName ?? '';
+    final url = editor?.avatarUrl ?? '';
+    final names =
+        edits.map((e) => e.editorName).where((s) => s.isNotEmpty).toSet();
+    final author = names.length > 1
+        ? 'versionHistory.editorGroup'.tr(namedArgs: {'name': name})
+        : name;
+    final title = editor == null ? fallback : _summary(author);
     return Stack(
       children: [
         PositionedDirectional(
@@ -233,9 +219,7 @@ class SnapshotTimelineTile extends StatelessWidget {
           button: true,
           child: InkWell(
             borderRadius: BorderRadius.circular(7),
-            onTap: onTap == null
-                ? null
-                : () => onTap!(groups.values.firstOrNull ?? edits),
+            onTap: onTap,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
               child: Row(
@@ -263,11 +247,26 @@ class SnapshotTimelineTile extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (groups.isEmpty)
-                          _line(context, edits)
-                        else
-                          for (final activity in groups.values)
-                            _line(context, activity),
+                        Tooltip(
+                          message: names.length > 1
+                              ? names.join(
+                                  context.locale.languageCode == 'zh'
+                                      ? '、'
+                                      : ', ',
+                                )
+                              : title,
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              height: 1.45,
+                              fontWeight:
+                                  selected ? FontWeight.w500 : FontWeight.w400,
+                            ),
+                          ),
+                        ),
                         const SizedBox(height: 4),
                         Text(
                           time,

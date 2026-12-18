@@ -112,37 +112,27 @@ class HistoryPreview {
   HistoryBlock identity(Node node) =>
       (id: removed[node] ?? node.id, previous: removed.containsKey(node));
 
-  final focus = ValueNotifier<HistoryBlock?>(null);
+  Set<HistoryBlock> anchors = const {};
 
-  void reveal(Iterable<String> ids, {required bool previous}) {
-    final targets = ids.toSet();
-    final active = focus.value;
-    Node? first;
-    Node? next;
-    var pastActive = false;
-    void visit(Node parent) {
-      for (final node in parent.children) {
-        final block = identity(node);
-        if (block.previous == previous && targets.contains(block.id)) {
-          first ??= node;
-          if (pastActive) next = node;
-          if (block == active) pastActive = true;
+  void reveal(Set<HistoryBlock> changes) {
+    // One snapshot is one selection. Always start at its first visible change
+    // in document order, independent of the order of the edit events.
+    Node? firstChange(Node parent) {
+      for (final child in parent.children) {
+        if (changes.contains(identity(child))) return child;
+        if (child.children.isNotEmpty) {
+          final match = firstChange(child);
+          if (match != null) return match;
         }
-        if (next == null && node.children.isNotEmpty) visit(node);
-        if (next != null || (active == null && first != null)) return;
       }
+      return null;
     }
 
-    if (targets.isNotEmpty) visit(editor.document.root);
-    final node = next ?? first;
-    if (node == null) {
-      focus.value = null;
-      return;
-    }
-    final target = identity(node);
-    focus.value = target;
+    anchors = changes;
+    final node = firstChange(editor.document.root);
+    if (node == null) return;
     void align() {
-      if (focus.value != target) return;
+      if (anchors != changes) return;
       final context = node.key.currentContext;
       if (context == null || !context.mounted) return;
       Scrollable.ensureVisible(
@@ -155,7 +145,7 @@ class HistoryPreview {
     // A newly opened snapshot must be laid out before its virtual list can
     // jump. The first list item is the document header, not a body block.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (focus.value != target) return;
+      if (anchors != changes) return;
       final items = scroll.itemScrollController;
       if (node.key.currentContext == null && items.isAttached) {
         items.jumpTo(index: node.path.first + 1, alignment: .3);
@@ -168,7 +158,7 @@ class HistoryPreview {
   }
 
   void dispose() {
-    focus.dispose();
+    anchors = const {};
     scroll.dispose();
     editor.dispose();
   }
@@ -328,8 +318,9 @@ class _PreviewBlock extends BlockComponentStatelessWidget {
         HistoryChange.removed => 'versionHistory.removed'.tr(),
         HistoryChange.unchanged => null,
       },
-      child: ValueListenableBuilder<HistoryBlock?>(
-        valueListenable: preview.focus,
+      child: ColoredBox(
+        key: ValueKey('history-block-${block.previous}-${block.id}'),
+        color: historyMark(context, change),
         child: plain
             ? Text(
                 delta.toPlainText(),
@@ -338,20 +329,6 @@ class _PreviewBlock extends BlockComponentStatelessWidget {
                 textScaler: TextScaler.linear(style.textScaleFactor),
               )
             : child,
-        builder: (context, focus, child) => Container(
-          key: ValueKey('history-block-${block.previous}-${block.id}'),
-          color: historyMark(context, change),
-          foregroundDecoration: focus == block
-              ? BoxDecoration(
-                  border: Border.all(
-                    color: historyAccent,
-                    width: 1.5,
-                    strokeAlign: BorderSide.strokeAlignOutside,
-                  ),
-                )
-              : null,
-          child: child,
-        ),
       ),
     );
     return plain

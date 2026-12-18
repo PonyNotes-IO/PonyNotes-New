@@ -329,14 +329,12 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
       previous: value ? previous : null,
       diff: value ? difference : null,
     );
-    final focus = preview!.focus.value;
+    final anchors = preview!.anchors;
     setState(() {
       replacePreview(next);
       showDiff = value;
     });
-    if (focus != null && !focus.previous) {
-      next.reveal([focus.id], previous: false);
-    }
+    if (anchors.isNotEmpty) next.reveal(anchors);
   }
 
   Future<void> toggleDiff(bool value) async {
@@ -356,7 +354,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
 
   Future<void> toggleDay(DateTime? day) async {
     if (expanded) {
-      preview?.focus.value = null;
+      preview?.anchors = const {};
       setState(() => timelineDay = null);
       return;
     }
@@ -370,17 +368,11 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
       if (!mounted || target != selected || preview == null) return;
     }
     final ticket = request;
-    void retry() => toggleDay(day);
     // Fetch only metadata until the day is complete, not every document body.
     while (hasMore && DateUtils.isSameDay(day, versionTime(items.last))) {
       await load(more: true);
       if (!mounted || ticket != request) return;
       if (error != null) return;
-    }
-    // Legacy edits have only IDs. A deleted block's type is in the prior body.
-    if (editsFor(metadata).any((e) => e.deleted && e.blockType.isEmpty)) {
-      await compare(retry);
-      if (!mounted || ticket != request || comparisonError != null) return;
     }
     setState(() => timelineDay = day);
   }
@@ -535,8 +527,11 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     DocumentSnapshotMetaPB? target,
     List<DocumentBlockEditPB> activity,
   ) async {
-    final ids = activity.map((e) => e.blockId).where((id) => id.isNotEmpty);
-    if (ids.isEmpty) {
+    final changes = <HistoryBlock>{
+      for (final edit in activity)
+        if (edit.blockId.isNotEmpty) (id: edit.blockId, previous: edit.deleted),
+    };
+    if (changes.isEmpty) {
       // An ordinary version click refreshes the live document as well as the
       // snapshot; a later edit can make the two distinct again.
       await select(target);
@@ -551,33 +546,32 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
       setState(() => showNarrowPreview = true);
     }
 
-    final deleted = activity.first.deleted;
-    if (deleted && !showDiff) {
+    if (!showDiff && changes.any((block) => block.previous)) {
       final ticket = request;
-      if (!await compare(() => openSnapshot(target, activity))) return;
+      final compared = await compare(() => openSnapshot(target, activity));
       if (!mounted || request != ticket) return;
-      displayChanges(true);
+      if (compared) displayChanges(true);
     }
-    preview!.reveal(ids, previous: deleted);
+    preview!.reveal(changes);
   }
 
   Widget snapshotTile(DocumentSnapshotMetaPB? target) {
     final item = target ?? currentMeta;
+    final activity = editsFor(item);
     return SnapshotTimelineTile(
       key: ValueKey(target?.snapshotId ?? 'current-version'),
-      edits: editsFor(item),
+      edits: activity,
       time: date(item),
       fallback: target == null
           ? 'versionHistory.currentVersion'.tr()
           : versionLabel(target),
       legacyType: (id) =>
+          current?.blocks[id]?.ty ??
           preview?.data.blocks[id]?.ty ??
           previous?.blocks[id]?.ty ??
-          current?.blocks[id]?.ty ??
           '',
       selected: target == selected,
-      onTap:
-          busy || loading ? null : (activity) => openSnapshot(target, activity),
+      onTap: busy || loading ? null : () => openSnapshot(target, activity),
     );
   }
 
