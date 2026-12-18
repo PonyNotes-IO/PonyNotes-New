@@ -11,6 +11,7 @@ import 'package:flowy_infra/file_picker/file_picker_service.dart'
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/intl.dart';
 
 import 'knowledge_base_actions.dart';
 import 'knowledge_base_contents.dart' show KnowledgeBaseSearchField;
@@ -37,6 +38,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
 
   late Future<Map<String, dynamic>> _entries;
   Future<Map<String, dynamic>>? _detail;
+  final _addMenuFocus = FocusNode();
   Timer? _debounce;
   int? _selected;
   int _page = 1;
@@ -61,6 +63,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
 
   @override
   void dispose() {
+    _addMenuFocus.dispose();
     _debounce?.cancel();
     super.dispose();
   }
@@ -281,24 +284,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                PopupMenuButton<String>(
-                  tooltip: _t('添加 FAQ', 'Add FAQ'),
-                  icon: const Icon(Icons.add, size: 20),
-                  position: PopupMenuPosition.under,
-                  enabled: _canWrite && !_busy && !_savingEdit,
-                  onSelected: (action) =>
-                      action == 'create' ? _add() : _import(),
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'create',
-                      child: Text(_t('新增 FAQ 条目', 'New FAQ entry')),
-                    ),
-                    PopupMenuItem(
-                      value: 'import',
-                      child: Text(_t('导入 FAQ', 'Import FAQ')),
-                    ),
-                  ],
-                ),
+                _addMenu(style),
               ],
             ),
             if (narrow) _toolbar(style, false),
@@ -324,6 +310,86 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
           ],
         ),
       );
+
+  ButtonStyle _menuItemStyle(KnowledgeBaseStyle style) {
+    return MenuItemButton.styleFrom(
+      minimumSize: const Size(172, 36),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.standard,
+      foregroundColor: style.primary,
+      iconColor: style.secondary,
+      iconSize: 18,
+      textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
+            fontSize: 16,
+            height: 22 / 16,
+            fontWeight: FontWeight.w500,
+          ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    ).copyWith(
+      overlayColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused) ||
+            states.contains(WidgetState.pressed)) {
+          return style.fill;
+        }
+        return Colors.transparent;
+      }),
+    );
+  }
+
+  MenuStyle _menuStyle(
+    KnowledgeBaseStyle style,
+    AlignmentDirectional alignment,
+  ) =>
+      MenuStyle(
+        alignment: alignment,
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+        backgroundColor: WidgetStatePropertyAll(style.surface),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        shadowColor:
+            WidgetStatePropertyAll(Colors.black.withValues(alpha: 0.16)),
+        elevation: const WidgetStatePropertyAll(4),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: style.border),
+          ),
+        ),
+      );
+
+  Widget _addMenu(KnowledgeBaseStyle style) {
+    final enabled = _canWrite && !_busy && !_savingEdit;
+    final itemStyle = _menuItemStyle(style);
+    return MenuAnchor(
+      childFocusNode: _addMenuFocus,
+      consumeOutsideTap: true,
+      style: _menuStyle(style, AlignmentDirectional.bottomEnd),
+      menuChildren: [
+        MenuItemButton(
+          onPressed: enabled ? _add : null,
+          style: itemStyle,
+          leadingIcon: const Icon(Icons.drive_file_rename_outline),
+          child: Text(_t('新增 FAQ 条目', 'New FAQ entry')),
+        ),
+        const SizedBox(height: 4),
+        MenuItemButton(
+          onPressed: enabled ? _import : null,
+          style: itemStyle,
+          leadingIcon: const Icon(Icons.upload_outlined),
+          child: Text(_t('导入 FAQ', 'Import FAQ')),
+        ),
+      ],
+      builder: (context, controller, child) => IconButton(
+        focusNode: _addMenuFocus,
+        tooltip: _t('添加 FAQ', 'Add FAQ'),
+        icon: const Icon(Icons.add, size: 20),
+        onPressed: enabled
+            ? () => controller.isOpen ? controller.close() : controller.open()
+            : null,
+      ),
+    );
+  }
 
   Widget _entryList(
     AsyncSnapshot<Map<String, dynamic>> snapshot,
@@ -390,12 +456,61 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
     );
   }
 
+  Widget _entryMenu(Map<String, dynamic> entry, KnowledgeBaseStyle style) {
+    final id = entry['id'] as int;
+    final enabled = entry['is_enabled'] == true;
+    final itemStyle = _menuItemStyle(style);
+    return MenuAnchor(
+      consumeOutsideTap: true,
+      style: _menuStyle(style, AlignmentDirectional.bottomStart),
+      menuChildren: [
+        MenuItemButton(
+          style: itemStyle,
+          onPressed: () => _manage(enabled ? 'disable' : 'enable', [id]),
+          leadingIcon: const Icon(Icons.power_settings_new),
+          child: Text(enabled ? _t('禁用', 'Disable') : _t('启用', 'Enable')),
+        ),
+        const SizedBox(height: 4),
+        MenuItemButton(
+          style: itemStyle,
+          onPressed: () => _openBatch(entry),
+          leadingIcon: const Icon(Icons.copy_outlined),
+          child: Text(_t('批量处理', 'Batch actions')),
+        ),
+        Divider(height: 16, indent: 6, endIndent: 6, color: style.border),
+        MenuItemButton(
+          style: itemStyle,
+          onPressed: () => _manage('delete', [id]),
+          leadingIcon: Icon(
+            Icons.delete_outline,
+            color: style.isDark
+                ? const Color(0xFFFF80AC)
+                : const Color(0xFFFF4081),
+          ),
+          child: Text(_t('删除', 'Delete')),
+        ),
+      ],
+      builder: (context, controller, child) => IconButton(
+        tooltip: _t('条目操作', 'Entry actions'),
+        icon: const Icon(Icons.more_horiz, size: 16),
+        padding: EdgeInsets.zero,
+        style: IconButton.styleFrom(minimumSize: const Size(28, 28)),
+        onPressed: _busy || _savingEdit
+            ? null
+            : () => controller.isOpen ? controller.close() : controller.open(),
+      ),
+    );
+  }
+
   Widget _card(Map<String, dynamic> entry, KnowledgeBaseStyle style) {
     final id = entry['id'] as int;
     final enabled = entry['is_enabled'] == true;
     final selected = _selected == id;
     final count = _faqEntryCount(context, entry);
-    final dateLabel = _faqEntryDate(context, entry);
+    final updatedAt = _faqEntryUpdatedAt(entry);
+    final updatedTime = updatedAt == null
+        ? null
+        : DateFormat('yyyy/MM/dd HH:mm:ss').format(updatedAt);
     final radius = BorderRadius.circular(10);
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
@@ -433,42 +548,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
                               ),
                             ),
                           ),
-                          if (_canWrite)
-                            PopupMenuButton<String>(
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 130),
-                              enabled: !_busy && !_savingEdit,
-                              tooltip: _t('条目操作', 'Entry actions'),
-                              icon: const Icon(Icons.more_horiz, size: 16),
-                              style: IconButton.styleFrom(
-                                minimumSize: const Size(28, 28),
-                              ),
-                              onSelected: (operation) {
-                                if (operation == 'batch') {
-                                  unawaited(_openBatch(entry));
-                                } else {
-                                  unawaited(_manage(operation, [id]));
-                                }
-                              },
-                              itemBuilder: (_) => [
-                                PopupMenuItem(
-                                  value: enabled ? 'disable' : 'enable',
-                                  child: Text(
-                                    enabled
-                                        ? _t('禁用', 'Disable')
-                                        : _t('启用', 'Enable'),
-                                  ),
-                                ),
-                                PopupMenuItem(
-                                  value: 'batch',
-                                  child: Text(_t('批量处理', 'Batch actions')),
-                                ),
-                                PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text(_t('删除', 'Delete')),
-                                ),
-                              ],
-                            ),
+                          if (_canWrite) _entryMenu(entry, style),
                         ],
                       ),
                       Text(
@@ -481,13 +561,15 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
                       Row(
                         children: [
                           Expanded(
-                            child: Text(
-                              dateLabel,
-                              style: style.caption,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                            child: updatedTime == null
+                                ? const SizedBox.shrink()
+                                : Text(
+                                    _t('更新时间 $updatedTime',
+                                        'Updated $updatedTime'),
+                                    style: style.caption,
+                                  ),
                           ),
+                          const SizedBox(width: 6),
                           Text(
                             enabled
                                 ? _t('● 开启', '● Enabled')

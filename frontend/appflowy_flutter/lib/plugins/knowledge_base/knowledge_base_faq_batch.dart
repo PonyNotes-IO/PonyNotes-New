@@ -5,9 +5,11 @@ String _faqEntryCount(BuildContext context, Map<String, dynamic> entry) =>
     '${_faqTexts(entry['negative_questions']).length} ${kbText(context, '反例', 'negative')}  '
     '${_faqTexts(entry['answers']).length} ${kbText(context, '答案', 'answers')}';
 
+DateTime? _faqEntryUpdatedAt(Map<String, dynamic> entry) =>
+    DateTime.tryParse(entry['updated_at']?.toString() ?? '')?.toLocal();
+
 String _faqEntryDate(BuildContext context, Map<String, dynamic> entry) {
-  final date =
-      DateTime.tryParse(entry['updated_at']?.toString() ?? '')?.toLocal();
+  final date = _faqEntryUpdatedAt(entry);
   return date == null
       ? ''
       : MaterialLocalizations.of(context).formatCompactDate(date);
