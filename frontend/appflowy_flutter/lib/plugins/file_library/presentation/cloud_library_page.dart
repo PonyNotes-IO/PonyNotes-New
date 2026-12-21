@@ -40,6 +40,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
   CloudFile? _selected;
   CloudFile? _saving;
   CloudFile? _deleting;
+  bool _confirmingDelete = false;
 
   bool get _active =>
       mounted && _clearance == AgentController.accountClearance.value;
@@ -87,16 +88,17 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
   }
 
   Future<void> _download(CloudFile file) async {
-    if (!_active || _saving != null || _deleting != null) return;
+    if (!_active || _saving != null || _confirmingDelete) return;
     setState(() => _saving = file);
     try {
       final saved = await saveLibraryFileAs(
         file.name,
-        _service.openRead(file),
+        _service.openForSave(file),
         canSave: () => _active,
       );
-      if (saved && mounted && _active) {
-        showToastNotification(message: '下载成功：${file.name}');
+      if (saved != null && _active) {
+        await _service.rememberLocalCopy(file, saved);
+        if (_active) showToastNotification(message: '下载成功：${file.name}');
       }
     } catch (_) {
       if (mounted && _active) {
@@ -111,23 +113,30 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
   }
 
   Future<void> _delete(CloudFile file) async {
-    if (!_active || _saving != null || _deleting != null) return;
-    final confirmed = await showCloudFileDeleteDialog(
-      context,
-      fileName: file.name,
-      location: file.location,
-      size: file.size,
-    );
-    if (confirmed != true || !_active || !_visible || _deleting != null) return;
-    setState(() => _deleting = file);
+    if (!_active || _saving != null || _confirmingDelete) return;
+    _confirmingDelete = true;
+    CloudFileDeleteAction? action;
     try {
-      final cleaned = await _service.delete(file);
-      if (!_active) return;
-      _reload();
-      showToastNotification(
-        message: cleaned ? '已删除：${file.name}' : '云端原件已删除，原位置的链接未能清理',
-        type: cleaned ? ToastificationType.success : ToastificationType.warning,
+      final hasLocalCopy = await _service.hasLocalCopy(file);
+      if (!mounted || !_active || !_visible) return;
+      action = await showCloudFileDeleteDialog(
+        context,
+        fileName: file.name,
+        location: file.location,
+        size: file.size,
+        hasLocalCopy: hasLocalCopy,
       );
+      if (action == CloudFileDeleteAction.delete && _active && _visible) {
+        setState(() => _deleting = file);
+        final updated = await _service.delete(file);
+        if (!_active) return;
+        _reload();
+        showToastNotification(
+          message: updated ? '已删除云端文件：${file.name}' : '云端文件已删除，但未能更新此设备的任务同步状态',
+          type:
+              updated ? ToastificationType.success : ToastificationType.warning,
+        );
+      }
     } catch (_) {
       if (_active) {
         showToastNotification(
@@ -136,8 +145,10 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
         );
       }
     } finally {
-      if (mounted) setState(() => _deleting = null);
+      _confirmingDelete = false;
+      if (mounted && _deleting != null) setState(() => _deleting = null);
     }
+    if (action == CloudFileDeleteAction.save && _visible) await _download(file);
   }
 
   @override

@@ -263,7 +263,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
         localPath: file.path,
         canSave: () => _active,
       );
-      if (saved && _active) _showMessage('下载成功：${item.name}');
+      if (saved != null && _active) _showMessage('下载成功：${item.name}');
     } catch (_) {
       if (_active) {
         _showMessage('保存失败，请检查目标文件夹是否可写后重试', error: true);

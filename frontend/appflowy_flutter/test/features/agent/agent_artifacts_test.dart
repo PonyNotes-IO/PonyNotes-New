@@ -264,12 +264,38 @@ void main() {
       throwsStateError,
     );
     expect(calls, ['PUT', 'POST']);
-    await service.deleteCloudArtifact('workspace', local.single);
-    await artifacts.clearCloudLink(identity, local.single);
+    final reference = await artifacts.cloudReference(
+      identity,
+      {
+        ...row,
+        'shared': false,
+        'mine': true,
+        'cloud_url': Uri.parse(url).path,
+      },
+      independent: true,
+    );
+    expect(reference.cached, isTrue);
+    final mismatched = await artifacts.cloudReference(
+      identity,
+      {...row, 'file_size': 4},
+      independent: true,
+    );
+    expect(mismatched.cached, isFalse);
+    await service.deleteCloudArtifact('workspace', reference);
+    await artifacts.clearCloudLink(identity, reference);
     expect(calls, ['PUT', 'POST', 'DELETE']);
-    final retained = (await artifacts.list(identity)).single;
+    final restarted = AgentArtifacts(directory: () async => temporary);
+    final retained = (await restarted.list(identity)).single;
     expect(retained.cloudUrl, isNull);
     expect(await retained.file.readAsString(), 'abc');
+    expect(await restarted.wasCloudDeleted(retained.file), isTrue);
+    expect(
+      await service.syncArtifact('workspace', identity, retained, restarted),
+      url,
+    );
+    expect((await restarted.list(identity)).single.cloudUrl, url);
+    expect(await restarted.wasCloudDeleted(retained.file), isFalse);
+    expect(calls, ['PUT', 'POST', 'DELETE', 'PUT', 'POST']);
     final otherMemberRow = {
       ...row,
       'cloud_url':

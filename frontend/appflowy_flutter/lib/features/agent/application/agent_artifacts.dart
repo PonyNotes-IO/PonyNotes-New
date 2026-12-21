@@ -136,23 +136,110 @@ class AgentArtifacts {
     return File(p.join(root.path, '$id$safe'));
   }
 
+  Future<AgentArtifact> cloudReference(
+    String identity,
+    Map row, {
+    required bool independent,
+  }) async {
+    final folder = await _documentFolder(identity, row['document'] as String);
+    final file = _file(
+      folder,
+      row['message_id'] as String,
+      row['index'] as int,
+      row['file_name'] as String,
+    );
+    return _cloudReference(
+      identity,
+      row,
+      file,
+      independent: independent,
+      cached: await FileSystemEntity.type(folder.path, followLinks: false) ==
+              FileSystemEntityType.directory &&
+          await _matchesFile(file, row['file_size'] as int),
+    );
+  }
+
+  AgentArtifact _cloudReference(
+    String identity,
+    Map row,
+    File file, {
+    required bool independent,
+    required bool cached,
+  }) {
+    final index = row['index'] as int;
+    final size = row['file_size'] as int;
+    if (index < 0 || size < 0) throw const FormatException('云端产物记录无效');
+    return AgentArtifact(
+      identity: identity,
+      document: row['document'] as String,
+      message: row['message_id'] as String,
+      index: index,
+      name: row['file_name'] as String,
+      size: size,
+      file: file,
+      createdAt: DateTime.parse(row['created_at'] as String),
+      documentName: row['document_name'] as String,
+      cloudUrl: row['cloud_url'] as String,
+      independent: independent,
+      shared: row['shared'] == true,
+      mine: row['mine'] == true,
+      member: row['member'] as String? ?? '',
+      cached: cached,
+    );
+  }
+
+  Future<bool> _matchesFile(File file, int size) async =>
+      await FileSystemEntity.type(file.path, followLinks: false) ==
+          FileSystemEntityType.file &&
+      await file.length() == size;
+
+  File _cloudDeletionMarker(File file) => File('${file.path}.cloud-deleted');
+
   Future<void> clearCloudLink(String identity, AgentArtifact item) async {
+    if (item.shared) return;
     final root = await folder(identity, item.document);
     final file = _file(root, item.message, item.index, item.name);
     // Keep an explicit cloud deletion from triggering automatic upload.
-    await File('${file.path}.cloud-deleted').create();
+    await _cloudDeletionMarker(file).create();
     final id = p.basenameWithoutExtension(file.path);
     final metadata = File(p.join(root.path, '$id.artifact.json'));
-    if (!await metadata.exists()) return;
-    final data =
-        jsonDecode(await metadata.readAsString()) as Map<String, dynamic>;
-    if (data['cloud_url'] != item.cloudUrl) return;
-    data.remove('cloud_url');
-    await _writeMetadata(metadata, data);
+    if (await metadata.exists()) {
+      final data =
+          jsonDecode(await metadata.readAsString()) as Map<String, dynamic>;
+      if (data['cloud_url'] != item.cloudUrl) return;
+      data.remove('cloud_url');
+      await _writeMetadata(metadata, data);
+    } else if (await _matchesFile(file, item.size)) {
+      await _writeMetadata(metadata, {
+        'document': item.document,
+        'message': item.message,
+        'index': item.index,
+        'name': item.name,
+        'size': item.size,
+        'file': p.basename(file.path),
+        'created_at': item.createdAt.toUtc().toIso8601String(),
+        'document_name': item.documentName,
+        'independent': item.independent,
+      });
+    }
   }
 
   Future<bool> wasCloudDeleted(File file) =>
-      File('${file.path}.cloud-deleted').exists();
+      _cloudDeletionMarker(file).exists();
+
+  Future<({File file, bool cached})?> cloudDeletedFile(
+    String identity,
+    String document,
+    String message,
+    int index,
+    String name,
+    int size,
+  ) async {
+    final folder = await _documentFolder(identity, document);
+    final file = _file(folder, message, index, name);
+    if (!await wasCloudDeleted(file)) return null;
+    return (file: file, cached: await _matchesFile(file, size));
+  }
 
   Future<List<AgentArtifact>> merge(
     String identity,
@@ -174,27 +261,16 @@ class AgentArtifacts {
       final index = row['index'] as int;
       final name = row['file_name'] as String;
       final size = row['file_size'] as int;
-      if (index < 0 || size < 0) throw const FormatException('云端产物记录无效');
       final folder = Directory(
         p.join(scope.path, const Uuid().v5(Namespace.url.value, document)),
       );
       final file = _file(folder, message, index, name);
       final cached = localByKey['$document/$message/$index'];
-      final item = AgentArtifact(
-        identity: identity,
-        document: document,
-        message: message,
-        index: index,
-        name: name,
-        size: size,
-        file: file,
-        createdAt: DateTime.parse(row['created_at'] as String),
-        documentName: row['document_name'] as String,
-        cloudUrl: row['cloud_url'] as String,
+      final item = _cloudReference(
+        identity,
+        row,
+        file,
         independent: true,
-        shared: row['shared'] == true,
-        mine: row['mine'] == true,
-        member: row['member'] as String? ?? '',
         cached: cached?.file.path == file.path && cached?.size == size,
       );
       result[item.key] = item;
@@ -211,6 +287,7 @@ class AgentArtifacts {
     required Future<void> Function(File destination) download,
     String documentName = '',
     bool independent = false,
+    bool restoreCloudLink = false,
   }) async {
     if (artifact['index'] is! int ||
         (artifact['index'] as int) < 0 ||
@@ -228,8 +305,13 @@ class AgentArtifacts {
     );
     final id = p.basenameWithoutExtension(file.path);
     final deleted = File(p.join(root.path, '$id.deleted'));
-    final local = artifact['cloud_url'] == null && artifact['shared'] != true;
-    if (local && await deleted.exists()) return null;
+    final private = artifact['shared'] != true;
+    final local = artifact['cloud_url'] == null && private;
+    final cloudDeleted = _cloudDeletionMarker(file);
+    if ((local && await deleted.exists()) ||
+        (private && !restoreCloudLink && await cloudDeleted.exists())) {
+      return null;
+    }
     final type = await FileSystemEntity.type(file.path, followLinks: false);
     if (type != FileSystemEntityType.notFound &&
         type != FileSystemEntityType.file) {
@@ -243,12 +325,17 @@ class AgentArtifacts {
         if (await pending.length() != artifact['file_size']) {
           throw StateError('文件下载不完整，请重试');
         }
-        if (local && deleted.existsSync()) return null;
+        if ((local && deleted.existsSync()) ||
+            (private && !restoreCloudLink && cloudDeleted.existsSync())) {
+          return null;
+        }
         pending.renameSync(file.path);
       } finally {
         if (await pending.exists()) await pending.delete();
       }
     }
+    if (private && !restoreCloudLink && await cloudDeleted.exists())
+      return null;
     final metadata = File(p.join(root.path, '$id.artifact.json'));
     await _writeMetadata(metadata, {
       'document': document,
@@ -266,6 +353,9 @@ class AgentArtifacts {
       'cloud_url': artifact['cloud_url'],
       'independent': independent,
     });
+    if (restoreCloudLink && await cloudDeleted.exists()) {
+      await cloudDeleted.delete();
+    }
     return file;
   }
 
@@ -280,11 +370,18 @@ class AgentArtifacts {
   }
 
   /// Enumerate only this server/account/workspace, never other account folders.
-  Future<List<AgentArtifact>> list(String identity) async {
-    final scope = await _scope(identity);
-    if (!await scope.exists()) return [];
+  Future<List<AgentArtifact>> list(String identity,
+      {String? documentId}) async {
+    final root = documentId == null
+        ? await _scope(identity)
+        : await _documentFolder(identity, documentId);
+    if (await FileSystemEntity.type(root.path, followLinks: false) !=
+        FileSystemEntityType.directory) return [];
     final result = <AgentArtifact>[];
-    await for (final document in scope.list(followLinks: false)) {
+    final directories = documentId == null
+        ? root.list(followLinks: false)
+        : Stream<FileSystemEntity>.value(root);
+    await for (final document in directories) {
       if (document is! Directory) continue;
       await for (final metadata in document.list(followLinks: false)) {
         if (metadata is! File || !metadata.path.endsWith('.artifact.json')) {
@@ -300,15 +397,13 @@ class AgentArtifacts {
             continue;
           }
           final file = File(p.join(document.path, filename));
-          if (await FileSystemEntity.type(file.path, followLinks: false) !=
-              FileSystemEntityType.file) {
-            continue;
-          }
-          if (await file.length() != data['size']) continue;
+          if (!await _matchesFile(file, data['size'] as int)) continue;
+          final cloudUrl = data['cloud_url'] as String?;
+          final shared = data['shared'] == true;
           result.add(
             AgentArtifact(
               identity: identity,
-              shared: data['shared'] == true,
+              shared: shared,
               document: data['document'] as String,
               message: data['message'] as String,
               index: data['index'] as int,
@@ -317,7 +412,10 @@ class AgentArtifacts {
               file: file,
               createdAt: DateTime.parse(data['created_at'] as String),
               documentName: data['document_name'] as String? ?? '',
-              cloudUrl: data['cloud_url'] as String?,
+              cloudUrl:
+                  cloudUrl != null && !shared && await wasCloudDeleted(file)
+                      ? null
+                      : cloudUrl,
               independent: data['independent'] == true,
             ),
           );

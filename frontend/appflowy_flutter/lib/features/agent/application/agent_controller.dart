@@ -557,16 +557,8 @@ class AgentController extends ChangeNotifier {
         if (prompt.open && !prompt.expired) prompts[prompt.id] = prompt;
       }
     }
-    for (final entry in cloudArtifacts.entries) {
-      final file = Map<String, dynamic>.from(entry.value as Map);
-      final id = file['message_id'] as String;
-      final message = messages.where((m) => m['id'] == id).firstOrNull;
-      final target = message ?? {'id': id, 'role': 'assistant', 'content': ''};
-      final files = (target['artifacts'] as List? ?? []).toList();
-      files.removeWhere((f) => f is Map && f['index'] == file['index']);
-      files.add(file);
-      target['artifacts'] = files;
-      if (message == null) messages.add(target);
+    for (final file in cloudArtifacts.values) {
+      _putArtifact(Map<String, dynamic>.from(file as Map));
     }
     _sources(data['sources']);
     activeMessageId = data['active_message_id'] as String?;
@@ -1556,6 +1548,22 @@ class AgentController extends ChangeNotifier {
 
   String artifactKey(String message, int index) => '$message/$index';
 
+  void _putArtifact(Map<String, dynamic> file, {bool replace = true}) {
+    final id = file['message_id'] as String;
+    final message = messages.where((m) => m['id'] == id).firstOrNull;
+    final target = message ?? {'id': id, 'role': 'assistant', 'content': ''};
+    final files = target['artifacts'] as List? ?? const [];
+    final existing =
+        files.indexWhere((f) => f is Map && f['index'] == file['index']);
+    if (!replace && existing >= 0) return;
+    target['artifacts'] = [
+      for (var i = 0; i < files.length; i++)
+        if (i != existing) files[i],
+      file,
+    ];
+    if (message == null) messages.add(target);
+  }
+
   List<AgentArtifact> get savedArtifacts => [
         for (final message in messages)
           for (final artifact
@@ -1583,11 +1591,17 @@ class AgentController extends ChangeNotifier {
       ];
 
   void updateArtifactCloudLink(AgentArtifact item, String? url) {
+    if (item.identity != null && item.identity != _identity) return;
     final key = artifactKey(item.message, item.index);
     if (url == null) {
       _cachedCloudUrls.remove(key);
       cloudArtifacts.remove(key);
-      if (item.shared) artifactFiles.remove(key);
+      if (item.shared || !item.cached) {
+        artifactFiles.remove(key);
+      } else if (item.identity == _identity) {
+        artifactFiles[key] = item.file;
+        _putArtifact(item.withoutCloudLink().metadata, replace: false);
+      }
     } else {
       _cachedCloudUrls[key] = url;
       cloudArtifacts[key] = {...item.metadata, 'cloud_url': url};
@@ -1619,7 +1633,8 @@ class AgentController extends ChangeNotifier {
     changed();
   }
 
-  Future<void> syncArtifact(AgentArtifact item) async {
+  Future<void> syncArtifact(AgentArtifact item,
+      {bool automatic = false}) async {
     final epoch = _epoch;
     if (!await _isCurrent() ||
         item.identity != _identity ||
@@ -1636,9 +1651,16 @@ class AgentController extends ChangeNotifier {
       if (epoch == _epoch) await _reloadHistory();
       return;
     }
-    final url =
-        await service.syncArtifact(_workspaceId!, _identity!, item, artifacts);
-    if (epoch == _epoch && await _isCurrent()) {
+    final url = await service.syncArtifact(
+      _workspaceId!,
+      _identity!,
+      item,
+      artifacts,
+      automatic: automatic,
+    );
+    if (epoch == _epoch &&
+        await _isCurrent() &&
+        (!automatic || !await artifacts.wasCloudDeleted(item.file))) {
       updateArtifactCloudLink(item, url);
     }
   }
@@ -1686,6 +1708,20 @@ class AgentController extends ChangeNotifier {
     artifactError = null;
     changed();
     try {
+      if (!collaborative) {
+        // Deleted cloud-only history entries may no longer be sent by the server.
+        final local = await artifacts.list(identity, documentId: chatId);
+        for (final item in local) {
+          if (item.shared ||
+              item.cloudUrl != null ||
+              !await artifacts.wasCloudDeleted(item.file)) {
+            continue;
+          }
+          if (epoch != _epoch || !await _isCurrent()) return;
+          _putArtifact(item.metadata, replace: false);
+        }
+      }
+      if (epoch != _epoch || !await _isCurrent()) return;
       final history =
           messages.map((m) => Map<String, dynamic>.from(m)).toList();
       if (history.isEmpty) return;
@@ -1699,6 +1735,28 @@ class AgentController extends ChangeNotifier {
           final id = message['id'] as String;
           final index = value['index'] as int;
           final key = artifactKey(id, index);
+          if (!collaborative) {
+            final deleted = await artifacts.cloudDeletedFile(
+              identity,
+              chatId,
+              id,
+              index,
+              value['file_name'] as String,
+              value['file_size'] as int,
+            );
+            if (epoch != _epoch || !await _isCurrent()) return;
+            if (deleted != null) {
+              artifact.remove('cloud_url');
+              cloudArtifacts.remove(key);
+              _cachedCloudUrls.remove(key);
+              if (deleted.cached) {
+                artifactFiles[key] = deleted.file;
+              } else {
+                artifactFiles.remove(key);
+              }
+              continue;
+            }
+          }
           final url = value['cloud_url'] as String?;
           if (url != null &&
               _cachedCloudUrls[key] == url &&
@@ -1741,6 +1799,7 @@ class AgentController extends ChangeNotifier {
               savedArtifacts.firstWhere(
                 (item) => item.message == id && item.index == index,
               ),
+              automatic: true,
             );
           }
         }

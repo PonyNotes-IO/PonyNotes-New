@@ -3,13 +3,16 @@ import 'package:flutter/material.dart';
 
 import 'library_file.dart';
 
-Future<bool?> showCloudFileDeleteDialog(
+enum CloudFileDeleteAction { save, delete }
+
+Future<CloudFileDeleteAction?> showCloudFileDeleteDialog(
   BuildContext context, {
   required String fileName,
   required String location,
   required int size,
+  required bool hasLocalCopy,
 }) {
-  return showDialog<bool>(
+  return showDialog<CloudFileDeleteAction>(
     context: context,
     barrierColor: AppFlowyTheme.of(context).surfaceColorScheme.overlay,
     builder: (context) {
@@ -79,7 +82,14 @@ Future<bool?> showCloudFileDeleteDialog(
               ),
               SizedBox(height: theme.spacing.l),
               Text(
-                '将永久删除云端原件并释放空间。所有引用此文件的地方都将无法再打开它。',
+                '将永久删除云端文件并释放空间。已保存的本地文件不受影响。',
+                style: theme.textStyle.body.standard(color: text.secondary),
+              ),
+              SizedBox(height: theme.spacing.s),
+              Text(
+                hasLocalCopy
+                    ? '未保存副本的设备将无法再打开此文件。'
+                    : '此设备未找到已保存的副本。如果还需要这个文件，请先另存。',
                 style: theme.textStyle.body.standard(color: text.secondary),
               ),
             ],
@@ -97,14 +107,22 @@ Future<bool?> showCloudFileDeleteDialog(
             button: true,
             child: AFOutlinedTextButton.normal(
               text: '取消',
-              onTap: () => Navigator.pop(context, false),
+              onTap: () => Navigator.pop(context),
             ),
           ),
+          if (!hasLocalCopy)
+            Semantics(
+              button: true,
+              child: AFOutlinedTextButton.normal(
+                text: '先另存为',
+                onTap: () => Navigator.pop(context, CloudFileDeleteAction.save),
+              ),
+            ),
           Semantics(
             button: true,
             child: AFFilledTextButton(
-              text: '永久删除',
-              onTap: () => Navigator.pop(context, true),
+              text: '仅删除云端',
+              onTap: () => Navigator.pop(context, CloudFileDeleteAction.delete),
               textColor: (_, __, ___) => text.onFill,
               // The default dark error fill is too bright for white text.
               backgroundColor: (_, hovering, __) => dark == hovering

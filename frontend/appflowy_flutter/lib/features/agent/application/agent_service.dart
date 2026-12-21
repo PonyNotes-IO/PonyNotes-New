@@ -251,12 +251,16 @@ class AgentService {
     String workspace,
     String identity,
     AgentArtifact item,
-    AgentArtifacts storage,
-  ) async {
+    AgentArtifacts storage, {
+    bool automatic = false,
+  }) async {
     if (item.identity != identity) throw StateError('账号或工作区已切换');
     if (item.shared) throw StateError('共享会话产物由云端同步');
     if (item.cloudUrl != null) return item.cloudUrl!;
     if (await item.file.length() != item.size) throw StateError('本地文件大小已变化');
+    if (automatic && await storage.wasCloudDeleted(item.file)) {
+      throw StateError('产物已从云端删除');
+    }
     final url = await uploadArtifact(
       identity,
       workspace,
@@ -264,6 +268,9 @@ class AgentService {
       'pn-agent-v1-${item.document}-${item.message}-${item.index}${p.extension(item.file.path)}',
     );
     await accountFor(workspace, identity);
+    if (automatic && await storage.wasCloudDeleted(item.file)) {
+      throw StateError('产物已从云端删除');
+    }
     final metadata = {...item.metadata, 'cloud_url': url};
     if (item.independent) {
       await _sendJson(
@@ -287,6 +294,7 @@ class AgentService {
       artifact: metadata,
       documentName: item.documentName,
       independent: item.independent,
+      restoreCloudLink: !automatic,
       download: (_) => throw StateError('本地文件已变化，请刷新'),
     );
     return url;

@@ -24,7 +24,7 @@ void main() {
           ? AppFlowyDefaultTheme().dark(fontFamily: font)
           : AppFlowyDefaultTheme().light(fontFamily: font);
       final fileName = dark ? '通天之路1.4.2.zip' : '团队共享的季度报告和项目归档材料（最终版）.zip';
-      bool? result;
+      CloudFileDeleteAction? result;
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundary,
@@ -44,6 +44,7 @@ void main() {
                           fileName: fileName,
                           location: '新的地球 / 文件',
                           size: 78014054,
+                          hasLocalCopy: dark,
                         );
                       },
                       child: const Text('删除文件'),
@@ -60,7 +61,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(fileName), findsOneWidget);
       expect(find.text('新的地球 / 文件 · 74.4 MB'), findsOneWidget);
-      expect(find.textContaining('所有引用此文件'), findsOneWidget);
+      expect(find.textContaining('已保存的本地文件不受影响'), findsOneWidget);
+      expect(find.text('先另存为'), dark ? findsNothing : findsOneWidget);
       expect(tester.takeException(), isNull);
       await captureLibrary(tester, boundary, dark ? 'dark' : 'light');
 
@@ -71,13 +73,15 @@ void main() {
         await tester.tap(find.text('取消'));
       }
       await tester.pumpAndSettle();
-      expect(result, false);
+      expect(result, isNull);
+      expect(find.byType(AlertDialog), findsNothing);
 
       await tester.tap(open);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('永久删除'));
+      await tester.tap(find.text(dark ? '仅删除云端' : '先另存为'));
       await tester.pumpAndSettle();
-      expect(result, true);
+      expect(result,
+          dark ? CloudFileDeleteAction.delete : CloudFileDeleteAction.save);
       expect(find.byType(AlertDialog), findsNothing);
     });
   }
