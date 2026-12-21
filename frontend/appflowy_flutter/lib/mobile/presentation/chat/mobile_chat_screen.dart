@@ -15,6 +15,7 @@ import 'package:appflowy/mobile/presentation/chat/mobile_chat_history_screen.dar
 import 'package:appflowy/mobile/presentation/mobile_bottom_navigation_bar.dart';
 import 'package:appflowy/mobile/presentation/search/mobile_search_ai_policy.dart';
 import 'package:appflowy/plugins/standalone_ai_chat/models/chat_image.dart';
+import 'package:appflowy/plugins/standalone_ai_chat/presentation/plain_chat_page.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/workspace/application/workspace/workspace_service.dart';
@@ -220,7 +221,27 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
       );
     }
 
-    if (_agentMode && WorkspaceAccess.maybeOf(context)?.agent.canUse == true) {
+    if (WorkspaceAccess.maybeOf(context)?.agent.canUse != true) {
+      return PlainChatPage(
+        key: ValueKey((_userProfile!.id, _workspaceId)),
+        userId: _userProfile!.id,
+        workspaceId: _workspaceId,
+        preferredModelId: _preferredModelId,
+        initialThinking: _enableDeepThinking,
+        initialSearch: _enableWebSearch,
+        onMessageSent: (text, model, images, thinking, search, knowledge) =>
+            _sendMessage(
+          text,
+          preferAgent: false,
+          modelId: model?.id,
+          enableDeepThinking: thinking,
+          enableWebSearch: search,
+          enableKnowledgeSearch: knowledge,
+          images: images,
+        ),
+      );
+    }
+    if (_agentMode) {
       return AgentConversationsPage(
         onLegacy: () => setState(() => _agentMode = false),
       );
@@ -391,6 +412,7 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
     String? modelId,
     bool? enableDeepThinking,
     bool? enableWebSearch,
+    bool enableKnowledgeSearch = false,
     List<ChatImage>? images,
   }) async {
     if (_isSending) return;
@@ -433,6 +455,7 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
         selectedModelId: useAgent ? null : effectiveModelId,
         enableDeepThinking: !useAgent && effectiveDeepThinking,
         enableWebSearch: !useAgent && effectiveWebSearch,
+        enableKnowledgeSearch: !useAgent && enableKnowledgeSearch,
         initialImages: images,
         agentMode: useAgent,
       );

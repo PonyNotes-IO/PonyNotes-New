@@ -19,6 +19,7 @@ import 'agent_composer.dart';
 import 'agent_composer_input.dart';
 import 'agent_conversation_sidebar.dart';
 import 'agent_welcome.dart';
+import 'ai_conversation_layout.dart';
 
 class AgentConversationsPage extends StatefulWidget {
   const AgentConversationsPage({
@@ -156,7 +157,8 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     active?.detachView();
     active = AgentController.attachView(
       row.id,
-      () => widget.controllerFactory?.call(row, sessions.workspaceId!) ??
+      () =>
+          widget.controllerFactory?.call(row, sessions.workspaceId!) ??
           AgentController(
             chatId: row.id,
             documentName: row.title,
@@ -498,35 +500,11 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                     actions: [
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: input,
-                        builder: (context, value, _) => IconButton.filled(
-                          tooltip: '发送消息',
+                        builder: (context, value, _) => AIComposerSendButton(
+                          sending: sessions.creating,
                           onPressed: enabled && value.text.trim().isNotEmpty
                               ? () => _create(send: true)
                               : null,
-                          style: IconButton.styleFrom(
-                            backgroundColor: theme.textColorScheme.primary,
-                            foregroundColor: theme.surfaceColorScheme.primary,
-                            disabledBackgroundColor: theme
-                                .textColorScheme.primary
-                                .withValues(alpha: .12),
-                            disabledForegroundColor:
-                                theme.surfaceColorScheme.primary,
-                            minimumSize: const Size(30, 30),
-                            maximumSize: const Size(30, 30),
-                            padding: EdgeInsets.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          icon: sessions.creating
-                              ? const SizedBox.square(
-                                  dimension: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.arrow_upward,
-                                  size: 18,
-                                ),
                         ),
                       ),
                     ],
@@ -562,60 +540,31 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: sessions,
-        builder: (context, _) => LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 820;
-            final shown = active;
-            final content = revoked
-                ? const Center(child: Text('账号或工作区已切换，请重新打开问 AI'))
-                : shown == null
-                    ? _welcome()
-                    : AgentWorkspace(
-                        key: ValueKey(shown),
-                        controller: shown,
-                        initialMessage: initialMessage,
-                        initialAttachments: initialFiles,
-                        initialReferences: initialReferences,
-                        onInitialAccepted: () async {
-                          if (!mounted || active != shown) return;
-                          initialMessage = '';
-                          initialFiles = [];
-                          initialReferences = [];
-                          await _load();
-                        },
-                      );
-            return Scaffold(
-              key: scaffold,
-              backgroundColor:
-                  AppFlowyTheme.of(context).surfaceColorScheme.primary,
-              drawer: wide ? null : Drawer(child: SafeArea(child: _history())),
-              appBar: wide
-                  ? null
-                  : AppBar(
-                      title: const Text('问 AI'),
-                      leading: IconButton(
-                        tooltip: 'AI 历史会话',
-                        icon: const Icon(Icons.menu),
-                        onPressed: () => scaffold.currentState?.openDrawer(),
-                      ),
-                    ),
-              body: Row(
-                children: [
-                  if (wide) ...[
-                    SizedBox(width: 208, child: _history()),
-                    VerticalDivider(
-                      width: 1,
-                      color: AppFlowyTheme.of(context)
-                          .borderColorScheme
-                          .primary
-                          .withValues(alpha: .35),
-                    ),
-                  ],
-                  Expanded(child: content),
-                ],
-              ),
-            );
-          },
-        ),
+        builder: (context, _) {
+          final shown = active;
+          final content = revoked
+              ? const Center(child: Text('账号或工作区已切换，请重新打开问 AI'))
+              : shown == null
+                  ? _welcome()
+                  : AgentWorkspace(
+                      key: ValueKey(shown),
+                      controller: shown,
+                      initialMessage: initialMessage,
+                      initialAttachments: initialFiles,
+                      initialReferences: initialReferences,
+                      onInitialAccepted: () async {
+                        if (!mounted || active != shown) return;
+                        initialMessage = '';
+                        initialFiles = [];
+                        initialReferences = [];
+                        await _load();
+                      },
+                    );
+          return AIConversationLayout(
+            scaffold: scaffold,
+            history: _history(),
+            content: content,
+          );
+        },
       );
 }

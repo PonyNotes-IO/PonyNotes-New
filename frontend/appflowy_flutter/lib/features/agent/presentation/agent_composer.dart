@@ -173,3 +173,45 @@ class _AgentComposerState extends State<AgentComposer> {
     );
   }
 }
+
+class AIComposerSendButton extends StatelessWidget {
+  const AIComposerSendButton({
+    super.key,
+    required this.onPressed,
+    this.sending = false,
+  });
+
+  final VoidCallback? onPressed;
+  final bool sending;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppFlowyTheme.of(context);
+    return IconButton.filled(
+      tooltip: '发送消息',
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        backgroundColor: theme.textColorScheme.primary,
+        foregroundColor: theme.surfaceColorScheme.primary,
+        disabledBackgroundColor:
+            theme.textColorScheme.primary.withValues(alpha: .12),
+        disabledForegroundColor: theme.surfaceColorScheme.primary,
+        minimumSize: const Size(30, 30),
+        maximumSize: const Size(30, 30),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: sending
+          ? const SizedBox.square(
+              dimension: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+              ),
+            )
+          : const Icon(
+              Icons.arrow_upward,
+              size: 18,
+            ),
+    );
+  }
+}

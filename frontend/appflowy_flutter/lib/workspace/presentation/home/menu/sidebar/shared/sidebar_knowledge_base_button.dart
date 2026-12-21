@@ -33,14 +33,27 @@ class _SidebarKnowledgeBaseButtonState
   static const _entryIconGap = 4.0;
 
   bool? _expanded;
+  bool _canUse = false;
   final _expandedCategories = {KnowledgeBaseCategory.private};
   (KnowledgeBaseCategory, String)? _openMenu;
 
   KnowledgeBaseCubit get _cubit => context.read<KnowledgeBaseCubit>();
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final allowed = WorkspaceAccess.maybeOf(context)?.knowledge != FeatureRole.none;
+    if (allowed && !_canUse && _expanded == true) {
+      // An empty section may already be expanded when access is granted.
+      _cubit.ensureLoaded();
+    }
+    _canUse = allowed;
+  }
+
   void _open(Object? target, {bool dataSources = false, bool newDocument = false}) =>
       CalendarUnsavedGuard.instance.maybeConfirmLeave(context, () {
         if (!mounted ||
+            !_canUse ||
             (target is KnowledgeBase &&
                 target.workspaceId !=
                     context
@@ -117,13 +130,12 @@ class _SidebarKnowledgeBaseButtonState
 
   @override
   Widget build(BuildContext context) {
-    if (WorkspaceAccess.maybeOf(context)?.knowledge == FeatureRole.none) {
-      return const SizedBox.shrink();
-    }
-    final activePlugin = context.select((TabsBloc bloc) {
-      final plugin = bloc.state.currentPageManager.plugin;
-      return plugin is KnowledgeBasePlugin ? plugin : null;
-    });
+    final activePlugin = _canUse
+        ? context.select((TabsBloc bloc) {
+            final plugin = bloc.state.currentPageManager.plugin;
+            return plugin is KnowledgeBasePlugin ? plugin : null;
+          })
+        : null;
     final expanded = _expanded ?? (activePlugin != null);
     final activeBaseId = activePlugin?.base?.id ??
         (activePlugin != null && activePlugin.category == null
@@ -141,12 +153,12 @@ class _SidebarKnowledgeBaseButtonState
           style: sidebarTextStyle(context),
           onTap: () {
             setState(() => _expanded = !expanded);
-            if (expanded) return;
+            if (expanded || !_canUse) return;
             _cubit.ensureLoaded();
             if (activePlugin == null) _open(null);
           },
         ),
-        if (expanded)
+        if (expanded && _canUse)
           BlocBuilder<KnowledgeBaseCubit, AsyncSnapshot<List<KnowledgeBase>>>(
             builder: (context, state) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

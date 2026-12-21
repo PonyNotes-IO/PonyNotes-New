@@ -1,5 +1,4 @@
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
-import 'package:appflowy/core/network/ai_model_service.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/ai_chat/presentation/chat_page/ai_chat_usage_indicator.dart';
 import 'package:appflowy/workspace/application/workspace/workspace_service.dart';
@@ -18,14 +17,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:appflowy/features/agent/presentation/agent_artifact_library.dart';
 import 'package:appflowy/features/agent/presentation/agent_conversations_page.dart';
 import 'package:appflowy/features/agent/application/agent_conversations.dart';
-import 'package:appflowy/workspace/application/view/ai_chat_view_service.dart';
 import 'package:universal_platform/universal_platform.dart';
 
 import '../../../generated/flowy_svgs.g.dart';
 import '../../../generated/locale_keys.g.dart';
 import '../../../workspace/application/home/home_setting_bloc.dart';
-import '../models/chat_image.dart';
 import 'ai_welcome_theme.dart';
+import 'plain_chat_page.dart';
 import 'widgets/ai_input_area.dart';
 import 'widgets/ai_welcome_header.dart';
 
@@ -38,14 +36,7 @@ class AIWelcomePage extends StatefulWidget {
     this.onChatHistoryTap,
   });
 
-  final Function(
-    String message,
-    AIModel? model,
-    List<ChatImage>? images,
-    bool enableDeepThinking,
-    bool enableWebSearch,
-    bool enableKnowledgeSearch,
-  ) onMessageSent;
+  final AIMessageHandler onMessageSent;
 
   /// 点击聊天记录按钮的回调。
   /// Callback for the chat history button.
@@ -57,7 +48,6 @@ class AIWelcomePage extends StatefulWidget {
 
 class _AIWelcomePageState extends State<AIWelcomePage> {
   bool agentMode = true;
-  bool creating = false;
 
   @override
   void initState() {
@@ -75,46 +65,25 @@ class _AIWelcomePageState extends State<AIWelcomePage> {
     super.dispose();
   }
 
-  Future<void> _send(
-    String message,
-    AIModel? model,
-    List<ChatImage>? images,
-    bool thinking,
-    bool search,
-    bool knowledgeSearch,
-  ) async {
-    if (creating) return;
-    setState(() => creating = true);
-    try {
-      final workspace = await AIChatViewService.getCurrentWorkspaceId();
-      if (workspace == null) throw StateError('请先打开工作区');
-      final view = await AIChatViewService.createAndOpenAIChat(
-        parentViewId: workspace,
-        initialMessage: message,
-        initialImages: images,
-        selectedModelId: model?.id,
-        enableDeepThinking: thinking,
-        enableWebSearch: search,
-        enableKnowledgeSearch: knowledgeSearch,
-        agentMode: false,
-      );
-      if (view == null) throw StateError('创建 Agent 对话失败，请重试');
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
-      }
-    } finally {
-      if (mounted) setState(() => creating = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final canUseAgents = WorkspaceAccess.maybeOf(context)?.agent != FeatureRole.none;
-    if (agentMode && canUseAgents) {
-      final scope = context.select((UserWorkspaceBloc? bloc) =>
-          (bloc?.state.userProfile.id, bloc?.state.currentWorkspace?.workspaceId),);
+    final canUseAgents =
+        WorkspaceAccess.maybeOf(context)?.agent != FeatureRole.none;
+    if (agentMode || !canUseAgents) {
+      final scope = context.select(
+        (UserWorkspaceBloc? bloc) => (
+          bloc?.state.userProfile.id,
+          bloc?.state.currentWorkspace?.workspaceId
+        ),
+      );
+      if (!canUseAgents) {
+        return PlainChatPage(
+          key: ValueKey(scope),
+          userId: scope.$1,
+          workspaceId: scope.$2,
+          onMessageSent: widget.onMessageSent,
+        );
+      }
       return AgentConversationsPage(
         key: ValueKey(scope),
         onLegacy: () => setState(() => agentMode = false),
@@ -141,13 +110,13 @@ class _AIWelcomePageState extends State<AIWelcomePage> {
                           AIWelcomeHeader(
                             onChatHistoryTap: widget.onChatHistoryTap,
                           ),
-                          if (canUseAgents) const AllAgentArtifactsButton(),
-                          if (canUseAgents) TextButton(
+                          const AllAgentArtifactsButton(),
+                          TextButton(
                             onPressed: () => setState(() => agentMode = true),
                             child: const Text('切换到 Agent 原型'),
                           ),
                           AIInputArea(
-                            onMessageSent: _send,
+                            onMessageSent: widget.onMessageSent,
                             onChatHistoryTap: widget.onChatHistoryTap,
                           ),
                           const Spacer(),

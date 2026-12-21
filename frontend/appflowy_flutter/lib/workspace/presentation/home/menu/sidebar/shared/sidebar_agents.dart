@@ -28,6 +28,7 @@ class _SidebarAgentsState extends State<SidebarAgents> {
     if (tabs == null ||
         !await CalendarUnsavedGuard.instance.maybeConfirmLeaveAsync(context) ||
         !mounted ||
+        WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none ||
         !isWorkspaceAgentScopeActive(context, scope)) {
       return;
     }
@@ -44,10 +45,8 @@ class _SidebarAgentsState extends State<SidebarAgents> {
 
   @override
   Widget build(BuildContext context) {
-    if (WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none) {
-      return const SizedBox.shrink();
-    }
-    final scope = context.select(workspaceAgentScope);
+    final canUse = WorkspaceAccess.maybeOf(context)?.agent != FeatureRole.none;
+    final scope = canUse ? context.select(workspaceAgentScope) : null;
     final theme = AppFlowyTheme.of(context);
     final style = sidebarEntryTextStyle(context);
     return Column(
