@@ -398,11 +398,15 @@ void main() {
     expect(find.text('共 1 个文件'), findsOneWidget);
     expect(find.text(files.last.name), findsNothing);
     expect(find.text('分析结果.json'), findsNothing);
-    expect(tester.widget<Icon>(find.byIcon(Icons.cloud_upload_outlined)).color,
-        Colors.white);
+    final upload = find.byIcon(Icons.cloud_upload_outlined);
+    final ink = Color.alphaBlend(tester.widget<Icon>(upload).color!, Colors.white);
+    expect(
+      (Colors.white.computeLuminance() + .05) / (ink.computeLuminance() + .05),
+      greaterThanOrEqualTo(3),
+    );
     expect(find.byTooltip('删除本地产物'), findsOneWidget);
     await captureLibrary(tester, boundary, 'artifact-local');
-    await tester.tap(find.byIcon(Icons.cloud_upload_outlined));
+    await tester.tap(upload);
     await settleArtifactFiles(tester);
     expect(calls, [files.first.key]);
     expect(find.text('共 1 个文件'), findsOneWidget);
@@ -539,8 +543,12 @@ void main() {
   testWidgets('sidebar and Ask AI entries open the same artifact plugin',
       (tester) async {
     final tabs = _ArtifactTabs();
-    getIt.registerSingleton<TabsBloc>(tabs);
     getIt.registerSingleton<PluginSandbox>(PluginSandbox());
+    final initial = TabsState();
+    final active = StreamController<TabsState>();
+    whenListen(tabs, active.stream, initialState: initial);
+    final semantics = tester.ensureSemantics();
+    getIt.registerSingleton<TabsBloc>(tabs);
     registerPlugin(
       builder: AgentArtifactPluginBuilder(),
       config: AgentArtifactPluginConfig(),
@@ -553,6 +561,8 @@ void main() {
       await getIt.unregister<TabsBloc>();
       await getIt.unregister<PluginSandbox>();
       await tabs.close();
+      await active.close();
+      initial.dispose();
     });
     await tester.pumpWidget(
       BlocProvider<TabsBloc>.value(
@@ -592,16 +602,23 @@ void main() {
         orElse: () => fail('Expected artifact plugin navigation'),
       );
     }
-    await tester.tap(find.text('资料库'));
+    final library = find.text('资料库');
+    expect(tester.getSemantics(library), containsSemantics(isSelected: false));
+    await tester.tap(library);
     await tester.pumpAndSettle();
     expect(tabs.events, hasLength(4));
     tabs.events.last.maybeWhen(
       openPlugin: (plugin, _, __) {
         expect(plugin.id, 'cloud_library');
         expect(plugin.widgetBuilder.viewName, '资料库');
+        initial.currentPageManager.setPlugin(plugin, false);
       },
       orElse: () => fail('Expected the personal cloud library'),
     );
+    active.add(initial.copyWith());
+    await tester.pumpAndSettle();
+    expect(tester.getSemantics(library), containsSemantics(isSelected: true));
+    semantics.dispose();
     expect(makePlugin(pluginType: PluginType.fileLibrary).id, 'file_library');
     expect(tester.takeException(), isNull);
   });

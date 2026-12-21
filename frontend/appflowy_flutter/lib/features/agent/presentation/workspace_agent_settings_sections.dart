@@ -709,8 +709,9 @@ extension on _WorkspaceAgentSettingsDialogState {
         ..._map(_map(changes['question_suggestions'])[kind]),
       };
 
-  List<String> get _questionList =>
-      _strings(_recommendationValues('starters')['items']).toList();
+  Iterable<String> get _questionList =>
+      (_recommendationValues('starters')['items'] as List? ?? const [])
+          .whereType<String>();
 
   void _setRecommendation(String kind, String key, Object value) {
     final patch = _map(changes['question_suggestions']);
@@ -733,6 +734,10 @@ extension on _WorkspaceAgentSettingsDialogState {
     final kind = _recommendation;
     final current = _recommendationValues(kind);
     final title = followUp ? '生成回答后推荐' : '展示开场问题';
+    final countLabel = '$title展示数量';
+    final enabled = current['enabled'] as bool? ??
+        (!followUp && advanced['question_suggestions'] == null);
+    final sourceMode = current['mode'] as String? ?? 'hybrid';
     const accent = _WorkspaceAgentSettingsDialogState._accent;
     final categories =
         _strings(current['categories'] ?? ['clarify', 'deepen', 'action']);
@@ -776,7 +781,15 @@ extension on _WorkspaceAgentSettingsDialogState {
       return Semantics(
         selected: selected,
         child: TextButton(
-          onPressed: saving ? null : () => _edit(() => followUp = isFollowUp),
+          onPressed: saving
+              ? null
+              : () {
+                  if (selected) return;
+                  _edit(() {
+                    invalidNumbers.removeAll([countLabel, '上下文轮数']);
+                    followUp = isFollowUp;
+                  });
+                },
           style: TextButton.styleFrom(
             minimumSize: const Size(0, 46),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -798,8 +811,11 @@ extension on _WorkspaceAgentSettingsDialogState {
 
     final enabledToggle = _toggle(
       title,
-      current['enabled'] as bool? ?? !followUp,
-      (value) => _setRecommendation(kind, 'enabled', value),
+      enabled,
+      (value) {
+        if (!followUp && !value) invalidNumbers.remove(countLabel);
+        _setRecommendation(kind, 'enabled', value);
+      },
     );
     return [
       const SizedBox(height: 20),
@@ -834,46 +850,49 @@ extension on _WorkspaceAgentSettingsDialogState {
             : enabledToggle,
         height: 115,
       ),
-      _setting(
-        '内容来源',
-        '',
-        _dropdown(
-          '内容来源',
-          current['mode'] as String? ?? 'hybrid',
-          {
-            'hybrid': '混合',
-            'knowledge': '知识库',
-            if (followUp) 'generated': '模型生成' else 'curated': '运营配置',
-          },
-          (value) => _setRecommendation(kind, 'mode', value),
-        ),
-        height: followUp ? 110 : 115,
-      ),
-      _setting(
-        '展示数量',
-        '',
-        _number(
-          '$title展示数量',
-          current['count'] as int? ?? (followUp ? 3 : 6),
-          1,
-          followUp ? 5 : 8,
-          (value) => _setRecommendation(kind, 'count', value),
-        ),
-        width: 198,
-        height: followUp ? 110 : 115,
-      ),
-      if (followUp) ...[
+      if (followUp || enabled) ...[
         _setting(
-          '生成模型',
-          '留空时使用本轮对话模型。',
-          _catalogDropdown(
-            'chat-models',
-            '生成模型',
-            current['model_id'] as String? ?? '',
-            '使用对话模型',
-            (value) => _setRecommendation(kind, 'model_id', value),
+          '内容来源',
+          '',
+          _dropdown(
+            '内容来源',
+            sourceMode,
+            {
+              'hybrid': '混合',
+              'knowledge': '知识库',
+              if (followUp) 'generated': '模型生成' else 'curated': '运营配置',
+            },
+            (value) => _setRecommendation(kind, 'mode', value),
           ),
+          height: followUp ? 110 : 115,
         ),
+        _setting(
+          '展示数量',
+          '',
+          _number(
+            countLabel,
+            current['count'] as int? ?? (followUp ? 3 : 6),
+            1,
+            followUp ? 5 : 8,
+            (value) => _setRecommendation(kind, 'count', value),
+          ),
+          width: 198,
+          height: followUp ? 110 : 115,
+        ),
+      ],
+      if (followUp) ...[
+        if (sourceMode != 'knowledge')
+          _setting(
+            '生成模型',
+            '未指定时使用本轮对话模型。',
+            _catalogDropdown(
+              'chat-models',
+              '生成模型',
+              current['model_id'] as String? ?? '',
+              '使用对话模型',
+              (value) => _setRecommendation(kind, 'model_id', value),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.only(top: 28),
           child: Text(
@@ -991,11 +1010,14 @@ extension on _WorkspaceAgentSettingsDialogState {
             (value) => _setRecommendation(kind, key, value),
           ),
         const SizedBox(height: 36),
-      ] else ...[
+      ] else if (enabled && sourceMode != 'knowledge') ...[
         const SizedBox(height: 20),
         _heading('运营配置问题  ${starterQuestions.length}/8'),
         const SizedBox(height: 8),
-        Text('混合模式下优先展示这些问题。', style: TextStyle(color: _muted)),
+        Text(
+          sourceMode == 'hybrid' ? '与知识库推荐一起展示。' : '只展示在这里配置的问题。',
+          style: TextStyle(color: _muted),
+        ),
         const SizedBox(height: 12),
         for (final controller in starterQuestions)
           Padding(

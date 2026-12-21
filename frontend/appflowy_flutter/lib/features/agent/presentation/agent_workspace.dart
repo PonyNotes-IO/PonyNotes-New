@@ -30,6 +30,7 @@ import 'agent_prompt_card.dart';
 import 'agent_citation_syntax.dart';
 import 'agent_reply_actions.dart';
 import 'agent_starter_welcome.dart';
+import 'agent_follow_up_questions.dart';
 
 class AgentWorkspace extends StatefulWidget {
   const AgentWorkspace({
@@ -177,7 +178,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
 
   Future<void> _send([AgentStarterQuestion? starter]) async {
     final draft = input.value;
-    final text = starter?.question ?? draft.text.trim();
+    final draftText = draft.text.trim();
+    final text = starter?.question ?? draftText;
     if (text.isEmpty || submitting || agent.connecting) return;
     final references =
         starter?.withReferences(selectedReferences) ?? selectedReferences;
@@ -186,14 +188,22 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
       _followOutput = true;
     });
     _scrollToLatest();
-    await agent.submit(() => _submit(draft, text, references));
+    await agent.submit(
+      () => _submit(
+        draft,
+        text,
+        references,
+        preserveInput: starter != null && draftText != text,
+      ),
+    );
   }
 
   Future<void> _submit(
     TextEditingValue draft,
     String text,
-    List<AgentReference> references,
-  ) async {
+    List<AgentReference> references, {
+    required bool preserveInput,
+  }) async {
     final version = agent.clearanceVersion;
     final initial = initialPending;
     final onInitialAccepted = widget.onInitialAccepted;
@@ -208,7 +218,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           'data': base64Encode(file.bytes!),
         });
       }
-      input.clear();
+      if (!preserveInput) input.clear();
       accepted = await agent.send(
         text,
         behavior: agent.running ? behavior : 'prompt',
@@ -597,6 +607,16 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     final localizations = MaterialLocalizations.of(context);
     final today = DateTime.now();
     DateTime? previousDay;
+    final latestAnswer = agent.followUpsEnabled &&
+            agent.connected &&
+            !agent.running &&
+            agent.prompts.isEmpty &&
+            !agent.hasUnavailableAgent &&
+            !agent.hasUnavailableKnowledge
+        ? agent.messages.reversed
+            .where((m) => m['role'] == 'assistant')
+            .firstOrNull
+        : null;
     final rows = <Widget>[];
     for (final message in agent.messages) {
       final role = message['role'];
@@ -634,7 +654,11 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           padding: EdgeInsets.only(bottom: role == 'user' ? 28 : 22),
           child: role == 'user'
               ? _userMessage(message, text)
-              : _assistantMessage(message, text),
+              : _assistantMessage(
+                  message,
+                  text,
+                  identical(message, latestAnswer),
+                ),
         ),
       );
       if (message['library_search']
@@ -738,7 +762,11 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     );
   }
 
-  Widget _assistantMessage(Map<String, dynamic> message, String text) => Column(
+  Widget _assistantMessage(
+    Map<String, dynamic> message,
+    String text,
+    bool showFollowUps,
+  ) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (message['agent_steps'] is List)
@@ -765,6 +793,23 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
               agent: agent,
               message: message,
               text: text,
+            ),
+          if (message['id'] case final String id
+              when showFollowUps &&
+                  text.trim().isNotEmpty &&
+                  message['is_completed'] != false)
+            AgentFollowUpQuestions(
+              key: ValueKey(
+                (
+                  agent,
+                  agent.clearanceVersion,
+                  id,
+                  agent.canUseSharedAgents,
+                  agent.canUseSharedKnowledge,
+                ),
+              ),
+              load: (regenerate) => agent.loadFollowUpQuestions(id, regenerate),
+              onQuestion: submitting ? null : _send,
             ),
         ],
       );

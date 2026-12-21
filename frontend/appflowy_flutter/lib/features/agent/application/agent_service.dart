@@ -17,6 +17,12 @@ import 'agent_error.dart';
 import 'agent_artifacts.dart';
 import 'package:path/path.dart' as p;
 
+typedef AgentFollowUpSet = ({
+  String status,
+  List<AgentStarterQuestion> items,
+  bool allowRegenerate,
+});
+
 /// Cloud scopes requests; WeKnora runs the tool loop.
 class AgentService {
   AgentService({
@@ -63,7 +69,7 @@ class AgentService {
         .toList();
   }
 
-  Future<List<AgentStarterQuestion>> starterQuestions({
+  Future<AgentStarterSet> starterQuestions({
     required String workspace,
     required String identity,
     required AgentDefinition agent,
@@ -89,9 +95,39 @@ class AgentService {
     );
     final data = await _sendJson(request);
     await accountFor(workspace, identity);
-    return (data['items'] as List)
-        .map((item) => AgentStarterQuestion.fromJson(item as Map))
-        .toList();
+    return (
+      enabled: data['enabled'] != false,
+      items: (data['items'] as List)
+          .map((item) => AgentStarterQuestion.fromJson(item as Map))
+          .toList(growable: false),
+    );
+  }
+
+  Future<AgentFollowUpSet> followUpQuestions({
+    required String workspace,
+    required String identity,
+    required String conversation,
+    required String message,
+    required bool regenerate,
+  }) async {
+    final data = await _sendJson(
+      await _request(
+        regenerate ? 'POST' : 'GET',
+        workspace,
+        conversation,
+        '/messages/${Uri.encodeComponent(message)}/suggestions',
+        null,
+        identity,
+      ),
+    );
+    await accountFor(workspace, identity);
+    return (
+      status: data['status'] as String,
+      items: (data['items'] as List)
+          .map((item) => AgentStarterQuestion.fromJson(item as Map))
+          .toList(growable: false),
+      allowRegenerate: data['allow_regenerate'] == true,
+    );
   }
 
   Future<Map<String, dynamic>> workspaceAgents(

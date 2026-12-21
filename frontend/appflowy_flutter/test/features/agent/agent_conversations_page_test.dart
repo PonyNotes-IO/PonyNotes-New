@@ -67,8 +67,8 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets('starter questions ignore stale scope and can retry', (tester) async {
-    final stale = Completer<List<AgentStarterQuestion>>();
-    final current = Completer<List<AgentStarterQuestion>>();
+    final stale = Completer<AgentStarterSet>();
+    final current = Completer<AgentStarterSet>();
     final picked = <String>[];
     final references = <AgentReference>[];
     var scopedLoads = 0;
@@ -86,7 +86,10 @@ void main() {
                     if (references.isEmpty) return stale.future;
                     return scopedLoads++ == 0
                         ? current.future
-                        : Future.value(const [AgentStarterQuestion('限定资料的问题')]);
+                        : Future.value((
+                            enabled: true,
+                            items: const [AgentStarterQuestion('限定资料的问题')],
+                          ));
                   },
                   onPrompt: (item) => picked.add(item.question),
                 ),
@@ -97,7 +100,10 @@ void main() {
     await show();
     references.add(const AgentReference(kind: 'file', id: 'doc', name: '资料'));
     await show();
-    stale.complete(const [AgentStarterQuestion('旧范围的问题')]);
+    stale.complete((
+      enabled: true,
+      items: const [AgentStarterQuestion('旧范围的问题')],
+    ));
     await tester.pump(const Duration(milliseconds: 310));
     expect(find.text('旧范围的问题'), findsNothing);
     current.completeError(StateError('offline'));
@@ -107,6 +113,71 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('限定资料的问题'));
     expect(picked, ['限定资料的问题']);
+  });
+
+  testWidgets('empty starters offer retry, disabled starters stay hidden',
+      (tester) async {
+    const account = AgentCloudAccount(
+      baseUrl: 'https://cloud.test',
+      accessToken: 'token',
+      userId: 'one',
+    );
+    var enabled = true;
+    var scope = 0;
+    var requests = 0;
+    final client = MockClient((_) async {
+      requests++;
+      return http.Response.bytes(
+        utf8.encode(jsonEncode({
+          'enabled': enabled,
+          'items': [
+            if (enabled && requests == 2)
+              {'question': '帮我把任务拆成几个步骤', 'source': 'builtin_default'},
+          ],
+        })),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    final service = AgentService(client: client, account: () async => account);
+    final identity = await service.identity('workspace');
+    Future<void> show() => tester.pumpWidget(
+          AppFlowyTheme(
+            data: AppFlowyDefaultTheme().light(),
+            child: MaterialApp(
+              home: Scaffold(
+                body: AgentStarterWelcome(
+                  pageHeight: 600,
+                  enabled: true,
+                  scope: scope,
+                  references: const [],
+                  load: () => service.starterQuestions(
+                    workspace: 'workspace',
+                    identity: identity,
+                    agent: AgentDefinition.smartReasoning,
+                    references: const [],
+                  ),
+                  onPrompt: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+    await show();
+    await tester.pumpAndSettle();
+    expect(find.text('当前范围暂无推荐问题'), findsOneWidget);
+    await tester.tap(find.byTooltip('重试加载推荐问题'));
+    await tester.pumpAndSettle();
+    expect(find.text('帮我把任务拆成几个步骤'), findsOneWidget);
+
+    enabled = false;
+    scope++;
+    await show();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('帮我把任务拆成几个步骤'), findsNothing);
+    expect(find.text('当前范围暂无推荐问题'), findsNothing);
+    expect(find.byTooltip('重试加载推荐问题'), findsNothing);
   });
 
   for (final variant in [

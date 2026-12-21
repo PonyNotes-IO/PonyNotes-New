@@ -34,13 +34,8 @@ class _ArtifactCloudButtonState extends State<ArtifactCloudButton> {
     final key = widget.item.key;
     final busy = _pending.contains(key);
     final synced = widget.item.cloudUrl != null;
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return IconButton(
-      style: !synced && !busy && !dark
-          ? IconButton.styleFrom(
-              backgroundColor: theme.colorScheme.inverseSurface)
-          : null,
       tooltip: synced
           ? '已同步至云端'
           : widget.item.shared
@@ -75,7 +70,9 @@ class _ArtifactCloudButtonState extends State<ArtifactCloudButton> {
                   ? dark
                       ? const Color(0xFF69D590)
                       : const Color(0xFF159448)
-                  : Colors.white,
+                  : dark
+                      ? Colors.white
+                      : AppFlowyPrimitiveTokens.neutral600,
             ),
     );
   }
