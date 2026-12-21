@@ -657,6 +657,21 @@ void main() {
     expect(controller.messages.single['id'], 'answer');
   });
 
+  test('only an executed library search adds results to the current turn', () {
+    final controller = AgentController(chatId: 'doc');
+    addTearDown(controller.dispose);
+    controller.messages.add({'role': 'user', 'content': '怎么报销？'});
+    controller.receive({'response_type': 'scope', 'data': {'sources': {}}});
+    expect(controller.messages.single.containsKey('library_search'), isFalse);
+    controller.messages.add({'role': 'user', 'content': '怎么开票？'});
+    controller.receive({
+      'response_type': 'scope',
+      'data': {'library_search': {'documents': 0, 'faq': 1}},
+    });
+    expect(controller.messages.first.containsKey('library_search'), isFalse);
+    expect(controller.messages.last['library_search']['faq'], 1);
+  });
+
   test('tool preamble, replacement and references follow WeKnora events',
       () async {
     final controller = AgentController(chatId: 'doc');

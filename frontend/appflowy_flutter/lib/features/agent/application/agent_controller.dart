@@ -1118,6 +1118,9 @@ class AgentController extends ChangeNotifier {
       case 'scope':
         _sources(data['sources']);
         final question = messages.where((m) => m['role'] == 'user').lastOrNull;
+        if (question != null && data['library_search'] is Map) {
+          question['library_search'] = data['library_search'];
+        }
         if (question != null &&
             data['attachments'] is List &&
             (data['attachments'] as List).isNotEmpty) {

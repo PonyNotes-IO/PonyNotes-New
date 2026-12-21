@@ -618,6 +618,26 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
               : _assistantMessage(message, text),
         ),
       );
+      if (message['library_search'] case {'documents': int docs, 'faq': int faq}) {
+        final matches = [
+          if (docs > 0) '$docs 条文档片段',
+          if (faq > 0) '$faq 条问答',
+        ];
+        rows.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              matches.isEmpty
+                  ? '已检索知识库，未找到相关资料'
+                  : '知识库命中：${matches.join('、')}',
+              style: TextStyle(
+                fontSize: 13,
+                color: theme.textColorScheme.secondary,
+              ),
+            ),
+          ),
+        );
+      }
     }
     return rows;
   }
@@ -863,8 +883,12 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     final searchCompleted = running.isEmpty &&
         failed == 0 &&
         activities.every(
-          (activity) => const {'search_knowledge', 'search_notes', 'web_search'}
-              .contains(activity.name),
+          (activity) => const {
+            'search_library',
+            'search_knowledge',
+            'search_notes',
+            'web_search',
+          }.contains(activity.name),
         );
     return ExpansionTile(
       key: ValueKey('tool-flow-${activities.first.id}'),
@@ -939,6 +963,10 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         'thinking': '分析问题',
         'todo_write': '更新任务计划',
         'search_knowledge': '检索知识库',
+        'search_library': '检索知识库',
+        'list_library_bases': '查看知识库列表',
+        'list_library_documents': '查看知识库资料',
+        'read_library_document': '阅读知识库原文',
         'read_document': '阅读资料',
         'list_documents': '查看资料列表',
         'query_knowledge_graph': '查询知识关系',

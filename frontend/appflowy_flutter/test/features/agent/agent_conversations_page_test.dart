@@ -164,6 +164,10 @@ void main() {
                         'id': 'u',
                         'role': 'user',
                         'content': '最新的笔记是什么？',
+                        'library_search': {
+                          'documents': variant.name == 'desktop' ? 1 : 0,
+                          'faq': variant.name == 'compact' ? 0 : 2,
+                        },
                         'created_at': DateTime.now()
                             .copyWith(hour: 11, minute: 52)
                             .toIso8601String(),
@@ -178,7 +182,8 @@ void main() {
                               'tool_calls': [
                                 {
                                   'id': 'search',
-                                  'name': 'search_knowledge',
+                                  'name': 'mcp_registered_name',
+                                  'target': {'tool_name': 'search_library'},
                                   'result': {'success': true, 'output': '项目会议记录'},
                                 },
                               ],
@@ -352,6 +357,14 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(find.text('最新的笔记是什么？'), findsOneWidget);
+      expect(
+        find.text(switch (variant.name) {
+          'desktop' => '知识库命中：1 条文档片段、2 条问答',
+          'compact' => '已检索知识库，未找到相关资料',
+          _ => '知识库命中：2 条问答',
+        }),
+        findsOneWidget,
+      );
       expect(find.byType(AgentWorkspace), findsOneWidget);
       expect(
         find.byTooltip('加入知识库'),
@@ -369,6 +382,7 @@ void main() {
         await tester.tap(find.text('检索完成'));
         await tester.pumpAndSettle();
         expect(find.text('检索知识库'), findsOneWidget);
+        await screenshot('agent-library-search');
         await tester.tap(find.text('检索完成'));
         await tester.pumpAndSettle();
         final platform = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
