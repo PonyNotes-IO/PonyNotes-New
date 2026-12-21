@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:appflowy/ai/widgets/knowledge_search_button.dart';
+import 'package:appflowy/ai/widgets/prompt_input/knowledge_search_access.dart';
 import 'package:appflowy/features/agent/presentation/agent_model_settings.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer_input.dart';
@@ -105,19 +106,14 @@ class _AIInputAreaState extends State<AIInputArea> {
   int _suggestionSet = 0;
   bool _sending = false;
 
-  bool get _canUseKnowledge =>
-      WorkspaceAccess.maybeOf(context)?.knowledge != FeatureRole.none;
+  bool get _showKnowledgeButton =>
+      _isKnowledgeSearchEnabled ||
+      WorkspaceAccess.maybeOf(context)?.knowledge.canUse == true;
 
   bool _isKnowledgeSearchEnabled = false;
   // 文本长度限制与计数
   static const int _kMaxMessageLength = 120;
   int _currentCharCount = 0;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_canUseKnowledge) _isKnowledgeSearchEnabled = false;
-  }
 
   @override
   void initState() {
@@ -291,6 +287,11 @@ class _AIInputAreaState extends State<AIInputArea> {
     if (!widget.agentMode) {
       final canUseAI = await context.checkAndHandleAIChatLimit();
       if (!canUseAI || !mounted) return;
+      if (!await canSendWithKnowledgeSearch(context, _isKnowledgeSearchEnabled) ||
+          !mounted ||
+          text != _textController.text.trim()) {
+        return;
+      }
     }
 
     debugPrint('📤 AIInputArea: 准备发送消息');
@@ -313,8 +314,11 @@ class _AIInputAreaState extends State<AIInputArea> {
         images.isNotEmpty ? images : null,
         !widget.agentMode && _isDeepThinkingEnabled,
         !widget.agentMode && _isWebSearchEnabled,
-        !widget.agentMode && _canUseKnowledge && _isKnowledgeSearchEnabled,
+        !widget.agentMode && _isKnowledgeSearchEnabled,
     );
+    if (mounted && widget.showWelcome && _isKnowledgeSearchEnabled) {
+      setState(() => _isKnowledgeSearchEnabled = false);
+    }
   }
 
   @override
@@ -503,7 +507,7 @@ class _AIInputAreaState extends State<AIInputArea> {
                             const SizedBox(width: 10),
                             _buildWebSearchButton(),
                             const SizedBox(width: 10),
-                            if (_canUseKnowledge) _knowledgeButton(),
+                            if (_showKnowledgeButton) _knowledgeButton(),
                           ],
                           const Spacer(),
                           // 功能图标按钮组
@@ -535,7 +539,9 @@ class _AIInputAreaState extends State<AIInputArea> {
 
   Widget _knowledgeButton() => KnowledgeSearchButton(
         enabled: _isKnowledgeSearchEnabled,
-        onChanged: (enabled) => setState(() => _isKnowledgeSearchEnabled = enabled),
+        onChanged: (enabled) {
+          if (!_sending) setState(() => _isKnowledgeSearchEnabled = enabled);
+        },
       );
 
   void _addPastedImage(PlatformFile file) {
@@ -651,7 +657,7 @@ class _AIInputAreaState extends State<AIInputArea> {
               color: AppFlowyTheme.of(context).textColorScheme.action,
             ),
           ),
-          if (_canUseKnowledge) _knowledgeButton(),
+          if (_showKnowledgeButton) _knowledgeButton(),
         ],
         modelSelector: _buildChatModelMenu(),
         actions: [

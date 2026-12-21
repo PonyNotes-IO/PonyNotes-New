@@ -22,6 +22,7 @@ class SidebarAgents extends StatefulWidget {
 class _SidebarAgentsState extends State<SidebarAgents> {
   late final service = widget.service ?? AgentService();
   bool expanded = true;
+  final _expandedGroups = <String>{};
 
   Future<void> _open(WorkspaceAgentScope scope, String group) async {
     final tabs = context.read<TabsBloc?>();
@@ -76,7 +77,7 @@ class _SidebarAgentsState extends State<SidebarAgents> {
             onTap: () => setState(() => expanded = !expanded),
           ),
         ),
-        if (expanded && scope != null)
+        if (expanded && (!canUse || scope != null))
           for (final group in WorkspaceAgentCatalog.groups.entries)
             AFGhostIconTextButton.primary(
               text: group.value,
@@ -92,7 +93,19 @@ class _SidebarAgentsState extends State<SidebarAgents> {
                 size: 18,
                 color: sidebarIconColor(context),
               ),
-              onTap: () => _open(scope, group.key),
+              showExpandArrow: !canUse,
+              isExpanded: !canUse && _expandedGroups.contains(group.key),
+              onTap: () {
+                if (scope != null) {
+                  _open(scope, group.key);
+                  return;
+                }
+                setState(() {
+                  if (!_expandedGroups.remove(group.key)) {
+                    _expandedGroups.add(group.key);
+                  }
+                });
+              },
             ),
       ],
     );

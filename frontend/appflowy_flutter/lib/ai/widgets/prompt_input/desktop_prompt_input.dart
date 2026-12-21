@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:appflowy/ai/widgets/knowledge_search_button.dart';
+import 'package:appflowy/ai/widgets/prompt_input/knowledge_search_access.dart';
 
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy/ai/ai.dart';
@@ -245,9 +245,21 @@ class _DesktopPromptInputState extends State<DesktopPromptInput> {
     final query = paletteState.query ?? '';
     if (query.isEmpty) return;
     final sources = (paletteState.askAISources ?? []).map((e) => e.id).toList();
-    final metadata =
-        await context.read<AIPromptInputBloc?>()?.consumeMetadata() ?? {};
     final promptBloc = context.read<AIPromptInputBloc?>();
+    final knowledge = widget.showKnowledgeSearch &&
+        promptBloc?.knowledgeSearchEnabled.value == true;
+    if (!await canSendWithKnowledgeSearch(context, knowledge)) {
+      if (mounted && widget.textController.text.isEmpty) {
+        widget.textController.usePrompt(query);
+      }
+      return;
+    }
+    if (!mounted) return;
+    final metadata = await promptBloc?.consumeMetadata() ?? {};
+    if (!mounted) return;
+    if (widget.showKnowledgeSearch) {
+      metadata['enable_knowledge_search'] = knowledge;
+    }
     final promptId = promptBloc?.promptId;
     final promptState = promptBloc?.state;
     // 与发送路径保持一致：格式栏收起时不带格式，避免状态里保留的选择被误用
@@ -301,7 +313,17 @@ class _DesktopPromptInputState extends State<DesktopPromptInput> {
     }
     // 检查AI对话限制
     final canUseAI = await context.checkAndHandleAIChatLimit();
-    if (!canUseAI) {
+    if (!canUseAI || !mounted) {
+      return;
+    }
+    final bloc = context.read<AIPromptInputBloc>();
+    final knowledge =
+        widget.showKnowledgeSearch && bloc.knowledgeSearchEnabled.value;
+    final draft = widget.textController.text;
+    if (!await canSendWithKnowledgeSearch(context, knowledge)) {
+      return;
+    }
+    if (!mounted || widget.isStreaming || draft != widget.textController.text) {
       return;
     }
     String userInput = widget.textController.text.trim();
@@ -320,9 +342,11 @@ class _DesktopPromptInputState extends State<DesktopPromptInput> {
     }
 
     // get the attached files and mentioned pages (异步处理图片)
-    final metadata = await context.read<AIPromptInputBloc>().consumeMetadata();
-
-    final bloc = context.read<AIPromptInputBloc>();
+    final metadata = await bloc.consumeMetadata();
+    if (!mounted) return;
+    if (widget.showKnowledgeSearch) {
+      metadata['enable_knowledge_search'] = knowledge;
+    }
     final showPredefinedFormats = bloc.state.showPredefinedFormats;
     final predefinedFormat = bloc.state.predefinedFormat;
 
@@ -715,16 +739,9 @@ class _PromptBottomActions extends StatelessWidget {
               _buildWebSearchButton(context, state),
               if (showKnowledgeSearch) ...[
                 const SizedBox(width: 10),
-                ValueListenableBuilder<bool>(
-                  valueListenable:
+                ChatKnowledgeToggle(
+                  selection:
                       context.read<AIPromptInputBloc>().knowledgeSearchEnabled,
-                  builder: (context, enabled, _) => KnowledgeSearchButton(
-                    enabled: enabled,
-                    onChanged: (value) => context
-                        .read<AIPromptInputBloc>()
-                        .knowledgeSearchEnabled
-                        .value = value,
-                  ),
                 ),
               ],
 

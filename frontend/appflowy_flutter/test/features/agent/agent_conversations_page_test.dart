@@ -12,6 +12,7 @@ import 'package:appflowy/features/agent/presentation/agent_workspace.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer.dart';
 import 'package:appflowy/features/agent/presentation/ai_mode_button.dart';
 import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/plugins/standalone_ai_chat/presentation/ai_welcome_page.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:file_picker/file_picker.dart';
@@ -242,6 +243,16 @@ void main() {
             child: MaterialApp(
               debugShowCheckedModeBanner: false,
               theme: ThemeData(fontFamily: 'AgentTestFont'),
+              builder: (context, child) => WorkspaceAccess(
+                roles: (
+                  knowledge: variant.name == 'desktop'
+                      ? FeatureRole.admin
+                      : FeatureRole.member,
+                  agent: FeatureRole.member,
+                  owner: false,
+                ),
+                child: child!,
+              ),
               home: AgentConversationsPage(
                 conversations: store,
                 controllerFactory: controller,
@@ -342,6 +353,10 @@ void main() {
       }
       expect(find.text('最新的笔记是什么？'), findsOneWidget);
       expect(find.byType(AgentWorkspace), findsOneWidget);
+      expect(
+        find.byTooltip('加入知识库'),
+        variant.name == 'desktop' ? findsOneWidget : findsNothing,
+      );
       if (variant.name == 'desktop') {
         expect(find.text('今天 11:52'), findsOneWidget);
         expect(find.text('检索完成'), findsOneWidget);
@@ -350,7 +365,6 @@ void main() {
         expect(tester.getTopRight(question).dx, greaterThan(tester.getTopRight(copy).dx));
         expect(tester.getTopLeft(question).dy, lessThan(tester.getTopLeft(copy).dy));
         expect(find.byTooltip('从此回复创建分支'), findsOneWidget);
-        expect(find.byTooltip('加入知识库'), findsOneWidget);
         await screenshot('agent-reply-toolbar');
         await tester.tap(find.text('检索完成'));
         await tester.pumpAndSettle();

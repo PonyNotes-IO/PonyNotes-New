@@ -137,7 +137,7 @@ class _SidebarKnowledgeBaseButtonState
             return plugin is KnowledgeBasePlugin ? plugin : null;
           })
         : null;
-    final expanded = _expanded ?? (activePlugin != null);
+    final expanded = _expanded ?? (!_canUse || activePlugin != null);
     final activeBaseId = activePlugin?.base?.id ??
         (activePlugin != null && activePlugin.category == null
             ? context.select(
@@ -159,13 +159,16 @@ class _SidebarKnowledgeBaseButtonState
             if (activePlugin == null) _open(null);
           },
         ),
-        if (expanded && _canUse)
+        if (expanded && !_canUse) ...[
+          _category(KnowledgeBaseCategory.private),
+          _category(KnowledgeBaseCategory.shared),
+        ] else if (expanded)
           BlocBuilder<KnowledgeBaseCubit, AsyncSnapshot<List<KnowledgeBase>>>(
             builder: (context, state) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final category in KnowledgeBaseCategory.values)
-                  _category(category, state, activeBaseId),
+                  _category(category, state: state, activeBaseId: activeBaseId),
               ],
             ),
           ),
@@ -220,14 +223,17 @@ class _SidebarKnowledgeBaseButtonState
   }
 
   Widget _category(
-    KnowledgeBaseCategory category,
-    AsyncSnapshot<List<KnowledgeBase>> state,
+    KnowledgeBaseCategory category, {
+    AsyncSnapshot<List<KnowledgeBase>>? state,
     String? activeBaseId,
-  ) {
+  }) {
     final appearance = KnowledgeBaseStyle.of(context);
     final iconColor =
         appearance.isDark ? IconTheme.of(context).color : appearance.muted;
     final expanded = _expandedCategories.contains(category);
+    final label = category == KnowledgeBaseCategory.shared
+        ? kbText(context, '协作知识库', 'Shared knowledge bases')
+        : category.label(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -237,7 +243,7 @@ class _SidebarKnowledgeBaseButtonState
               Expanded(
                 child: _sectionHeader(
                   key: ValueKey('knowledge-base-category-${category.name}'),
-                  label: category.label(context),
+                  label: label,
                   style: sidebarEntryTextStyle(context).copyWith(
                     color: appearance.isDark ? null : appearance.primary,
                   ),
@@ -252,7 +258,7 @@ class _SidebarKnowledgeBaseButtonState
                         _expandedCategories.add(category);
                       }
                     });
-                    _open(category);
+                    if (_canUse) _open(category);
                   },
                 ),
               ),
@@ -262,7 +268,7 @@ class _SidebarKnowledgeBaseButtonState
                   key: ValueKey('knowledge-base-create-${category.name}'),
                   tooltip: kbText(
                     context,
-                    '创建${category.label(context)}',
+                    '创建$label',
                     'Create ${category == KnowledgeBaseCategory.private ? 'private' : 'shared'} knowledge base',
                   ),
                   constraints: const BoxConstraints.tightFor(
@@ -281,7 +287,7 @@ class _SidebarKnowledgeBaseButtonState
             ],
           ),
         ),
-        if (expanded)
+        if (expanded && state != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 2),
             child: _bases(category, state, activeBaseId),

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:appflowy/ai/ai.dart';
+import 'package:appflowy/ai/widgets/prompt_input/knowledge_search_access.dart';
 import 'package:appflowy/plugins/ai_chat/application/ai_chat_prelude.dart';
 import 'package:appflowy/plugins/ai_chat/application/chat_message_height_manager.dart';
 import 'package:appflowy/plugins/ai_chat/presentation/chat_related_question.dart';
@@ -62,14 +63,20 @@ class TextMessageWidget extends StatelessWidget {
         ),
         child: RelatedQuestionList(
           relatedQuestions: message.metadata!['questions'],
-          onQuestionSelected: (question) {
+          onQuestionSelected: (question) async {
             final bloc = context.read<AIPromptInputBloc>();
+            final knowledge = bloc.knowledgeSearchEnabled.value;
+            if (!await canSendWithKnowledgeSearch(context, knowledge) ||
+                !context.mounted) {
+              return;
+            }
             final showPredefinedFormats = bloc.state.showPredefinedFormats;
             final predefinedFormat = bloc.state.predefinedFormat;
 
             context.read<ChatBloc>().add(
                   ChatEvent.sendMessage(
                     message: question,
+                    metadata: {'enable_knowledge_search': knowledge},
                     format: showPredefinedFormats ? predefinedFormat : null,
                   ),
                 );

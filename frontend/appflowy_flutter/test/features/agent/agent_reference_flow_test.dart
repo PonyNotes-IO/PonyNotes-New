@@ -9,6 +9,7 @@ import 'package:appflowy/features/agent/presentation/agent_conversations_page.da
 import 'package:appflowy/features/agent/presentation/agent_workspace.dart';
 import 'package:appflowy/features/agent/presentation/ai_mode_button.dart';
 import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -132,6 +133,14 @@ void main() {
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
             theme: ThemeData(fontFamily: 'ReferenceFlowFont'),
+            builder: (context, child) => WorkspaceAccess(
+              roles: (
+                knowledge: FeatureRole.member,
+                agent: FeatureRole.member,
+                owner: false,
+              ),
+              child: child!,
+            ),
             home: AgentConversationsPage(
               conversations: sessions,
               initialAttachments: [

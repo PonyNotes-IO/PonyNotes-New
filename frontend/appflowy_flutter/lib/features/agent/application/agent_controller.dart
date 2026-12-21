@@ -240,6 +240,54 @@ class AgentController extends ChangeNotifier {
   int _attachmentPollTicks = 0;
   Map<String, dynamic>? _pendingRetry;
 
+  static const knowledgeDenied = '当前没有知识库访问权限，请先取消选择知识库再发送。';
+  static bool isKnowledgeReference(AgentReference item) =>
+      item.kind == 'base' || item.kind == 'file';
+
+  static const knowledgeTools = {
+    'search_knowledge',
+    'query_knowledge_graph',
+    'list_documents',
+    'read_document',
+    'search_library',
+    'list_library_bases',
+    'list_library_documents',
+    'read_library_document',
+  };
+
+  bool canUseKnowledge = true;
+  bool _knowledgeSelected = false;
+  bool _dismissKnowledge = false;
+
+  bool get hasUnavailableKnowledge =>
+      !canUseKnowledge &&
+      ((_knowledgeSelected && !_dismissKnowledge) ||
+          (_pendingRetry?['references'] as List<AgentReference>? ?? const [])
+              .any(isKnowledgeReference));
+
+  bool blockUnavailableKnowledge(List<AgentReference> selected) {
+    if (!hasUnavailableKnowledge &&
+        (canUseKnowledge || !selected.any(isKnowledgeReference))) {
+      return false;
+    }
+    error = knowledgeDenied;
+    changed();
+    return true;
+  }
+
+  void dismissUnavailableKnowledge() {
+    if (canUseKnowledge) return;
+    _dismissKnowledge = _knowledgeSelected;
+    final retry = _pendingRetry;
+    if (retry != null) {
+      retry['references'] = (retry['references'] as List<AgentReference>)
+          .where((item) => !isKnowledgeReference(item))
+          .toList();
+    }
+    if (error == knowledgeDenied) error = null;
+    changed();
+  }
+
   /// Tests shorten this to observe polling without waiting for real parses.
   @visibleForTesting
   Duration attachmentPollInterval = const Duration(seconds: 3);
@@ -405,6 +453,10 @@ class AgentController extends ChangeNotifier {
 
   void _history(Map<String, dynamic> data) {
     if (data['visibility'] == 'shared') collaborative = true;
+    // A refresh or reconnect before the next accepted turn must preserve a
+    // local dismissal. Historical citations can remain after a dismissal.
+    _knowledgeSelected = data['knowledge_selected'] == true;
+    if (!_knowledgeSelected) _dismissKnowledge = false;
     canControlRun = data['can_control_run'] != false;
     if (data['cloud_artifacts'] is Map) {
       if (independent) cloudArtifacts.clear();
@@ -541,6 +593,7 @@ class AgentController extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> loadReferenceFile(String id, int page) async {
+    if (!canUseKnowledge) throw StateError(knowledgeDenied);
     if (!await _isCurrent()) throw StateError('账号或工作区已切换');
     final version = clearanceVersion;
     final data = await service.request(
@@ -552,6 +605,7 @@ class AgentController extends ChangeNotifier {
     if (_disposed || version != clearanceVersion || !await _isCurrent()) {
       throw StateError('账号或工作区已切换');
     }
+    if (!canUseKnowledge) throw StateError(knowledgeDenied);
     return data;
   }
 
@@ -571,6 +625,7 @@ class AgentController extends ChangeNotifier {
     }
     if (collaborative && !running && !_streamOpen) await _reloadHistory();
     if (_disposed || !connected || !await _isCurrent()) return false;
+    if (blockUnavailableKnowledge(contextReferences)) return false;
     if (running) {
       if (!canControlRun) {
         throw StateError('其他成员正在对话，请等待当前回答结束后发送');
@@ -669,11 +724,21 @@ class AgentController extends ChangeNotifier {
       preparingNotes = false;
       noteContext = retrieved.$1;
       noteSearchStatus = retrieved.$2;
-      progressText = '正在检索知识库';
+      progressText = canUseKnowledge ? '正在检索知识库' : '正在准备回答';
       changed();
     }
+    // Permissions may have changed during local note retrieval or tool setup.
+    if (blockUnavailableKnowledge(contextReferences)) {
+      messages.remove(question);
+      running = false;
+      progressText = '';
+      changed();
+      return false;
+    }
+    final dismiss = _dismissKnowledge && !canUseKnowledge;
     final body = <String, dynamic>{
       'query': text,
+      if (dismiss) 'dismiss_knowledge': true,
       'client_id': _clientId,
       'mode': mode,
       if (selectedAgent != null) 'agent': selectedAgent!.toJson(),
@@ -738,6 +803,13 @@ class AgentController extends ChangeNotifier {
       changed();
     } else if (sent && epoch == _epoch) {
       _pendingRetry = null;
+      _dismissKnowledge = false;
+      if (dismiss) {
+        _knowledgeSelected = false;
+      } else if (contextReferences.any(isKnowledgeReference)) {
+        _knowledgeSelected = true;
+      }
+      changed();
       if (attachments.isNotEmpty) _startAttachmentPoll(epoch);
     }
     return sent;
@@ -747,7 +819,9 @@ class AgentController extends ChangeNotifier {
   /// first so the conversation does not keep a duplicate question.
   Future<bool> retryUpload() async {
     final pending = _pendingRetry;
-    if (pending == null || running) return false;
+    if (pending == null || running || blockUnavailableKnowledge(const [])) {
+      return false;
+    }
     _pendingRetry = null;
     final question = pending['question'] as Map<String, dynamic>;
     final index =
@@ -966,7 +1040,11 @@ class AgentController extends ChangeNotifier {
                 : 'complete'
       );
     } catch (_) {
-      if (epoch == _epoch && run == _run) notice = '笔记检索暂不可用，本轮将检索知识库；可重新连接后再试';
+      if (epoch == _epoch && run == _run) {
+        notice = canUseKnowledge
+            ? '笔记检索暂不可用，本轮将检索知识库；可重新连接后再试'
+            : '笔记检索暂不可用，请重新连接后再试';
+      }
       return (notes, 'unavailable');
     }
   }
@@ -992,6 +1070,8 @@ class AgentController extends ChangeNotifier {
     void finish([Object? failure]) {
       if (accepted?.isCompleted == false) accepted!.complete(false);
       if (epoch != _epoch || _disposed) return;
+      // onDone and cancelOnError have already closed this subscription.
+      _subscription = null;
       _streamOpen = false;
       running = false;
       final waiting = prompts.isNotEmpty && canControlRun;
@@ -1089,6 +1169,7 @@ class AgentController extends ChangeNotifier {
         activity.status = data['success'] == true ? 'completed' : 'failed';
         activity.result = '${event['content'] ?? data['error'] ?? ''}';
         activity.resultData = data;
+        if (knowledgeTools.contains(activity.name)) _knowledgeSelected = true;
       case 'references':
         references
           ..clear()
@@ -1465,8 +1546,9 @@ class AgentController extends ChangeNotifier {
     }
     final url =
         await service.syncArtifact(_workspaceId!, _identity!, item, artifacts);
-    if (epoch == _epoch && await _isCurrent())
+    if (epoch == _epoch && await _isCurrent()) {
       updateArtifactCloudLink(item, url);
+    }
   }
 
   Future<void> retryArtifacts() async {
@@ -1658,6 +1740,9 @@ class AgentController extends ChangeNotifier {
     connecting = false;
     running = false;
     ++clearanceVersion;
+    _pendingRetry = null;
+    _knowledgeSelected = false;
+    _dismissKnowledge = false;
     messages.clear();
     artifactFiles.clear();
     _cachedCloudUrls.clear();

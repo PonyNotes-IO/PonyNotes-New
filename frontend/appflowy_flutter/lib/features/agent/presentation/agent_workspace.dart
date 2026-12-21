@@ -86,6 +86,16 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     _scrollToLatest();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    agent.canUseKnowledge =
+        WorkspaceAccess.maybeOf(context)?.knowledge.canUse ?? !agent.independent;
+    if (agent.canUseKnowledge && agent.error == AgentController.knowledgeDenied) {
+      agent.error = null;
+    }
+  }
+
   void _followConversation() {
     if (_followOutput) _scrollToLatest();
   }
@@ -164,6 +174,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     final draft = input.value;
     final text = draft.text.trim();
     if (text.isEmpty || submitting || agent.connecting) return;
+    if (agent.blockUnavailableKnowledge(selectedReferences)) return;
     setState(() {
       _followOutput = true;
     });
@@ -618,8 +629,13 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
       foreground.withValues(alpha: .06),
       theme.surfaceColorScheme.primary,
     );
-    final mentions =
-        (message['mentioned_items'] as List? ?? []).whereType<Map>();
+    final mentions = (message['mentioned_items'] as List? ?? [])
+        .whereType<Map>()
+        .where(
+          (item) =>
+              agent.canUseKnowledge ||
+              (item['kind'] != 'base' && item['kind'] != 'file'),
+        );
     return FractionallySizedBox(
       widthFactor: .84,
       alignment: Alignment.centerRight,
@@ -832,6 +848,13 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
   }
 
   Widget _toolFlow(List<AgentActivity> activities) {
+    if (!agent.canUseKnowledge) {
+      activities = activities
+          .where(
+            (activity) => !AgentController.knowledgeTools.contains(activity.name),
+          )
+          .toList();
+    }
     if (activities.isEmpty) return const SizedBox.shrink();
     final failed = activities.where((a) => a.status == 'failed').length;
     final running = activities
@@ -1232,6 +1255,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     for (final reference
         in (value is List ? value : const []).whereType<Map>()) {
       final id = '${reference['knowledge_id'] ?? ''}';
+      if (!agent.canUseKnowledge && !id.startsWith('note:')) continue;
       if (!ids.add(id)) continue;
       final source = agent.sources[id];
       if (source == null) continue;
@@ -1255,6 +1279,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     if (uri == null) return;
     try {
       if (uri.scheme == 'ponynotes' && uri.host == 'knowledge-file') {
+        if (!agent.canUseKnowledge) return;
         final id = uri.queryParameters['id'];
         if (id == null) return;
         await showDialog<void>(
@@ -1304,6 +1329,9 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         child: AgentReferenceField(
           controller: input,
           selected: selectedReferences,
+          canUseKnowledge: agent.canUseKnowledge,
+          hasUnavailableKnowledge: agent.hasUnavailableKnowledge,
+          onDismissKnowledge: agent.dismissUnavailableKnowledge,
           attachments: attachments,
           onAttachmentRemoved: submitting
               ? null
@@ -1441,7 +1469,14 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
       theme.textColorScheme.action.withValues(alpha: dark ? .16 : .08),
       theme.surfaceColorScheme.primary,
     );
-    final data = agentDisplayText(text);
+    final data = agentDisplayText(
+      isUser || agent.canUseKnowledge
+          ? text
+          : text.replaceAll(
+              RegExp(r'''<kb\b(?:"[^"]*"|'[^']*'|[^'">])*>|<kb\b[^>\r\n]*$'''),
+              '（知识库引用不可用）',
+            ),
+    );
     final config =
         (dark ? MarkdownConfig.darkConfig : MarkdownConfig.defaultConfig).copy(
       configs: [

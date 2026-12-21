@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:archive/archive.dart';
 
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
@@ -941,7 +942,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: sidebar, matching: find.text('共享知识库')),
+      find.descendant(of: sidebar, matching: find.text('协作知识库')),
       findsOneWidget,
     );
     expect(
@@ -1059,7 +1060,7 @@ void main() {
           if (action == 'bases') await pendingBases?.future;
           if (denied) return http.Response('', 403);
           Map<String, dynamic>? created;
-          if (action == 'create') {
+          if (action == 'create_configured') {
             creations.add(payload);
             if (creationFailures.isNotEmpty) {
               return http.Response('', creationFailures.removeAt(0));
@@ -1118,7 +1119,11 @@ void main() {
               'success': true,
               'data': switch (action) {
                 'bases' => {'bases': bases},
-                'create' || 'duplicate' => {'base': created},
+                'create_configured' || 'duplicate' => {'base': created},
+                'base_settings' => {
+                    'values': bases.singleWhere((base) => base['id'] == id),
+                    'locked': false,
+                  },
                 'favorite' ||
                 'rename' ||
                 'icon' ||
@@ -1266,7 +1271,14 @@ void main() {
                             closedX: -220,
                             child: child,
                           ),
-                          child: const SidebarKnowledgeBaseButton(),
+                          child: const WorkspaceAccess(
+                            roles: (
+                              knowledge: FeatureRole.admin,
+                              agent: FeatureRole.none,
+                              owner: false,
+                            ),
+                            child: SidebarKnowledgeBaseButton(),
+                          ),
                         ),
                       ),
                     ),
@@ -1310,7 +1322,7 @@ void main() {
     expect(entry('我的研究'), findsOneWidget);
     expect(entry('团队手册'), findsNothing);
     expect(find.byTooltip('创建私有知识库'), findsNothing);
-    expect(find.byTooltip('创建共享知识库'), findsNothing);
+    expect(find.byTooltip('创建协作知识库'), findsNothing);
     await hover('私有知识库');
     expect(find.byTooltip('创建私有知识库'), findsOneWidget);
     expect(tabs.events, hasLength(1));
@@ -1366,17 +1378,17 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.byType(PopupMenuItem<String>), findsNothing);
-    await hover('共享知识库');
+    await hover('协作知识库');
     expect(privateAdd, findsNothing);
-    expect(find.byTooltip('创建共享知识库'), findsOneWidget);
+    expect(find.byTooltip('创建协作知识库'), findsOneWidget);
     expect(find.byTooltip('创建私有知识库'), findsNothing);
     expect(tabs.events, hasLength(1));
     expect(entry('团队手册'), findsNothing);
-    await tester.tap(entry('共享知识库'));
+    await tester.tap(entry('协作知识库'));
     await tester.pumpAndSettle();
     expect(entry('我的研究'), findsOneWidget);
     expect(entry('团队手册'), findsOneWidget);
-    expect(find.byTooltip('创建共享知识库'), findsOneWidget);
+    expect(find.byTooltip('创建协作知识库'), findsOneWidget);
     expect(find.byTooltip('创建私有知识库'), findsNothing);
     expect(
       tester
@@ -1388,11 +1400,11 @@ void main() {
     await hover('团队手册');
     expect(sharedAdd, findsOneWidget);
     expect(privateAdd, findsNothing);
-    expect(find.byTooltip('创建共享知识库'), findsNothing);
+    expect(find.byTooltip('创建协作知识库'), findsNothing);
     await mouse.moveTo(const Offset(1000, 700));
     await tester.pumpAndSettle();
     expect(sharedAdd, findsNothing);
-    expect(find.byTooltip('创建共享知识库'), findsNothing);
+    expect(find.byTooltip('创建协作知识库'), findsNothing);
 
     Future<void> open(String name, String id) async {
       await tester.tap(entry(name));
@@ -1613,8 +1625,9 @@ void main() {
     await hover('私有知识库');
     await tester.tap(find.byTooltip('创建私有知识库'));
     await tester.pumpAndSettle();
-    final dialog = find.byType(AlertDialog);
-    final name = find.descendant(of: dialog, matching: find.byType(TextField));
+    final createDialog = find.byType(Dialog);
+    final name = find.byKey(const ValueKey('knowledge-base-create-name'));
+    final createButton = find.widgetWithText(FilledButton, '创建知识库');
     expect(
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNull,
@@ -1633,20 +1646,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(name, '  私有项目  ');
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '创建'));
+    await tester.tap(createButton);
     await tester.pumpAndSettle();
-    expect(dialog, findsOneWidget);
+    expect(createDialog, findsOneWidget);
     expect(find.text('当前知识库服务尚不支持创建，请联系管理员更新。'), findsOneWidget);
     expect(find.text('知识库暂时无法连接，请稍后重试。'), findsNothing);
     expect(tester.widget<TextField>(name).controller!.text, '  私有项目  ');
-    await tester.tap(find.widgetWithText(FilledButton, '创建'));
+    await tester.tap(createButton);
     await tester.pumpAndSettle();
-    expect(dialog, findsOneWidget);
+    expect(createDialog, findsOneWidget);
     expect(find.text('知识库暂时无法连接，请稍后重试。'), findsOneWidget);
     expect(tester.widget<TextField>(name).controller!.text, '  私有项目  ');
-    await tester.tap(find.widgetWithText(FilledButton, '创建'));
+    await tester.tap(createButton);
     await tester.pumpAndSettle();
-    expect(dialog, findsNothing);
+    expect(createDialog, findsNothing);
     expect(creations, hasLength(3));
     expect(creations[0]['request_id'], creations[1]['request_id']);
     expect(creations[1]['request_id'], creations[2]['request_id']);
@@ -1660,14 +1673,14 @@ void main() {
       orElse: () => fail('Creating a library must open it'),
     );
     await open('私有项目', 'created-private');
-    await tester.tap(entry('共享知识库'));
+    await tester.tap(entry('协作知识库'));
     await tester.pumpAndSettle();
-    await hover('共享知识库');
-    await tester.tap(find.byTooltip('创建共享知识库'));
+    await hover('协作知识库');
+    await tester.tap(find.byTooltip('创建协作知识库'));
     await tester.pumpAndSettle();
     await tester.enterText(name, '团队项目');
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '创建'));
+    await tester.tap(createButton);
     await tester.pumpAndSettle();
     expect(creations.last['visibility'], 'shared');
     expect(entry('团队项目'), findsOneWidget);
@@ -1718,6 +1731,7 @@ void main() {
     } finally {
       debugDisableShadows = disableShadows;
     }
+    final dialog = find.byType(AlertDialog);
     final menuItems = ['收藏', '重命名', '创建副本', '更改图标', '设置', '删除'];
     final positions = menuItems
         .map((label) => tester.getTopLeft(find.text(label)).dy)
@@ -1761,6 +1775,8 @@ void main() {
     await showActions('private', 'created-private', '新知识库名称');
     await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('可见性'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('私有 · 仅自己可见'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('共享 · 空间成员可见').last);
@@ -1768,6 +1784,8 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
     expect(changes.last.$2['visibility'], 'shared');
+    await tester.tap(find.widgetWithText(OutlinedButton, '取消'));
+    await tester.pumpAndSettle();
 
     await showActions('shared', 'created-private', '新知识库名称');
     await tester.tap(find.text('创建副本'));

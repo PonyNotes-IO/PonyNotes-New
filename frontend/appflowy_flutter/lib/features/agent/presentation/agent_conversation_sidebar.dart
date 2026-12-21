@@ -17,7 +17,7 @@ class AgentConversationSidebar extends StatefulWidget {
     this.onDelete,
     this.deletingId,
     required this.footer,
-    this.showShared = true,
+    this.allowSharedCreation = true,
   });
 
   final List<AgentConversation> entries;
@@ -30,7 +30,7 @@ class AgentConversationSidebar extends StatefulWidget {
   final ValueChanged<AgentConversation>? onDelete;
   final String? deletingId;
   final Widget footer;
-  final bool showShared;
+  final bool allowSharedCreation;
 
   @override
   State<AgentConversationSidebar> createState() =>
@@ -125,37 +125,40 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
                                 _conversation(privateEntries[i]),
                           ),
                   ),
-                if (widget.showShared)
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
-                    sliver: SliverToBoxAdapter(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _section(
-                            title: '协作对话',
-                            expanded: membersExpanded,
-                            onToggle: () => setState(
-                              () => membersExpanded = !membersExpanded,
-                            ),
-                            trailing: _addAction(
-                              tooltip: '新建协作对话',
-                              onPressed: widget.enabled
-                                  ? () {
-                                      setState(() => membersExpanded = true);
-                                      widget.onCreate(
-                                        AgentConversationVisibility.shared,
-                                      );
-                                    }
-                                  : null,
-                              color: muted,
-                            ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _section(
+                          title: '协作对话',
+                          expanded: membersExpanded,
+                          onToggle: () => setState(
+                            () => membersExpanded = !membersExpanded,
                           ),
-                        ],
-                      ),
+                          trailing: !widget.allowSharedCreation
+                              ? null
+                              : _addAction(
+                                  tooltip: '新建协作对话',
+                                  onPressed: widget.enabled
+                                      ? () {
+                                          setState(
+                                            () => membersExpanded = true,
+                                          );
+                                          widget.onCreate(
+                                            AgentConversationVisibility.shared,
+                                          );
+                                        }
+                                      : null,
+                                  color: muted,
+                                ),
+                        ),
+                      ],
                     ),
                   ),
-                if (widget.showShared && membersExpanded)
+                ),
+                if (membersExpanded)
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
                     sliver: sharedEntries.isEmpty

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flowy_infra/platform_extension.dart';
@@ -54,6 +55,8 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   String thinking = AgentModelPreferences.defaultLevel;
   bool smart = true;
   String? uploadError;
+  bool get _canUseKnowledge =>
+      WorkspaceAccess.maybeOf(context)?.knowledge.canUse ?? false;
   bool wasRunning = false;
   bool revoked = false;
   int suggestionSet = 0;
@@ -191,6 +194,12 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   }) async {
     final message = send ? input.text.trim() : '';
     if (send && message.isEmpty) return;
+    if (send &&
+        !_canUseKnowledge &&
+        selectedReferences.any(AgentController.isKnowledgeReference)) {
+      setState(() => uploadError = AgentController.knowledgeDenied);
+      return;
+    }
     final row = await sessions.create(message, visibility: visibility);
     if (!mounted || revoked || row == null) return;
     _open(
@@ -424,6 +433,12 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                 child: AgentReferenceField(
                   controller: input,
                   selected: selectedReferences,
+                  canUseKnowledge: _canUseKnowledge,
+                  onDismissKnowledge: () {
+                    if (uploadError == AgentController.knowledgeDenied) {
+                      setState(() => uploadError = null);
+                    }
+                  },
                   attachments: files,
                   onAttachmentRemoved: (file) =>
                       setState(() => files.remove(file)),

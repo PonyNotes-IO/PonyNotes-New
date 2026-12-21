@@ -543,6 +543,43 @@ class AgentService {
     );
   }
 
+  Future<Map<String, dynamic>> readHistory(
+    String workspace,
+    String identity, {
+    String document = '',
+    int offset = 0,
+  }) async {
+    final request = await _request(
+      'GET',
+      workspace,
+      document,
+      document.isEmpty ? '/history?offset=$offset' : '/history',
+      null,
+      identity,
+    );
+    final result = await _sendJson(request);
+    await accountFor(workspace, identity);
+    return result;
+  }
+
+  Future<void> continueChat(
+    String workspace,
+    String identity,
+    String document,
+    Map<String, dynamic> question,
+  ) async {
+    final request = await _request(
+      'POST',
+      workspace,
+      document,
+      '/history/messages',
+      question,
+      identity,
+    );
+    await _sendJson(request);
+    await accountFor(workspace, identity);
+  }
+
   Future<void> deleteConversation(
     String workspace,
     String id,

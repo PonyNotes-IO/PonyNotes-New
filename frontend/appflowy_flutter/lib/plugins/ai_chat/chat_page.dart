@@ -5,6 +5,7 @@ import 'package:appflowy/features/agent/presentation/ai_mode_button.dart';
 import 'package:appflowy/features/agent/presentation/ai_conversation.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy/ai/ai.dart';
+import 'package:appflowy/ai/widgets/prompt_input/knowledge_search_access.dart';
 import 'package:appflowy/plugins/ai_chat/presentation/chat_page/chat_content_page.dart';
 import 'package:appflowy/workspace/application/view/ai_chat_view_service.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
@@ -115,7 +116,7 @@ class AIChatPage extends StatelessWidget {
       providers: [
         /// [ChatBloc] is used to handle chat messages including send/receive message
         BlocProvider(
-          create: (_) {
+          create: (context) {
             final bloc = ChatBloc(
               chatId: view.id,
               userId: userProfile.id.toString(),
@@ -124,6 +125,8 @@ class AIChatPage extends StatelessWidget {
               enableDeepThinking: enableDeepThinking,
               enableWebSearch: enableWebSearch,
               enableKnowledgeSearch: enableKnowledgeSearch,
+              checkInitialKnowledge: () =>
+                  canSendWithKnowledgeSearch(context, true),
               initialImagePaths: initialImagePaths, // 传递图片路径
             );
             // 异步获取 workspace ID 并刷新使用情况
