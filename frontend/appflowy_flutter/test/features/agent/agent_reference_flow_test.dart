@@ -249,6 +249,6 @@ void main() {
     expect(find.byType(InputChip), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 1));
+    await AgentController.revokeAll();
   });
 }

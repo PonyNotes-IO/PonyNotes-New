@@ -1,4 +1,5 @@
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -23,6 +24,22 @@ bool isWorkspaceAgentScopeActive(
     context.mounted &&
     workspaceAgentScope(context.read<UserWorkspaceBloc>()) == scope;
 
+bool canManageWorkspaceAgent(
+  BuildContext context,
+  String group,
+  AgentDefinition? agent,
+) {
+  if (agent != null && !agent.isBuiltin && !agent.canEdit) return false;
+  final role =
+      context.getInheritedWidgetOfExactType<WorkspaceAccess>()?.roles.agent;
+  return role == FeatureRole.admin ||
+      (group == 'private' &&
+          (agent == null ||
+              (agent.privateWorkspaceAgent &&
+                  agent.isCreator &&
+                  agent.sourceTenantId == null)));
+}
+
 Future<bool> showWorkspaceAgentSettings(
   BuildContext context,
   WorkspaceAgentCatalog catalog,
@@ -42,7 +59,16 @@ Future<bool> showWorkspaceAgentSettings(
   final path =
       copy ? '/${const Uuid().v4()}' : sourcePath ?? '/${const Uuid().v4()}';
   final query = builtin ? '?visibility=$group' : '';
-  bool isActive() => isWorkspaceAgentScopeActive(context, catalog.scope);
+  bool isActive() =>
+      isWorkspaceAgentScopeActive(context, catalog.scope) &&
+      canManageWorkspaceAgent(context, group, agent);
+  bool canUseSharedKnowledge() =>
+      context.mounted &&
+      context
+              .getInheritedWidgetOfExactType<WorkspaceAccess>()
+              ?.roles
+              .knowledge !=
+          FeatureRole.none;
   if (!isActive()) return false;
   final settings = Future.wait([
     if (sourcePath != null)
@@ -93,15 +119,18 @@ Future<bool> showWorkspaceAgentSettings(
                 builtin ? (group == 'shared' ? '当前工作空间成员' : '仅自己') : null,
             presets: (data.last['items'] as List).cast<Map<String, dynamic>>(),
             loadKnowledgeBases: () async {
+              if (group == 'shared' && !canUseSharedKnowledge()) return [];
               final result = await catalog.request(
                 path: '/knowledge-bases?visibility=$group',
                 isActive: isActive,
               );
+              final shared = canUseSharedKnowledge();
               return (result['items'] as List)
                   .cast<Map<String, dynamic>>()
                   .where(
-                    (base) =>
-                        group != 'shared' || base['visibility'] == 'shared',
+                    (base) => base['visibility'] == 'shared'
+                        ? shared
+                        : group == 'private' && base['visibility'] == 'private',
                   )
                   .toList();
             },
@@ -128,9 +157,9 @@ Future<bool> showWorkspaceAgentSettings(
                 method: 'PUT',
                 path: path,
                 body: {
+                  ...settings,
                   'visibility': group,
                   if (agentWorkspaceId != null) 'folder_id': agentWorkspaceId,
-                  ...settings,
                 },
                 isActive: isActive,
               );
@@ -149,6 +178,12 @@ Future<void> deleteWorkspaceAgent(
   WorkspaceAgentCatalog catalog,
   AgentDefinition agent,
 ) async {
+  bool isActive() =>
+      isWorkspaceAgentScopeActive(context, catalog.scope) &&
+      agent.canDelete &&
+      !agent.isBuiltin &&
+      canManageWorkspaceAgent(context, agent.group, agent);
+  if (!isActive()) return;
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -166,16 +201,14 @@ Future<void> deleteWorkspaceAgent(
       ],
     ),
   );
-  if (confirmed != true ||
-      !context.mounted ||
-      !isWorkspaceAgentScopeActive(context, catalog.scope)) {
+  if (confirmed != true || !context.mounted || !isActive()) {
     return;
   }
   try {
     await catalog.request(
       method: 'DELETE',
       path: '/${agent.id.substring('workspace-'.length)}',
-      isActive: () => isWorkspaceAgentScopeActive(context, catalog.scope),
+      isActive: isActive,
     );
     if (context.mounted &&
         isWorkspaceAgentScopeActive(context, catalog.scope)) {
@@ -196,7 +229,14 @@ Future<void> openWorkspaceAgentConversation(
   WorkspaceAgentCatalog catalog,
   AgentDefinition agent,
 ) async {
-  bool isActive() => isWorkspaceAgentScopeActive(context, catalog.scope);
+  bool isActive() =>
+      isWorkspaceAgentScopeActive(context, catalog.scope) &&
+      (agent.isPersonalOrBuiltin ||
+          context
+                  .getInheritedWidgetOfExactType<WorkspaceAccess>()
+                  ?.roles
+                  .agent !=
+              FeatureRole.none);
   try {
     if (!await CalendarUnsavedGuard.instance.maybeConfirmLeaveAsync(context) ||
         !isActive()) {

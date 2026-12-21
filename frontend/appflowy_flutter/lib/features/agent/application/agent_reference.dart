@@ -44,6 +44,9 @@ class AgentReference {
   final String spaceName;
   final String? fileType;
 
+  bool get requiresSharedKnowledge =>
+      (kind == 'base' || kind == 'file') && visibility != 'private';
+
   String get noteSection => switch (visibility) {
         'private' => '私有笔记',
         'shared' || 'public' => '协作笔记',

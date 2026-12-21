@@ -86,6 +86,25 @@ class AgentDefinition {
   bool get hasWorkspaceSettings =>
       id.startsWith('workspace-') || builtinConfigured;
   bool get isBuiltin => group == 'builtin';
+
+  // Keep the IDs aligned with WeKnora's agent_catalog. Shared tenant
+  // identities can reuse a builtin ID and still require collaboration access.
+  bool get isSystemBuiltin =>
+      sourceTenantId == null &&
+      const {
+        'builtin-quick-answer',
+        'builtin-smart-reasoning',
+        'builtin-wiki-researcher',
+        'builtin-data-analyst',
+        'builtin-deep-researcher',
+        'builtin-knowledge-graph-expert',
+        'builtin-document-assistant',
+      }.contains(id);
+
+  bool get isPersonalOrBuiltin =>
+      sourceTenantId == null &&
+      group != 'shared' &&
+      (isSystemBuiltin || group == 'private');
   final String? creatorName;
   final String? creatorAvatarUrl;
   final String? agentType;

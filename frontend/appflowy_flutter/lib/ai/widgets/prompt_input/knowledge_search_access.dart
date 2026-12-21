@@ -20,8 +20,7 @@ class ChatKnowledgeToggle extends StatelessWidget {
         valueListenable: selection,
         builder: (context, enabled, _) {
           if (!enabled &&
-              (onlyWhenSelected ||
-                  WorkspaceAccess.maybeOf(context)?.knowledge.canUse != true)) {
+              (onlyWhenSelected || WorkspaceAccess.maybeOf(context) == null)) {
             return const SizedBox.shrink();
           }
           return KnowledgeSearchButton(
@@ -43,12 +42,13 @@ Future<bool> canSendWithKnowledgeSearch(
 
   final scope = context.findAncestorWidgetOfExactType<WorkspaceRoleListener>();
   final workspace = scope?.workspace;
-  var allowed = WorkspaceAccess.maybeOf(context)?.knowledge.canUse == true;
+  var allowed = WorkspaceAccess.maybeOf(context) != null;
   var unavailable = false;
   if (scope != null && workspace != null && workspace.isNotEmpty) {
     try {
-      allowed =
-          (await scope.service.mine(scope.user, workspace)).knowledge.canUse;
+      // The role controls shared libraries. Private retrieval is available
+      // to all workspace members. Cloud filters the actual search scope.
+      await scope.service.mine(scope.user, workspace);
     } catch (_) {
       allowed = false;
       unavailable = true;

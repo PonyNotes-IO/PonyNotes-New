@@ -21,7 +21,7 @@ class _Roles extends FeatureRoleService {
 void main() {
   for (final mobile in [false, true]) {
     testWidgets(
-        'history retrieval is removable after revocation, mobile=$mobile',
+        'private retrieval remains usable and removable, mobile=$mobile',
         (tester) async {
       final selection = ValueNotifier(true);
       addTearDown(selection.dispose);
@@ -41,15 +41,11 @@ void main() {
       final context = tester.element(find.byType(ChatKnowledgeToggle));
       expect(
         await canSendWithKnowledgeSearch(context, selection.value),
-        isFalse,
+        isTrue,
       );
-      await tester.pumpAndSettle();
-      expect(find.text('没有知识库访问权限'), findsOneWidget);
-      await tester.tap(find.text('知道了'));
-      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('关闭知识库检索'));
       await tester.pumpAndSettle();
-      expect(find.text('知识库检索'), findsNothing);
+      expect(find.text('知识库检索'), mobile ? findsNothing : findsOneWidget);
       expect(
         await canSendWithKnowledgeSearch(context, selection.value),
         isTrue,
@@ -58,8 +54,7 @@ void main() {
   }
 
   for (final width in [390.0, 1280.0]) {
-    testWidgets('revoked retrieval keeps the draft at width $width',
-        (tester) async {
+    testWidgets('private retrieval can send at width $width', (tester) async {
       tester.view.physicalSize = Size(width, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -84,7 +79,7 @@ void main() {
                   showWelcome: true,
                   onMessageSent:
                       (text, model, images, thinking, search, library) {
-                    expect(library, isFalse);
+                    expect(library, isTrue);
                     sent.add(text);
                   },
                 ),
@@ -102,18 +97,8 @@ void main() {
       if (width < 500) await tester.pump(const Duration(seconds: 15));
       await tester.tap(find.byTooltip('发送消息'));
       await tester.pumpAndSettle();
-      expect(sent, isEmpty);
-      expect(find.text('没有知识库访问权限'), findsOneWidget);
-      await tester.tap(find.text('知道了'));
-      await tester.pumpAndSettle();
-      expect(find.text('保留草稿'), findsOneWidget);
-      await tester.tap(find.byTooltip('关闭知识库检索'));
-      await tester.pumpAndSettle();
-      final checks = roles.calls;
-      await tester.tap(find.byTooltip('发送消息'));
-      await tester.pumpAndSettle();
       expect(sent, ['保留草稿']);
-      expect(roles.calls, checks);
+      expect(find.text('没有知识库访问权限'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });

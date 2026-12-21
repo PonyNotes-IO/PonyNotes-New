@@ -32,6 +32,16 @@ const _privateAgent = AgentDefinition(
   mode: 'smart-reasoning',
   group: 'private',
 );
+const _sharedAgent = AgentDefinition(
+  id: 'workspace-shared',
+  name: '协作助手',
+  group: 'shared',
+  mode: 'smart-reasoning',
+);
+const _personalBase = AgentReference(
+    kind: 'base', id: 'private', name: '本人资料库', visibility: 'private');
+const _personalFile = AgentReference(
+    kind: 'file', id: 'personal-doc', name: '本人文件', visibility: 'private');
 const _account = AgentCloudAccount(
   baseUrl: 'https://cloud.test',
   accessToken: 'token',
@@ -41,6 +51,8 @@ const _account = AgentCloudAccount(
 class _Fixture {
   bool selected = false;
   bool agentSelected = false;
+  AgentDefinition? savedAgent;
+  bool? sharedKnowledge;
   int catalogs = 0;
   final tools = <String>{};
   bool reject = false;
@@ -59,9 +71,41 @@ class _Fixture {
         }
         return http.Response('{"calls":[]}', 200);
       }
+      if (endpoint == 'references') {
+        return http.Response(
+            jsonEncode({
+              'items': [
+                for (final item in [
+                  _personalBase,
+                  _personalFile,
+                  _base,
+                  _file,
+                  _note
+                ])
+                  {
+                    ...item.toJson(),
+                    'visibility': item.visibility ?? 'shared',
+                    'name': item.id,
+                    'space_name': 'space',
+                    'knowledge_ids': ['doc'],
+                  },
+              ],
+            }),
+            200);
+      }
       if (endpoint == 'agents') {
         catalogs++;
-        return http.Response('{"items":[]}', 200);
+        return http.Response.bytes(
+            utf8.encode(jsonEncode({
+              'items': [
+                AgentDefinition.quick.toJson(),
+                AgentDefinition.smartReasoning.toJson(),
+                _privateAgent.toJson(),
+                _sharedAgent.toJson()
+              ]
+            })),
+            200,
+            headers: {'content-type': 'application/json'});
       }
       if (endpoint == 'suggested-questions') {
         final body = jsonDecode(request.body) as Map;
@@ -69,11 +113,12 @@ class _Fixture {
         return http.Response.bytes(
           utf8.encode(
             jsonEncode({
-              'items': agent['id'] == _privateAgent.id
-                  ? [
-                      {'question': '受限开场白', 'source': 'agent_config'},
-                    ]
-                  : [],
+              'items': [
+                if (agent['id'] == _privateAgent.id)
+                  {'question': '个人开场白', 'source': 'agent_config'},
+                if (agent['id'] == _sharedAgent.id)
+                  {'question': '协作开场白', 'source': 'agent_config'},
+              ],
             }),
           ),
           200,
@@ -106,8 +151,12 @@ class _Fixture {
           'sources': {},
           'knowledge_selected': selected,
           'agent_selected': agentSelected,
+          if (savedAgent != null) 'selected_agent': savedAgent!.toJson(),
+          if (sharedKnowledge != null)
+            'knowledge_shared_selected': sharedKnowledge,
         }),
         200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
       );
     }),
   );
@@ -149,6 +198,17 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
+  test(
+      'revoking shared knowledge keeps private references and accessible notes',
+      () async {
+    final controller = _Fixture().controller;
+    addTearDown(controller.dispose);
+    expect(await controller.loadReferences(), hasLength(5));
+    controller.canUseSharedKnowledge = false;
+    expect((await controller.loadReferences()).map((item) => item.key),
+        [_personalBase.key, _personalFile.key, _note.key]);
+  });
+
   testWidgets(
       'revoked history selections require separate explicit dismissal and keep Agent tools',
       (tester) async {
@@ -176,14 +236,15 @@ void main() {
     expect(find.byType(AgentModelSettingsButton), findsOneWidget);
     expect(find.byTooltip('添加图片或文件'), findsOneWidget);
     expect(find.byTooltip('对话设置'), findsOneWidget);
-    expect(find.byType(AiModeButton), findsNothing);
-    expect(await f.controller.loadAgents(), isEmpty);
-    expect(f.catalogs, 0);
-    expect(() => f.controller.configureAgent(_privateAgent), throwsStateError);
-    expect(find.text('智能推理'), findsNothing);
+    expect(find.byType(AiModeButton), findsOneWidget);
+    expect((await f.controller.loadAgents()).map((a) => a.id),
+        ['builtin-quick-answer', 'builtin-smart-reasoning', _privateAgent.id]);
+    expect(f.catalogs, 1);
+    expect(() => f.controller.configureAgent(_sharedAgent), throwsStateError);
+    expect(find.text('智能推理'), findsOneWidget);
     expect(find.text('快速问答'), findsNothing);
-    expect(find.byTooltip('选择智能体'), findsNothing);
-    expect(find.byTooltip('引用笔记'), findsOneWidget);
+    expect(find.byTooltip('选择智能体'), findsOneWidget);
+    expect(find.byTooltip('引用知识库、文件或笔记'), findsOneWidget);
     expect(find.text('智能体（无权限）'), findsOneWidget);
     expect(find.text('知识库（无权限）'), findsOneWidget);
     expect(f.tools, contains('search_notes'));
@@ -233,12 +294,12 @@ void main() {
     await tester.pumpAndSettle();
     tester
         .widget<AiModeButton>(find.byType(AiModeButton))
-        .onAgentSelected!(_privateAgent);
+        .onAgentSelected!(_sharedAgent);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 310));
     await tester.pumpAndSettle();
-    expect(find.text(_privateAgent.name), findsOneWidget);
-    expect(find.text('受限开场白'), findsOneWidget);
+    expect(find.text(_sharedAgent.name), findsOneWidget);
+    expect(find.text('协作开场白'), findsOneWidget);
     tester
         .widget<AgentReferenceField>(find.byType(AgentReferenceField))
         .onChanged([_base]);
@@ -247,8 +308,8 @@ void main() {
         .pumpWidget(_app(FeatureRole.member, page, agent: FeatureRole.none));
     await tester.pump(const Duration(milliseconds: 310));
     await tester.pumpAndSettle();
-    expect(find.text(_privateAgent.name), findsNothing);
-    expect(find.text('受限开场白'), findsNothing);
+    expect(find.text(_sharedAgent.name), findsNothing);
+    expect(find.text('协作开场白'), findsNothing);
     expect(find.text(_base.name), findsOneWidget);
     expect(find.text('智能体（无权限）'), findsOneWidget);
     await tester.tap(find.byTooltip('发送消息'));
@@ -262,17 +323,17 @@ void main() {
     expect(find.text(_base.name), findsOneWidget);
     expect(find.text(AgentController.agentDenied), findsNothing);
     expect(f.catalogs, 0);
-    expect(find.text(_privateAgent.name), findsNothing);
-    expect(find.text('智能推理'), findsNothing);
+    expect(find.text(_sharedAgent.name), findsNothing);
+    expect(find.text('智能推理'), findsOneWidget);
     expect(find.text('快速问答'), findsNothing);
-    expect(find.byTooltip('选择智能体'), findsNothing);
+    expect(find.byTooltip('选择智能体'), findsOneWidget);
     expect(find.byType(AgentModelSettingsButton), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     store.dispose();
   });
 
   testWidgets(
-      'revoking an explicit built-in selection keeps the draft and resumes default Agent execution',
+      'revoking collaboration keeps built-in quick answer and the draft',
       (tester) async {
     final f = _Fixture();
     final chat = AgentWorkspace(controller: f.controller);
@@ -286,20 +347,13 @@ void main() {
       _app(FeatureRole.none, chat, agent: FeatureRole.none),
     );
     await tester.pumpAndSettle();
-    expect(find.text('快速问答'), findsNothing);
-    expect(find.text('智能推理'), findsNothing);
-    await tester.tap(find.byTooltip('发送'));
-    await tester.pumpAndSettle();
-    expect(find.text(AgentController.agentDenied), findsOneWidget);
-    expect(f.turns, isEmpty);
-    await tester.tap(find.byTooltip('取消选择智能体'));
-    await tester.pumpAndSettle();
-    expect(f.turns, isEmpty);
+    expect(find.text('快速问答'), findsOneWidget);
+    expect(find.text('智能体（无权限）'), findsNothing);
     await tester.tap(find.byTooltip('发送'));
     await tester.pumpAndSettle();
     expect(f.turns.single['query'], '继续处理笔记');
-    expect(f.turns.single['mode'], 'smart-reasoning');
-    expect(f.turns.single.containsKey('agent'), isFalse);
+    expect(f.turns.single['mode'], 'quick-answer');
+    expect(f.turns.single['agent']['id'], AgentDefinition.quick.id);
     await tester.pumpWidget(const SizedBox.shrink());
     await f.controller.disconnect();
     f.controller.dispose();
@@ -312,7 +366,7 @@ void main() {
       ..selected = true
       ..agentSelected = true
       ..reject = true;
-    final controller = f.controller..canUseAgent = false;
+    final controller = f.controller..canUseSharedAgents = false;
     expect(await controller.send('未取消智能体'), isFalse);
     expect(f.turns, isEmpty);
     controller.dismissUnavailableAgent();
@@ -339,7 +393,13 @@ void main() {
     final f = _Fixture()..selected = true;
     final chat = AgentWorkspace(
       controller: f.controller,
-      initialReferences: const [_base, _file, _note],
+      initialReferences: const [
+        _base,
+        _file,
+        _note,
+        _personalBase,
+        _personalFile
+      ],
     );
     await tester.pumpWidget(_app(FeatureRole.member, chat));
     await tester.pumpAndSettle();
@@ -363,7 +423,8 @@ void main() {
     await tester.tap(find.byTooltip('发送'));
     await tester.pumpAndSettle();
     expect(f.turns.single['dismiss_knowledge'], isTrue);
-    expect(f.turns.single['references'], [_note.toJson()]);
+    expect(f.turns.single['references'],
+        [_note.toJson(), _personalBase.toJson(), _personalFile.toJson()]);
     expect(f.turns.single['query'], '保留这份草稿');
     await tester.enterText(find.byType(TextField), '继续聊天');
     await tester.pumpAndSettle();
@@ -433,12 +494,70 @@ void main() {
     store.dispose();
   });
 
+  test('private and builtin history continue without dismissals at none',
+      () async {
+    for (final selected in [
+      _privateAgent,
+      AgentDefinition.smartReasoning,
+      AgentDefinition.builtins.last
+    ]) {
+      final f = _Fixture()
+        ..selected = true
+        ..sharedKnowledge = false
+        ..agentSelected = true
+        ..savedAgent = selected;
+      final controller = f.controller
+        ..canUseSharedAgents = false
+        ..canUseSharedKnowledge = false;
+      expect(
+          await controller.send('个人资料',
+              contextReferences: const [_personalBase, _personalFile]),
+          isTrue,
+          reason: '${selected.id}: ${controller.error}');
+      expect(f.turns.single['agent']['id'], selected.id);
+      expect(f.turns.single.containsKey('dismiss_agent'), isFalse);
+      expect(f.turns.single.containsKey('dismiss_knowledge'), isFalse);
+      await controller.disconnect();
+      controller.dispose();
+    }
+  });
+
+  testWidgets(
+      'picker keeps builtins and personal agents and removes shared choices after revocation',
+      (tester) async {
+    final f = _Fixture();
+    final store = AgentConversations(
+        service: f.service, workspace: () async => 'workspace');
+    final page = AgentConversationsPage(conversations: store);
+    await tester.pumpWidget(_app(FeatureRole.member, page));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('选择智能体'));
+    await tester.pumpAndSettle();
+    expect(find.text(_sharedAgent.name), findsWidgets);
+    await tester
+        .pumpWidget(_app(FeatureRole.none, page, agent: FeatureRole.none));
+    await tester.pumpAndSettle();
+    expect(find.text('协作智能体'), findsNothing);
+    expect(find.text(_sharedAgent.name), findsNothing);
+    expect(find.text('配置智能体'), findsNothing);
+    expect(find.text('快速问答'), findsWidgets);
+    await tester.tap(find.text(_privateAgent.name).first);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 310));
+    await tester.pumpAndSettle();
+    expect(find.text(_privateAgent.name), findsOneWidget);
+    expect(find.text('个人开场白'), findsOneWidget);
+    expect(find.text('智能体（无权限）'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    store.dispose();
+  });
+
   test('dismissal survives a failed delivery and clears after acceptance',
       () async {
     final f = _Fixture()
       ..selected = true
       ..reject = true;
-    final controller = f.controller..canUseKnowledge = false;
+    final controller = f.controller..canUseSharedKnowledge = false;
     expect(await controller.send('禁止发送'), isFalse);
     expect(f.turns, isEmpty);
     controller.dismissUnavailableKnowledge();
@@ -469,7 +588,7 @@ void main() {
       ),
       isFalse,
     );
-    controller.canUseKnowledge = false;
+    controller.canUseSharedKnowledge = false;
     f.reject = false;
     expect(await controller.retryUpload(), isFalse);
     expect(controller.canRetryUpload, isTrue);

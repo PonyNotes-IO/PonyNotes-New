@@ -266,11 +266,8 @@ void main() {
       await tester.pumpAndSettle();
       final composer = find.byType(AgentComposer);
       final before = tester.getRect(composer);
-      final mode =
-          restricted ? null : tester.getRect(find.byType(AiModeButton));
-      final referenceButton = find.byTooltip(
-        restricted ? '引用笔记' : '引用知识库、文件或笔记',
-      );
+      final mode = tester.getRect(find.byType(AiModeButton));
+      final referenceButton = find.byTooltip('引用知识库、文件或笔记');
       final reference = tester.getRect(referenceButton);
       final attachmentButton =
           find.widgetWithIcon(IconButton, Icons.attach_file);
@@ -303,12 +300,8 @@ void main() {
 
       void expectStable(Finder primary) {
         expect(tester.getRect(composer), before);
-        if (mode == null) {
-          expect(find.byType(AiModeButton), findsNothing);
-          expect(find.byTooltip('对话设置'), findsOneWidget);
-        } else {
-          expect(tester.getRect(find.byType(AiModeButton)), mode);
-        }
+        expect(tester.getRect(find.byType(AiModeButton)), mode);
+        if (restricted) expect(find.byTooltip('对话设置'), findsOneWidget);
         expect(tester.getRect(referenceButton), reference);
         expect(tester.getRect(attachmentButton), attach);
         expect(tester.getRect(primary), send);
@@ -397,6 +390,7 @@ void main() {
       expect(controller.running, false);
       expectStable(find.byTooltip('发送'));
       await tester.pumpWidget(const SizedBox.shrink());
+      await AgentController.revokeAll();
       await tester.pump(const Duration(seconds: 1));
     });
   }

@@ -151,10 +151,18 @@ class WorkspaceAgentCatalog extends ChangeNotifier {
     }
   }
 
-  void invalidateAccess() {
+  void invalidateAccess({required bool privateOnly}) {
     _directory = null;
     _pageItems = null;
     _pendingChats.clear();
+    if (privateOnly &&
+        (_directoryGroup != 'private' || _agentWorkspace?.group == 'shared')) {
+      // An existing tab may still point to a shared folder or selection.
+      _agentWorkspace = null;
+      _directoryGroup = 'private';
+      _selectedId = null;
+      _filter = WorkspaceAgentFilter.all;
+    }
   }
 
   void refresh({bool builtinsOnly = false}) {

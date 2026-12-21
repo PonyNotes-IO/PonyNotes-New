@@ -109,7 +109,7 @@ class _AIInputAreaState extends State<AIInputArea> {
 
   bool get _showKnowledgeButton =>
       _isKnowledgeSearchEnabled ||
-      WorkspaceAccess.maybeOf(context)?.knowledge.canUse == true;
+      WorkspaceAccess.maybeOf(context) != null;
 
   bool _isKnowledgeSearchEnabled = false;
   // 文本长度限制与计数
@@ -326,15 +326,13 @@ class _AIInputAreaState extends State<AIInputArea> {
   Widget build(BuildContext context) {
     if (!widget.showWelcome) return _buildInput();
     final prompts = _suggestionSet == 0
-        ? [
-            const AgentStarterQuestion('帮我总结最近的笔记，提炼重点'),
-            WorkspaceAccess.maybeOf(context)?.knowledge != FeatureRole.none
-                ? const AgentStarterQuestion('从知识库中查找相关资料')
-                : const AgentStarterQuestion('为我解释一个复杂的概念'),
-            const AgentStarterQuestion('把会议记录整理成待办清单'),
-            const AgentStarterQuestion('对比两份资料的异同'),
-            const AgentStarterQuestion('帮我拟一份本周工作计划'),
-            const AgentStarterQuestion('把这个想法扩展成一篇文章'),
+        ? const [
+            AgentStarterQuestion('帮我总结最近的笔记，提炼重点'),
+            AgentStarterQuestion('从知识库中查找相关资料'),
+            AgentStarterQuestion('把会议记录整理成待办清单'),
+            AgentStarterQuestion('对比两份资料的异同'),
+            AgentStarterQuestion('帮我拟一份本周工作计划'),
+            AgentStarterQuestion('把这个想法扩展成一篇文章'),
           ]
         : const [
             AgentStarterQuestion('梳理笔记中的关键观点和结论'),

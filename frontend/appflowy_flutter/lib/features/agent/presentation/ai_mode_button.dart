@@ -110,6 +110,11 @@ class _AiModeButtonState extends State<AiModeButton> {
   void _selectAgent(AgentDefinition agent) {
     _close();
     if (!widget.enabled) return;
+    if (context.getInheritedWidgetOfExactType<WorkspaceAccess>()?.roles.agent ==
+            FeatureRole.none &&
+        !agent.isPersonalOrBuiltin) {
+      return;
+    }
     if (widget.onAgentSelected != null) {
       widget.onAgentSelected!(agent);
     } else {
@@ -202,7 +207,11 @@ class _AiModeButtonState extends State<AiModeButton> {
   @override
   Widget build(BuildContext context) {
     final role = WorkspaceAccess.maybeOf(context)?.agent;
-    if (role == FeatureRole.none) return const SizedBox.shrink();
+    final privateOnly = role == FeatureRole.none;
+    final selected =
+        privateOnly && widget.selectedAgent?.isPersonalOrBuiltin == false
+            ? null
+            : widget.selectedAgent;
     final theme = AppFlowyTheme.maybeOf(context);
     final foreground = theme?.textColorScheme.primary ??
         Theme.of(context).colorScheme.onSurface;
@@ -246,9 +255,12 @@ class _AiModeButtonState extends State<AiModeButton> {
             smartMode: widget.agentMode,
             autofocus: true,
             onModeSelected: _select,
-            onConfigure: role == FeatureRole.member ? null : _configure,
-            agents: _agents,
-            selectedAgent: widget.selectedAgent,
+            onConfigure: role == null || role.canManage ? _configure : null,
+            showShared: !privateOnly,
+            agents: privateOnly
+                ? _agents.where((a) => a.isPersonalOrBuiltin).toList()
+                : _agents,
+            selectedAgent: selected,
             onAgentSelected: _selectAgent,
             loading: _loading,
             error: _loadError,
@@ -275,8 +287,7 @@ class _AiModeButtonState extends State<AiModeButton> {
             children: [
               Flexible(
                 child: Text(
-                  widget.selectedAgent?.name ??
-                      (widget.agentMode ? '智能推理' : '快速问答'),
+                  selected?.name ?? (widget.agentMode ? '智能推理' : '快速问答'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

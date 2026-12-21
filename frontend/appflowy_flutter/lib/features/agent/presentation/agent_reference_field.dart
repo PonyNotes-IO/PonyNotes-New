@@ -24,7 +24,7 @@ class AgentReferenceField extends StatefulWidget {
     this.enabled = true,
     this.hasUnavailableAgent = false,
     this.onDismissAgent,
-    this.canUseKnowledge = true,
+    this.canUseSharedKnowledge = true,
     this.hasUnavailableKnowledge = false,
     this.onDismissKnowledge,
     this.builder,
@@ -41,7 +41,7 @@ class AgentReferenceField extends StatefulWidget {
   final bool enabled;
   final bool hasUnavailableAgent;
   final VoidCallback? onDismissAgent;
-  final bool canUseKnowledge;
+  final bool canUseSharedKnowledge;
   final bool hasUnavailableKnowledge;
   final VoidCallback? onDismissKnowledge;
   final Widget Function(Widget field, Widget referenceButton)? builder;
@@ -81,13 +81,11 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
   ];
 
   bool _visible(AgentReference item) =>
-      widget.canUseKnowledge || !AgentController.isKnowledgeReference(item);
+      widget.canUseSharedKnowledge || !item.requiresSharedKnowledge;
 
   List<({String kind, String label, IconData icon})> get _categories => [
-        if (widget.canUseKnowledge)
-          (kind: 'base', label: '知识库', icon: Icons.menu_book_outlined),
-        if (widget.canUseKnowledge)
-          (kind: 'file', label: '文件', icon: Icons.folder_outlined),
+        (kind: 'base', label: '知识库', icon: Icons.menu_book_outlined),
+        (kind: 'file', label: '文件', icon: Icons.folder_outlined),
         (kind: 'note', label: '笔记', icon: Icons.insert_drive_file_outlined),
       ];
 
@@ -116,9 +114,8 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
       _kind = null;
       _focused = 0;
     }
-    if (oldWidget.canUseKnowledge && !widget.canUseKnowledge) {
+    if (oldWidget.canUseSharedKnowledge && !widget.canUseSharedKnowledge) {
       _items = _items.where(_visible).toList();
-      if (_kind == 'file' || _kind == 'base') _kind = 'note';
       _focused = 0;
     }
     if (!widget.enabled && _portal.isShowing) {
@@ -552,7 +549,7 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
               focusNode: _searchFocus,
               style: TextStyle(fontSize: 12, color: _foreground),
               decoration: InputDecoration(
-                hintText: widget.canUseKnowledge ? '搜索知识库、文件、笔记等' : '搜索笔记',
+                hintText: '搜索知识库、文件、笔记等',
                 hintStyle: TextStyle(color: _foreground.withValues(alpha: .4)),
                 prefixIcon: Icon(
                   Icons.search,
@@ -1213,7 +1210,7 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
       key: _anchor,
       link: _link,
       child: IconButton(
-        tooltip: widget.canUseKnowledge ? '引用知识库、文件或笔记' : '引用笔记',
+        tooltip: '引用知识库、文件或笔记',
         onPressed: widget.enabled &&
                 (widget.selected.length < 20 || widget.onModeChanged != null)
             ? _open
@@ -1245,9 +1242,9 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
           removeTooltip: '取消选择智能体',
           onDeleted: widget.enabled ? widget.onDismissAgent : null,
         ),
-      if (!widget.canUseKnowledge &&
+      if (!widget.canUseSharedKnowledge &&
           (widget.hasUnavailableKnowledge ||
-              widget.selected.any(AgentController.isKnowledgeReference)))
+              widget.selected.any((item) => !_visible(item))))
         _draftTag(
           key: const ValueKey('agent-unavailable-knowledge'),
           backgroundColor: tagColor,
