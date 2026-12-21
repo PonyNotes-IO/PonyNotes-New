@@ -1,4 +1,3 @@
-import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -24,24 +23,24 @@ class AgentWelcome extends StatelessWidget {
   final List<String>? starterPrompts;
   final Widget? footer;
 
-  static List<List<String>> _suggestions(bool canUseKnowledge) => [
-        [
-          '帮我总结最近的笔记，提炼重点',
-          canUseKnowledge ? '从知识库中查找相关资料' : '为我解释一个复杂的概念',
-          '把会议记录整理成待办清单',
-          '对比两份资料的异同',
-          '帮我拟一份本周工作计划',
-          '把这个想法扩展成一篇文章',
-        ],
-        const [
-          '梳理笔记中的关键观点和结论',
-          '为这个主题整理一份学习提纲',
-          '从资料中提取重要数据',
-          '把零散笔记整理成结构化文档',
-          '帮我润色这段文字',
-          '根据项目记录生成一份周报',
-        ],
-      ];
+  static const _suggestions = [
+    [
+      '帮我总结最近的笔记，提炼重点',
+      '从知识库中查找相关资料',
+      '把会议记录整理成待办清单',
+      '对比两份资料的异同',
+      '帮我拟一份本周工作计划',
+      '把这个想法扩展成一篇文章',
+    ],
+    [
+      '梳理笔记中的关键观点和结论',
+      '为这个主题整理一份学习提纲',
+      '从资料中提取重要数据',
+      '把零散笔记整理成结构化文档',
+      '帮我润色这段文字',
+      '根据项目记录生成一份周报',
+    ],
+  ];
 
   void _useSuggestion(String prompt) {
     input.value = TextEditingValue(
@@ -69,10 +68,7 @@ class AgentWelcome extends StatelessWidget {
       ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     );
-    final groups = _suggestions(
-      WorkspaceAccess.maybeOf(context)?.knowledge != FeatureRole.none,
-    );
-    final prompts = starterPrompts ?? groups[suggestionSet];
+    final prompts = starterPrompts ?? _suggestions[suggestionSet];
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 600;
@@ -118,7 +114,7 @@ class AgentWelcome extends StatelessWidget {
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
                           onPressed: () => onSuggestionSetChanged(
-                            (suggestionSet + 1) % groups.length,
+                            (suggestionSet + 1) % _suggestions.length,
                           ),
                           visualDensity: VisualDensity.compact,
                           icon: Icon(Icons.refresh, size: 14, color: tertiary),

@@ -34,7 +34,7 @@ class _SidebarKnowledgeBaseButtonState
   static const _entryIconGap = 4.0;
 
   bool? _expanded;
-  bool _canUse = false;
+  bool _canUseShared = false;
   final _expandedCategories = {KnowledgeBaseCategory.private};
   (KnowledgeBaseCategory, String)? _openMenu;
 
@@ -43,18 +43,22 @@ class _SidebarKnowledgeBaseButtonState
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final allowed = WorkspaceAccess.maybeOf(context)?.knowledge != FeatureRole.none;
-    if (allowed && !_canUse && _expanded == true) {
-      // An empty section may already be expanded when access is granted.
-      _cubit.ensureLoaded();
+    _canUseShared =
+        WorkspaceAccess.maybeOf(context)?.knowledge != FeatureRole.none;
+    if (!_canUseShared) _expanded ??= true;
+    if (_expanded == true) {
+      context.read<KnowledgeBaseCubit?>()?.ensureLoaded();
     }
-    _canUse = allowed;
   }
 
-  void _open(Object? target, {bool dataSources = false, bool newDocument = false}) =>
+  void _open(Object? target,
+          {bool dataSources = false, bool newDocument = false}) =>
       CalendarUnsavedGuard.instance.maybeConfirmLeave(context, () {
         if (!mounted ||
-            !_canUse ||
+            (!_canUseShared &&
+                (target == KnowledgeBaseCategory.shared ||
+                    (target is KnowledgeBase &&
+                        target.visibility != 'private'))) ||
             (target is KnowledgeBase &&
                 target.workspaceId !=
                     context
@@ -131,13 +135,12 @@ class _SidebarKnowledgeBaseButtonState
 
   @override
   Widget build(BuildContext context) {
-    final activePlugin = _canUse
-        ? context.select((TabsBloc bloc) {
-            final plugin = bloc.state.currentPageManager.plugin;
-            return plugin is KnowledgeBasePlugin ? plugin : null;
-          })
-        : null;
-    final expanded = _expanded ?? (!_canUse || activePlugin != null);
+    final activePlugin = context.select((TabsBloc? bloc) {
+      final plugin = bloc?.state.currentPageManager.plugin;
+      return plugin is KnowledgeBasePlugin ? plugin : null;
+    });
+    final expanded = _expanded ?? (!_canUseShared || activePlugin != null);
+    final hasCatalog = context.read<KnowledgeBaseCubit?>() != null;
     final activeBaseId = activePlugin?.base?.id ??
         (activePlugin != null && activePlugin.category == null
             ? context.select(
@@ -154,12 +157,14 @@ class _SidebarKnowledgeBaseButtonState
           style: sidebarTextStyle(context),
           onTap: () {
             setState(() => _expanded = !expanded);
-            if (expanded || !_canUse) return;
+            if (expanded || !hasCatalog) return;
             _cubit.ensureLoaded();
-            if (activePlugin == null) _open(null);
+            if (activePlugin == null) {
+              _open(_canUseShared ? null : KnowledgeBaseCategory.private);
+            }
           },
         ),
-        if (expanded && !_canUse) ...[
+        if (expanded && !hasCatalog) ...[
           _category(KnowledgeBaseCategory.private),
           _category(KnowledgeBaseCategory.shared),
         ] else if (expanded)
@@ -168,7 +173,14 @@ class _SidebarKnowledgeBaseButtonState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final category in KnowledgeBaseCategory.values)
-                  _category(category, state: state, activeBaseId: activeBaseId),
+                  _category(
+                    category,
+                    state: category == KnowledgeBaseCategory.shared &&
+                            !_canUseShared
+                        ? null
+                        : state,
+                    activeBaseId: activeBaseId,
+                  ),
               ],
             ),
           ),
@@ -258,12 +270,18 @@ class _SidebarKnowledgeBaseButtonState
                         _expandedCategories.add(category);
                       }
                     });
-                    if (_canUse) _open(category);
+                    if (state != null) _open(category);
                   },
                 ),
               ),
-              if (isHovered && (WorkspaceAccess.maybeOf(context)?.knowledge.canManage ?? false) &&
-                  category != KnowledgeBaseCategory.favorites)
+              if (isHovered &&
+                  state != null &&
+                  (category == KnowledgeBaseCategory.private ||
+                      (category == KnowledgeBaseCategory.shared &&
+                          (WorkspaceAccess.maybeOf(context)
+                                  ?.knowledge
+                                  .canManage ??
+                              false))))
                 IconButton(
                   key: ValueKey('knowledge-base-create-${category.name}'),
                   tooltip: kbText(
@@ -325,7 +343,13 @@ class _SidebarKnowledgeBaseButtonState
         ],
       );
     }
-    final bases = (state.data ?? []).where(category.includes).toList();
+    final bases = (state.data ?? [])
+        .where(
+          (base) =>
+              (_canUseShared || base.visibility == 'private') &&
+              category.includes(base),
+        )
+        .toList();
     if (bases.isEmpty) {
       return Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(

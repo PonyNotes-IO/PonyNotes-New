@@ -108,7 +108,7 @@ class _AIInputAreaState extends State<AIInputArea> {
 
   bool get _showKnowledgeButton =>
       _isKnowledgeSearchEnabled ||
-      WorkspaceAccess.maybeOf(context)?.knowledge.canUse == true;
+      WorkspaceAccess.maybeOf(context) != null;
 
   bool _isKnowledgeSearchEnabled = false;
   // 文本长度限制与计数

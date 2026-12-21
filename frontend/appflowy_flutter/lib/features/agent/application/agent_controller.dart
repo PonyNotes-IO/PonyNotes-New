@@ -240,11 +240,8 @@ class AgentController extends ChangeNotifier {
   int _attachmentPollTicks = 0;
   Map<String, dynamic>? _pendingRetry;
 
-  static const agentDenied = '当前没有智能体访问权限，请先取消选择智能体再发送。';
-  static const knowledgeDenied = '当前没有知识库访问权限，请先取消选择知识库再发送。';
-  static bool isKnowledgeReference(AgentReference item) =>
-      item.kind == 'base' || item.kind == 'file';
-
+  static const agentDenied = '当前没有协作智能体权限，请先取消选择协作智能体再发送。';
+  static const knowledgeDenied = '当前没有协作知识库权限，请先取消选择协作知识库再发送。';
   static const knowledgeTools = {
     'search_knowledge',
     'query_knowledge_graph',
@@ -256,56 +253,66 @@ class AgentController extends ChangeNotifier {
     'read_library_document',
   };
 
-  bool _canUseAgent = true;
-  bool _agentSelected = false;
+  bool _canUseSharedAgents = true;
+  bool _sharedAgentSelected = false;
   bool _blockedAgentDraft = false;
   bool _dismissAgent = false;
-  bool get canUseAgent => _canUseAgent;
-  set canUseAgent(bool allowed) {
-    if (allowed == _canUseAgent) return;
-    _canUseAgent = allowed;
+  bool get canUseSharedAgents => _canUseSharedAgents;
+  set canUseSharedAgents(bool allowed) {
+    if (allowed == _canUseSharedAgents) return;
+    _canUseSharedAgents = allowed;
     if (!allowed) {
-      if (selectedAgent != null) {
+      final current = selectedAgent;
+      if (current != null && !current.isPersonalOrBuiltin) {
         _blockedAgentDraft = _modeSelected;
-        if (selectedAgent!.hasWorkspaceSettings ||
-            selectedAgent!.sourceTenantId != null) {
+        if (current.hasWorkspaceSettings || current.sourceTenantId != null) {
           webSearch = false;
         }
+        selectedAgent = null;
+        mode = 'smart-reasoning';
+        _modeSelected = false;
       }
-      selectedAgent = null;
-      mode = 'smart-reasoning';
-      _modeSelected = false;
     } else {
       _blockedAgentDraft = false;
       if (error == agentDenied) error = null;
-      if (_agentSelected && !_dismissAgent && connected && !running) {
+      if (_sharedAgentSelected && !_dismissAgent && connected && !running) {
         unawaited(_reloadHistory());
       }
     }
   }
 
   bool get hasUnavailableAgent =>
-      !canUseAgent && !_dismissAgent && (_agentSelected || _blockedAgentDraft);
+      !canUseSharedAgents &&
+      !_dismissAgent &&
+      (_sharedAgentSelected || _blockedAgentDraft);
 
   void dismissUnavailableAgent() {
     if (!hasUnavailableAgent) return;
     _dismissAgent = true;
     _blockedAgentDraft = false;
     _modeSelected = true;
-    selectedAgent = null;
+    if (selectedAgent?.isPersonalOrBuiltin != true) selectedAgent = null;
     if (error == agentDenied) error = null;
     changed();
   }
 
-  bool canUseKnowledge = true;
-  bool _knowledgeSelected = false;
+  bool _canUseSharedKnowledge = true;
+  bool get canUseSharedKnowledge => _canUseSharedKnowledge;
+  set canUseSharedKnowledge(bool allowed) {
+    if (_canUseSharedKnowledge == allowed) return;
+    _canUseSharedKnowledge = allowed;
+    _filterSources();
+    if (connected && !running) unawaited(_reloadHistory());
+  }
+
+  bool _sharedKnowledgeSelected = false;
   bool _dismissKnowledge = false;
 
   bool get hasUnavailableKnowledge =>
-      !canUseKnowledge &&
-      ((_knowledgeSelected && !_dismissKnowledge) ||
+      !canUseSharedKnowledge &&
+      ((_sharedKnowledgeSelected && !_dismissKnowledge) ||
           (_pendingRetry?['references'] as List<AgentReference>? ?? const [])
-              .any(isKnowledgeReference));
+              .any((item) => item.requiresSharedKnowledge));
 
   bool blockUnavailableSelections(List<AgentReference> selected) {
     if (hasUnavailableAgent) {
@@ -314,7 +321,8 @@ class AgentController extends ChangeNotifier {
       return true;
     }
     if (!hasUnavailableKnowledge &&
-        (canUseKnowledge || !selected.any(isKnowledgeReference))) {
+        (canUseSharedKnowledge ||
+            !selected.any((item) => item.requiresSharedKnowledge))) {
       return false;
     }
     error = knowledgeDenied;
@@ -323,12 +331,12 @@ class AgentController extends ChangeNotifier {
   }
 
   void dismissUnavailableKnowledge() {
-    if (canUseKnowledge) return;
-    _dismissKnowledge = _knowledgeSelected;
+    if (canUseSharedKnowledge) return;
+    _dismissKnowledge = _sharedKnowledgeSelected;
     final retry = _pendingRetry;
     if (retry != null) {
       retry['references'] = (retry['references'] as List<AgentReference>)
-          .where((item) => !isKnowledgeReference(item))
+          .where((item) => !item.requiresSharedKnowledge)
           .toList();
     }
     if (error == knowledgeDenied) error = null;
@@ -502,14 +510,21 @@ class AgentController extends ChangeNotifier {
     // A refresh or reconnect before the next accepted turn must preserve a
     // local dismissal. Historical citations can remain after a dismissal.
     final savedAgent = data['selected_agent'];
-    _agentSelected = data['agent_selected'] as bool? ??
+    final agentSelected = data['agent_selected'] as bool? ??
         (savedAgent is Map &&
             (savedAgent['id'] != AgentDefinition.smartReasoning.id ||
                 savedAgent['builtin_configured'] == true ||
                 savedAgent['source_tenant_id'] != null));
-    if (!_agentSelected) _dismissAgent = false;
-    _knowledgeSelected = data['knowledge_selected'] == true;
-    if (!_knowledgeSelected) _dismissKnowledge = false;
+    final restored = agentSelected && savedAgent is Map
+        ? AgentDefinition.fromJson(savedAgent)
+        : null;
+    _sharedAgentSelected = data['agent_blocked'] == true ||
+        (agentSelected && restored?.isPersonalOrBuiltin != true);
+    if (!_sharedAgentSelected) _dismissAgent = false;
+    _sharedKnowledgeSelected = data['knowledge_shared_selected'] as bool? ??
+        data['knowledge_blocked'] as bool? ??
+        (data['knowledge_selected'] == true);
+    if (!_sharedKnowledgeSelected) _dismissKnowledge = false;
     canControlRun = data['can_control_run'] != false;
     if (data['cloud_artifacts'] is Map) {
       if (independent) cloudArtifacts.clear();
@@ -517,15 +532,17 @@ class AgentController extends ChangeNotifier {
           .addAll(Map<String, dynamic>.from(data['cloud_artifacts'] as Map));
     }
     // History reports the last submitted mode, not the user's next-turn choice.
-    if (!canUseAgent) {
+    if (!_modeSelected && !canUseSharedAgents && _sharedAgentSelected) {
+      selectedAgent = null;
       mode = 'smart-reasoning';
     } else if (!_modeSelected &&
         ['quick-answer', 'smart-reasoning'].contains(data['mode'])) {
       mode = data['mode'] as String;
     }
-    if (!_modeSelected && !_agentSelected) selectedAgent = null;
-    if (canUseAgent && !_modeSelected && _agentSelected && savedAgent is Map) {
-      final restored = AgentDefinition.fromJson(savedAgent);
+    if (!_modeSelected && !agentSelected) selectedAgent = null;
+    if (!_modeSelected &&
+        restored != null &&
+        (canUseSharedAgents || !_sharedAgentSelected)) {
       if (restored.hasWorkspaceSettings && restored.id != selectedAgent?.id) {
         webSearch = restored.webSearch;
       }
@@ -617,6 +634,15 @@ class AgentController extends ChangeNotifier {
               MapEntry('$key', Map<String, dynamic>.from(value as Map)),
         ),
       );
+    _filterSources();
+  }
+
+  void _filterSources() {
+    if (canUseSharedKnowledge) return;
+    sources.removeWhere(
+      (id, source) =>
+          !id.startsWith('note:') && source['library_visibility'] != 'private',
+    );
   }
 
   Future<List<AgentReference>> loadReferences() async {
@@ -634,9 +660,9 @@ class AgentController extends ChangeNotifier {
         (_identity != null && !await _isCurrent())) {
       throw StateError('账号或工作区已切换，请重新选择引用');
     }
-    final items = canUseKnowledge
+    final items = canUseSharedKnowledge
         ? references
-        : references.where((item) => !isKnowledgeReference(item)).toList();
+        : references.where((item) => !item.requiresSharedKnowledge).toList();
     final agent = selectedAgent;
     if (agent == null ||
         !agent.hasWorkspaceSettings ||
@@ -652,7 +678,7 @@ class AgentController extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> loadReferenceFile(String id, int page) async {
-    if (!canUseKnowledge) throw StateError(knowledgeDenied);
+    final sharedAllowed = canUseSharedKnowledge;
     if (!await _isCurrent()) throw StateError('账号或工作区已切换');
     final version = clearanceVersion;
     final data = await service.request(
@@ -664,7 +690,9 @@ class AgentController extends ChangeNotifier {
     if (_disposed || version != clearanceVersion || !await _isCurrent()) {
       throw StateError('账号或工作区已切换');
     }
-    if (!canUseKnowledge) throw StateError(knowledgeDenied);
+    if (sharedAllowed && !canUseSharedKnowledge) {
+      throw StateError(knowledgeDenied);
+    }
     return data;
   }
 
@@ -783,7 +811,7 @@ class AgentController extends ChangeNotifier {
       preparingNotes = false;
       noteContext = retrieved.$1;
       noteSearchStatus = retrieved.$2;
-      progressText = canUseKnowledge ? '正在检索知识库' : '正在准备回答';
+      progressText = '正在检索知识库';
       changed();
     }
     // Permissions may have changed during local note retrieval or tool setup.
@@ -794,17 +822,19 @@ class AgentController extends ChangeNotifier {
       changed();
       return false;
     }
-    final dismissAgent = _dismissAgent && !canUseAgent;
-    final dismiss = _dismissKnowledge && !canUseKnowledge;
+    final dismissAgent = _dismissAgent && !canUseSharedAgents;
+    final dismiss = _dismissKnowledge && !canUseSharedKnowledge;
+    final turnAgent = selectedAgent;
     final body = <String, dynamic>{
       'query': text,
       if (dismissAgent) 'dismiss_agent': true,
       if (dismiss) 'dismiss_knowledge': true,
       'client_id': _clientId,
       'mode': mode,
-      if (canUseAgent && selectedAgent != null) ...{
-        'agent': selectedAgent!.toJson(),
-        if (selectedAgent!.builtinScope == 'shared') 'builtin_scope': 'shared',
+      if (turnAgent != null &&
+          (canUseSharedAgents || turnAgent.isPersonalOrBuiltin)) ...{
+        'agent': turnAgent.toJson(),
+        if (turnAgent.builtinScope == 'shared') 'builtin_scope': 'shared',
       },
       'model': {
         'model_name': config.modelName,
@@ -867,12 +897,13 @@ class AgentController extends ChangeNotifier {
     } else if (sent && epoch == _epoch) {
       _pendingRetry = null;
       _dismissAgent = false;
-      _agentSelected = body.containsKey('agent');
+      _sharedAgentSelected = turnAgent?.isPersonalOrBuiltin == false;
       _dismissKnowledge = false;
       if (dismiss) {
-        _knowledgeSelected = false;
-      } else if (contextReferences.any(isKnowledgeReference)) {
-        _knowledgeSelected = true;
+        _sharedKnowledgeSelected = false;
+      } else if (contextReferences
+          .any((item) => item.requiresSharedKnowledge)) {
+        _sharedKnowledgeSelected = true;
       }
       changed();
       if (attachments.isNotEmpty) _startAttachmentPoll(epoch);
@@ -1106,9 +1137,7 @@ class AgentController extends ChangeNotifier {
       );
     } catch (_) {
       if (epoch == _epoch && run == _run) {
-        notice = canUseKnowledge
-            ? '笔记检索暂不可用，本轮将检索知识库；可重新连接后再试'
-            : '笔记检索暂不可用，请重新连接后再试';
+        notice = '笔记检索暂不可用，请重新连接后再试';
       }
       return (notes, 'unavailable');
     }
@@ -1237,7 +1266,8 @@ class AgentController extends ChangeNotifier {
         activity.status = data['success'] == true ? 'completed' : 'failed';
         activity.result = '${event['content'] ?? data['error'] ?? ''}';
         activity.resultData = data;
-        if (knowledgeTools.contains(activity.name)) _knowledgeSelected = true;
+        // A knowledge tool can access private files only. History supplies
+        // the actual visibility of the resources used after the turn.
       case 'references':
         references
           ..clear()
@@ -1491,7 +1521,7 @@ class AgentController extends ChangeNotifier {
   }
 
   void configureAgent(AgentDefinition agent) {
-    if (!canUseAgent) {
+    if (!canUseSharedAgents && !agent.isPersonalOrBuiltin) {
       throw StateError(agentDenied);
     }
     if (independent && agent.sourceTenantId != null) {
@@ -1507,10 +1537,8 @@ class AgentController extends ChangeNotifier {
   }
 
   Future<List<AgentDefinition>> loadAgents() async {
-    if (!canUseAgent) return const [];
     final workspace = await _workspace();
     if (workspace == null) throw StateError('请先打开工作区');
-    if (!canUseAgent) return const [];
     final agents = await service.agents(
       workspace,
       sharedBuiltins: !independent || collaborative,
@@ -1518,10 +1546,10 @@ class AgentController extends ChangeNotifier {
     if (workspace != await _workspace()) {
       throw StateError('工作区已切换，请重新选择智能体');
     }
-    if (!canUseAgent) return const [];
     return agents
         .where(
           (agent) =>
+              (canUseSharedAgents || agent.isPersonalOrBuiltin) &&
               (!independent || agent.sourceTenantId == null) &&
               (!agent.privateWorkspaceAgent || (independent && !collaborative)),
         )
@@ -1815,12 +1843,12 @@ class AgentController extends ChangeNotifier {
     running = false;
     ++clearanceVersion;
     _pendingRetry = null;
-    _agentSelected = false;
+    _sharedAgentSelected = false;
     _blockedAgentDraft = false;
     _dismissAgent = false;
     selectedAgent = null;
     _modeSelected = false;
-    _knowledgeSelected = false;
+    _sharedKnowledgeSelected = false;
     _dismissKnowledge = false;
     messages.clear();
     artifactFiles.clear();

@@ -57,7 +57,7 @@ class _ChatTranscriptState extends State<ChatTranscript> {
   bool _blockedKnowledge(Map<String, dynamic> data) =>
       data['knowledge_selected'] == true &&
       !_dismissKnowledge &&
-      (!widget.knowledgeAllowed || data['knowledge_blocked'] != false);
+      (data['knowledge_blocked'] as bool? ?? !widget.knowledgeAllowed);
 
   Future<void> _send(Map<String, dynamic> data) async {
     final text = _input.text.trim();

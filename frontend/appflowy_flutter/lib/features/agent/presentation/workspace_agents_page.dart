@@ -20,6 +20,8 @@ class WorkspaceAgentsPage extends StatefulWidget {
 class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
   FeatureRole? _role;
   bool get _admin => _role == FeatureRole.admin;
+  bool _canEdit(AgentDefinition agent) =>
+      canManageWorkspaceAgent(context, agent.group, agent);
 
   @override
   void didChangeDependencies() {
@@ -27,7 +29,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     final next = WorkspaceAccess.maybeOf(context)?.agent;
     if (_role != next) {
       _role = next;
-      catalog.invalidateAccess();
+      catalog.invalidateAccess(privateOnly: next == FeatureRole.none);
     }
   }
 
@@ -37,9 +39,6 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_role == FeatureRole.none) {
-      return const Center(child: Text('当前没有智能体访问权限'));
-    }
     if (context.select(workspaceAgentScope) != catalog.scope) {
       return const SizedBox.shrink();
     }
@@ -63,7 +62,8 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             }
             final agents = snapshot.requireData;
             final workspace = catalog.agentWorkspace;
-            final group = catalog.directoryGroup;
+            final group =
+                _role == FeatureRole.none ? 'private' : catalog.directoryGroup;
             final directory = workspace?.id ?? group;
             if (_queryDirectory != directory) {
               _queryDirectory = directory;
@@ -72,7 +72,9 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             final accessible = {
               for (final agent in agents)
                 if (switch (group) {
-                  'private' => agent.isBuiltin || agent.group == 'private',
+                  'private' => agent.isPersonalOrBuiltin &&
+                      (agent.isSystemBuiltin ||
+                          (agent.privateWorkspaceAgent && agent.isCreator)),
                   'shared' => agent.group == 'shared',
                   _ => agent.isBuiltin ||
                       (agent.id.startsWith('workspace-') &&
@@ -275,7 +277,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                   ),
                 ),
               ),
-              if (_admin)
+              if (_admin || (workspace?.group ?? group) == 'private')
                 SizedBox(
                   width: 36,
                   height: 36,
@@ -419,8 +421,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                           ),
                         ),
                       ),
-                      if (_admin && (agent.canEdit || agent.isBuiltin))
-                        _cardMenu(context, agent),
+                      if (_canEdit(agent)) _cardMenu(context, agent),
                     ],
                   ),
                 ),
@@ -666,7 +667,8 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
           ],
           onSelected: (workspaceId) async {
             bool isActive() =>
-                isWorkspaceAgentScopeActive(context, catalog.scope);
+                isWorkspaceAgentScopeActive(context, catalog.scope) &&
+                _canEdit(agent);
             try {
               await catalog.moveAgent(
                 agent,
@@ -715,7 +717,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (_admin && agent.canEdit && !agent.isBuiltin)
+                    if (_canEdit(agent) && !agent.isBuiltin)
                       _moveMenu(context, agent),
                     TextButton.icon(
                       onPressed: () => openWorkspaceAgentConversation(
@@ -945,7 +947,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                   ],
                 ),
               ),
-              if (_admin && (agent.canEdit || agent.isBuiltin))
+              if (_canEdit(agent))
                 OutlinedButton.icon(
                   onPressed: () => _editAgent(context, agent),
                   icon: const Icon(Icons.edit_outlined, size: 16),
@@ -962,7 +964,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                     ),
                   ),
                 ),
-              if (_admin && agent.canDelete && !agent.isBuiltin)
+              if (_canEdit(agent) && agent.canDelete && !agent.isBuiltin)
                 IconButton(
                   tooltip: '删除智能体',
                   onPressed: () =>

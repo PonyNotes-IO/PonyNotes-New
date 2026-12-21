@@ -658,6 +658,13 @@ class _MemberRoleTableState extends State<MemberRoleTable> {
         title: '$name的$label角色',
         value: role,
         choices: FeatureRole.values,
+        optionTooltips: {
+          FeatureRole.none: feature == WorkspaceFeature.knowledge
+              ? '可使用自己的私有知识库，不能使用协作知识库'
+              : '可使用内置智能体和自己的私有智能体，不能使用协作智能体',
+          FeatureRole.member: '可使用协作$label，不能修改',
+          FeatureRole.admin: '可使用和管理协作$label',
+        },
         label: (role) => role.label,
         saving: _saving.contains((uid, feature)),
         onChange: editable && !_failed && uid != '0'

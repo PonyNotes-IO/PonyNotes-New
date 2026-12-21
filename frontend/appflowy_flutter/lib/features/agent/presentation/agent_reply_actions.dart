@@ -159,7 +159,7 @@ class _AgentReplyActionsState extends State<AgentReplyActions>
             onPressed: _copy,
             icon: const Icon(Icons.content_copy_outlined, size: 17),
           ),
-          if (WorkspaceAccess.maybeOf(context)?.knowledge.canManage ?? false)
+          if (WorkspaceAccess.maybeOf(context) != null)
             IconButton(
               style: style,
               tooltip: '加入知识库',
@@ -206,6 +206,8 @@ class _SaveAgentReplyState extends State<_SaveAgentReply> {
             .where(
               (base) =>
                   base.workspaceId == _workspace &&
+                  (widget.agent.canUseSharedKnowledge ||
+                      base.visibility == 'private') &&
                   base.ready &&
                   base.canManage,
             )

@@ -368,7 +368,7 @@ void main() {
       expect(find.byType(AgentWorkspace), findsOneWidget);
       expect(
         find.byTooltip('加入知识库'),
-        variant.name == 'desktop' ? findsOneWidget : findsNothing,
+        findsOneWidget,
       );
       if (variant.name == 'desktop') {
         expect(find.text('今天 11:52'), findsOneWidget);

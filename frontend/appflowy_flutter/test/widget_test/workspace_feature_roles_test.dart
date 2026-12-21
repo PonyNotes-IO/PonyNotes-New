@@ -21,6 +21,7 @@ import 'package:appflowy/plugins/ai_chat/chat_page.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_page.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_plugin.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/startup/startup.dart';
@@ -47,8 +48,9 @@ class _Workspace extends MockBloc<UserWorkspaceEvent, UserWorkspaceState>
     implements UserWorkspaceBloc {}
 
 class _Tabs extends MockBloc<TabsEvent, TabsState> implements TabsBloc {
+  final opened = <TabsEvent>[];
   @override
-  void add(TabsEvent event) => fail('Unexpected tab navigation');
+  void add(TabsEvent event) => opened.add(event);
 }
 
 Widget sidebar(FeatureRoles roles, {bool sectionsOnly = false}) =>
@@ -67,7 +69,8 @@ Widget sidebar(FeatureRoles roles, {bool sectionsOnly = false}) =>
                 const SidebarKnowledgeBaseButton(),
                 if (!sectionsOnly) ...const [
                   AiModeButton(agentMode: true),
-                  KnowledgeBasePage(category: null, baseId: 'hidden'),
+                  KnowledgeBasePage(
+                      category: KnowledgeBaseCategory.shared, baseId: 'hidden'),
                 ],
               ],
             ),
@@ -187,28 +190,19 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  const categories = ['私有知识库', '协作知识库', '私有智能体', '协作智能体'];
+  const categories = ['私有知识库', '私有智能体'];
+  void sharedHeaders() {
+    expect(find.text('协作智能体'), findsOneWidget);
+    expect(find.text('协作知识库'), findsOneWidget);
+  }
 
-  testWidgets('none keeps empty sections without loading or opening content',
+  testWidgets('none keeps personal groups and empty collaborative headings',
       (tester) async {
     await tester.pumpWidget(sidebar(noFeatureAccess));
     await tester.pumpAndSettle();
-    for (final name in categories) {
-      final button = find.ancestor(
-        of: find.text(name),
-        matching: find.byType(AFGhostIconTextButton),
-      );
-      bool expanded() =>
-          tester.widget<AFGhostIconTextButton>(button).isExpanded;
-      final initial = expanded();
-      await tester.tap(find.text(name));
-      await tester.pumpAndSettle();
-      expect(expanded(), !initial);
-      expect(find.text('暂无知识库'), findsNothing);
-      await tester.tap(find.text(name));
-      await tester.pumpAndSettle();
-      expect(expanded(), initial);
-    }
+    sharedHeaders();
+    expect(find.text('私有知识库'), findsOneWidget);
+    expect(find.text('私有智能体'), findsOneWidget);
     for (final visible in [false, true]) {
       for (final name in ['知识库', '智能体']) {
         expect(find.text(name), findsOneWidget);
@@ -222,9 +216,9 @@ void main() {
     }
     expect(find.text('最爱知识库'), findsNothing);
     expect(find.byIcon(Icons.add), findsNothing);
-    expect(find.byType(MenuAnchor), findsNothing);
+    expect(find.byType(AiModeButton), findsOneWidget);
     expect(find.byType(KnowledgeBaseView), findsNothing);
-    expect(find.text('当前没有知识库访问权限'), findsOneWidget);
+    expect(find.text('当前没有协作知识库访问权限'), findsOneWidget);
   });
 
   testWidgets('grant and revoke each expanded section independently',
@@ -242,6 +236,7 @@ void main() {
     );
     addTearDown(workspace.close);
     getIt.registerSingleton<PluginSandbox>(PluginSandbox());
+    registerPlugin(builder: KnowledgeBasePluginBuilder());
     addTearDown(() => getIt.unregister<PluginSandbox>());
     final tabs = _Tabs();
     final state = TabsState();
@@ -261,8 +256,16 @@ void main() {
                 'bases': [
                   {
                     'workspace_id': 'team',
+                    'id': 'personal',
                     'name': 'Cached base',
                     'visibility': 'private',
+                    'is_favorite': true,
+                  },
+                  {
+                    'workspace_id': 'team',
+                    'name': 'Collaborative favorite',
+                    'visibility': 'shared',
+                    'is_favorite': true,
                   },
                 ],
               },
@@ -293,34 +296,32 @@ void main() {
     }
 
     await grant(FeatureRole.none, FeatureRole.none);
-    await tester.tap(find.text('知识库'));
-    await tester.pumpAndSettle();
-    expect(find.text('私有知识库'), findsNothing);
-    await tester.tap(find.text('知识库'));
-    await tester.pumpAndSettle();
-    expect(calls, 0);
-    await grant(FeatureRole.member, FeatureRole.none);
+    sharedHeaders();
     expect(find.text('Cached base'), findsOneWidget);
     expect(find.text('最爱知识库'), findsOneWidget);
-    for (final name in categories) {
-      expect(find.text(name), findsOneWidget);
-    }
+    await tester.tap(find.text('协作知识库'));
+    await tester.tap(find.text('协作智能体'));
+    await tester.pumpAndSettle();
+    expect(find.text('Collaborative favorite'), findsNothing);
+    expect(tabs.opened, isEmpty);
+    await tester.tap(find.text('最爱知识库'));
+    await tester.pumpAndSettle();
+    expect(tabs.opened, hasLength(1));
+    expect(find.text('Cached base'), findsNWidgets(2));
+    expect(find.text('Collaborative favorite'), findsNothing);
+    await grant(FeatureRole.member, FeatureRole.none);
+    expect(find.text('Collaborative favorite'), findsNWidgets(2));
+    expect(find.text('协作知识库'), findsOneWidget);
+    expect(find.text('协作智能体'), findsOneWidget);
     await grant(FeatureRole.none, FeatureRole.admin);
-    expect(cubit.state.hasData, isTrue);
-    expect(find.text('Cached base'), findsNothing);
-    expect(find.text('最爱知识库'), findsNothing);
-    for (final name in ['私有知识库', '协作知识库']) {
-      await tester.tap(find.text(name));
-      await tester.pumpAndSettle();
-      expect(find.text('Cached base'), findsNothing);
-    }
-    expect(find.text('私有智能体'), findsOneWidget);
+    expect(find.text('Collaborative favorite'), findsNothing);
+    expect(find.text('Cached base'), findsNWidgets(2));
+    expect(find.text('协作知识库'), findsOneWidget);
     expect(find.text('协作智能体'), findsOneWidget);
     await grant(FeatureRole.none, FeatureRole.none);
+    sharedHeaders();
     for (final name in categories) {
-      await tester.tap(find.text(name));
-      await tester.pumpAndSettle();
-      expect(find.text('Cached base'), findsNothing);
+      expect(find.text(name), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
     expect(calls, 1);
@@ -571,17 +572,10 @@ void main() {
         expect(find.byType(AgentComposer), findsOneWidget);
         expect(find.byType(AgentModelSettingsButton), findsOneWidget);
         expect(find.byTooltip('上传文件'), findsOneWidget);
-        expect(find.text('智能推理'), agent.canUse ? findsOneWidget : findsNothing);
-        expect(find.text('快速问答'), findsNothing);
-        if (!agent.canUse) {
-          expect(find.byType(AiModeButton), findsNothing);
-          expect(find.byTooltip('选择智能体'), findsNothing);
-          expect(find.byTooltip('选择对话模式'), findsNothing);
-        }
-        expect(
-          find.byTooltip(knowledge.canUse ? '引用知识库、文件或笔记' : '引用笔记'),
-          findsOneWidget,
-        );
+        expect(find.text('智能推理'), findsOneWidget);
+        expect(find.byType(AiModeButton), findsOneWidget);
+        expect(find.byTooltip('选择智能体'), findsOneWidget);
+        expect(find.byTooltip('引用知识库、文件或笔记'), findsOneWidget);
         expect(find.byType(AIWelcomeHeader), findsNothing);
         expect(tester.takeException(), isNull);
       }
@@ -683,7 +677,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(AgentWorkspace), findsOneWidget);
-    expect(find.byTooltip('引用笔记'), findsOneWidget);
+    expect(find.byTooltip('引用知识库、文件或笔记'), findsOneWidget);
     expect(find.byTooltip('添加图片或文件'), findsOneWidget);
     expect(find.text('当前没有智能体访问权限'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
