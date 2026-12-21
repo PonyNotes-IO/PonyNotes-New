@@ -7,6 +7,7 @@ import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_entry_style.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 
 class SidebarFileLibraryButton extends StatelessWidget {
@@ -21,22 +22,45 @@ class SidebarFileLibraryButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
     final cloud = source == FileLibrarySource.cloud;
+    final selected = cloud &&
+        context.select((TabsBloc bloc) {
+          final plugin = bloc.state.currentPageManager.plugin;
+          return plugin is FileLibraryPlugin && plugin.source == source;
+        });
+    final style = sidebarViewItemStyle(context);
     return Padding(
       padding:
           cloud ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 8),
-      child: AFGhostIconTextButton.primary(
-        text: cloud ? '资料库' : '文件库',
-        mainAxisAlignment: MainAxisAlignment.start,
-        size: cloud ? AFButtonSize.m : AFButtonSize.l,
-        onTap: () => _openFileLibrary(context),
-        padding: cloud
-            ? sidebarEntryPadding
-            : const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-        borderRadius: theme.borderRadius.s,
-        iconBuilder: sidebarEntryIcon(
-          FlowySvgs.icon_file_library_s,
-          footer: true,
-          size: const Size(18, 14),
+      child: Semantics(
+        button: cloud ? true : null,
+        selected: cloud ? selected : null,
+        child: AFGhostIconTextButton(
+          text: cloud ? '资料库' : '文件库',
+          textStyle: cloud
+              ? sidebarEntryTextStyle(context).copyWith(
+                  color: selected ? style.selectedTextColor : null,
+                  fontWeight: selected ? FontWeight.w600 : null,
+                )
+              : null,
+          textColor: (_, __, ___) => theme.textColorScheme.secondary,
+          backgroundColor: (_, hovered, __) => selected
+              ? style.selectedBackgroundColor!
+              : hovered
+                  ? theme.fillColorScheme.contentHover
+                  : Colors.transparent,
+          mainAxisAlignment: MainAxisAlignment.start,
+          size: cloud ? AFButtonSize.m : AFButtonSize.l,
+          onTap: () => _openFileLibrary(context),
+          padding: cloud
+              ? sidebarEntryPadding
+              : const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+          borderRadius: theme.borderRadius.s,
+          iconTextGap: cloud ? sidebarEntryIconTextGap : null,
+          iconBuilder: sidebarEntryIcon(
+            FlowySvgs.icon_file_library_s,
+            footer: true,
+            size: const Size(18, 14),
+          ),
         ),
       ),
     );
