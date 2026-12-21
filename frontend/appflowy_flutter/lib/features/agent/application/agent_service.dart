@@ -11,6 +11,7 @@ import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:http/http.dart' as http;
 import 'agent_internal_service.dart';
 import 'agent_reference.dart';
+import 'agent_starter_question.dart';
 import 'agent_definition.dart';
 import 'agent_error.dart';
 import 'agent_artifacts.dart';
@@ -59,6 +60,37 @@ class AgentService {
     }
     return (data['items'] as List)
         .map((item) => AgentDefinition.fromJson(item as Map))
+        .toList();
+  }
+
+  Future<List<AgentStarterQuestion>> starterQuestions({
+    required String workspace,
+    required String identity,
+    required AgentDefinition agent,
+    required List<AgentReference> references,
+    String? conversation,
+  }) async {
+    final request = await _request(
+      'POST',
+      workspace,
+      '',
+      '/suggested-questions',
+      {
+        'agent': {
+          'id': agent.id,
+          if (agent.sourceTenantId != null)
+            'source_tenant_id': agent.sourceTenantId,
+        },
+        if (agent.builtinScope != null) 'builtin_scope': agent.builtinScope,
+        if (conversation != null) 'conversation_id': conversation,
+        'references': references.map((item) => item.toJson()).toList(),
+      },
+      identity,
+    );
+    final data = await _sendJson(request);
+    await accountFor(workspace, identity);
+    return (data['items'] as List)
+        .map((item) => AgentStarterQuestion.fromJson(item as Map))
         .toList();
   }
 

@@ -15,11 +15,12 @@ import 'agent_model_settings.dart';
 import 'agent_artifact_library.dart';
 import 'ai_mode_button.dart';
 import '../application/agent_reference.dart';
+import '../application/agent_starter_question.dart';
 import 'agent_reference_field.dart';
 import 'agent_composer.dart';
 import 'agent_composer_input.dart';
 import 'agent_conversation_sidebar.dart';
-import 'agent_welcome.dart';
+import 'agent_starter_welcome.dart';
 import 'ai_conversation_layout.dart';
 
 class AgentConversationsPage extends StatefulWidget {
@@ -60,7 +61,6 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   bool _blockedAgentDraft = false;
   bool wasRunning = false;
   bool revoked = false;
-  int suggestionSet = 0;
 
   @override
   void initState() {
@@ -208,10 +208,13 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   Future<void> _create({
     bool send = false,
     bool forAutomation = false,
+    AgentStarterQuestion? starter,
     AgentConversationVisibility visibility =
         AgentConversationVisibility.private,
   }) async {
-    final message = send ? input.text.trim() : '';
+    final message = send ? starter?.question ?? input.text.trim() : '';
+    final references = starter?.withReferences(selectedReferences) ??
+        selectedReferences;
     if (send && message.isEmpty) return;
     if (send && _blockedAgentDraft) {
       setState(() => uploadError = AgentController.agentDenied);
@@ -219,7 +222,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     }
     if (send &&
         !_canUseKnowledge &&
-        selectedReferences.any(AgentController.isKnowledgeReference)) {
+        references.any(AgentController.isKnowledgeReference)) {
       setState(() => uploadError = AgentController.knowledgeDenied);
       return;
     }
@@ -233,7 +236,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       row,
       message: message,
       attachments: send ? files.toList() : [],
-      references: send ? selectedReferences.toList() : [],
+      references: send ? references.toList() : [],
       useSelectedAgent: !forAutomation &&
           !(row.shared && selectedAgent?.privateWorkspaceAgent == true),
     );
@@ -440,6 +443,10 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
 
   Widget _welcome() {
     final theme = AppFlowyTheme.of(context);
+    final workspace = sessions.workspaceId;
+    final identity = sessions.identity;
+    final agent = selectedAgent ??
+        (smart ? AgentDefinition.smartReasoning : AgentDefinition.quick);
     final enabled = !sessions.creating &&
         !sessions.loading &&
         !revoked &&
@@ -449,15 +456,25 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
         return Column(
           children: [
             Expanded(
-              child: AgentWelcome(
-                starterPrompts: selectedAgent?.starterPrompts,
+              child: AgentStarterWelcome(
                 pageHeight: constraints.maxHeight,
-                input: input,
-                inputFocus: inputFocus,
                 enabled: enabled,
-                suggestionSet: suggestionSet,
-                onSuggestionSetChanged: (value) =>
-                    setState(() => suggestionSet = value),
+                scope: (
+                  identity,
+                  agent.key,
+                  agent.builtinScope,
+                  _canUseKnowledge,
+                ),
+                references: selectedReferences,
+                load: workspace == null || identity == null || revoked
+                    ? null
+                    : () => sessions.service.starterQuestions(
+                          workspace: workspace,
+                          identity: identity,
+                          agent: agent,
+                          references: selectedReferences,
+                        ),
+                onPrompt: (starter) => _create(send: true, starter: starter),
               ),
             ),
             AgentComposerFrame(

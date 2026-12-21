@@ -169,6 +169,12 @@ void main() {
             request.method == 'POST') {
           conversation = jsonDecode(requestBody) as Map<String, dynamic>;
         }
+        if (request.url.path.endsWith('/suggested-questions')) {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode('{"items":[]}')),
+            200,
+          );
+        }
         final data = request.url.path.endsWith('/workspace')
             ? request.method == 'POST'
                 ? requestBody

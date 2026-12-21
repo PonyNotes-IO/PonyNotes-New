@@ -20,7 +20,6 @@ class AgentDefinition {
     this.rewriteQuestions = false,
     this.memoryEnabled,
     this.starterSuggestions,
-    this.starterPrompts,
     this.followUpSuggestions,
     this.sourceTenantId,
     this.knowledgeScope = 'all',
@@ -56,8 +55,6 @@ class AgentDefinition {
         rewriteQuestions: value['rewrite_questions'] == true,
         memoryEnabled: value['memory_enabled'] as bool?,
         starterSuggestions: (value['starter_suggestions'] as num?)?.toInt(),
-        starterPrompts:
-            (value['starter_prompts'] as List?)?.whereType<String>().toList(),
         followUpSuggestions: (value['follow_up_suggestions'] as num?)?.toInt(),
         sourceTenantId: (value['source_tenant_id'] as num?)?.toInt(),
         knowledgeScope: value['knowledge_scope'] as String? ?? 'none',
@@ -98,7 +95,6 @@ class AgentDefinition {
   final bool rewriteQuestions;
   final bool? memoryEnabled;
   final int? starterSuggestions;
-  final List<String>? starterPrompts;
   final int? followUpSuggestions;
   final int? sourceTenantId;
   final String knowledgeScope;

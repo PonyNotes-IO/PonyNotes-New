@@ -83,6 +83,9 @@ void main() {
           request.method == 'GET' ? 200 : 204,
         );
       }
+      if (request.url.path.endsWith('/suggested-questions')) {
+        return http.Response('{"items":[]}', 200);
+      }
       if (request.url.path.endsWith('/messages')) {
         sent = jsonDecode(request.body) as Map;
         return http.Response(

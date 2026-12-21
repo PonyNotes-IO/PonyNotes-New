@@ -15,6 +15,7 @@ import 'agent_internal_service.dart';
 import 'agent_model_preferences.dart';
 import 'agent_service.dart';
 import 'agent_reference.dart';
+import 'agent_starter_question.dart';
 import 'agent_definition.dart';
 import 'agent_error.dart';
 import 'agent_note_bridge.dart';
@@ -617,6 +618,23 @@ class AgentController extends ChangeNotifier {
               MapEntry('$key', Map<String, dynamic>.from(value as Map)),
         ),
       );
+  }
+
+  Future<List<AgentStarterQuestion>> loadStarterQuestions(
+    AgentDefinition agent,
+    List<AgentReference> references,
+  ) async {
+    final epoch = _epoch;
+    if (_disposed || !connected || !await _isCurrent()) return const [];
+    final items = await service.starterQuestions(
+      workspace: _workspaceId!,
+      identity: _identity!,
+      agent: agent,
+      references: references,
+      conversation: chatId,
+    );
+    if (_disposed || epoch != _epoch || !await _isCurrent()) return const [];
+    return items;
   }
 
   Future<List<AgentReference>> loadReferences() async {

@@ -31,7 +31,6 @@ const _privateAgent = AgentDefinition(
   name: '受限智能体',
   mode: 'smart-reasoning',
   group: 'private',
-  starterPrompts: ['受限开场白'],
 );
 const _account = AgentCloudAccount(
   baseUrl: 'https://cloud.test',
@@ -63,6 +62,22 @@ class _Fixture {
       if (endpoint == 'agents') {
         catalogs++;
         return http.Response('{"items":[]}', 200);
+      }
+      if (endpoint == 'suggested-questions') {
+        final body = jsonDecode(request.body) as Map;
+        final agent = body['agent'] as Map;
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'items': agent['id'] == _privateAgent.id
+                  ? [
+                      {'question': '受限开场白', 'source': 'agent_config'},
+                    ]
+                  : [],
+            }),
+          ),
+          200,
+        );
       }
       if (endpoint == 'workspace') {
         if (request.method == 'POST') creates++;
@@ -219,6 +234,8 @@ void main() {
     tester
         .widget<AiModeButton>(find.byType(AiModeButton))
         .onAgentSelected!(_privateAgent);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 310));
     await tester.pumpAndSettle();
     expect(find.text(_privateAgent.name), findsOneWidget);
     expect(find.text('受限开场白'), findsOneWidget);
@@ -228,6 +245,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '这份草稿要保留');
     await tester
         .pumpWidget(_app(FeatureRole.member, page, agent: FeatureRole.none));
+    await tester.pump(const Duration(milliseconds: 310));
     await tester.pumpAndSettle();
     expect(find.text(_privateAgent.name), findsNothing);
     expect(find.text('受限开场白'), findsNothing);

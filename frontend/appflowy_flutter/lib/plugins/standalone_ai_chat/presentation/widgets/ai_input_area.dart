@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:appflowy/ai/widgets/knowledge_search_button.dart';
 import 'package:appflowy/ai/widgets/prompt_input/knowledge_search_access.dart';
+import 'package:appflowy/features/agent/application/agent_starter_question.dart';
 import 'package:appflowy/features/agent/presentation/agent_model_settings.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer_input.dart';
@@ -324,18 +325,45 @@ class _AIInputAreaState extends State<AIInputArea> {
   @override
   Widget build(BuildContext context) {
     if (!widget.showWelcome) return _buildInput();
+    final prompts = _suggestionSet == 0
+        ? [
+            const AgentStarterQuestion('帮我总结最近的笔记，提炼重点'),
+            WorkspaceAccess.maybeOf(context)?.knowledge != FeatureRole.none
+                ? const AgentStarterQuestion('从知识库中查找相关资料')
+                : const AgentStarterQuestion('为我解释一个复杂的概念'),
+            const AgentStarterQuestion('把会议记录整理成待办清单'),
+            const AgentStarterQuestion('对比两份资料的异同'),
+            const AgentStarterQuestion('帮我拟一份本周工作计划'),
+            const AgentStarterQuestion('把这个想法扩展成一篇文章'),
+          ]
+        : const [
+            AgentStarterQuestion('梳理笔记中的关键观点和结论'),
+            AgentStarterQuestion('为这个主题整理一份学习提纲'),
+            AgentStarterQuestion('从资料中提取重要数据'),
+            AgentStarterQuestion('把零散笔记整理成结构化文档'),
+            AgentStarterQuestion('帮我润色这段文字'),
+            AgentStarterQuestion('根据项目记录生成一份周报'),
+          ];
     return LayoutBuilder(
       builder: (context, constraints) => Column(
         children: [
           Expanded(
             child: AgentWelcome(
               pageHeight: constraints.maxHeight,
-              input: _textController,
-              inputFocus: _focusNode,
-              enabled: !_sending,
-              suggestionSet: _suggestionSet,
-              onSuggestionSetChanged: (value) =>
-                  setState(() => _suggestionSet = value),
+              prompts: prompts,
+              onPrompt: _sending
+                  ? null
+                  : (prompt) {
+                      final text = prompt.question;
+                      _textController.value = TextEditingValue(
+                        text: text,
+                        selection: TextSelection.collapsed(
+                          offset: text.length,
+                        ),
+                      );
+                      _focusNode.requestFocus();
+                    },
+              onRefresh: () => setState(() => _suggestionSet = 1 - _suggestionSet),
             ),
           ),
           AgentComposerFrame(child: _buildInput()),

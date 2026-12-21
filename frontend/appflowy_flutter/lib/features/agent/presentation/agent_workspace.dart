@@ -13,6 +13,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 import '../application/agent_controller.dart';
+import '../application/agent_definition.dart';
+import '../application/agent_starter_question.dart';
 import '../application/agent_attachments.dart';
 import '../application/agent_permissions.dart';
 import 'agent_model_settings.dart';
@@ -27,7 +29,7 @@ import 'agent_reference_preview.dart';
 import 'agent_prompt_card.dart';
 import 'agent_citation_syntax.dart';
 import 'agent_reply_actions.dart';
-import 'agent_welcome.dart';
+import 'agent_starter_welcome.dart';
 
 class AgentWorkspace extends StatefulWidget {
   const AgentWorkspace({
@@ -67,7 +69,6 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
   late int clearanceVersion;
   bool _followOutput = true;
   bool _scrollScheduled = false;
-  int suggestionSet = 0;
 
   @override
   void initState() {
@@ -173,19 +174,25 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     }
   }
 
-  Future<void> _send() async {
+  Future<void> _send([AgentStarterQuestion? starter]) async {
     final draft = input.value;
-    final text = draft.text.trim();
+    final text = starter?.question ?? draft.text.trim();
     if (text.isEmpty || submitting || agent.connecting) return;
-    if (agent.blockUnavailableSelections(selectedReferences)) return;
+    final references =
+        starter?.withReferences(selectedReferences) ?? selectedReferences;
+    if (agent.blockUnavailableSelections(references)) return;
     setState(() {
       _followOutput = true;
     });
     _scrollToLatest();
-    await agent.submit(() => _submit(draft, text));
+    await agent.submit(() => _submit(draft, text, references));
   }
 
-  Future<void> _submit(TextEditingValue draft, String text) async {
+  Future<void> _submit(
+    TextEditingValue draft,
+    String text,
+    List<AgentReference> references,
+  ) async {
     final version = agent.clearanceVersion;
     final initial = initialPending;
     final onInitialAccepted = widget.onInitialAccepted;
@@ -205,7 +212,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         text,
         behavior: agent.running ? behavior : 'prompt',
         attachments: files,
-        contextReferences: selectedReferences.toList(),
+        contextReferences: references.toList(),
         initialRequest: initial ? agent.chatId : null,
       );
       if (accepted && version == agent.clearanceVersion) {
@@ -448,15 +455,26 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           )
         : null;
     if (agent.independent) {
-      return AgentWelcome(
-        starterPrompts: agent.selectedAgent?.starterPrompts,
+      final definition = agent.selectedAgent ??
+          (agent.mode == 'quick-answer'
+              ? AgentDefinition.quick
+              : AgentDefinition.smartReasoning);
+      return AgentStarterWelcome(
         pageHeight: pageHeight,
-        input: input,
-        inputFocus: inputFocus,
-        enabled: !submitting && agent.prompts.isEmpty,
-        suggestionSet: suggestionSet,
-        onSuggestionSetChanged: (value) =>
-            setState(() => suggestionSet = value),
+        enabled: agent.connected && !submitting && agent.prompts.isEmpty,
+        scope: (
+          agent.workspaceId,
+          agent.chatId,
+          agent.clearanceVersion,
+          definition.key,
+          definition.builtinScope,
+          agent.canUseKnowledge,
+        ),
+        references: selectedReferences,
+        load: agent.connected && !initialPending
+            ? () => agent.loadStarterQuestions(definition, selectedReferences)
+            : null,
+        onPrompt: _send,
         footer: retry,
       );
     }
