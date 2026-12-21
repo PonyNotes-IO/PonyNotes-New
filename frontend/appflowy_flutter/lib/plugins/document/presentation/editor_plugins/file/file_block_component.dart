@@ -13,6 +13,7 @@ import 'package:appflowy/plugins/document/presentation/editor_drop_manager.dart'
 import 'package:appflowy/plugins/document/presentation/editor_plugins/actions/mobile_block_action_buttons.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/copy_and_paste/clipboard_service.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/file/file_util.dart';
+import 'package:appflowy/plugins/file_library/application/local_cloud_copies.dart';
 import 'package:appflowy/startup/tasks/file_storage_task.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
@@ -378,10 +379,10 @@ class FileBlockComponentState extends State<FileBlockComponent>
         behavior: HitTestBehavior.translucent,
         onTap: _isUploadingFromLocal
             ? null
-            : canChooseFile
-                ? _openMenu
-                : url != null && url.isNotEmpty
-                    ? () async => _openFile(context, url)
+            : url != null && url.isNotEmpty
+                ? () => _openFile(context, url)
+                : canChooseFile
+                    ? _openMenu
                     : null,
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -541,6 +542,19 @@ class FileBlockComponentState extends State<FileBlockComponent>
   }
 
   Future<void> _openFile(BuildContext context, String url) async {
+    if (_canChooseFile || !_canOpenFile) {
+      final uri = Uri.tryParse(url);
+      final localCopy = uri == null ? null : await LocalCloudCopies.find(uri);
+      if (!context.mounted || node.attributes[FileBlockKeys.url] != url) return;
+      if (localCopy != null) {
+        await afLaunchUri(localCopy.uri, context: context);
+        return;
+      }
+      if (_canChooseFile) {
+        _openMenu();
+        return;
+      }
+    }
     final notifier = _uploadProgressNotifier;
     if (notifier != null && notifier.value.progress < 0) {
       await getIt<FileStorageService>().refreshFileProgress(notifier);

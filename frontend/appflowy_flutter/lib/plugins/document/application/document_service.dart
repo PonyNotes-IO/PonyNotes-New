@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'package:appflowy/plugins/file_library/application/upload_names.dart';
 
 import 'package:appflowy/plugins/document/application/document_data_pb_extension.dart';
+import 'package:appflowy/plugins/file_library/application/local_cloud_copies.dart';
+import 'package:appflowy/plugins/file_library/application/upload_names.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/entities.pb.dart';
@@ -193,6 +194,10 @@ class DocumentService {
     final workspace = await FolderEventReadCurrentWorkspace().send();
     return workspace.fold(
       (l) async {
+        final userId = await LocalCloudCopies.currentUserId();
+        final sourceStat = userId == null
+            ? null
+            : await LocalCloudCopies.captureOriginal(localFilePath);
         final payload = UploadFileParamsPB(
           workspaceId: l.id,
           localFilePath: localFilePath,
@@ -200,7 +205,20 @@ class DocumentService {
         );
         final result = await DocumentEventUploadFile(payload).send();
         final url = result.fold((file) => file.url, (_) => null);
-        if (url != null) await UploadNames.remember(url, localFilePath);
+        if (url != null) {
+          final uri = Uri.tryParse(url);
+          if (uri != null &&
+              sourceStat != null &&
+              await LocalCloudCopies.currentUserId() == userId) {
+            await LocalCloudCopies.remember(
+              uri,
+              localFilePath,
+              userId: userId,
+              sourceStat: sourceStat,
+            );
+          }
+          await UploadNames.remember(url, localFilePath, userId: userId);
+        }
         return result;
       },
       (r) async {

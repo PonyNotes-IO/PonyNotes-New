@@ -1,11 +1,13 @@
 import 'dart:io';
 
 import 'package:appflowy/generated/locale_keys.g.dart';
+import 'package:appflowy/plugins/file_library/application/local_cloud_copies.dart';
 import 'package:appflowy/shared/patterns/common_patterns.dart';
 import 'package:appflowy/workspace/presentation/home/toast.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:open_filex/open_filex.dart';
@@ -15,10 +17,14 @@ import 'package:url_launcher/url_launcher.dart' as launcher;
 
 typedef OnFailureCallback = void Function(Uri uri);
 
+@visibleForTesting
+Future<OpenResult> Function(String path, {String? type}) openLocalFile =
+    OpenFilex.open;
+
 /// Launch the uri
 ///
-/// If the uri is a local file path, it will be opened with the OpenFilex.
-/// Otherwise, it will be launched with the url_launcher.
+/// Local files and registered cloud copies open with OpenFilex.
+/// Other URLs are passed to url_launcher.
 Future<bool> afLaunchUri(
   Uri uri, {
   BuildContext? context,
@@ -34,6 +40,16 @@ Future<bool> afLaunchUri(
   if (localPathRegex.hasMatch(decodedUrl)) {
     return _afLaunchLocalUri(
       uri,
+      context: context,
+      onFailure: onFailure,
+    );
+  }
+
+  final localCopy = await LocalCloudCopies.find(uri);
+  if (context != null && !context.mounted) return false;
+  if (localCopy != null) {
+    return _afLaunchLocalUri(
+      localCopy.uri,
       context: context,
       onFailure: onFailure,
     );
@@ -140,14 +156,14 @@ Future<bool> _afLaunchLocalUri(
 
   try {
     // open the file or directory with OpenFilex
-    result = await OpenFilex.open(
+    result = await openLocalFile(
       decodedUrl,
       type: isDirectory ? 'resource/folder' : null,
     );
     if (result.type != ResultType.done && !isDirectory) {
       // For a file that cannot be opened, fall back to its parent folder.
       final parentFolder = Directory(decodedUrl).parent.path;
-      result = await OpenFilex.open(parentFolder);
+      result = await openLocalFile(parentFolder);
     }
   } catch (e, stackTrace) {
     Log.error('Failed to open local path: $decodedUrl, error: $e\n$stackTrace');
