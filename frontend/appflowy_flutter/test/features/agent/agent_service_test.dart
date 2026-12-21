@@ -419,6 +419,10 @@ void main() {
         await Directory.systemTemp.createTemp('agent-local-output-');
     addTearDown(() => directory.delete(recursive: true));
     var uploads = 0;
+    var downloads = 0;
+    var staleHistory = false;
+    const identity = 'https://cloud.test|one|workspace';
+    const removedUrl = '/api/file_storage/workspace/blob/removed.txt';
     final client = MockClient.streaming((request, body) async {
       if (request.method == 'PUT') {
         await body.drain<void>();
@@ -438,7 +442,9 @@ void main() {
           request.method == 'GET' ? 200 : 204,
         );
       }
-      if (request.url.path.endsWith('/artifacts/0')) {
+      if (request.url.path.contains('/artifacts/') ||
+          request.url.path.startsWith('/api/file_storage/')) {
+        downloads++;
         return http.StreamedResponse(Stream.value(utf8.encode('local')), 200);
       }
       return http.StreamedResponse(
@@ -451,7 +457,18 @@ void main() {
                   'role': 'assistant',
                   'content': '文件已生成',
                   'artifacts': [
-                    {'index': 0, 'file_name': 'report.txt', 'file_size': 5},
+                    {
+                      'index': 0,
+                      'file_name': 'report.txt',
+                      'file_size': 5,
+                      if (staleHistory) 'cloud_url': removedUrl,
+                    },
+                    if (staleHistory)
+                      {
+                        'index': 1,
+                        'file_name': 'unknown.txt',
+                        'file_size': 5,
+                      },
                   ],
                 }
               ],
@@ -506,17 +523,52 @@ void main() {
     // Once a user explicitly removes a cloud copy, keep this artifact local
     // even if automatic sync is enabled for the conversation.
     await controller.artifacts.clearCloudLink(
-      'https://cloud.test|one|workspace',
+      identity,
       controller.savedArtifacts.single,
     );
+    final unknown = await controller.artifacts.cloudReference(
+      identity,
+      {
+        'document': controller.chatId,
+        'message_id': 'answer',
+        'index': 1,
+        'file_name': 'unknown.txt',
+        'file_size': 5,
+        'created_at': '2026-01-01T00:00:00Z',
+        'document_name': '',
+        'cloud_url': removedUrl,
+        'mine': true,
+      },
+      independent: false,
+    );
+    expect(unknown.cached, isFalse);
+    await controller.artifacts.clearCloudLink(identity, unknown);
     await controller.configureCloudSync(true);
     expect(controller.cloudSync, isTrue);
     expect(uploads, 1);
-    await controller.artifacts.delete(
-      'https://cloud.test|one|workspace',
-      controller.savedArtifacts.single,
-    );
-    controller.forgetLocalArtifact(controller.savedArtifacts.single);
+    await controller.disconnect();
+    staleHistory = true;
+    final reloaded = Completer<void>();
+    void waitForFiles() {
+      if (!controller.savingArtifacts &&
+          controller.savedArtifacts.isNotEmpty &&
+          !reloaded.isCompleted) {
+        reloaded.complete();
+      }
+    }
+
+    controller.addListener(waitForFiles);
+    await controller.connect();
+    await reloaded.future.timeout(const Duration(seconds: 5));
+    controller.removeListener(waitForFiles);
+    final retained = controller.savedArtifacts.single;
+    expect(retained.index, 0);
+    expect(retained.cloudUrl, isNull);
+    expect(await retained.file.readAsString(), 'local');
+    expect(downloads, 1);
+    expect(uploads, 1);
+    await controller.artifacts.delete(identity, retained);
+    controller.forgetLocalArtifact(retained);
     await controller.saveArtifacts();
     expect(controller.savedArtifacts, isEmpty);
     expect(uploads, 1);
@@ -655,6 +707,26 @@ void main() {
     expect(controller.artifactError, isNull);
     expect(await controller.artifactFiles['answer/0']!.readAsString(), 'saved');
     expect(controller.messages.single['id'], 'answer');
+  });
+
+  test('only an executed library search adds results to the current turn', () {
+    final controller = AgentController(chatId: 'doc');
+    addTearDown(controller.dispose);
+    controller.messages.add({'role': 'user', 'content': '怎么报销？'});
+    controller.receive({
+      'response_type': 'scope',
+      'data': {'sources': {}}
+    });
+    expect(controller.messages.single.containsKey('library_search'), isFalse);
+    controller.messages.add({'role': 'user', 'content': '怎么开票？'});
+    controller.receive({
+      'response_type': 'scope',
+      'data': {
+        'library_search': {'documents': 0, 'faq': 1}
+      },
+    });
+    expect(controller.messages.first.containsKey('library_search'), isFalse);
+    expect(controller.messages.last['library_search']['faq'], 1);
   });
 
   test('tool preamble, replacement and references follow WeKnora events',

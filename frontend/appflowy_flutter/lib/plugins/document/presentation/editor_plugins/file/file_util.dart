@@ -4,6 +4,7 @@ import 'package:flowy_infra/platform_extension.dart';
 import 'package:appflowy/core/helpers/url_launcher.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/application/document_service.dart';
+import 'package:appflowy/plugins/file_library/application/local_cloud_copies.dart';
 import 'package:appflowy/shared/af_user_profile_extension.dart';
 import 'package:appflowy/shared/custom_image_cache_manager.dart';
 import 'package:appflowy/startup/startup.dart';
@@ -135,6 +136,15 @@ Future<void> downloadMediaFile(
           bytes: response.bodyBytes,
         );
 
+        if (result != null) {
+          await LocalCloudCopies.remember(
+            uri,
+            result,
+            userId: userProfile.id.toString(),
+            size: response.bodyBytes.length,
+          );
+        }
+
         if (result != null && context.mounted) {
           showToastNotification(
             type: ToastificationType.error,
@@ -175,6 +185,12 @@ Future<void> downloadMediaFile(
       if (response.statusCode == 200) {
         final imgFile = File(savePath);
         await imgFile.writeAsBytes(response.bodyBytes);
+        await LocalCloudCopies.remember(
+          uri,
+          savePath,
+          userId: userProfile.id.toString(),
+          size: response.bodyBytes.length,
+        );
 
         if (context.mounted) {
           showToastNotification(

@@ -7,11 +7,15 @@ import 'package:appflowy/features/agent/application/agent_controller.dart';
 import 'package:appflowy/features/agent/application/agent_definition.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/features/agent/application/agent_service.dart';
+import 'package:appflowy/features/agent/application/agent_reference.dart';
+import 'package:appflowy/features/agent/application/agent_starter_question.dart';
+import 'package:appflowy/features/agent/presentation/agent_starter_welcome.dart';
 import 'package:appflowy/features/agent/presentation/agent_conversations_page.dart';
 import 'package:appflowy/features/agent/presentation/agent_workspace.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer.dart';
 import 'package:appflowy/features/agent/presentation/ai_mode_button.dart';
 import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/plugins/standalone_ai_chat/presentation/ai_welcome_page.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:file_picker/file_picker.dart';
@@ -62,6 +66,49 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('starter questions ignore stale scope and can retry', (tester) async {
+    final stale = Completer<List<AgentStarterQuestion>>();
+    final current = Completer<List<AgentStarterQuestion>>();
+    final picked = <String>[];
+    final references = <AgentReference>[];
+    var scopedLoads = 0;
+    Future<void> show() => tester.pumpWidget(
+          AppFlowyTheme(
+            data: AppFlowyDefaultTheme().light(),
+            child: MaterialApp(
+              home: Scaffold(
+                body: AgentStarterWelcome(
+                  pageHeight: 600,
+                  enabled: true,
+                  scope: 'agent',
+                  references: references,
+                  load: () {
+                    if (references.isEmpty) return stale.future;
+                    return scopedLoads++ == 0
+                        ? current.future
+                        : Future.value(const [AgentStarterQuestion('限定资料的问题')]);
+                  },
+                  onPrompt: (item) => picked.add(item.question),
+                ),
+              ),
+            ),
+          ),
+        );
+    await show();
+    references.add(const AgentReference(kind: 'file', id: 'doc', name: '资料'));
+    await show();
+    stale.complete(const [AgentStarterQuestion('旧范围的问题')]);
+    await tester.pump(const Duration(milliseconds: 310));
+    expect(find.text('旧范围的问题'), findsNothing);
+    current.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    expect(find.text('推荐问题暂不可用'), findsOneWidget);
+    await tester.tap(find.byTooltip('重试加载推荐问题'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('限定资料的问题'));
+    expect(picked, ['限定资料的问题']);
+  });
+
   for (final variant in [
     (name: 'desktop', size: const Size(1360, 900)),
     (name: 'reference', size: const Size(927, 754)),
@@ -81,6 +128,13 @@ void main() {
         userId: 'one',
       );
       var created = 0;
+      const firstStarter = '项目计划由谁负责？';
+      const refreshedStarter = '项目有哪些里程碑？';
+      const quickStarter = '快速了解项目进度';
+      const inConversationStarter = '该项目当前有哪些风险？';
+      final suggestionRequests = <Map>[];
+      final submissions = <Map>[];
+      final transcripts = <String, List<Map<String, dynamic>>>{};
       String? forkedId;
       final registeredTools = <String>{};
       Completer<void>? refresh;
@@ -95,6 +149,57 @@ void main() {
             request.url.path,
             startsWith('/api/ai/agent/conversations/workspace'),
           );
+          if (request.url.path.endsWith('/suggested-questions')) {
+            final data = jsonDecode(request.body) as Map;
+            suggestionRequests.add(data);
+            final question = data['conversation_id'] != null
+                ? inConversationStarter
+                : data['agent']['id'] == 'builtin-quick-answer'
+                    ? quickStarter
+                    : suggestionRequests.length == 1
+                        ? firstStarter
+                        : refreshedStarter;
+            return http.Response.bytes(
+              utf8.encode(jsonEncode({
+                'items': [
+                  {
+                    'question': question,
+                    'source': 'document',
+                    'reference': {
+                      'kind': 'file',
+                      'id': 'file',
+                      'name': '项目资料',
+                      'visibility': 'private',
+                      'knowledge_ids': ['file'],
+                    },
+                  },
+                  for (final text in [
+                    '我们的交付流程是什么？',
+                    '如何跟踪项目依赖？',
+                    '项目评审需要准备什么材料？',
+                    '如何区分产品需求与验收标准？',
+                    '项目进入交付阶段前，需要与哪些团队对齐进度和验收时间？',
+                  ])
+                    {'question': text, 'source': 'agent_config'},
+                ],
+              })),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/messages')) {
+            final submitted = jsonDecode(request.body) as Map;
+            submissions.add(submitted);
+            transcripts[request.url.pathSegments.reversed.elementAt(1)] = [
+              {'id': 'user', 'role': 'user', 'content': submitted['query']},
+              {'id': 'reply', 'role': 'assistant', 'content': '已查阅项目资料。'},
+            ];
+            return http.Response(
+              'data: {"response_type":"scope","data":{"sources":{}}}\n\n'
+              'data: {"response_type":"complete"}\n\n',
+              200,
+              headers: {'content-type': 'text/event-stream'},
+            );
+          }
           if (request.url.path.endsWith('/history/fork')) {
             final data = jsonDecode(request.body) as Map<String, dynamic>;
             expectSync(data['message_id'], 'a');
@@ -163,6 +268,10 @@ void main() {
                         'id': 'u',
                         'role': 'user',
                         'content': '最新的笔记是什么？',
+                        'library_search': {
+                          'documents': variant.name == 'desktop' ? 1 : 0,
+                          'faq': variant.name == 'compact' ? 0 : 2,
+                        },
                         'created_at': DateTime.now()
                             .copyWith(hour: 11, minute: 52)
                             .toIso8601String(),
@@ -177,7 +286,8 @@ void main() {
                               'tool_calls': [
                                 {
                                   'id': 'search',
-                                  'name': 'search_knowledge',
+                                  'name': 'mcp_registered_name',
+                                  'target': {'tool_name': 'search_library'},
                                   'result': {'success': true, 'output': '项目会议记录'},
                                 },
                               ],
@@ -185,7 +295,7 @@ void main() {
                           ],
                       },
                     ]
-                  : [],
+                  : transcripts[request.url.pathSegments.last] ?? [],
               'sources': {},
               'mode': 'smart-reasoning',
             }),
@@ -242,6 +352,16 @@ void main() {
             child: MaterialApp(
               debugShowCheckedModeBanner: false,
               theme: ThemeData(fontFamily: 'AgentTestFont'),
+              builder: (context, child) => WorkspaceAccess(
+                roles: (
+                  knowledge: variant.name == 'desktop'
+                      ? FeatureRole.none
+                      : FeatureRole.member,
+                  agent: FeatureRole.member,
+                  owner: false,
+                ),
+                child: child!,
+              ),
               home: AgentConversationsPage(
                 conversations: store,
                 controllerFactory: controller,
@@ -260,7 +380,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 310));
+      await tester.pumpAndSettle();
       expect(store.error, isNull);
+      expect(find.text(firstStarter), findsOneWidget);
       final composer = find.byType(AgentComposer);
       final welcomeTitle = find.text('小马笔记AI，让你的知识触手可及');
       final welcomeTitlePosition = tester.getCenter(welcomeTitle);
@@ -289,32 +412,22 @@ void main() {
             .onPressed,
         isNull,
       );
-      await tester.tap(find.text('帮我总结最近的笔记，提炼重点'));
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        '帮我总结最近的笔记，提炼重点',
-      );
-      expect(
-        tester
-            .widget<IconButton>(
-              find.widgetWithIcon(IconButton, Icons.arrow_upward),
-            )
-            .onPressed,
-        isNotNull,
-      );
+      await tester.enterText(find.byType(TextField), '保留输入草稿');
       await tester.tap(find.byTooltip('换一组问题'));
       await tester.pumpAndSettle();
-      expect(find.text('梳理笔记中的关键观点和结论'), findsOneWidget);
+      expect(find.text(firstStarter), findsNothing);
+      expect(find.text(refreshedStarter), findsOneWidget);
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        '帮我总结最近的笔记，提炼重点',
+        '保留输入草稿',
       );
-      await tester.enterText(find.byType(TextField), '保留输入草稿');
       await tester.tap(find.byType(AiModeButton));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('agent-mode-quick')));
       await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 310));
+      await tester.pumpAndSettle();
+      expect(find.text(quickStarter), findsOneWidget);
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         '保留输入草稿',
@@ -341,7 +454,19 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(find.text('最新的笔记是什么？'), findsOneWidget);
+      expect(
+        find.text(switch (variant.name) {
+          'desktop' => '知识库命中：1 条文档片段、2 条问答',
+          'compact' => '已检索知识库，未找到相关资料',
+          _ => '知识库命中：2 条问答',
+        }),
+        findsOneWidget,
+      );
       expect(find.byType(AgentWorkspace), findsOneWidget);
+      expect(
+        find.byTooltip('加入知识库'),
+        findsOneWidget,
+      );
       if (variant.name == 'desktop') {
         expect(find.text('今天 11:52'), findsOneWidget);
         expect(find.text('检索完成'), findsOneWidget);
@@ -350,11 +475,11 @@ void main() {
         expect(tester.getTopRight(question).dx, greaterThan(tester.getTopRight(copy).dx));
         expect(tester.getTopLeft(question).dy, lessThan(tester.getTopLeft(copy).dy));
         expect(find.byTooltip('从此回复创建分支'), findsOneWidget);
-        expect(find.byTooltip('加入知识库'), findsOneWidget);
         await screenshot('agent-reply-toolbar');
         await tester.tap(find.text('检索完成'));
         await tester.pumpAndSettle();
         expect(find.text('检索知识库'), findsOneWidget);
+        await screenshot('agent-library-search');
         await tester.tap(find.text('检索完成'));
         await tester.pumpAndSettle();
         final platform = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -413,25 +538,23 @@ void main() {
       }
       await tester.tap(find.byTooltip('新建对话'));
       await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 310));
+      await tester.pumpAndSettle();
       expect(created, 1);
       expect(find.byType(AgentComposer), findsOneWidget);
       expect(tester.getCenter(welcomeTitle), welcomeTitlePosition);
       expect(find.text('你可以这样问我'), findsOneWidget);
       await screenshot('agent-new-conversation');
-      final newConversationInput = tester.widget<TextField>(
-        find.byType(TextField),
-      );
-      final suggestion = find.text('帮我总结最近的笔记，提炼重点');
+      final suggestion = find.text(inConversationStarter);
+      expect(suggestionRequests.last['conversation_id'], store.entries.first.id);
       await tester.ensureVisible(suggestion);
       await tester.tap(suggestion);
       await tester.pumpAndSettle();
-      expect(newConversationInput.controller!.text, '帮我总结最近的笔记，提炼重点');
-      expect(newConversationInput.focusNode!.hasFocus, isTrue);
-      expect(find.byKey(const Key('agent-timeline')), findsNothing);
-      await tester.tap(find.byTooltip('换一组问题'));
-      await tester.pumpAndSettle();
-      expect(find.text('梳理笔记中的关键观点和结论'), findsOneWidget);
-      expect(newConversationInput.controller!.text, '帮我总结最近的笔记，提炼重点');
+      expect(submissions.single['query'], inConversationStarter);
+      expect(submissions.single['references'], [
+        {'kind': 'file', 'id': 'file'},
+      ]);
+      expect(find.text('你可以这样问我'), findsNothing);
       expect(store.entries.first.title, '新对话');
       final newConversation =
           tester.widget<AgentWorkspace>(find.byType(AgentWorkspace)).controller;
@@ -510,6 +633,17 @@ void main() {
       await store.load();
       expect(store.entries.any((row) => row.id == sharedId), false);
       if (variant.name == 'desktop') {
+        await tester.pump(const Duration(milliseconds: 310));
+        await tester.pumpAndSettle();
+        // 发送后新建对话会回到默认的智能推理，删除协作对话后应加载该模式的推荐问题。
+        await tester.tap(find.text(refreshedStarter));
+        await tester.pumpAndSettle();
+        expect(created, 4);
+        expect(store.entries.first.title, refreshedStarter);
+        expect(submissions.last['query'], refreshedStarter);
+        expect(submissions.last['references'], [
+          {'kind': 'file', 'id': 'file'},
+        ]);
         await tester.tap(find.text('最新的笔记是什么'));
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('从此回复创建分支'));

@@ -23,8 +23,9 @@ class KnowledgeBasePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final role = WorkspaceAccess.maybeOf(context)?.knowledge;
-    if (role == FeatureRole.none) {
-      return const Center(child: Text('当前没有知识库访问权限'));
+    final privateOnly = role == FeatureRole.none;
+    if (privateOnly && category == KnowledgeBaseCategory.shared) {
+      return const Center(child: Text('当前没有协作知识库访问权限'));
     }
     final identity = context.select(
       (UserWorkspaceBloc bloc) => (
@@ -34,8 +35,13 @@ class KnowledgeBasePage extends StatelessWidget {
     );
     return KnowledgeBaseView(
       key: ValueKey((identity, category, baseId, role)),
-      category: category ?? KnowledgeBaseCategory.shared,
-      currentBaseId: baseId ?? (category == null ? identity.$2 : null),
+      privateOnly: privateOnly,
+      category: category ??
+          (privateOnly
+              ? KnowledgeBaseCategory.private
+              : KnowledgeBaseCategory.shared),
+      currentBaseId:
+          baseId ?? (category == null && !privateOnly ? identity.$2 : null),
     );
   }
 }
@@ -45,9 +51,11 @@ class KnowledgeBaseView extends StatefulWidget {
     super.key,
     required this.category,
     this.currentBaseId,
+    this.privateOnly = false,
   });
   final KnowledgeBaseCategory category;
   final String? currentBaseId;
+  final bool privateOnly;
 
   @override
   State<KnowledgeBaseView> createState() => _KnowledgeBaseViewState();
@@ -73,12 +81,15 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
     });
   }
 
+  bool _visible(KnowledgeBase base) =>
+      !widget.privateOnly || base.visibility == 'private';
+
   void _onBases(AsyncSnapshot<List<KnowledgeBase>> state) {
     if (!state.hasData) {
       if (_selected != null) setState(() => _selected = null);
       return;
     }
-    final bases = state.data!;
+    final bases = state.data!.where(_visible);
     final selected =
         bases.where((base) => base.id == _selected?.id).firstOrNull;
     final initial =
@@ -148,12 +159,15 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
                                     itemBuilder: (_) => [
                                       for (final category
                                           in KnowledgeBaseCategory.values)
-                                        PopupMenuItem(
-                                          value: category,
-                                          child: Text(
-                                            '${category.label(context)}  ${(_cubit.state.data ?? []).where(category.includes).length}',
+                                        if (!widget.privateOnly ||
+                                            category !=
+                                                KnowledgeBaseCategory.shared)
+                                          PopupMenuItem(
+                                            value: category,
+                                            child: Text(
+                                              '${category.label(context)}  ${(_cubit.state.data ?? []).where(_visible).where(category.includes).length}',
+                                            ),
                                           ),
-                                        ),
                                     ],
                                   ),
                                   IconButton(
@@ -200,6 +214,7 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
     final filtered = bases
         .where(
           (base) =>
+              _visible(base) &&
               _category.includes(base) &&
               base.name.toLowerCase().contains(_query.toLowerCase()),
         )

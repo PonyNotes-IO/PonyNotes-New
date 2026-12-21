@@ -4,6 +4,7 @@ import 'package:appflowy/core/helpers/url_launcher.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/image/common.dart';
+import 'package:appflowy/plugins/file_library/application/local_cloud_copies.dart';
 import 'package:appflowy/shared/af_user_profile_extension.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/user_profile.pb.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -259,6 +260,12 @@ class InteractiveImageToolbar extends StatelessWidget {
         if (response.statusCode == 200) {
           final imgFile = File(savePath);
           await imgFile.writeAsBytes(response.bodyBytes);
+          await LocalCloudCopies.remember(
+            uri,
+            savePath,
+            userId: userProfile!.id.toString(),
+            size: response.bodyBytes.length,
+          );
         } else if (context.mounted) {
           showSnapBar(
             context,

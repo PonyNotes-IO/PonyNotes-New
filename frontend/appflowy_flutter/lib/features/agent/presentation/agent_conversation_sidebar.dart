@@ -17,6 +17,7 @@ class AgentConversationSidebar extends StatefulWidget {
     this.onDelete,
     this.deletingId,
     required this.footer,
+    this.allowSharedCreation = true,
   });
 
   final List<AgentConversation> entries;
@@ -29,6 +30,7 @@ class AgentConversationSidebar extends StatefulWidget {
   final ValueChanged<AgentConversation>? onDelete;
   final String? deletingId;
   final Widget footer;
+  final bool allowSharedCreation;
 
   @override
   State<AgentConversationSidebar> createState() =>
@@ -135,18 +137,22 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
                           onToggle: () => setState(
                             () => membersExpanded = !membersExpanded,
                           ),
-                          trailing: _addAction(
-                            tooltip: '新建协作对话',
-                            onPressed: widget.enabled
-                                ? () {
-                                    setState(() => membersExpanded = true);
-                                    widget.onCreate(
-                                      AgentConversationVisibility.shared,
-                                    );
-                                  }
-                                : null,
-                            color: muted,
-                          ),
+                          trailing: !widget.allowSharedCreation
+                              ? null
+                              : _addAction(
+                                  tooltip: '新建协作对话',
+                                  onPressed: widget.enabled
+                                      ? () {
+                                          setState(
+                                            () => membersExpanded = true,
+                                          );
+                                          widget.onCreate(
+                                            AgentConversationVisibility.shared,
+                                          );
+                                        }
+                                      : null,
+                                  color: muted,
+                                ),
                         ),
                       ],
                     ),

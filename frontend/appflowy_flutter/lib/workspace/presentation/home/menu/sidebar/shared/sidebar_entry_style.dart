@@ -49,17 +49,12 @@ AFGhostIconBuilder sidebarArtworkIcon(String asset, {Color? color}) {
         (Theme.of(context).brightness == Brightness.dark
             ? sidebarIconColor(context)
             : null);
-    // Keep the 18 px entry slot while displaying the original artwork.
     return SizedBox.square(
       dimension: 18,
-      child: OverflowBox(
-        maxWidth: 22,
-        maxHeight: 23,
-        child: SvgPicture.asset(
-          asset,
-          colorFilter:
-              tint == null ? null : ColorFilter.mode(tint, BlendMode.srcIn),
-        ),
+      child: SvgPicture.asset(
+        asset,
+        colorFilter:
+            tint == null ? null : ColorFilter.mode(tint, BlendMode.srcIn),
       ),
     );
   };

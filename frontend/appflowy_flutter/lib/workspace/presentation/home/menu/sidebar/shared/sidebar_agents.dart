@@ -2,6 +2,7 @@ import 'package:appflowy/features/agent/application/agent_service.dart';
 import 'package:appflowy/features/agent/application/workspace_agent_catalog.dart';
 import 'package:appflowy/features/agent/presentation/workspace_agent_actions.dart';
 import 'package:appflowy/features/agent/presentation/workspace_agents_plugin.dart';
+import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
@@ -22,12 +23,15 @@ class SidebarAgents extends StatefulWidget {
 class _SidebarAgentsState extends State<SidebarAgents> {
   late final service = widget.service ?? AgentService();
   bool expanded = true;
+  bool _emptySharedExpanded = false;
 
   Future<void> _open(WorkspaceAgentScope scope, String group) async {
     final tabs = context.read<TabsBloc?>();
     if (tabs == null ||
         !await CalendarUnsavedGuard.instance.maybeConfirmLeaveAsync(context) ||
         !mounted ||
+        (group == 'shared' &&
+            WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none) ||
         !isWorkspaceAgentScopeActive(context, scope)) {
       return;
     }
@@ -44,10 +48,11 @@ class _SidebarAgentsState extends State<SidebarAgents> {
 
   @override
   Widget build(BuildContext context) {
-    if (WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none) {
-      return const SizedBox.shrink();
-    }
-    final scope = context.select(workspaceAgentScope);
+    final privateOnly =
+        WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none;
+    final scope = context.select<UserWorkspaceBloc?, WorkspaceAgentScope?>(
+      (bloc) => bloc == null ? null : workspaceAgentScope(bloc),
+    );
     final theme = AppFlowyTheme.of(context);
     final style = sidebarEntryTextStyle(context);
     return Column(
@@ -77,7 +82,7 @@ class _SidebarAgentsState extends State<SidebarAgents> {
             onTap: () => setState(() => expanded = !expanded),
           ),
         ),
-        if (expanded && scope != null)
+        if (expanded && (privateOnly || scope != null))
           for (final group in WorkspaceAgentCatalog.groups.entries)
             AFGhostIconTextButton.primary(
               text: group.value,
@@ -93,7 +98,16 @@ class _SidebarAgentsState extends State<SidebarAgents> {
                 size: 18,
                 color: sidebarIconColor(context),
               ),
-              onTap: () => _open(scope, group.key),
+              showExpandArrow: privateOnly && group.key == 'shared',
+              isExpanded:
+                  privateOnly && group.key == 'shared' && _emptySharedExpanded,
+              onTap: () {
+                if (privateOnly && group.key == 'shared') {
+                  setState(() => _emptySharedExpanded = !_emptySharedExpanded);
+                } else if (scope != null) {
+                  _open(scope, group.key);
+                }
+              },
             ),
       ],
     );

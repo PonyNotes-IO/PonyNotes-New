@@ -17,6 +17,7 @@ import 'package:appflowy/plugins/document/application/document_data_pb_extension
 import 'package:appflowy/plugins/document/application/document_service.dart';
 import 'package:appflowy/plugins/document/application/note_link_service.dart';
 import 'package:appflowy/plugins/document/application/note_link_data.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/base/format_mark_character.dart' show defaultMarkHighlightColor;
 import 'package:appflowy/plugins/note_graph/application/note_graph_data.dart';
 import 'package:appflowy/plugins/document/presentation/note_block_navigation.dart';
 import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_plugin.dart';
@@ -145,6 +146,7 @@ part 'mcp_extended_tools.dart';
 part 'mcp_cloud_tools.dart';
 part 'mcp_knowledge_tools.dart';
 part 'mcp_document_tools.dart';
+part 'mcp_document_edits.dart';
 part 'mcp_native_tools.dart';
 part 'mcp_personal_tools.dart';
 part 'mcp_native_product_tools.dart';
@@ -202,6 +204,7 @@ class McpTools {
     required this.endpoint,
     required this.version,
     this.isAgentChannel = false,
+    this.forAskAi = false,
     this.agentName,
     this.isToolAllowed,
     DocumentService? documentService,
@@ -242,9 +245,9 @@ class McpTools {
   final String endpoint;
   final String version;
 
-  /// 是否为外部 Agent 通道（MCP Server）。为 true 时按权限表过滤工具，
-  /// 并把每次调用写入审计日志；内部 AI 走 `executeTool`，不受权限开关限制。
+  /// 外部 MCP 和问 AI 均按各自的工具授权过滤并记录审计。
   final bool isAgentChannel;
+  final bool forAskAi;
   final bool Function(String tool)? isToolAllowed;
   bool _allowed(String tool) =>
       isToolAllowed?.call(tool) ?? McpPermissions.instance.isAllowed(tool);
@@ -791,7 +794,8 @@ class McpTools {
     ),
     McpToolSpec(
       name: 'list_blocks',
-      description: '按深度优先顺序读取页面或父块下的结构化内容块，包含块 ID、类型、文本、父块和层级。',
+      description: '按深度优先读取结构化内容块。用 next_offset 续读，直到 has_more=false。'
+          '长文本块用 document_text.get_block 读取完整原文及格式。',
       inputSchema: _listBlocksSchema,
       readOnly: true,
       handler: _listBlocks,
@@ -954,7 +958,8 @@ class McpTools {
     ),
     McpToolSpec(
       name: 'update_block',
-      description: '按块 ID 更新文本或块属性；不支持修改块类型。',
+      description: '按块 ID 更新属性，text 会替换整块纯文本。局部改写或保留样式用 document_text，'
+          '转换标题等块类型用 document_blocks。',
       inputSchema: _updateBlockSchema,
       handler: _updateBlock,
     ),
@@ -992,11 +997,18 @@ class McpTools {
   /// 按名称执行工具，内部 AI 使用。未知工具名返回带 isError 的结果，不抛异常。
   Future<CallToolResult> executeTool(
     String name,
-    Map<String, dynamic> args,
-  ) async {
+    Map<String, dynamic> args, {
+    DocumentEditPreview? approvedBatch,
+  }) async {
     final spec = toolSpecs.where((s) => s.name == name).firstOrNull;
     if (spec == null) {
       return _error('unknown_tool', '未知工具：$name');
+    }
+    if (approvedBatch != null) {
+      if (name != 'document_blocks' || args['action'] != 'batch_edit') {
+        return _error('invalid_params', '预览与本次操作不匹配。');
+      }
+      return _instrument(name, args, (input) => _editBatch(input, approvedBatch));
     }
     return _instrument(name, args, spec.handler);
   }
@@ -1091,7 +1103,7 @@ class McpTools {
     }
   }
 
-  /// 只给外部 Agent 通道写审计，内部 AI 的调用不进 Agent 日志。
+  /// 外部 MCP 和问 AI 都记录操作，不记录正文。
   void _recordAudit(
     String tool,
     String target,
@@ -1291,15 +1303,19 @@ class McpTools {
         .map((block) => block.text)
         .where((text) => text.isNotEmpty)
         .join('\n');
-    final truncated = text.length > _maxTextChars;
-    return _ok({
+    var end = _textBoundary(
+      text,
+      min(text.length, forAskAi ? 5000 : _maxTextChars),
+    );
+    while (forAskAi && jsonEncode(text.substring(0, end)).length > 6000) {
+      end = _textBoundary(text, end ~/ 2);
+    }
+    return _blockPage(blocks, 0, _defaultPageLimit, {
       'page': _viewToJson(view),
       'content_supported': true,
-      'text': truncated ? text.substring(0, _maxTextChars) : text,
-      'text_truncated': truncated,
-      'blocks': blocks.take(_defaultPageLimit).map(_blockToJson).toList(),
+      'text': text.substring(0, end),
+      'text_truncated': end < text.length,
       'block_count': blocks.length,
-      'blocks_truncated': blocks.length > _defaultPageLimit,
     });
   }
 
@@ -1345,13 +1361,56 @@ class McpTools {
     final limit = _intArg(args, 'limit', _defaultBlockLimit, 1, _maxLimit);
     final offset = _intArg(args, 'offset', 0, 0, 1 << 30);
     final blocks = _flattenDocument(start);
-    final page = blocks.skip(offset).take(limit).map(_blockToJson).toList();
-    return _ok({
+    return _blockPage(blocks, offset, limit, {
       'page_id': pageId,
       'parent_block_id': parentBlockId.isEmpty ? null : parentBlockId,
-      'blocks': page,
       'total': blocks.length,
-      'has_more': offset + page.length < blocks.length,
+    });
+  }
+
+  CallToolResult _blockPage(
+    List<_McpBlock> blocks,
+    int offset,
+    int limit,
+    Map<String, dynamic> body,
+  ) {
+    final page = <Map<String, dynamic>>[];
+    var remaining =
+        forAskAi ? _notePageBudget - jsonEncode(body).length - 100 : 0;
+    for (final block in blocks.skip(offset).take(limit)) {
+      final item = _blockToJson(block);
+      if (forAskAi) {
+        var size = jsonEncode(item).length + 1;
+        if (size > remaining) {
+          if (page.isNotEmpty) break;
+          // Keep an addressable row even when one embedded media field is huge.
+          item
+            ..remove('attributes')
+            ..remove('url')
+            ..remove('image_urls')
+            ..['attributes_truncated'] = true;
+          size = jsonEncode(item).length + 1;
+          if (size > remaining) {
+            item['text'] = '';
+            item['text_truncated'] = true;
+            size = jsonEncode(item).length + 1;
+          }
+          if (size > remaining) {
+            return _error('oversized_block', '页面元数据过长，请用 list_blocks 分页读取。');
+          }
+        }
+        remaining -= size;
+      }
+      page.add(item);
+    }
+    final next = offset + page.length;
+    final more = next < blocks.length;
+    return _ok({
+      ...body,
+      'blocks': page,
+      if (body.containsKey('page')) 'blocks_truncated': more,
+      'has_more': more,
+      'next_offset': more ? next : null,
     });
   }
 
@@ -2985,6 +3044,15 @@ class McpTools {
       await _closeEditorState(pageId, state);
       return _error('invalid_params', '不能通过 update_block 修改页面根块。');
     }
+    if (forAskAi &&
+        hasText &&
+        node.delta?.any((op) => op.attributes?.isNotEmpty == true) == true) {
+      await _closeEditorState(pageId, state);
+      return _error(
+        'rich_text',
+        '该块含格式或引用，请用 document_text.get_block 读取后局部 edit_text，不能整块覆盖。',
+      );
+    }
     final built = buildUpdateAttributes(node, args);
     if (built.error != null) {
       await _closeEditorState(pageId, state);
@@ -3340,18 +3408,49 @@ class McpTools {
     required EditorState state,
     required Transaction transaction,
     required bool Function(DocumentDataPB document) verify,
+    bool batch = false,
   }) async {
+    if (!_executionIsActive()) {
+      return _error('permission_denied', '调用已过期或授权已撤销，未提交修改。');
+    }
     final adapter = TransactionAdapter(
       documentId: pageId,
       documentService: _documentService,
     );
     try {
-      await adapter.apply(transaction, state).timeout(_writeTimeout);
+      if (batch) {
+        // The editor normally sends each text delta separately. Submit all
+        // text and block actions under a single native document write lock.
+        final actions = adapter.transactionToBlockActions(transaction, state);
+        await _documentService.applyAction(
+          documentId: pageId,
+          actions: [
+            for (final action in actions) ...[
+              if (action.textDeltaPayloadPB case final text?)
+                BlockActionPB(
+                  action: action.textDeltaType == TextDeltaType.create
+                      ? BlockActionTypePB.InsertText
+                      : BlockActionTypePB.ApplyTextDelta,
+                  payload: BlockActionPayloadPB(
+                    textId: text.textId,
+                    delta: text.delta,
+                  ),
+                ),
+              action.blockActionPB,
+            ],
+          ],
+        ).getOrThrow().timeout(_writeTimeout);
+      } else {
+        await adapter.apply(transaction, state).timeout(_writeTimeout);
+      }
     } on TimeoutException {
       return _error(
         'write_timeout',
-        '写入超时，无法确认是否已保存；请用 get_page 或 list_blocks 查询确认，不要直接重试创建。',
+        '写入超时，无法确认是否已保存；请用 get_page 或 list_blocks 查询确认，不要重复写入。',
       );
+    } on FlowyError catch (error) {
+      if (!batch) rethrow;
+      return _error('write_unconfirmed', '批量提交未确认：${error.msg}。请回读结果，不要重复写入。');
     }
     try {
       await state.apply(transaction);
@@ -3961,7 +4060,9 @@ class McpTools {
       'block_id': node.id,
       'parent_id': node.parent?.id ?? '',
       'type': node.type,
-      'text': truncated ? block.text.substring(0, _maxBlockChars) : block.text,
+      'text': truncated
+          ? block.text.substring(0, _textBoundary(block.text, _maxBlockChars))
+          : block.text,
       'text_truncated': truncated,
       'depth': block.depth,
       if (checked is bool) 'checked': checked,

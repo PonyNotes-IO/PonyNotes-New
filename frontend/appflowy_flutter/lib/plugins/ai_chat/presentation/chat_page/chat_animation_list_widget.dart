@@ -1,4 +1,5 @@
 import 'package:appflowy/ai/ai.dart';
+import 'package:appflowy/ai/widgets/prompt_input/knowledge_search_access.dart';
 import 'package:appflowy/plugins/ai_chat/application/ai_chat_prelude.dart';
 import 'package:appflowy/plugins/ai_chat/presentation/animated_chat_list.dart';
 import 'package:appflowy/plugins/ai_chat/presentation/animated_chat_list_reversed.dart';
@@ -41,14 +42,20 @@ class _ChatAnimationListWidgetState extends State<ChatAnimationListWidget> {
     if (bloc.chatController.messages.isEmpty && !skipAIChatWelcomePage) {
       return ChatWelcomePage(
         userProfile: widget.userProfile,
-        onSelectedQuestion: (question) {
+        onSelectedQuestion: (question) async {
           final aiPromptInputBloc = context.read<AIPromptInputBloc>();
+          final knowledge = aiPromptInputBloc.knowledgeSearchEnabled.value;
+          if (!await canSendWithKnowledgeSearch(context, knowledge) ||
+              !context.mounted) {
+            return;
+          }
           final showPredefinedFormats =
               aiPromptInputBloc.state.showPredefinedFormats;
           final predefinedFormat = aiPromptInputBloc.state.predefinedFormat;
           bloc.add(
             ChatEvent.sendMessage(
               message: question,
+              metadata: {'enable_knowledge_search': knowledge},
               format: showPredefinedFormats ? predefinedFormat : null,
             ),
           );

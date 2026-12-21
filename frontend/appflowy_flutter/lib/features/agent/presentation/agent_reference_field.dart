@@ -22,6 +22,11 @@ class AgentReferenceField extends StatefulWidget {
     this.attachments = const [],
     this.onAttachmentRemoved,
     this.enabled = true,
+    this.hasUnavailableAgent = false,
+    this.onDismissAgent,
+    this.canUseSharedKnowledge = true,
+    this.hasUnavailableKnowledge = false,
+    this.onDismissKnowledge,
     this.builder,
     this.smartMode = true,
     this.onModeChanged,
@@ -34,6 +39,11 @@ class AgentReferenceField extends StatefulWidget {
   final List<PlatformFile> attachments;
   final ValueChanged<PlatformFile>? onAttachmentRemoved;
   final bool enabled;
+  final bool hasUnavailableAgent;
+  final VoidCallback? onDismissAgent;
+  final bool canUseSharedKnowledge;
+  final bool hasUnavailableKnowledge;
+  final VoidCallback? onDismissKnowledge;
   final Widget Function(Widget field, Widget referenceButton)? builder;
   final bool smartMode;
   final ValueChanged<bool>? onModeChanged;
@@ -70,11 +80,14 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
     (kind: 'smart', label: '智能推理', icon: Icons.auto_awesome_outlined),
   ];
 
-  static const _categories = [
-    (kind: 'base', label: '知识库', icon: Icons.menu_book_outlined),
-    (kind: 'file', label: '文件', icon: Icons.folder_outlined),
-    (kind: 'note', label: '笔记', icon: Icons.insert_drive_file_outlined),
-  ];
+  bool _visible(AgentReference item) =>
+      widget.canUseSharedKnowledge || !item.requiresSharedKnowledge;
+
+  List<({String kind, String label, IconData icon})> get _categories => [
+        (kind: 'base', label: '知识库', icon: Icons.menu_book_outlined),
+        (kind: 'file', label: '文件', icon: Icons.folder_outlined),
+        (kind: 'note', label: '笔记', icon: Icons.insert_drive_file_outlined),
+      ];
 
   static const _imageExtensions = {
     'png',
@@ -97,6 +110,14 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
   @override
   void didUpdateWidget(covariant AgentReferenceField oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.onModeChanged == null && _showModes) {
+      _kind = null;
+      _focused = 0;
+    }
+    if (oldWidget.canUseSharedKnowledge && !widget.canUseSharedKnowledge) {
+      _items = _items.where(_visible).toList();
+      _focused = 0;
+    }
     if (!widget.enabled && _portal.isShowing) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !widget.enabled) _close();
@@ -188,7 +209,7 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
     try {
       final items = await widget.load();
       if (!mounted || generation != _generation) return;
-      setState(() => _items = items);
+      setState(() => _items = items.where(_visible).toList());
     } catch (_) {
       if (!mounted || generation != _generation) return;
       setState(() => _error = '引用列表加载失败，请重试');
@@ -324,7 +345,9 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
   }
 
   void _select(AgentReference item) {
-    if (!item.available || widget.selected.length >= 20) return;
+    if (!_visible(item) || !item.available || widget.selected.length >= 20) {
+      return;
+    }
     if (!widget.controller.value.composing.isCollapsed ||
         !_search.value.composing.isCollapsed ||
         !_scopedSearch.value.composing.isCollapsed) {
@@ -1209,7 +1232,34 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
     );
     final onAttachmentRemoved = widget.onAttachmentRemoved;
     final tags = [
-      for (final reference in widget.selected)
+      if (widget.hasUnavailableAgent)
+        _draftTag(
+          key: const ValueKey('agent-unavailable-agent'),
+          backgroundColor: tagColor,
+          icon: Icons.lock_outline,
+          name: '智能体（无权限）',
+          tooltip: AgentController.agentDenied,
+          removeTooltip: '取消选择智能体',
+          onDeleted: widget.enabled ? widget.onDismissAgent : null,
+        ),
+      if (!widget.canUseSharedKnowledge &&
+          (widget.hasUnavailableKnowledge ||
+              widget.selected.any((item) => !_visible(item))))
+        _draftTag(
+          key: const ValueKey('agent-unavailable-knowledge'),
+          backgroundColor: tagColor,
+          icon: Icons.lock_outline,
+          name: '知识库（无权限）',
+          tooltip: AgentController.knowledgeDenied,
+          removeTooltip: '取消选择知识库',
+          onDeleted: widget.enabled
+              ? () {
+                  widget.onChanged(widget.selected.where(_visible).toList());
+                  widget.onDismissKnowledge?.call();
+                }
+              : null,
+        ),
+      for (final reference in widget.selected.where(_visible))
         _draftTag(
           key: ValueKey('agent-reference-${reference.key}'),
           backgroundColor: tagColor,

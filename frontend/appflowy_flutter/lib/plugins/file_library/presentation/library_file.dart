@@ -145,7 +145,7 @@ String libraryFileSize(int bytes) {
   return '$bytes B';
 }
 
-Future<bool> saveLibraryFileAs(
+Future<String?> saveLibraryFileAs(
   String name,
   Stream<List<int>> content, {
   String? localPath,
@@ -153,7 +153,7 @@ Future<bool> saveLibraryFileAs(
 }) async {
   final mobile = Platform.isAndroid || Platform.isIOS;
   final bytes = mobile ? await http.ByteStream(content).toBytes() : null;
-  if (canSave?.call() == false) return false;
+  if (canSave?.call() == false) return null;
   final path = await FilePicker.platform.saveFile(
     dialogTitle: '另存为',
     fileName: p.posix
@@ -161,9 +161,8 @@ Future<bool> saveLibraryFileAs(
         .replaceAll(RegExp(r'[<>:"|?*\x00-\x1f]'), '_'),
     bytes: bytes,
   );
-  if (path == null || canSave?.call() == false) return false;
-  if (mobile) return true;
-  if (localPath != null && p.equals(path, localPath)) return true;
+  if (path == null || canSave?.call() == false) return null;
+  if (mobile || (localPath != null && p.equals(path, localPath))) return path;
 
   // Stage beside the destination so a failed or revoked download cannot
   // replace the user's existing file, even when saving to another drive.
@@ -176,9 +175,9 @@ Future<bool> saveLibraryFileAs(
     } finally {
       await sink.close();
     }
-    if (canSave?.call() == false) return false;
+    if (canSave?.call() == false) return null;
     await pending.rename(path);
-    return true;
+    return path;
   } finally {
     await temp.delete(recursive: true);
   }

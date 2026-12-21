@@ -68,13 +68,24 @@ class _KnowledgeBaseWidgetBuilder extends PluginWidgetBuilder {
   @override
   Widget get leftBarItem => Builder(
         builder: (context) {
-          if (WorkspaceAccess.maybeOf(context)?.knowledge == FeatureRole.none) {
+          final privateOnly =
+              WorkspaceAccess.maybeOf(context)?.knowledge == FeatureRole.none;
+          if (privateOnly &&
+              (category == KnowledgeBaseCategory.shared ||
+                  (base != null && base!.visibility != 'private'))) {
             return const Text('知识库');
           }
           final name = context.select((KnowledgeBaseCubit? cubit) {
             final bases = cubit?.state.data;
             if (bases == null) return base?.name;
-            return bases.where((item) => item.id == base?.id).firstOrNull?.name;
+            return bases
+                .where(
+                  (item) =>
+                      item.id == base?.id &&
+                      (!privateOnly || item.visibility == 'private'),
+                )
+                .firstOrNull
+                ?.name;
           });
           return Text(
             name ??

@@ -308,7 +308,7 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
         localPath: file.path,
         canSave: () => mounted,
       );
-      if (saved && mounted) {
+      if (saved != null && mounted) {
         showToastNotification(message: '已保存：${widget.artifact.name}');
       }
     } catch (_) {

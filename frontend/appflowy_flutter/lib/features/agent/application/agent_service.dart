@@ -11,6 +11,7 @@ import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:http/http.dart' as http;
 import 'agent_internal_service.dart';
 import 'agent_reference.dart';
+import 'agent_starter_question.dart';
 import 'agent_definition.dart';
 import 'agent_error.dart';
 import 'agent_artifacts.dart';
@@ -59,6 +60,37 @@ class AgentService {
     }
     return (data['items'] as List)
         .map((item) => AgentDefinition.fromJson(item as Map))
+        .toList();
+  }
+
+  Future<List<AgentStarterQuestion>> starterQuestions({
+    required String workspace,
+    required String identity,
+    required AgentDefinition agent,
+    required List<AgentReference> references,
+    String? conversation,
+  }) async {
+    final request = await _request(
+      'POST',
+      workspace,
+      '',
+      '/suggested-questions',
+      {
+        'agent': {
+          'id': agent.id,
+          if (agent.sourceTenantId != null)
+            'source_tenant_id': agent.sourceTenantId,
+        },
+        if (agent.builtinScope != null) 'builtin_scope': agent.builtinScope,
+        if (conversation != null) 'conversation_id': conversation,
+        'references': references.map((item) => item.toJson()).toList(),
+      },
+      identity,
+    );
+    final data = await _sendJson(request);
+    await accountFor(workspace, identity);
+    return (data['items'] as List)
+        .map((item) => AgentStarterQuestion.fromJson(item as Map))
         .toList();
   }
 
@@ -219,12 +251,16 @@ class AgentService {
     String workspace,
     String identity,
     AgentArtifact item,
-    AgentArtifacts storage,
-  ) async {
+    AgentArtifacts storage, {
+    bool automatic = false,
+  }) async {
     if (item.identity != identity) throw StateError('账号或工作区已切换');
     if (item.shared) throw StateError('共享会话产物由云端同步');
     if (item.cloudUrl != null) return item.cloudUrl!;
     if (await item.file.length() != item.size) throw StateError('本地文件大小已变化');
+    if (automatic && await storage.wasCloudDeleted(item.file)) {
+      throw StateError('产物已从云端删除');
+    }
     final url = await uploadArtifact(
       identity,
       workspace,
@@ -232,6 +268,9 @@ class AgentService {
       'pn-agent-v1-${item.document}-${item.message}-${item.index}${p.extension(item.file.path)}',
     );
     await accountFor(workspace, identity);
+    if (automatic && await storage.wasCloudDeleted(item.file)) {
+      throw StateError('产物已从云端删除');
+    }
     final metadata = {...item.metadata, 'cloud_url': url};
     if (item.independent) {
       await _sendJson(
@@ -255,6 +294,7 @@ class AgentService {
       artifact: metadata,
       documentName: item.documentName,
       independent: item.independent,
+      restoreCloudLink: !automatic,
       download: (_) => throw StateError('本地文件已变化，请刷新'),
     );
     return url;
@@ -541,6 +581,43 @@ class AgentService {
       request,
       agentCatalog: method == 'GET' && document.isEmpty && suffix == '/agents',
     );
+  }
+
+  Future<Map<String, dynamic>> readHistory(
+    String workspace,
+    String identity, {
+    String document = '',
+    int offset = 0,
+  }) async {
+    final request = await _request(
+      'GET',
+      workspace,
+      document,
+      document.isEmpty ? '/history?offset=$offset' : '/history',
+      null,
+      identity,
+    );
+    final result = await _sendJson(request);
+    await accountFor(workspace, identity);
+    return result;
+  }
+
+  Future<void> continueChat(
+    String workspace,
+    String identity,
+    String document,
+    Map<String, dynamic> question,
+  ) async {
+    final request = await _request(
+      'POST',
+      workspace,
+      document,
+      '/history/messages',
+      question,
+      identity,
+    );
+    await _sendJson(request);
+    await accountFor(workspace, identity);
   }
 
   Future<void> deleteConversation(

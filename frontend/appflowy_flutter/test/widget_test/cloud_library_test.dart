@@ -1,12 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:appflowy/features/agent/application/agent_artifacts.dart';
 import 'package:appflowy/features/agent/application/agent_controller.dart';
-import 'package:appflowy/plugins/document/application/document_service.dart';
-import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
-import 'package:appflowy_result/appflowy_result.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/plugins/file_library/application/cloud_library_service.dart';
+import 'package:appflowy/plugins/file_library/application/local_cloud_copies.dart';
 import 'package:appflowy/plugins/file_library/application/upload_names.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/image/common.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/image/custom_image_block_component/custom_image_block_component.dart';
@@ -42,35 +41,15 @@ const _text = '# 一季度进展\n\n上线时间已确定。';
 const _asset = 'a_bcdefghijklmnopqrstuvwxyz0123456789ABCD_1=.jpg';
 const _zip = 'a_bcdefghijklmnopqrstuvwxyz0123456789ABCD_1=.zip';
 
-class _Cloud extends DocumentService {
+class _Cloud {
+  _Cloud({this.artifacts});
+
+  final AgentArtifacts? artifacts;
   final deletes = <String>[];
-  final actions = <BlockActionPB>[];
   var denied = false;
   var stale = false;
   var nested = false;
-
-  @override
-  Future<FlowyResult<DocumentDataPB, FlowyError>> openDocument({
-    required String documentId,
-    String? workspaceId,
-  }) async =>
-      FlowyResult.success(await _read(workspaceId!, documentId));
-
-  @override
-  Future<FlowyResult<void, FlowyError>> applyAction({
-    required String documentId,
-    required Iterable<BlockActionPB> actions,
-  }) async {
-    expect(documentId, _view);
-    this.actions.addAll(actions);
-    return FlowyResult.success(null);
-  }
-
-  @override
-  Future<FlowyResult<void, FlowyError>> closeDocument({
-    required String viewId,
-  }) async =>
-      FlowyResult.success(null);
+  var privateTask = false;
   final requests = <String>[];
   final notes = <String>[];
   var user = '7';
@@ -137,7 +116,7 @@ class _Cloud extends DocumentService {
 
   late final service = CloudLibraryService(
     client: MockClient(_send),
-    documents: this,
+    artifacts: artifacts,
     readDocument: _read,
     account: () async => AgentCloudAccount(
       baseUrl: 'https://cloud.test/pony',
@@ -169,12 +148,14 @@ class _Cloud extends DocumentService {
     final artifact = {
       'document': _view,
       'document_name': '季度规划',
+      'message_id': 'answer',
+      'index': 0,
       'file_name': _file,
       'file_size': utf8.encode(_text).length,
       'cloud_url': '/api/file_storage/$_workspace/blob/$_agent',
       'created_at': '2026-12-02T04:00:00Z',
-      'mine': false,
-      'shared': true,
+      'mine': privateTask,
+      'shared': !privateTask,
     };
     if (request.method == 'DELETE') {
       if (denied) return json({'code': -1});
@@ -242,9 +223,15 @@ class _Cloud extends DocumentService {
               blob('document_2026.docx', 116, 22),
               blob('用户头像.jpg', 117, 22),
             ],
-            blob('十二月_项目预算.xlsx', 56000, 28),
-            blob('${_view}_$_asset', 256000, 27),
-            blob('${_view}_$_zip', 78014054, 26),
+            if (!deletes
+                .contains('file_storage/$_workspace/blob/十二月_项目预算.xlsx'))
+              blob('十二月_项目预算.xlsx', 56000, 28),
+            if (!deletes
+                .contains('file_storage/$_workspace/v1/blob/$_view/$_asset'))
+              blob('${_view}_$_asset', 256000, 27),
+            if (!deletes
+                .contains('file_storage/$_workspace/v1/blob/$_view/$_zip'))
+              blob('${_view}_$_zip', 78014054, 26),
             blob('新手指南.pdf', 7242000, 24),
             blob('产品原型.html', 120000, 23),
             blob('会议录音.m4a', 3185000, 22),
@@ -295,6 +282,8 @@ class _Cloud extends DocumentService {
                   'agent_artifacts': {
                     'answer/1': {
                       'file_name': '页面数据.json',
+                      'message_id': 'answer',
+                      'index': 1,
                       'file_size': 1,
                       'cloud_url':
                           'https://cloud.test/pony/api/file_storage/$_workspace/blob/$_note',
@@ -305,7 +294,9 @@ class _Cloud extends DocumentService {
           ],
         });
       case 'file_storage/$_workspace/metadata/$_note':
-        return data(blob(_note, 8192, 12));
+        return deletes.contains('file_storage/$_workspace/blob/$_note')
+            ? json({'code': -2})
+            : data(blob(_note, 8192, 12));
       case 'ai/agent/conversations/$_other/artifacts':
         return json({'items': []});
       case 'ai/agent/conversations/$_workspace/artifacts':
@@ -318,6 +309,7 @@ class _Cloud extends DocumentService {
               {
                 ...artifact,
                 'shared': false,
+                'mine': false,
                 'file_name': '其他成员私有.md',
                 'cloud_url':
                     '/api/file_storage/$_workspace/blob/pn-agent-v1-$_view-hidden-0.md',
@@ -356,43 +348,87 @@ class _Cloud extends DocumentService {
 void main() {
   setUpAll(loadLibraryFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
-  test('delete checks the current file before editing its source', () async {
-    final cloud = _Cloud()..gallery = true;
+  test(
+      'only deletes the exact cloud object, leaving notes and local files alone',
+      () async {
+    final cloud = _Cloud()
+      ..gallery = true
+      ..nested = true;
     addTearDown(cloud.service.close);
+    final temp = await Directory.systemTemp.createTemp('library-local-');
+    addTearDown(() => temp.delete(recursive: true));
+    final original = List.filled(256000, 1);
+    final copy =
+        await File('${temp.path}/saved-photo.jpg').writeAsBytes(original);
     final library = await cloud.service.load();
+    final notes = [...cloud.notes];
     final zip = library.files.singleWhere((f) => f.name.endsWith('.zip'));
+    final photo = library.files.singleWhere((f) => f.size == original.length);
+    final url = Uri.parse(
+      'https://cloud.test/pony/api/file_storage/$_workspace/v1/blob/$_view/$_asset',
+    );
+    expect(await cloud.service.hasLocalCopy(zip), isFalse);
+    await cloud.service.rememberLocalCopy(photo, copy.path);
+    expect(await cloud.service.hasLocalCopy(photo), isTrue);
     cloud.stale = true;
     await expectLater(cloud.service.delete(zip), throwsStateError);
     cloud.stale = false;
-    cloud.nested = true;
-    await expectLater(cloud.service.delete(zip), throwsStateError);
-    cloud.nested = false;
     cloud.denied = true;
-    await expectLater(cloud.service.delete(zip), throwsA(isA<HttpException>()));
-    expect(cloud.actions, isEmpty);
+    await expectLater(
+        cloud.service.delete(photo), throwsA(isA<HttpException>()));
     expect(cloud.deletes, isEmpty);
     cloud.denied = false;
     expect(await cloud.service.delete(zip), isTrue);
-    expect(cloud.actions.single.action, BlockActionTypePB.Delete);
-    expect(cloud.actions.single.payload.block.id, 'zip');
-    await expectLater(cloud.service.delete(zip), throwsStateError);
-    final photo = library.files.singleWhere((f) => f.size == 256000);
     expect(await cloud.service.delete(photo), isTrue);
-    final update = cloud.actions.last;
-    expect(update.action, BlockActionTypePB.Update);
-    expect(jsonDecode(update.payload.block.data)['images'], [
-      {'url': 'https://other.test/photo.jpg'},
-    ]);
+    expect(cloud.notes, notes);
     expect(cloud.deletes, [
       'file_storage/$_workspace/v1/blob/$_view/$_zip',
       'file_storage/$_workspace/v1/blob/$_view/$_asset',
     ]);
+    await expectLater(cloud.service.delete(zip), throwsStateError);
+    final refreshed = await cloud.service.load();
+    expect(
+        refreshed.files.map((file) => file.name), isNot(contains(photo.name)));
+    expect(refreshed.usedBytes, 1 << 30);
+    cloud.unavailable = 'file_storage/$_workspace/v1/blob/$_view/$_asset';
+    final retained = await LocalCloudCopies.find(
+      url,
+      userId: '7',
+      baseUrl: 'https://cloud.test/pony',
+    );
+    expect(retained?.path, copy.path);
+    expect(await retained!.readAsBytes(), original);
+    expect(
+      await LocalCloudCopies.find(url,
+          userId: '8', baseUrl: 'https://cloud.test/pony'),
+      isNull,
+    );
     cloud.user = '8';
     await expectLater(
-      cloud.service.delete(library.files.first),
-      throwsStateError,
-    );
+        cloud.service.delete(library.files.first), throwsStateError);
     expect(cloud.deletes, hasLength(2));
+  });
+
+  test('keeps a saved private task as an offline-only artifact', () async {
+    final temp = await Directory.systemTemp.createTemp('library-task-');
+    addTearDown(() => temp.delete(recursive: true));
+    final storage = AgentArtifacts(directory: () async => temp);
+    final cloud = _Cloud(artifacts: storage)..privateTask = true;
+    addTearDown(cloud.service.close);
+    final library = await cloud.service.load();
+    final file = library.files.singleWhere((f) => f.name == _file);
+    expect(await cloud.service.hasLocalCopy(file), isFalse);
+    expect(
+        await http.ByteStream(cloud.service.openForSave(file)).bytesToString(),
+        _text);
+    expect(await cloud.service.hasLocalCopy(file), isTrue);
+    expect(await cloud.service.delete(file), isTrue);
+    cloud.unavailable = 'file_storage/$_workspace/blob/$_agent';
+    final local =
+        (await storage.list('https://cloud.test/pony|7|$_workspace')).single;
+    expect(local.cloudUrl, isNull);
+    expect(await local.file.readAsString(), _text);
+    expect(await storage.wasCloudDeleted(local.file), isTrue);
   });
 
   test('legacy file deletion uses the exact listed cloud object', () async {
@@ -404,18 +440,25 @@ void main() {
     expect(cloud.deletes, ['file_storage/$_workspace/blob/十二月_项目预算.xlsx']);
   });
 
-  testWidgets('delete from preview confirms, then refreshes files and usage',
+  testWidgets('save before deletion, then refresh files and cloud usage',
       (tester) async {
     final cloud = _Cloud();
+    final temp =
+        (await tester.runAsync(() => Directory.systemTemp.createTemp()))!;
+    addTearDown(() => temp.delete(recursive: true));
+    final copy = File('${temp.path}/local.md');
+    FilePicker.platform = LibraryPicker(copy);
+    addTearDown(() => FilePicker.platform = LibraryPicker(null));
     final boundary = GlobalKey();
     await tester.pumpWidget(
       RepaintBoundary(
         key: boundary,
         child: ToastificationWrapper(
           child: MaterialApp(
+            debugShowCheckedModeBanner: false,
             theme: ThemeData(fontFamily: 'AgentTestFont'),
             home: AppFlowyTheme(
-              data: AppFlowyDefaultTheme().light(),
+              data: AppFlowyDefaultTheme().light(fontFamily: 'AgentTestFont'),
               child: CloudLibraryPage(service: cloud.service),
             ),
           ),
@@ -426,8 +469,10 @@ void main() {
     await tester.enterText(find.byType(TextField), '季度报告');
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('删除文件'));
-    await tester.pumpAndSettle();
+    await settleArtifactFiles(tester);
     expect(find.text('删除云端文件？'), findsOneWidget);
+    expect(find.textContaining('此设备未找到已保存的副本'), findsOneWidget);
+    expect(copy.existsSync(), isFalse);
     await captureLibrary(tester, boundary, 'delete-cloud-file');
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
@@ -435,10 +480,18 @@ void main() {
     await tester.tap(find.text(_file));
     await settleArtifactFiles(tester);
     await tester.tap(find.byTooltip('删除文件'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('永久删除'));
-    await tester.pumpAndSettle();
+    await settleArtifactFiles(tester);
+    await tester.tap(find.text('先另存为'));
+    await settleArtifactFiles(tester);
+    expect(copy.readAsStringSync(), _text);
+    expect(cloud.deletes, isEmpty);
+    await tester.tap(find.byTooltip('删除文件'));
+    await settleArtifactFiles(tester);
+    expect(find.text('先另存为'), findsNothing);
+    await tester.tap(find.text('仅删除云端'));
+    await settleArtifactFiles(tester);
     expect(cloud.deletes, ['file_storage/$_workspace/blob/$_agent']);
+    expect(copy.readAsStringSync(), _text);
     expect(find.text('没有匹配的资料'), findsOneWidget);
     expect(
       find.textContaining('已用 ${libraryFileSize(1 << 30)} /'),

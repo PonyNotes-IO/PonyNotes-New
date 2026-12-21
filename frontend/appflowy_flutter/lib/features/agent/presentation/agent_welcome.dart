@@ -1,62 +1,35 @@
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 
+import '../application/agent_starter_question.dart';
+
 class AgentWelcome extends StatelessWidget {
   const AgentWelcome({
     super.key,
     required this.pageHeight,
-    required this.input,
-    required this.inputFocus,
-    required this.enabled,
-    required this.suggestionSet,
-    required this.onSuggestionSetChanged,
-    this.starterPrompts,
+    required this.prompts,
+    this.onPrompt,
+    this.onRefresh,
+    this.loading = false,
+    this.failed = false,
     this.footer,
   });
 
   final double pageHeight;
-  final TextEditingController input;
-  final FocusNode inputFocus;
-  final bool enabled;
-  final int suggestionSet;
-  final ValueChanged<int> onSuggestionSetChanged;
-  final List<String>? starterPrompts;
+  final List<AgentStarterQuestion> prompts;
+  final ValueChanged<AgentStarterQuestion>? onPrompt;
+  final VoidCallback? onRefresh;
+  final bool loading;
+  final bool failed;
   final Widget? footer;
-
-  static const _suggestions = [
-    [
-      '帮我总结最近的笔记，提炼重点',
-      '从知识库中查找相关资料',
-      '把会议记录整理成待办清单',
-      '对比两份资料的异同',
-      '帮我拟一份本周工作计划',
-      '把这个想法扩展成一篇文章',
-    ],
-    [
-      '梳理笔记中的关键观点和结论',
-      '为这个主题整理一份学习提纲',
-      '从资料中提取重要数据',
-      '把零散笔记整理成结构化文档',
-      '帮我润色这段文字',
-      '根据项目记录生成一份周报',
-    ],
-  ];
-
-  void _useSuggestion(String prompt) {
-    input.value = TextEditingValue(
-      text: prompt,
-      selection: TextSelection.collapsed(offset: prompt.length),
-    );
-    inputFocus.requestFocus();
-  }
 
   @override
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
     final textColor = theme.textColorScheme.primary;
-    final tertiary = textColor.withValues(alpha: .42);
+    final secondary = textColor.withValues(alpha: .72);
     final promptStyle = OutlinedButton.styleFrom(
-      foregroundColor: textColor.withValues(alpha: .65),
+      foregroundColor: secondary,
       side: BorderSide(color: textColor.withValues(alpha: .08)),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
       minimumSize: const Size(0, 36),
@@ -68,14 +41,13 @@ class AgentWelcome extends StatelessWidget {
       ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     );
-    final prompts = starterPrompts ?? _suggestions[suggestionSet];
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 600;
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
             24,
-            (pageHeight * .16).clamp(40, 128),
+            (pageHeight * (compact ? .10 : .16)).clamp(40, 128),
             24,
             24,
           ),
@@ -94,30 +66,36 @@ class AgentWelcome extends StatelessWidget {
                   ),
                 ),
                 SizedBox(height: compact ? 48 : 98),
-                if (prompts.isNotEmpty)
+                if (prompts.isNotEmpty || loading || failed)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text(
-                        '你可以这样问我',
-                        style: TextStyle(fontSize: 12, color: tertiary),
+                      Flexible(
+                        child: Semantics(
+                          liveRegion: loading || failed,
+                          child: Text(
+                            failed
+                                ? '推荐问题暂不可用'
+                                : loading && prompts.isEmpty
+                                    ? '正在加载推荐问题…'
+                                    : '你可以这样问我',
+                            style: TextStyle(fontSize: 12, color: secondary),
+                          ),
+                        ),
                       ),
-                      if (starterPrompts == null)
+                      if (onRefresh != null || loading)
                         IconButton(
-                          tooltip: '换一组问题',
+                          tooltip: failed ? '重试加载推荐问题' : '换一组问题',
                           constraints: const BoxConstraints.tightFor(
-                            width: 28,
-                            height: 28,
+                            width: 36,
+                            height: 36,
                           ),
                           padding: EdgeInsets.zero,
                           style: IconButton.styleFrom(
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          onPressed: () => onSuggestionSetChanged(
-                            (suggestionSet + 1) % _suggestions.length,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          icon: Icon(Icons.refresh, size: 14, color: tertiary),
+                          onPressed: onRefresh,
+                          icon: Icon(Icons.refresh, size: 14, color: secondary),
                         ),
                     ],
                   ),
@@ -136,12 +114,26 @@ class AgentWelcome extends StatelessWidget {
                           children: [
                             for (final prompt in prompts.skip(index).take(2))
                               OutlinedButton(
-                                onPressed: enabled
-                                    ? () => _useSuggestion(prompt)
-                                    : null,
+                                onPressed: onPrompt == null
+                                    ? null
+                                    : () => onPrompt!(prompt),
                                 style: promptStyle,
-                                child:
-                                    Text(prompt, textAlign: TextAlign.center),
+                                child: Text.rich(
+                                  TextSpan(
+                                    text: prompt.question,
+                                    children: prompt.isFaq
+                                        ? const [
+                                            TextSpan(
+                                              text: '  FAQ',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ]
+                                        : null,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
                               ),
                           ],
                         ),

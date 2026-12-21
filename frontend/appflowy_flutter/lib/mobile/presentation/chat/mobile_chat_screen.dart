@@ -220,7 +220,7 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
       );
     }
 
-    if (_agentMode && WorkspaceAccess.maybeOf(context)?.agent.canUse == true) {
+    if (_agentMode) {
       return AgentConversationsPage(
         onLegacy: () => setState(() => _agentMode = false),
       );
@@ -276,14 +276,12 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
           child: Column(
             children: [
               _buildHeader(context),
-              if (WorkspaceAccess.maybeOf(context)?.agent.canUse == true) ...[
-                const AllAgentArtifactsButton(),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () => setState(() => _agentMode = true),
-                  child: const Text('切换到智能体'),
-                ),
-              ],
+              const AllAgentArtifactsButton(),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () => setState(() => _agentMode = true),
+                child: const Text('返回问 AI'),
+              ),
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) => SingleChildScrollView(
@@ -391,6 +389,7 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
     String? modelId,
     bool? enableDeepThinking,
     bool? enableWebSearch,
+    bool enableKnowledgeSearch = false,
     List<ChatImage>? images,
   }) async {
     if (_isSending) return;
@@ -406,15 +405,7 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
     setState(() => _isSending = true);
 
     try {
-      // Android search can auto-submit before the role listener is mounted.
-      // Manual submissions from the ordinary chat composer stay in that mode.
       final workspaceId = _workspaceId;
-      final useAgent = preferAgent &&
-          workspaceId != null &&
-          (await const FeatureRoleService()
-                  .mine(_userProfile!.id.toString(), workspaceId))
-              .agent
-              .canUse;
       final currentWorkspace = await AIChatViewService.getCurrentWorkspaceId();
       if (!mounted) return;
       if (workspaceId == null || workspaceId != currentWorkspace) {
@@ -430,11 +421,12 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
       final view = await AIChatViewService.createAndOpenAIChat(
         parentViewId: workspaceId,
         initialMessage: message,
-        selectedModelId: useAgent ? null : effectiveModelId,
-        enableDeepThinking: !useAgent && effectiveDeepThinking,
-        enableWebSearch: !useAgent && effectiveWebSearch,
+        selectedModelId: preferAgent ? null : effectiveModelId,
+        enableDeepThinking: !preferAgent && effectiveDeepThinking,
+        enableWebSearch: !preferAgent && effectiveWebSearch,
+        enableKnowledgeSearch: !preferAgent && enableKnowledgeSearch,
         initialImages: images,
-        agentMode: useAgent,
+        agentMode: preferAgent,
       );
 
       if (!mounted) return;

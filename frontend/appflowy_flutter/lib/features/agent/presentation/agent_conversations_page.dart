@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flowy_infra/platform_extension.dart';
@@ -14,11 +15,13 @@ import 'agent_model_settings.dart';
 import 'agent_artifact_library.dart';
 import 'ai_mode_button.dart';
 import '../application/agent_reference.dart';
+import '../application/agent_starter_question.dart';
 import 'agent_reference_field.dart';
 import 'agent_composer.dart';
 import 'agent_composer_input.dart';
 import 'agent_conversation_sidebar.dart';
-import 'agent_welcome.dart';
+import 'agent_starter_welcome.dart';
+import 'ai_conversation_layout.dart';
 
 class AgentConversationsPage extends StatefulWidget {
   const AgentConversationsPage({
@@ -53,9 +56,11 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   String thinking = AgentModelPreferences.defaultLevel;
   bool smart = true;
   String? uploadError;
+  bool _canUseSharedKnowledge = false;
+  bool _canUseSharedAgents = false;
+  bool _blockedAgentDraft = false;
   bool wasRunning = false;
   bool revoked = false;
-  int suggestionSet = 0;
 
   @override
   void initState() {
@@ -64,6 +69,25 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     AgentConversations.requestedConversation.addListener(_requested);
     AgentConversations.requestedPrompt.addListener(_prompt);
     unawaited(_load());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final access = WorkspaceAccess.maybeOf(context);
+    _canUseSharedAgents = access?.agent.canUse ?? false;
+    _canUseSharedKnowledge = access?.knowledge.canUse ?? false;
+    if (!_canUseSharedAgents && selectedAgent?.isPersonalOrBuiltin == false) {
+      _blockedAgentDraft = true;
+      selectedAgent = null;
+      smart = true;
+    }
+    if (_canUseSharedAgents) _blockedAgentDraft = false;
+    if ((_canUseSharedAgents && uploadError == AgentController.agentDenied) ||
+        (_canUseSharedKnowledge &&
+            uploadError == AgentController.knowledgeDenied)) {
+      uploadError = null;
+    }
   }
 
   Future<void> _load() async {
@@ -148,15 +172,15 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     String message = '',
     List<PlatformFile> attachments = const [],
     List<AgentReference> references = const [],
-    bool? smartMode,
-    bool useSelectedAgent = true,
+    bool useSelectedAgent = false,
   }) {
     if (active?.chatId == row.id) return;
     active?.removeListener(_activity);
     active?.detachView();
     active = AgentController.attachView(
       row.id,
-      () => widget.controllerFactory?.call(row, sessions.workspaceId!) ??
+      () =>
+          widget.controllerFactory?.call(row, sessions.workspaceId!) ??
           AgentController(
             chatId: row.id,
             documentName: row.title,
@@ -167,8 +191,11 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
             workspaceId: sessions.workspace,
           ),
     );
-    if (smartMode != null) active!.configureMode(smartMode);
-    if (useSelectedAgent && smartMode != null && selectedAgent != null) {
+    active!.canUseSharedAgents = _canUseSharedAgents;
+    // Only explicit choices should become saved agent selections.
+    if (useSelectedAgent &&
+        selectedAgent != null &&
+        (_canUseSharedAgents || selectedAgent!.isPersonalOrBuiltin)) {
       active!.configureAgent(selectedAgent!);
     }
     active!.addListener(_activity);
@@ -181,22 +208,44 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     scaffold.currentState?.closeDrawer();
   }
 
+  void _selectBuiltin(bool value) => setState(() {
+        smart = value;
+        selectedAgent =
+            value ? AgentDefinition.smartReasoning : AgentDefinition.quick;
+      });
+
   Future<void> _create({
     bool send = false,
     bool forAutomation = false,
+    AgentStarterQuestion? starter,
     AgentConversationVisibility visibility =
         AgentConversationVisibility.private,
   }) async {
-    final message = send ? input.text.trim() : '';
+    final message = send ? starter?.question ?? input.text.trim() : '';
+    final references = starter?.withReferences(selectedReferences) ??
+        selectedReferences;
     if (send && message.isEmpty) return;
+    if (send && _blockedAgentDraft) {
+      setState(() => uploadError = AgentController.agentDenied);
+      return;
+    }
+    if (send &&
+        !_canUseSharedKnowledge &&
+        references.any((item) => item.requiresSharedKnowledge)) {
+      setState(() => uploadError = AgentController.knowledgeDenied);
+      return;
+    }
     final row = await sessions.create(message, visibility: visibility);
     if (!mounted || revoked || row == null) return;
+    if (send && _blockedAgentDraft) {
+      setState(() => uploadError = AgentController.agentDenied);
+      return;
+    }
     _open(
       row,
       message: message,
       attachments: send ? files.toList() : [],
-      references: send ? selectedReferences.toList() : [],
-      smartMode: forAutomation || smart,
+      references: send ? references.toList() : [],
       useSelectedAgent: !forAutomation &&
           !(row.shared && selectedAgent?.privateWorkspaceAgent == true),
     );
@@ -204,6 +253,8 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       input.clear();
       files.clear();
       selectedReferences.clear();
+      selectedAgent = null;
+      smart = true;
     }
   }
 
@@ -312,6 +363,9 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
         identity != await sessions.service.identity(workspace)) {
       throw StateError('账号或工作区已切换');
     }
+    if (!_canUseSharedKnowledge) {
+      return items.where((item) => !item.requiresSharedKnowledge).toList();
+    }
     return items;
   }
 
@@ -396,6 +450,10 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
 
   Widget _welcome() {
     final theme = AppFlowyTheme.of(context);
+    final workspace = sessions.workspaceId;
+    final identity = sessions.identity;
+    final agent = selectedAgent ??
+        (smart ? AgentDefinition.smartReasoning : AgentDefinition.quick);
     final enabled = !sessions.creating &&
         !sessions.loading &&
         !revoked &&
@@ -405,15 +463,25 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
         return Column(
           children: [
             Expanded(
-              child: AgentWelcome(
-                starterPrompts: selectedAgent?.starterPrompts,
+              child: AgentStarterWelcome(
                 pageHeight: constraints.maxHeight,
-                input: input,
-                inputFocus: inputFocus,
                 enabled: enabled,
-                suggestionSet: suggestionSet,
-                onSuggestionSetChanged: (value) =>
-                    setState(() => suggestionSet = value),
+                scope: (
+                  identity,
+                  agent.key,
+                  agent.builtinScope,
+                  _canUseSharedKnowledge,
+                ),
+                references: selectedReferences,
+                load: workspace == null || identity == null || revoked
+                    ? null
+                    : () => sessions.service.starterQuestions(
+                          workspace: workspace,
+                          identity: identity,
+                          agent: agent,
+                          references: selectedReferences,
+                        ),
+                onPrompt: (starter) => _create(send: true, starter: starter),
               ),
             ),
             AgentComposerFrame(
@@ -422,17 +490,25 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                 child: AgentReferenceField(
                   controller: input,
                   selected: selectedReferences,
+                  hasUnavailableAgent: _blockedAgentDraft,
+                  onDismissAgent: () => setState(() {
+                    _blockedAgentDraft = false;
+                    if (uploadError == AgentController.agentDenied) {
+                      uploadError = null;
+                    }
+                  }),
+                  canUseSharedKnowledge: _canUseSharedKnowledge,
+                  onDismissKnowledge: () {
+                    if (uploadError == AgentController.knowledgeDenied) {
+                      setState(() => uploadError = null);
+                    }
+                  },
                   attachments: files,
                   onAttachmentRemoved: (file) =>
                       setState(() => files.remove(file)),
                   enabled: enabled,
                   smartMode: smart,
-                  onModeChanged: (value) => setState(() {
-                    smart = value;
-                    selectedAgent = value
-                        ? AgentDefinition.smartReasoning
-                        : AgentDefinition.quick;
-                  }),
+                  onModeChanged: _selectBuiltin,
                   load: _loadReferences,
                   onChanged: (items) => setState(
                     () => selectedReferences
@@ -452,21 +528,34 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                         ),
                         child: AiModeButton(
                           agentMode: smart,
+                          onSelected: _selectBuiltin,
                           selectedAgent: selectedAgent,
                           loadAgents: () async {
                             final workspace = sessions.workspaceId ??
                                 await sessions.workspace();
-                            if (workspace == null) throw StateError('请先打开工作区');
+                            if (workspace == null) {
+                              throw StateError('请先打开工作区');
+                            }
                             final agents =
                                 await sessions.service.agents(workspace);
                             if (workspace != await sessions.workspace()) {
                               throw StateError('工作区已切换，请重新选择智能体');
                             }
                             return agents
-                                .where((agent) => agent.sourceTenantId == null)
+                                .where(
+                                  (agent) =>
+                                      agent.sourceTenantId == null &&
+                                      (_canUseSharedAgents ||
+                                          agent.isPersonalOrBuiltin),
+                                )
                                 .toList();
                           },
                           onAgentSelected: (agent) => setState(() {
+                            if (!_canUseSharedAgents &&
+                                !agent.isPersonalOrBuiltin) {
+                              uploadError = AgentController.agentDenied;
+                              return;
+                            }
                             selectedAgent = agent;
                             smart = agent.smart;
                           }),
@@ -498,35 +587,11 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                     actions: [
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: input,
-                        builder: (context, value, _) => IconButton.filled(
-                          tooltip: '发送消息',
+                        builder: (context, value, _) => AIComposerSendButton(
+                          sending: sessions.creating,
                           onPressed: enabled && value.text.trim().isNotEmpty
                               ? () => _create(send: true)
                               : null,
-                          style: IconButton.styleFrom(
-                            backgroundColor: theme.textColorScheme.primary,
-                            foregroundColor: theme.surfaceColorScheme.primary,
-                            disabledBackgroundColor: theme
-                                .textColorScheme.primary
-                                .withValues(alpha: .12),
-                            disabledForegroundColor:
-                                theme.surfaceColorScheme.primary,
-                            minimumSize: const Size(30, 30),
-                            maximumSize: const Size(30, 30),
-                            padding: EdgeInsets.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          icon: sessions.creating
-                              ? const SizedBox.square(
-                                  dimension: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.arrow_upward,
-                                  size: 18,
-                                ),
                         ),
                       ),
                     ],
@@ -562,60 +627,31 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: sessions,
-        builder: (context, _) => LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 820;
-            final shown = active;
-            final content = revoked
-                ? const Center(child: Text('账号或工作区已切换，请重新打开问 AI'))
-                : shown == null
-                    ? _welcome()
-                    : AgentWorkspace(
-                        key: ValueKey(shown),
-                        controller: shown,
-                        initialMessage: initialMessage,
-                        initialAttachments: initialFiles,
-                        initialReferences: initialReferences,
-                        onInitialAccepted: () async {
-                          if (!mounted || active != shown) return;
-                          initialMessage = '';
-                          initialFiles = [];
-                          initialReferences = [];
-                          await _load();
-                        },
-                      );
-            return Scaffold(
-              key: scaffold,
-              backgroundColor:
-                  AppFlowyTheme.of(context).surfaceColorScheme.primary,
-              drawer: wide ? null : Drawer(child: SafeArea(child: _history())),
-              appBar: wide
-                  ? null
-                  : AppBar(
-                      title: const Text('问 AI'),
-                      leading: IconButton(
-                        tooltip: 'AI 历史会话',
-                        icon: const Icon(Icons.menu),
-                        onPressed: () => scaffold.currentState?.openDrawer(),
-                      ),
-                    ),
-              body: Row(
-                children: [
-                  if (wide) ...[
-                    SizedBox(width: 208, child: _history()),
-                    VerticalDivider(
-                      width: 1,
-                      color: AppFlowyTheme.of(context)
-                          .borderColorScheme
-                          .primary
-                          .withValues(alpha: .35),
-                    ),
-                  ],
-                  Expanded(child: content),
-                ],
-              ),
-            );
-          },
-        ),
+        builder: (context, _) {
+          final shown = active;
+          final content = revoked
+              ? const Center(child: Text('账号或工作区已切换，请重新打开问 AI'))
+              : shown == null
+                  ? _welcome()
+                  : AgentWorkspace(
+                      key: ValueKey(shown),
+                      controller: shown,
+                      initialMessage: initialMessage,
+                      initialAttachments: initialFiles,
+                      initialReferences: initialReferences,
+                      onInitialAccepted: () async {
+                        if (!mounted || active != shown) return;
+                        initialMessage = '';
+                        initialFiles = [];
+                        initialReferences = [];
+                        await _load();
+                      },
+                    );
+          return AIConversationLayout(
+            scaffold: scaffold,
+            history: _history(),
+            content: content,
+          );
+        },
       );
 }

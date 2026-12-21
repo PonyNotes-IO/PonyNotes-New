@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:appflowy/generated/locale_keys.g.dart';
+import 'package:appflowy/plugins/file_library/application/local_cloud_copies.dart';
 import 'package:appflowy/plugins/import_page/file_upload_service.dart';
 import 'package:appflowy/shared/af_user_profile_extension.dart';
 import 'package:appflowy/shared/custom_image_cache_manager.dart';
@@ -71,12 +74,15 @@ class FlowyNetworkImage extends StatefulWidget {
 }
 
 class FlowyNetworkImageState extends State<FlowyNetworkImage> {
-  final manager = CustomImageCacheManager();
+  CustomImageCacheManager get manager => CustomImageCacheManager();
   final retryCounter = FlowyNetworkRetryCounter();
 
   // This is used to clear the retry count when the widget is disposed in case of the url is the same.
   String? retryTag;
-  late final String traceId;
+  late String traceId;
+  FileImage? _localImage;
+  int _imageLookup = 0;
+  bool _findingLocalImage = false;
   String? _overrideAuthorizationAccessToken;
   bool _didRetryAfterTokenRefresh = false;
   bool _isRefreshingAuthorizationToken = false;
@@ -84,16 +90,31 @@ class FlowyNetworkImageState extends State<FlowyNetworkImage> {
   @override
   void initState() {
     super.initState();
+    _startImage();
+  }
 
+  @override
+  void didUpdateWidget(covariant FlowyNetworkImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url ||
+        oldWidget.userProfilePB?.id != widget.userProfilePB?.id) {
+      if (retryTag case final tag?) {
+        retryCounter.clear(
+          tag: tag,
+          url: oldWidget.url,
+          maxRetries: oldWidget.maxRetries,
+        );
+      }
+      _overrideAuthorizationAccessToken = null;
+      _didRetryAfterTokenRefresh = false;
+      _isRefreshingAuthorizationToken = false;
+      _startImage();
+    }
+  }
+
+  void _startImage() {
     assert(isURL(widget.url));
     traceId = ponyNotesDiagTraceId('image', widget.url);
-
-    if (widget.url.isAppFlowyCloudUrl) {
-      assert(
-        widget.userProfilePB != null && widget.userProfilePB!.token.isNotEmpty,
-      );
-    }
-
     retryTag = retryCounter.add(widget.url);
     final authorizationToken = widget.userProfilePB?.authorizationAccessToken;
     _logImageEvent(
@@ -111,10 +132,42 @@ class FlowyNetworkImageState extends State<FlowyNetworkImage> {
       },
     );
 
-    manager.getFileFromCache(widget.url).then((file) {
-      final cacheHit = file != null &&
-          file.file.path.isNotEmpty &&
-          file.originalUrl == widget.url;
+    final generation = ++_imageLookup;
+    final uri = Uri.tryParse(widget.url);
+    _localImage = null;
+    if (uri != null && LocalCloudCopies.isCloudObject(uri)) {
+      _findingLocalImage = true;
+      unawaited(_loadLocalImage(uri, generation));
+    } else {
+      _findingLocalImage = false;
+      _checkImageCache(generation);
+    }
+  }
+
+  Future<void> _loadLocalImage(Uri uri, int generation) async {
+    final file = await LocalCloudCopies.find(uri);
+    if (!mounted || generation != _imageLookup) return;
+    final image = file == null ? null : FileImage(file);
+    // The same export path may previously have held a different image.
+    if (image != null) await image.evict();
+    if (!mounted || generation != _imageLookup) return;
+    setState(() {
+      _localImage = image;
+      _findingLocalImage = false;
+    });
+    if (image != null) {
+      widget.onImageLoaded?.call(true);
+    } else {
+      _checkImageCache(generation);
+    }
+  }
+
+  void _checkImageCache(int generation) {
+    final url = widget.url;
+    manager.getFileFromCache(url).then((file) {
+      if (!mounted || generation != _imageLookup) return;
+      final cacheHit =
+          file != null && file.file.path.isNotEmpty && file.originalUrl == url;
       _logImageEvent(
         'cache_checked',
         {
@@ -156,10 +209,33 @@ class FlowyNetworkImageState extends State<FlowyNetworkImage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_findingLocalImage) {
+      return SizedBox(width: widget.width, height: widget.height);
+    }
+    if (_localImage case final image?) {
+      return Image(
+        image: image,
+        fit: widget.fit,
+        width: widget.width,
+        height: widget.height,
+        errorBuilder: (_, __, ___) => _buildNetworkImage(),
+      );
+    }
+    return _buildNetworkImage();
+  }
+
+  Widget _buildNetworkImage() {
+    if (widget.url.isAppFlowyCloudUrl) {
+      assert(
+        widget.userProfilePB != null && widget.userProfilePB!.token.isNotEmpty,
+      );
+    }
     return ListenableBuilder(
       listenable: retryCounter,
       builder: (context, child) {
-        final retryCount = retryCounter.getRetryCount(widget.url);
+        final url = widget.url;
+        final generation = _imageLookup;
+        final retryCount = retryCounter.getRetryCount(url);
         final headers = _buildRequestHeader();
         _logImageEvent(
           'build',
@@ -180,6 +256,7 @@ class FlowyNetworkImageState extends State<FlowyNetworkImage> {
           progressIndicatorBuilder: widget.progressIndicatorBuilder,
           errorWidget: _errorWidgetBuilder,
           errorListener: (value) async {
+            if (!mounted || generation != _imageLookup) return;
             _logImageEvent(
               'load_error',
               {
@@ -194,9 +271,10 @@ class FlowyNetworkImageState extends State<FlowyNetworkImage> {
             );
 
             // clear the cache and retry
-            await manager.removeFile(widget.url);
+            await manager.removeFile(url);
+            if (!mounted || generation != _imageLookup) return;
             final didRefreshToken = await _retryAfterTokenRefresh(value);
-            if (!didRefreshToken) {
+            if (mounted && generation == _imageLookup && !didRefreshToken) {
               _retryLoadImage();
             }
           },
@@ -297,9 +375,11 @@ class FlowyNetworkImageState extends State<FlowyNetworkImage> {
       return false;
     }
 
+    final generation = _imageLookup;
     _isRefreshingAuthorizationToken = true;
     try {
       final freshToken = await FileUploadService.forceRefreshAccessToken();
+      if (!mounted || generation != _imageLookup) return false;
       if (freshToken == null || freshToken.isEmpty) {
         _logImageEvent(
           'auth_refresh_failed',
@@ -346,14 +426,16 @@ class FlowyNetworkImageState extends State<FlowyNetworkImage> {
       );
       return false;
     } finally {
-      _isRefreshingAuthorizationToken = false;
+      if (generation == _imageLookup) _isRefreshingAuthorizationToken = false;
     }
   }
 
   void _retryLoadImage() {
     final retryCount = retryCounter.getRetryCount(widget.url);
     if (retryCount < widget.maxRetries) {
+      final generation = _imageLookup;
       Future.delayed(widget.retryDuration, () {
+        if (!mounted || generation != _imageLookup) return;
         _logImageEvent(
           'retry_scheduled',
           {

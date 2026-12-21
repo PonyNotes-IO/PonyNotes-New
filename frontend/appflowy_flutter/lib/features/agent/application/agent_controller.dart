@@ -15,6 +15,7 @@ import 'agent_internal_service.dart';
 import 'agent_model_preferences.dart';
 import 'agent_service.dart';
 import 'agent_reference.dart';
+import 'agent_starter_question.dart';
 import 'agent_definition.dart';
 import 'agent_error.dart';
 import 'agent_note_bridge.dart';
@@ -201,6 +202,7 @@ class AgentController extends ChangeNotifier {
       endpoint: 'internal-agent',
       version: '1.0.0',
       isAgentChannel: true,
+      forAskAi: true,
       agentName: () => '小马 Agent',
       isToolAllowed: (name) => !permissions.disabledTools.contains(name),
       isAuthorizationCurrent: () =>
@@ -238,6 +240,109 @@ class AgentController extends ChangeNotifier {
   Timer? _attachmentPoll;
   int _attachmentPollTicks = 0;
   Map<String, dynamic>? _pendingRetry;
+
+  static const agentDenied = '当前没有协作智能体权限，请先取消选择协作智能体再发送。';
+  static const knowledgeDenied = '当前没有协作知识库权限，请先取消选择协作知识库再发送。';
+  static const knowledgeTools = {
+    'search_knowledge',
+    'query_knowledge_graph',
+    'list_documents',
+    'read_document',
+    'search_library',
+    'list_library_bases',
+    'list_library_documents',
+    'read_library_document',
+  };
+
+  bool _canUseSharedAgents = true;
+  bool _sharedAgentSelected = false;
+  bool _blockedAgentDraft = false;
+  bool _dismissAgent = false;
+  bool get canUseSharedAgents => _canUseSharedAgents;
+  set canUseSharedAgents(bool allowed) {
+    if (allowed == _canUseSharedAgents) return;
+    _canUseSharedAgents = allowed;
+    if (!allowed) {
+      final current = selectedAgent;
+      if (current != null && !current.isPersonalOrBuiltin) {
+        _blockedAgentDraft = _modeSelected;
+        if (current.hasWorkspaceSettings || current.sourceTenantId != null) {
+          webSearch = false;
+        }
+        selectedAgent = null;
+        mode = 'smart-reasoning';
+        _modeSelected = false;
+      }
+    } else {
+      _blockedAgentDraft = false;
+      if (error == agentDenied) error = null;
+      if (_sharedAgentSelected && !_dismissAgent && connected && !running) {
+        unawaited(_reloadHistory());
+      }
+    }
+  }
+
+  bool get hasUnavailableAgent =>
+      !canUseSharedAgents &&
+      !_dismissAgent &&
+      (_sharedAgentSelected || _blockedAgentDraft);
+
+  void dismissUnavailableAgent() {
+    if (!hasUnavailableAgent) return;
+    _dismissAgent = true;
+    _blockedAgentDraft = false;
+    _modeSelected = true;
+    if (selectedAgent?.isPersonalOrBuiltin != true) selectedAgent = null;
+    if (error == agentDenied) error = null;
+    changed();
+  }
+
+  bool _canUseSharedKnowledge = true;
+  bool get canUseSharedKnowledge => _canUseSharedKnowledge;
+  set canUseSharedKnowledge(bool allowed) {
+    if (_canUseSharedKnowledge == allowed) return;
+    _canUseSharedKnowledge = allowed;
+    _filterSources();
+    if (connected && !running) unawaited(_reloadHistory());
+  }
+
+  bool _sharedKnowledgeSelected = false;
+  bool _dismissKnowledge = false;
+
+  bool get hasUnavailableKnowledge =>
+      !canUseSharedKnowledge &&
+      ((_sharedKnowledgeSelected && !_dismissKnowledge) ||
+          (_pendingRetry?['references'] as List<AgentReference>? ?? const [])
+              .any((item) => item.requiresSharedKnowledge));
+
+  bool blockUnavailableSelections(List<AgentReference> selected) {
+    if (hasUnavailableAgent) {
+      error = agentDenied;
+      changed();
+      return true;
+    }
+    if (!hasUnavailableKnowledge &&
+        (canUseSharedKnowledge ||
+            !selected.any((item) => item.requiresSharedKnowledge))) {
+      return false;
+    }
+    error = knowledgeDenied;
+    changed();
+    return true;
+  }
+
+  void dismissUnavailableKnowledge() {
+    if (canUseSharedKnowledge) return;
+    _dismissKnowledge = _sharedKnowledgeSelected;
+    final retry = _pendingRetry;
+    if (retry != null) {
+      retry['references'] = (retry['references'] as List<AgentReference>)
+          .where((item) => !item.requiresSharedKnowledge)
+          .toList();
+    }
+    if (error == knowledgeDenied) error = null;
+    changed();
+  }
 
   /// Tests shorten this to observe polling without waiting for real parses.
   @visibleForTesting
@@ -329,8 +434,7 @@ class AgentController extends ChangeNotifier {
       _startHeartbeat();
       await Future.wait([
         _loadInitialHistory(workspace, epoch, timing),
-        if (mode == 'smart-reasoning' && selectedAgent?.sourceTenantId == null)
-          _registerNoteTools(),
+        if (modeIsSmartWithLocalTools) _registerNoteTools(),
       ]);
       if (epoch != _epoch) return;
       final current = await _isCurrent();
@@ -404,6 +508,24 @@ class AgentController extends ChangeNotifier {
 
   void _history(Map<String, dynamic> data) {
     if (data['visibility'] == 'shared') collaborative = true;
+    // A refresh or reconnect before the next accepted turn must preserve a
+    // local dismissal. Historical citations can remain after a dismissal.
+    final savedAgent = data['selected_agent'];
+    final agentSelected = data['agent_selected'] as bool? ??
+        (savedAgent is Map &&
+            (savedAgent['id'] != AgentDefinition.smartReasoning.id ||
+                savedAgent['builtin_configured'] == true ||
+                savedAgent['source_tenant_id'] != null));
+    final restored = agentSelected && savedAgent is Map
+        ? AgentDefinition.fromJson(savedAgent)
+        : null;
+    _sharedAgentSelected = data['agent_blocked'] == true ||
+        (agentSelected && restored?.isPersonalOrBuiltin != true);
+    if (!_sharedAgentSelected) _dismissAgent = false;
+    _sharedKnowledgeSelected = data['knowledge_shared_selected'] as bool? ??
+        data['knowledge_blocked'] as bool? ??
+        (data['knowledge_selected'] == true);
+    if (!_sharedKnowledgeSelected) _dismissKnowledge = false;
     canControlRun = data['can_control_run'] != false;
     if (data['cloud_artifacts'] is Map) {
       if (independent) cloudArtifacts.clear();
@@ -411,12 +533,17 @@ class AgentController extends ChangeNotifier {
           .addAll(Map<String, dynamic>.from(data['cloud_artifacts'] as Map));
     }
     // History reports the last submitted mode, not the user's next-turn choice.
-    if (!_modeSelected &&
+    if (!_modeSelected && !canUseSharedAgents && _sharedAgentSelected) {
+      selectedAgent = null;
+      mode = 'smart-reasoning';
+    } else if (!_modeSelected &&
         ['quick-answer', 'smart-reasoning'].contains(data['mode'])) {
       mode = data['mode'] as String;
     }
-    if (!_modeSelected && data['selected_agent'] is Map) {
-      final restored = AgentDefinition.fromJson(data['selected_agent'] as Map);
+    if (!_modeSelected && !agentSelected) selectedAgent = null;
+    if (!_modeSelected &&
+        restored != null &&
+        (canUseSharedAgents || !_sharedAgentSelected)) {
       if (restored.hasWorkspaceSettings && restored.id != selectedAgent?.id) {
         webSearch = restored.webSearch;
       }
@@ -447,16 +574,8 @@ class AgentController extends ChangeNotifier {
         if (prompt.open && !prompt.expired) prompts[prompt.id] = prompt;
       }
     }
-    for (final entry in cloudArtifacts.entries) {
-      final file = Map<String, dynamic>.from(entry.value as Map);
-      final id = file['message_id'] as String;
-      final message = messages.where((m) => m['id'] == id).firstOrNull;
-      final target = message ?? {'id': id, 'role': 'assistant', 'content': ''};
-      final files = (target['artifacts'] as List? ?? []).toList();
-      files.removeWhere((f) => f is Map && f['index'] == file['index']);
-      files.add(file);
-      target['artifacts'] = files;
-      if (message == null) messages.add(target);
+    for (final file in cloudArtifacts.values) {
+      _putArtifact(Map<String, dynamic>.from(file as Map));
     }
     _sources(data['sources']);
     activeMessageId = data['active_message_id'] as String?;
@@ -508,6 +627,32 @@ class AgentController extends ChangeNotifier {
               MapEntry('$key', Map<String, dynamic>.from(value as Map)),
         ),
       );
+    _filterSources();
+  }
+
+  void _filterSources() {
+    if (canUseSharedKnowledge) return;
+    sources.removeWhere(
+      (id, source) =>
+          !id.startsWith('note:') && source['library_visibility'] != 'private',
+    );
+  }
+
+  Future<List<AgentStarterQuestion>> loadStarterQuestions(
+    AgentDefinition agent,
+    List<AgentReference> references,
+  ) async {
+    final epoch = _epoch;
+    if (_disposed || !connected || !await _isCurrent()) return const [];
+    final items = await service.starterQuestions(
+      workspace: _workspaceId!,
+      identity: _identity!,
+      agent: agent,
+      references: references,
+      conversation: chatId,
+    );
+    if (_disposed || epoch != _epoch || !await _isCurrent()) return const [];
+    return items;
   }
 
   Future<List<AgentReference>> loadReferences() async {
@@ -515,7 +660,7 @@ class AgentController extends ChangeNotifier {
     final workspace = await _workspace();
     if (workspace == null) throw StateError('请先打开工作区');
     if (_identity != null && !await _isCurrent()) throw StateError('账号或工作区已切换');
-    final items = await service.references(
+    final references = await service.references(
       workspace,
       conversation: collaborative ? chatId : '',
     );
@@ -525,6 +670,9 @@ class AgentController extends ChangeNotifier {
         (_identity != null && !await _isCurrent())) {
       throw StateError('账号或工作区已切换，请重新选择引用');
     }
+    final items = canUseSharedKnowledge
+        ? references
+        : references.where((item) => !item.requiresSharedKnowledge).toList();
     final agent = selectedAgent;
     if (agent == null ||
         !agent.hasWorkspaceSettings ||
@@ -540,6 +688,7 @@ class AgentController extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> loadReferenceFile(String id, int page) async {
+    final sharedAllowed = canUseSharedKnowledge;
     if (!await _isCurrent()) throw StateError('账号或工作区已切换');
     final version = clearanceVersion;
     final data = await service.request(
@@ -550,6 +699,9 @@ class AgentController extends ChangeNotifier {
     );
     if (_disposed || version != clearanceVersion || !await _isCurrent()) {
       throw StateError('账号或工作区已切换');
+    }
+    if (sharedAllowed && !canUseSharedKnowledge) {
+      throw StateError(knowledgeDenied);
     }
     return data;
   }
@@ -570,6 +722,7 @@ class AgentController extends ChangeNotifier {
     }
     if (collaborative && !running && !_streamOpen) await _reloadHistory();
     if (_disposed || !connected || !await _isCurrent()) return false;
+    if (blockUnavailableSelections(contextReferences)) return false;
     if (running) {
       if (!canControlRun) {
         throw StateError('其他成员正在对话，请等待当前回答结束后发送');
@@ -606,7 +759,7 @@ class AgentController extends ChangeNotifier {
       return false;
     }
     final epoch = _epoch;
-    if (mode == 'smart-reasoning' && selectedAgent?.sourceTenantId == null) {
+    if (modeIsSmartWithLocalTools) {
       await _registerNoteTools();
     }
     if (epoch != _epoch || !connected) return false;
@@ -671,12 +824,28 @@ class AgentController extends ChangeNotifier {
       progressText = '正在检索知识库';
       changed();
     }
+    // Permissions may have changed during local note retrieval or tool setup.
+    if (blockUnavailableSelections(contextReferences)) {
+      messages.remove(question);
+      running = false;
+      progressText = '';
+      changed();
+      return false;
+    }
+    final dismissAgent = _dismissAgent && !canUseSharedAgents;
+    final dismiss = _dismissKnowledge && !canUseSharedKnowledge;
+    final turnAgent = selectedAgent;
     final body = <String, dynamic>{
       'query': text,
+      if (dismissAgent) 'dismiss_agent': true,
+      if (dismiss) 'dismiss_knowledge': true,
       'client_id': _clientId,
       'mode': mode,
-      if (selectedAgent != null) 'agent': selectedAgent!.toJson(),
-      if (selectedAgent?.builtinScope == 'shared') 'builtin_scope': 'shared',
+      if (turnAgent != null &&
+          (canUseSharedAgents || turnAgent.isPersonalOrBuiltin)) ...{
+        'agent': turnAgent.toJson(),
+        if (turnAgent.builtinScope == 'shared') 'builtin_scope': 'shared',
+      },
       'model': {
         'model_name': config.modelName,
         'is_internal': config.isInternal,
@@ -737,6 +906,16 @@ class AgentController extends ChangeNotifier {
       changed();
     } else if (sent && epoch == _epoch) {
       _pendingRetry = null;
+      _dismissAgent = false;
+      _sharedAgentSelected = turnAgent?.isPersonalOrBuiltin == false;
+      _dismissKnowledge = false;
+      if (dismiss) {
+        _sharedKnowledgeSelected = false;
+      } else if (contextReferences
+          .any((item) => item.requiresSharedKnowledge)) {
+        _sharedKnowledgeSelected = true;
+      }
+      changed();
       if (attachments.isNotEmpty) _startAttachmentPoll(epoch);
     }
     return sent;
@@ -746,7 +925,9 @@ class AgentController extends ChangeNotifier {
   /// first so the conversation does not keep a duplicate question.
   Future<bool> retryUpload() async {
     final pending = _pendingRetry;
-    if (pending == null || running) return false;
+    if (pending == null || running || blockUnavailableSelections(const [])) {
+      return false;
+    }
     _pendingRetry = null;
     final question = pending['question'] as Map<String, dynamic>;
     final index =
@@ -912,7 +1093,7 @@ class AgentController extends ChangeNotifier {
       workspaceId: _workspaceId!,
       isCurrent: () async =>
           epoch == _epoch && run == _run && await _isCurrent(),
-      approve: (_, __) async => false,
+      approve: (_, __, ___) async => false,
     );
     try {
       final found = await bridge.execute(
@@ -965,7 +1146,9 @@ class AgentController extends ChangeNotifier {
                 : 'complete'
       );
     } catch (_) {
-      if (epoch == _epoch && run == _run) notice = '笔记检索暂不可用，本轮将检索知识库；可重新连接后再试';
+      if (epoch == _epoch && run == _run) {
+        notice = '笔记检索暂不可用，请重新连接后再试';
+      }
       return (notes, 'unavailable');
     }
   }
@@ -991,6 +1174,8 @@ class AgentController extends ChangeNotifier {
     void finish([Object? failure]) {
       if (accepted?.isCompleted == false) accepted!.complete(false);
       if (epoch != _epoch || _disposed) return;
+      // onDone and cancelOnError have already closed this subscription.
+      _subscription = null;
       _streamOpen = false;
       running = false;
       final waiting = prompts.isNotEmpty && canControlRun;
@@ -1037,6 +1222,9 @@ class AgentController extends ChangeNotifier {
       case 'scope':
         _sources(data['sources']);
         final question = messages.where((m) => m['role'] == 'user').lastOrNull;
+        if (question != null && data['library_search'] is Map) {
+          question['library_search'] = data['library_search'];
+        }
         if (question != null &&
             data['attachments'] is List &&
             (data['attachments'] as List).isNotEmpty) {
@@ -1088,6 +1276,8 @@ class AgentController extends ChangeNotifier {
         activity.status = data['success'] == true ? 'completed' : 'failed';
         activity.result = '${event['content'] ?? data['error'] ?? ''}';
         activity.resultData = data;
+        // A knowledge tool can access private files only. History supplies
+        // the actual visibility of the resources used after the turn.
       case 'references':
         references
           ..clear()
@@ -1341,6 +1531,9 @@ class AgentController extends ChangeNotifier {
   }
 
   void configureAgent(AgentDefinition agent) {
+    if (!canUseSharedAgents && !agent.isPersonalOrBuiltin) {
+      throw StateError(agentDenied);
+    }
     if (independent && agent.sourceTenantId != null) {
       throw StateError('私有和协作对话不能使用自带模型的共享智能体');
     }
@@ -1366,6 +1559,7 @@ class AgentController extends ChangeNotifier {
     return agents
         .where(
           (agent) =>
+              (canUseSharedAgents || agent.isPersonalOrBuiltin) &&
               (!independent || agent.sourceTenantId == null) &&
               (!agent.privateWorkspaceAgent || (independent && !collaborative)),
         )
@@ -1381,6 +1575,22 @@ class AgentController extends ChangeNotifier {
   }
 
   String artifactKey(String message, int index) => '$message/$index';
+
+  void _putArtifact(Map<String, dynamic> file, {bool replace = true}) {
+    final id = file['message_id'] as String;
+    final message = messages.where((m) => m['id'] == id).firstOrNull;
+    final target = message ?? {'id': id, 'role': 'assistant', 'content': ''};
+    final files = target['artifacts'] as List? ?? const [];
+    final existing =
+        files.indexWhere((f) => f is Map && f['index'] == file['index']);
+    if (!replace && existing >= 0) return;
+    target['artifacts'] = [
+      for (var i = 0; i < files.length; i++)
+        if (i != existing) files[i],
+      file,
+    ];
+    if (message == null) messages.add(target);
+  }
 
   List<AgentArtifact> get savedArtifacts => [
         for (final message in messages)
@@ -1409,11 +1619,17 @@ class AgentController extends ChangeNotifier {
       ];
 
   void updateArtifactCloudLink(AgentArtifact item, String? url) {
+    if (item.identity != null && item.identity != _identity) return;
     final key = artifactKey(item.message, item.index);
     if (url == null) {
       _cachedCloudUrls.remove(key);
       cloudArtifacts.remove(key);
-      if (item.shared) artifactFiles.remove(key);
+      if (item.shared || !item.cached) {
+        artifactFiles.remove(key);
+      } else if (item.identity == _identity) {
+        artifactFiles[key] = item.file;
+        _putArtifact(item.withoutCloudLink().metadata, replace: false);
+      }
     } else {
       _cachedCloudUrls[key] = url;
       cloudArtifacts[key] = {...item.metadata, 'cloud_url': url};
@@ -1445,7 +1661,8 @@ class AgentController extends ChangeNotifier {
     changed();
   }
 
-  Future<void> syncArtifact(AgentArtifact item) async {
+  Future<void> syncArtifact(AgentArtifact item,
+      {bool automatic = false}) async {
     final epoch = _epoch;
     if (!await _isCurrent() ||
         item.identity != _identity ||
@@ -1462,10 +1679,18 @@ class AgentController extends ChangeNotifier {
       if (epoch == _epoch) await _reloadHistory();
       return;
     }
-    final url =
-        await service.syncArtifact(_workspaceId!, _identity!, item, artifacts);
-    if (epoch == _epoch && await _isCurrent())
+    final url = await service.syncArtifact(
+      _workspaceId!,
+      _identity!,
+      item,
+      artifacts,
+      automatic: automatic,
+    );
+    if (epoch == _epoch &&
+        await _isCurrent() &&
+        (!automatic || !await artifacts.wasCloudDeleted(item.file))) {
       updateArtifactCloudLink(item, url);
+    }
   }
 
   Future<void> retryArtifacts() async {
@@ -1511,6 +1736,20 @@ class AgentController extends ChangeNotifier {
     artifactError = null;
     changed();
     try {
+      if (!collaborative) {
+        // Deleted cloud-only history entries may no longer be sent by the server.
+        final local = await artifacts.list(identity, documentId: chatId);
+        for (final item in local) {
+          if (item.shared ||
+              item.cloudUrl != null ||
+              !await artifacts.wasCloudDeleted(item.file)) {
+            continue;
+          }
+          if (epoch != _epoch || !await _isCurrent()) return;
+          _putArtifact(item.metadata, replace: false);
+        }
+      }
+      if (epoch != _epoch || !await _isCurrent()) return;
       final history =
           messages.map((m) => Map<String, dynamic>.from(m)).toList();
       if (history.isEmpty) return;
@@ -1524,6 +1763,28 @@ class AgentController extends ChangeNotifier {
           final id = message['id'] as String;
           final index = value['index'] as int;
           final key = artifactKey(id, index);
+          if (!collaborative) {
+            final deleted = await artifacts.cloudDeletedFile(
+              identity,
+              chatId,
+              id,
+              index,
+              value['file_name'] as String,
+              value['file_size'] as int,
+            );
+            if (epoch != _epoch || !await _isCurrent()) return;
+            if (deleted != null) {
+              artifact.remove('cloud_url');
+              cloudArtifacts.remove(key);
+              _cachedCloudUrls.remove(key);
+              if (deleted.cached) {
+                artifactFiles[key] = deleted.file;
+              } else {
+                artifactFiles.remove(key);
+              }
+              continue;
+            }
+          }
           final url = value['cloud_url'] as String?;
           if (url != null &&
               _cachedCloudUrls[key] == url &&
@@ -1566,6 +1827,7 @@ class AgentController extends ChangeNotifier {
               savedArtifacts.firstWhere(
                 (item) => item.message == id && item.index == index,
               ),
+              automatic: true,
             );
           }
         }
@@ -1657,6 +1919,14 @@ class AgentController extends ChangeNotifier {
     connecting = false;
     running = false;
     ++clearanceVersion;
+    _pendingRetry = null;
+    _sharedAgentSelected = false;
+    _blockedAgentDraft = false;
+    _dismissAgent = false;
+    selectedAgent = null;
+    _modeSelected = false;
+    _sharedKnowledgeSelected = false;
+    _dismissKnowledge = false;
     messages.clear();
     artifactFiles.clear();
     _cachedCloudUrls.clear();
@@ -1682,6 +1952,9 @@ class AgentController extends ChangeNotifier {
     notice = null;
     changed();
   }
+
+  bool get modeIsSmartWithLocalTools =>
+      mode == 'smart-reasoning' && selectedAgent?.sourceTenantId == null;
 
   Future<void> _registerNoteTools() async {
     _cancelApprovals();
@@ -1755,7 +2028,9 @@ class AgentController extends ChangeNotifier {
         ..addAll(previousDisabled);
       rethrow;
     }
-    if (connected && disabled != null) await _registerNoteTools();
+    if (connected && disabled != null && modeIsSmartWithLocalTools) {
+      await _registerNoteTools();
+    }
     changed();
   }
 
@@ -1831,11 +2106,14 @@ class AgentController extends ChangeNotifier {
     );
     activities[activity.id] = activity;
     changed();
+    DocumentEditPreview? preview;
     final bridge = AgentNoteBridge(
       tools: tools,
       workspaceId: workspace,
+      conversationId: independent ? chatId : null,
       isCurrent: () async {
-        if (epoch != _epoch ||
+        if (!modeIsSmartWithLocalTools ||
+            epoch != _epoch ||
             toolEpoch != _toolEpoch ||
             !connected ||
             !await _isCurrent()) {
@@ -1850,13 +2128,20 @@ class AgentController extends ChangeNotifier {
         return epoch == _epoch &&
             toolEpoch == _toolEpoch &&
             connected &&
+            modeIsSmartWithLocalTools &&
             (pending['calls'] as List? ?? [])
                 .any((value) => value['id'] == call['id']);
       },
-      approve: (spec, args) async {
+      approve: (spec, args, proposed) async {
         // Creation shows its own approval with the validated next run.
         if (spec.name == McpTools.createAutomationTool) return true;
-        if (args['page_id'] is String &&
+        preview = proposed;
+        final needsApproval = permissions.mode != 'full' &&
+            !(permissions.mode == 'auto' &&
+                noteAccess(spec, args) == AgentNoteAccess.edit);
+        if (proposed != null) {
+          before = jsonEncode(proposed.before);
+        } else if (args['page_id'] is String &&
             !permissions.disabledTools.contains('get_page')) {
           final snapshot = await tools.executeTool(
             'get_page',
@@ -1864,16 +2149,21 @@ class AgentController extends ChangeNotifier {
           );
           if (!snapshot.isError) before = _resultText(snapshot);
         }
-        if (permissions.mode == 'full' ||
-            (permissions.mode == 'auto' && !spec.destructive)) {
-          return true;
+        if (!needsApproval) return true;
+        if (epoch != _epoch || toolEpoch != _toolEpoch || !connected) {
+          return false;
         }
         final confirmation = Completer<bool>();
         final approval = <String, dynamic>{
           ...call,
-          'title': spec.name,
+          'title': proposed != null
+              ? '批量编辑 · ${(args['edits'] as List).length} 项'
+              : spec.name,
           'confirmation': confirmation,
-          'before': before,
+          if (proposed != null)
+            'preview': proposed.summary
+          else
+            'before': before,
         };
         interactions.add(approval);
         activity.status = 'waiting';
@@ -1883,7 +2173,7 @@ class AgentController extends ChangeNotifier {
         interactions.remove(approval);
         activity.status = 'running';
         changed();
-        if (allowed && before != null) {
+        if (allowed && proposed == null && before != null) {
           final snapshot = await tools.executeTool(
             'get_page',
             {'workspace_id': workspace, 'page_id': args['page_id']},
@@ -1904,11 +2194,15 @@ class AgentController extends ChangeNotifier {
         epoch == _epoch &&
         toolEpoch == _toolEpoch &&
         await _isCurrent()) {
-      final snapshot = await tools.executeTool(
-        'get_page',
-        {'workspace_id': workspace, 'page_id': call['arguments']['page_id']},
-      );
-      if (!snapshot.isError) after = _resultText(snapshot);
+      if (preview != null) {
+        after = jsonEncode(preview!.after);
+      } else {
+        final snapshot = await tools.executeTool(
+          'get_page',
+          {'workspace_id': workspace, 'page_id': call['arguments']['page_id']},
+        );
+        if (!snapshot.isError) after = _resultText(snapshot);
+      }
     }
     activity
       ..status = result.isError ? 'failed' : 'completed'

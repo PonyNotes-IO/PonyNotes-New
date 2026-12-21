@@ -2,15 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:appflowy/features/agent/application/agent_artifacts.dart';
+import 'package:appflowy/features/agent/application/agent_controller.dart';
 import 'package:appflowy/features/agent/application/agent_error.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/features/agent/application/agent_service.dart';
-import 'package:appflowy/plugins/document/application/document_bloc.dart';
 import 'package:appflowy/plugins/document/application/document_service.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/file/file_block_component.dart'
     show FileBlockKeys;
-import 'package:appflowy/workspace/application/view/view_service.dart';
-import 'package:appflowy_backend/document_sessions.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/entities.pb.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
@@ -18,6 +17,7 @@ import 'package:mime/mime.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'local_cloud_copies.dart';
 import 'upload_names.dart';
 
 class CloudFile {
@@ -27,13 +27,12 @@ class CloudFile {
     this.size,
     this.modified,
     this._path, {
-    this.isArtifact = false,
-    this.noteId,
+    Map? task,
     this.locked = false,
-  });
-  final String? noteId;
+  }) : _task = task;
+  final Map? _task;
   final bool locked;
-  final bool isArtifact;
+  bool get isArtifact => _task != null;
   final String name;
   final String location;
   final int size;
@@ -60,9 +59,9 @@ class CloudLibraryService {
     http.Client? client,
     Future<AgentCloudAccount> Function()? account,
     Future<DocumentDataPB?> Function(String, String)? readDocument,
-    DocumentService? documents,
+    AgentArtifacts? artifacts,
   })  : _client = client ?? http.Client(),
-        _documents = documents ?? DocumentService(),
+        _artifacts = artifacts ?? AgentArtifacts(),
         _readDocument = readDocument ?? _readNote,
         _account = account ?? AgentCloudAccount.current;
 
@@ -76,7 +75,7 @@ class CloudLibraryService {
   }
 
   final http.Client _client;
-  final DocumentService _documents;
+  final AgentArtifacts _artifacts;
   Set<CloudFile> _listed = {};
   final Future<AgentCloudAccount> Function() _account;
   (String, String)? _identity;
@@ -437,10 +436,6 @@ class CloudLibraryService {
       size,
       stamp,
       path,
-      noteId: view != null &&
-              const {null, 0, 'Document', 'document'}.contains(view['layout'])
-          ? parent
-          : null,
       locked: view?['is_locked'] == true,
     );
   }
@@ -472,8 +467,9 @@ class CloudLibraryService {
       size,
       DateTime.tryParse('${item['created_at'] ?? item['modified_at']}'),
       path,
-      isArtifact: true,
-      noteId: noteId,
+      task: noteId == null
+          ? item
+          : {...item, 'note_id': noteId, 'document_name': source},
     );
   }
 
@@ -516,19 +512,110 @@ class CloudLibraryService {
         : null;
   }
 
-  // The normal upload queue treats remote deletion as best effort. Here we
-  // need the cloud acknowledgement before removing any note content.
+  Future<AgentArtifact?> _taskReference(
+    AgentCloudAccount account,
+    CloudFile file,
+  ) async {
+    final row = file._task;
+    // Shared previews remain subject to workspace access, not private copies.
+    if (row == null || row['shared'] == true) return null;
+    final note = row['note_id'];
+    final document = note ?? row['document'];
+    final message = row['message_id'];
+    final index = row['index'];
+    if (document is! String ||
+        message is! String ||
+        index is! int ||
+        index < 0) {
+      return null;
+    }
+    final id = 'pn-agent-v1-$document-$message-$index';
+    final parts = Uri.parse(file._path).pathSegments;
+    final blob = parts.last;
+    if (blob != id &&
+        !(blob.startsWith(id) &&
+            RegExp(r'^\.[a-zA-Z0-9]{1,12}$')
+                .hasMatch(blob.substring(id.length)))) {
+      return null;
+    }
+    final identity =
+        await AgentService(account: () async => account).identity(parts[2]);
+    return _artifacts.cloudReference(
+      identity,
+      {
+        ...row,
+        'document': document,
+        'created_at': (file.modified ?? DateTime.fromMillisecondsSinceEpoch(0))
+            .toIso8601String(),
+        'document_name': row['document_name'] ?? '',
+      },
+      independent: note == null,
+    );
+  }
+
+  Future<bool> hasLocalCopy(CloudFile file) async {
+    final account = await _current();
+    final uri = Uri.parse('${account.baseUrl}${file._path}');
+    final copy = await LocalCloudCopies.find(
+      uri,
+      userId: account.userId,
+      baseUrl: account.baseUrl,
+      size: file.size,
+    );
+    return copy != null ||
+        (await _taskReference(account, file))?.cached == true;
+  }
+
+  Future<void> rememberLocalCopy(CloudFile file, String path) async {
+    final account = await _current();
+    await LocalCloudCopies.remember(
+      Uri.parse('${account.baseUrl}${file._path}'),
+      path,
+      userId: account.userId,
+      baseUrl: account.baseUrl,
+      size: file.size,
+    );
+  }
+
+  // Saving a private task result also retains the copy its task can open offline.
+  Stream<List<int>> openForSave(CloudFile file) async* {
+    if (file._task == null || file._task['shared'] == true) {
+      yield* openRead(file);
+      return;
+    }
+    final task = await _taskReference(await _current(), file);
+    if (task == null) {
+      yield* openRead(file);
+      return;
+    }
+    final local = await _artifacts.save(
+      identity: task.identity!,
+      document: task.document,
+      message: task.message,
+      artifact: task.metadata,
+      documentName: task.documentName,
+      independent: task.independent,
+      download: (destination) async {
+        final sink = destination.openWrite();
+        try {
+          await sink.addStream(openRead(file));
+        } finally {
+          await sink.close();
+        }
+      },
+    );
+    await _current();
+    yield* local == null ? openRead(file) : local.openRead();
+  }
+
   Future<bool> delete(CloudFile file) async {
     final account = await _current();
     final path = file._path;
     if (file.locked || !_listed.contains(file)) {
       throw StateError('文件不可删除');
     }
-    final uri = Uri.parse('${account.baseUrl}$path');
-    final id = file.noteId;
     final parts = Uri.parse(path).pathSegments;
     final workspace = parts[2];
-    final edit = id != null && !file.isArtifact;
     final meta =
         await _data<Map>(account, path.replaceFirst('/blob/', '/metadata/'));
     final key = parts[3] == 'v1' ? '${parts[5]}_${parts[6]}' : parts.last;
@@ -539,132 +626,24 @@ class CloudLibraryService {
             file.modified != DateTime.tryParse('${meta['modified_at']}'))) {
       throw StateError('云端文件已变化');
     }
-    if (edit) {
-      await DocumentBloc.flushPendingChanges();
-      await _current();
-      await DocumentSessions.retain(id);
-    }
-    try {
-      if (edit) {
-        final opened = await _documents.openDocument(
-          documentId: id,
-          workspaceId: workspace,
-        );
-        if (opened.isFailure) throw StateError('无法打开原笔记');
-        _noteActions(opened.toNullable()!, uri);
-      }
-      final current = await _current();
-      if (!_listed.contains(file)) throw StateError('资料库已刷新');
-      final result = await _json(current, path, method: 'DELETE');
-      if (result['code'] != 0) throw const HttpException('删除失败');
-      _listed.remove(file);
-      await _current();
-      try {
-        if (edit) {
-          // Read again after the request: a collaborator may have edited the gallery.
-          final doc = await _readDocument(workspace, id);
-          if (doc == null) return false;
-          final actions = _noteActions(doc, uri);
-          if (actions.isNotEmpty) {
-            await _current();
-            final applied =
-                await _documents.applyAction(documentId: id, actions: actions);
-            if (applied.isFailure) return false;
-          }
-        } else if (id != null) {
-          final view = (await ViewBackendService.getView(id)).toNullable();
-          if (view == null) return false;
-          final extra = jsonDecode(view.extra) as Map;
-          final artifacts = extra['agent_artifacts'] as Map?;
-          if (artifacts != null) {
-            final count = artifacts.length;
-            artifacts.removeWhere(
-              (_, value) => value is Map && _matches(value['cloud_url'], uri),
-            );
-            if (artifacts.length != count) {
-              await _current();
-              final updated = await ViewBackendService.updateView(
-                viewId: id,
-                extra: jsonEncode(extra),
-              );
-              if (updated.isFailure) return false;
-            }
-          }
-        }
-      } catch (_) {
-        return false;
-      }
-      return true;
-    } finally {
-      if (edit && await DocumentSessions.release(id)) {
-        await _documents.closeDocument(viewId: id);
-      }
-    }
-  }
+    final task = await _taskReference(account, file);
+    final current = await _current();
+    if (!_listed.contains(file)) throw StateError('资料库已刷新');
+    final result = await _json(current, path, method: 'DELETE');
+    if (result['code'] != 0) throw const HttpException('删除失败');
+    _listed.remove(file);
 
-  static bool _matches(dynamic url, Uri target) {
-    if (url is! String) return false;
-    final uri = Uri.tryParse(url);
-    if (uri == null ||
-        uri.hasQuery ||
-        uri.hasFragment ||
-        uri.userInfo.isNotEmpty) {
+    // Keep the synchronized note references usable on devices with a local copy.
+    if (task == null) return true;
+    try {
+      await _artifacts.clearCloudLink(task.identity!, task);
+      await _current();
+      AgentController.forWorkspaceConversation(workspace, task.document)
+          ?.updateArtifactCloudLink(task, null);
+      return true;
+    } on FileSystemException {
       return false;
     }
-    if (url.startsWith('/api/')) {
-      return target.pathSegments.length >= uri.pathSegments.length &&
-          target.pathSegments
-                  .skip(target.pathSegments.length - uri.pathSegments.length)
-                  .join('/') ==
-              uri.pathSegments.join('/');
-    }
-    return uri.hasAuthority &&
-        uri.scheme == target.scheme &&
-        uri.origin == target.origin &&
-        uri.pathSegments.join('/') == target.pathSegments.join('/');
-  }
-
-  List<BlockActionPB> _noteActions(DocumentDataPB doc, Uri target) {
-    final actions = <BlockActionPB>[];
-    for (final block in doc.blocks.values) {
-      if (!const {'file', 'image', 'multi_image', 'video', 'audio'}
-          .contains(block.ty)) {
-        continue;
-      }
-      final data = jsonDecode(block.data) as Map;
-      bool matches(dynamic entry) =>
-          entry is Map && _matches(entry['url'] ?? entry['src'], target);
-      final images = data['images'];
-      var remove = true;
-      if (block.ty == 'multi_image' && images is List) {
-        final count = images.length;
-        images.removeWhere(matches);
-        if (images.length == count) continue;
-        remove = images.isEmpty;
-      } else if (!matches(data)) {
-        continue;
-      }
-      if (block.id.isEmpty ||
-          block.parentId.isEmpty ||
-          remove &&
-              (doc.meta.childrenMap[block.childrenId]?.children.isNotEmpty ??
-                  false)) {
-        throw StateError('请在原笔记中处理此附件');
-      }
-      actions.add(
-        BlockActionPB(
-          action: remove ? BlockActionTypePB.Delete : BlockActionTypePB.Update,
-          payload: BlockActionPayloadPB(
-            parentId: block.parentId,
-            block: remove
-                ? block
-                : (BlockPB.fromBuffer(block.writeToBuffer())
-                  ..data = jsonEncode(data)),
-          ),
-        ),
-      );
-    }
-    return actions;
   }
 
   Stream<List<int>> openRead(CloudFile file) async* {

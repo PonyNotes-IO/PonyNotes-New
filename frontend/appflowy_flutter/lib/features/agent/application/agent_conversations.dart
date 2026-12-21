@@ -63,6 +63,18 @@ class AgentConversations extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  static Future<List<AgentConversation>> fetchPages(
+    Future<Map<String, dynamic>> Function(int offset) fetch,
+  ) async {
+    final rows = <AgentConversation>[];
+    while (true) {
+      final data = await fetch(rows.length);
+      final batch = data['conversations'] as List;
+      rows.addAll(batch.map((e) => AgentConversation.fromJson(e as Map)));
+      if (batch.length < 100) return rows;
+    }
+  }
+
   Future<void> load() async {
     if (creating || deletingId != null) return;
     final epoch = ++_epoch;
@@ -73,15 +85,9 @@ class AgentConversations extends ChangeNotifier {
       final wid = await workspace();
       if (wid == null) throw StateError('请先打开工作区');
       final account = await service.identity(wid);
-      final rows = <AgentConversation>[];
-      var offset = 0;
-      while (true) {
-        final data = await service.request('GET', wid, '', '?offset=$offset');
-        final batch = data['conversations'] as List;
-        rows.addAll(batch.map((e) => AgentConversation.fromJson(e as Map)));
-        if (batch.length < 100) break;
-        offset += batch.length;
-      }
+      final rows = await fetchPages(
+        (offset) => service.request('GET', wid, '', '?offset=$offset'),
+      );
       if (_disposed || epoch != _epoch) return;
       if (await workspace() != wid || await service.identity(wid) != account) {
         throw StateError('账号或工作区已切换');

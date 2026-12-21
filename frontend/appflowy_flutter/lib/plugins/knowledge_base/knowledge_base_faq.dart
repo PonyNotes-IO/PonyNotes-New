@@ -39,6 +39,8 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
   late Future<Map<String, dynamic>> _entries;
   Future<Map<String, dynamic>>? _detail;
   final _addMenuFocus = FocusNode();
+  late final _documentChanges =
+      context.read<KnowledgeBaseCubit>().documentChanges;
   Timer? _debounce;
   int? _selected;
   int _page = 1;
@@ -52,7 +54,12 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
   @override
   void initState() {
     super.initState();
+    _documentChanges.addListener(_onDocumentsChanged);
     _entries = _read('list', {'page': 1});
+  }
+
+  void _onDocumentsChanged() {
+    if (_documentChanges.value?.$1 == widget.base.id) _reload(firstPage: true);
   }
 
   @override
@@ -63,28 +70,14 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
 
   @override
   void dispose() {
+    _documentChanges.removeListener(_onDocumentsChanged);
     _addMenuFocus.dispose();
     _debounce?.cancel();
     super.dispose();
   }
 
-  Future<Map<String, dynamic>> _read(
-    String operation, [
-    Map<String, dynamic> params = const {},
-  ]) =>
-      _service.post(
-        'faq_read',
-        {...widget.base.target, 'operation': operation, ...params},
-      );
-
-  Future<Map<String, dynamic>> _write(
-    String operation, [
-    Map<String, dynamic> params = const {},
-  ]) =>
-      _service.post(
-        'faq_write',
-        {...widget.base.target, 'operation': operation, ...params},
-      );
+  late final _read = _faqRequest(_service, widget.base, 'faq_read');
+  late final _write = _faqRequest(_service, widget.base, 'faq_write');
 
   void _reload({bool firstPage = false}) => setState(() {
         if (firstPage) _page = 1;
@@ -99,41 +92,6 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
   void _notice(String text) => ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(text)),
       );
-
-  Future<Map<String, dynamic>> _save(Map<String, dynamic> entry, [int? id]) =>
-      _write(id == null ? 'create' : 'update', {
-        if (id != null) 'id': id,
-        'entry': entry,
-      });
-
-  Future<void> _add() async {
-    final service = _service;
-    final base = widget.base;
-    final saved = await showDialog<Map<String, dynamic>>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => Dialog(
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640, maxHeight: 740),
-          child: _FaqEditor(
-            read: _read,
-            onSave: (entry) => service.post('faq_write', {
-              ...base.target,
-              'operation': 'create',
-              'entry': entry,
-            }),
-            onSaved: (entry) => Navigator.pop(context, entry),
-            onCancel: () => Navigator.pop(context),
-          ),
-        ),
-      ),
-    );
-    if (saved != null && mounted) {
-      _select(saved['id'] as int);
-      _reload(firstPage: true);
-    }
-  }
 
   Future<void> _manage(String operation, List<int> ids) async {
     if (_busy || !_canWrite || _savingEdit || ids.isEmpty) return;
@@ -159,22 +117,14 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
 
   Future<void> _openBatch(Map<String, dynamic> entry) async {
     if (_busy || !_canWrite || _savingEdit) return;
-    final base = widget.base;
-    final service = _service;
     await showDialog<void>(
       context: context,
       builder: (_) => _FaqBatchDialog(
         initialEntry: entry,
         initialPage: _page,
         initialKeyword: _keyword,
-        read: (operation, [params = const {}]) => service.post(
-          'faq_read',
-          {...base.target, 'operation': operation, ...params},
-        ),
-        write: (operation, [params = const {}]) => service.post(
-          'faq_write',
-          {...base.target, 'operation': operation, ...params},
-        ),
+        read: _read,
+        write: _write,
         onChanged: (operation, ids) {
           if (!mounted) return;
           if (ids.contains(_selected)) {
@@ -184,15 +134,6 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
         },
       ),
     );
-  }
-
-  Future<void> _import() async {
-    final changed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _FaqImport(write: _write),
-    );
-    if (changed == true && mounted) _reload(firstPage: true);
   }
 
   Future<void> _export(String format) async {
@@ -284,7 +225,16 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (widget.base.canWrite) _addMenu(style),
+                if (widget.base.canWrite)
+                  knowledgeBaseFaqAddMenu(
+                    context,
+                    widget.base,
+                    busy: _busy || _savingEdit,
+                    focusNode: _addMenuFocus,
+                    onChanged: (id) {
+                      if (id != null) _select(id);
+                    },
+                  ),
               ],
             ),
             if (narrow) _toolbar(style, false),
@@ -310,86 +260,6 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
           ],
         ),
       );
-
-  ButtonStyle _menuItemStyle(KnowledgeBaseStyle style) {
-    return MenuItemButton.styleFrom(
-      minimumSize: const Size(172, 36),
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      visualDensity: VisualDensity.standard,
-      foregroundColor: style.primary,
-      iconColor: style.secondary,
-      iconSize: 18,
-      textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
-            fontSize: 16,
-            height: 22 / 16,
-            fontWeight: FontWeight.w500,
-          ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-    ).copyWith(
-      overlayColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.hovered) ||
-            states.contains(WidgetState.focused) ||
-            states.contains(WidgetState.pressed)) {
-          return style.fill;
-        }
-        return Colors.transparent;
-      }),
-    );
-  }
-
-  MenuStyle _menuStyle(
-    KnowledgeBaseStyle style,
-    AlignmentDirectional alignment,
-  ) =>
-      MenuStyle(
-        alignment: alignment,
-        padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
-        backgroundColor: WidgetStatePropertyAll(style.surface),
-        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-        shadowColor:
-            WidgetStatePropertyAll(Colors.black.withValues(alpha: 0.16)),
-        elevation: const WidgetStatePropertyAll(4),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: style.border),
-          ),
-        ),
-      );
-
-  Widget _addMenu(KnowledgeBaseStyle style) {
-    final enabled = _canWrite && !_busy && !_savingEdit;
-    final itemStyle = _menuItemStyle(style);
-    return MenuAnchor(
-      childFocusNode: _addMenuFocus,
-      consumeOutsideTap: true,
-      style: _menuStyle(style, AlignmentDirectional.bottomEnd),
-      menuChildren: [
-        MenuItemButton(
-          onPressed: enabled ? _add : null,
-          style: itemStyle,
-          leadingIcon: const Icon(Icons.drive_file_rename_outline),
-          child: Text(_t('新增 FAQ 条目', 'New FAQ entry')),
-        ),
-        const SizedBox(height: 4),
-        MenuItemButton(
-          onPressed: enabled ? _import : null,
-          style: itemStyle,
-          leadingIcon: const Icon(Icons.upload_outlined),
-          child: Text(_t('导入 FAQ', 'Import FAQ')),
-        ),
-      ],
-      builder: (context, controller, child) => IconButton(
-        focusNode: _addMenuFocus,
-        tooltip: _t('添加 FAQ', 'Add FAQ'),
-        icon: const Icon(Icons.add, size: 20),
-        onPressed: enabled
-            ? () => controller.isOpen ? controller.close() : controller.open()
-            : null,
-      ),
-    );
-  }
 
   Widget _entryList(
     AsyncSnapshot<Map<String, dynamic>> snapshot,
@@ -459,7 +329,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
   Widget _entryMenu(Map<String, dynamic> entry, KnowledgeBaseStyle style) {
     final id = entry['id'] as int;
     final enabled = entry['is_enabled'] == true;
-    final itemStyle = _menuItemStyle(style);
+    final itemStyle = _menuItemStyle(context, style);
     return MenuAnchor(
       consumeOutsideTap: true,
       style: _menuStyle(style, AlignmentDirectional.bottomStart),
@@ -696,8 +566,12 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
           },
           onCancel: () => _select(_selected),
           onSaving: (saving) => setState(() => _savingEdit = saving),
-          onSave:
-              _canWrite ? (values) => _save(values, entry['id'] as int) : null,
+          onSave: _canWrite
+              ? (values) => _write('update', {
+                    'id': entry['id'] as int,
+                    'entry': values,
+                  })
+              : null,
         );
       },
     );
@@ -719,6 +593,155 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
         ),
       );
 }
+
+_FaqRequest _faqRequest(
+  KnowledgeBaseService service,
+  KnowledgeBase base,
+  String action,
+) =>
+    (operation, [params = const {}]) => service.post(
+          action,
+          {...base.target, 'operation': operation, ...params},
+        );
+
+// MenuItemButton runs after the hover-only sidebar button may have disappeared.
+// Use the host's context for the dialogs, not the menu anchor's.
+Widget knowledgeBaseFaqAddMenu(
+  BuildContext context,
+  KnowledgeBase base, {
+  Key? key,
+  required ValueChanged<int?> onChanged,
+  ValueChanged<bool>? onOpenChanged,
+  FocusNode? focusNode,
+  bool busy = false,
+  bool compact = false,
+}) {
+  final enabled = base.canWrite && base.ready && !busy;
+  final style = KnowledgeBaseStyle.of(context);
+  final itemStyle = _menuItemStyle(context, style);
+
+  Future<void> add() async {
+    if (!context.mounted) return;
+    final cubit = context.read<KnowledgeBaseCubit>();
+    final write = _faqRequest(cubit.service, base, 'faq_write');
+    final id = await showDialog<int>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640, maxHeight: 740),
+          child: _FaqEditor(
+            read: _faqRequest(cubit.service, base, 'faq_read'),
+            onSave: (entry) => write('create', {'entry': entry}),
+            onSaved: (entry) => Navigator.pop(context, entry['id'] as int),
+            onCancel: () => Navigator.pop(context),
+          ),
+        ),
+      ),
+    );
+    if (id == null || cubit.isClosed) return;
+    cubit.refreshDocuments(base.id);
+    if (context.mounted) onChanged(id);
+  }
+
+  Future<void> importFaq() async {
+    if (!context.mounted) return;
+    final cubit = context.read<KnowledgeBaseCubit>();
+    final changed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _FaqImport(
+        write: _faqRequest(cubit.service, base, 'faq_write'),
+      ),
+    );
+    if (changed != true || cubit.isClosed) return;
+    cubit.refreshDocuments(base.id);
+    if (context.mounted) onChanged(null);
+  }
+
+  return MenuAnchor(
+    key: key,
+    childFocusNode: focusNode,
+    consumeOutsideTap: true,
+    onOpen: () => onOpenChanged?.call(true),
+    onClose: () => onOpenChanged?.call(false),
+    style: _menuStyle(style, AlignmentDirectional.bottomEnd),
+    menuChildren: [
+      MenuItemButton(
+        onPressed: enabled ? add : null,
+        style: itemStyle,
+        leadingIcon: const Icon(Icons.drive_file_rename_outline),
+        child: Text(kbText(context, '新增 FAQ 条目', 'New FAQ entry')),
+      ),
+      const SizedBox(height: 4),
+      MenuItemButton(
+        onPressed: enabled ? importFaq : null,
+        style: itemStyle,
+        leadingIcon: const Icon(Icons.upload_outlined),
+        child: Text(kbText(context, '导入 FAQ', 'Import FAQ')),
+      ),
+    ],
+    builder: (context, controller, child) => IconButton(
+      focusNode: focusNode,
+      tooltip: base.ready
+          ? kbText(context, '添加 FAQ', 'Add FAQ')
+          : kbText(context, '知识库正在准备', 'Knowledge base is being prepared'),
+      padding: compact ? EdgeInsets.zero : null,
+      icon: Icon(Icons.add, size: compact ? 17 : 20),
+      color: compact ? style.muted : null,
+      onPressed: enabled
+          ? () => controller.isOpen ? controller.close() : controller.open()
+          : null,
+    ),
+  );
+}
+
+ButtonStyle _menuItemStyle(BuildContext context, KnowledgeBaseStyle style) {
+  return MenuItemButton.styleFrom(
+    minimumSize: const Size(172, 36),
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.standard,
+    foregroundColor: style.primary,
+    iconColor: style.secondary,
+    iconSize: 18,
+    textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
+          fontSize: 16,
+          height: 22 / 16,
+          fontWeight: FontWeight.w500,
+        ),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+  ).copyWith(
+    overlayColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.hovered) ||
+          states.contains(WidgetState.focused) ||
+          states.contains(WidgetState.pressed)) {
+        return style.fill;
+      }
+      return Colors.transparent;
+    }),
+  );
+}
+
+MenuStyle _menuStyle(
+  KnowledgeBaseStyle style,
+  AlignmentDirectional alignment,
+) =>
+    MenuStyle(
+      alignment: alignment,
+      padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+      backgroundColor: WidgetStatePropertyAll(style.surface),
+      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      shadowColor: WidgetStatePropertyAll(Colors.black.withValues(alpha: 0.16)),
+      elevation: const WidgetStatePropertyAll(4),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: style.border),
+        ),
+      ),
+    );
 
 List<Map<String, dynamic>> _faqRows(Object? raw) =>
     raw is List ? raw.whereType<Map<String, dynamic>>().toList() : const [];

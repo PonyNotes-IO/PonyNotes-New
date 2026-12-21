@@ -8,6 +8,7 @@ class AgentPickerPanel extends StatefulWidget {
     super.key,
     this.smartMode = true,
     this.autofocus = false,
+    this.showShared = true,
     this.onModeSelected,
     this.onConfigure,
     this.agents = const [AgentDefinition.quick, AgentDefinition.smartReasoning],
@@ -20,6 +21,7 @@ class AgentPickerPanel extends StatefulWidget {
 
   final bool smartMode;
   final bool autofocus;
+  final bool showShared;
   final ValueChanged<bool>? onModeSelected;
   final VoidCallback? onConfigure;
   final List<AgentDefinition> agents;
@@ -236,10 +238,10 @@ class _AgentPickerPanelState extends State<AgentPickerPanel> {
                     ],
                   ),
                 ),
-              for (final group in const {
+              for (final group in {
                 'builtin': '内置智能体',
                 'private': '私有自定义智能体',
-                'shared': '协作智能体',
+                if (widget.showShared) 'shared': '协作智能体',
               }.entries) ...[
                 _heading(group.value),
                 for (final entry

@@ -5,6 +5,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_create_dialog.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_faq.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_plugin.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
@@ -33,14 +34,31 @@ class _SidebarKnowledgeBaseButtonState
   static const _entryIconGap = 4.0;
 
   bool? _expanded;
+  bool _canUseShared = false;
   final _expandedCategories = {KnowledgeBaseCategory.private};
   (KnowledgeBaseCategory, String)? _openMenu;
 
   KnowledgeBaseCubit get _cubit => context.read<KnowledgeBaseCubit>();
 
-  void _open(Object? target, {bool dataSources = false, bool newDocument = false}) =>
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _canUseShared =
+        WorkspaceAccess.maybeOf(context)?.knowledge != FeatureRole.none;
+    if (!_canUseShared) _expanded ??= true;
+    if (_expanded == true) {
+      context.read<KnowledgeBaseCubit?>()?.ensureLoaded();
+    }
+  }
+
+  void _open(Object? target,
+          {bool dataSources = false, bool newDocument = false}) =>
       CalendarUnsavedGuard.instance.maybeConfirmLeave(context, () {
         if (!mounted ||
+            (!_canUseShared &&
+                (target == KnowledgeBaseCategory.shared ||
+                    (target is KnowledgeBase &&
+                        target.visibility != 'private'))) ||
             (target is KnowledgeBase &&
                 target.workspaceId !=
                     context
@@ -117,14 +135,12 @@ class _SidebarKnowledgeBaseButtonState
 
   @override
   Widget build(BuildContext context) {
-    if (WorkspaceAccess.maybeOf(context)?.knowledge == FeatureRole.none) {
-      return const SizedBox.shrink();
-    }
-    final activePlugin = context.select((TabsBloc bloc) {
-      final plugin = bloc.state.currentPageManager.plugin;
+    final activePlugin = context.select((TabsBloc? bloc) {
+      final plugin = bloc?.state.currentPageManager.plugin;
       return plugin is KnowledgeBasePlugin ? plugin : null;
     });
-    final expanded = _expanded ?? (activePlugin != null);
+    final expanded = _expanded ?? (!_canUseShared || activePlugin != null);
+    final hasCatalog = context.read<KnowledgeBaseCubit?>() != null;
     final activeBaseId = activePlugin?.base?.id ??
         (activePlugin != null && activePlugin.category == null
             ? context.select(
@@ -141,18 +157,30 @@ class _SidebarKnowledgeBaseButtonState
           style: sidebarTextStyle(context),
           onTap: () {
             setState(() => _expanded = !expanded);
-            if (expanded) return;
+            if (expanded || !hasCatalog) return;
             _cubit.ensureLoaded();
-            if (activePlugin == null) _open(null);
+            if (activePlugin == null) {
+              _open(_canUseShared ? null : KnowledgeBaseCategory.private);
+            }
           },
         ),
-        if (expanded)
+        if (expanded && !hasCatalog) ...[
+          _category(KnowledgeBaseCategory.private),
+          _category(KnowledgeBaseCategory.shared),
+        ] else if (expanded)
           BlocBuilder<KnowledgeBaseCubit, AsyncSnapshot<List<KnowledgeBase>>>(
             builder: (context, state) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final category in KnowledgeBaseCategory.values)
-                  _category(category, state, activeBaseId),
+                  _category(
+                    category,
+                    state: category == KnowledgeBaseCategory.shared &&
+                            !_canUseShared
+                        ? null
+                        : state,
+                    activeBaseId: activeBaseId,
+                  ),
               ],
             ),
           ),
@@ -207,14 +235,17 @@ class _SidebarKnowledgeBaseButtonState
   }
 
   Widget _category(
-    KnowledgeBaseCategory category,
-    AsyncSnapshot<List<KnowledgeBase>> state,
+    KnowledgeBaseCategory category, {
+    AsyncSnapshot<List<KnowledgeBase>>? state,
     String? activeBaseId,
-  ) {
+  }) {
     final appearance = KnowledgeBaseStyle.of(context);
     final iconColor =
         appearance.isDark ? IconTheme.of(context).color : appearance.muted;
     final expanded = _expandedCategories.contains(category);
+    final label = category == KnowledgeBaseCategory.shared
+        ? kbText(context, '协作知识库', 'Shared knowledge bases')
+        : category.label(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -224,7 +255,7 @@ class _SidebarKnowledgeBaseButtonState
               Expanded(
                 child: _sectionHeader(
                   key: ValueKey('knowledge-base-category-${category.name}'),
-                  label: category.label(context),
+                  label: label,
                   style: sidebarEntryTextStyle(context).copyWith(
                     color: appearance.isDark ? null : appearance.primary,
                   ),
@@ -239,17 +270,23 @@ class _SidebarKnowledgeBaseButtonState
                         _expandedCategories.add(category);
                       }
                     });
-                    _open(category);
+                    if (state != null) _open(category);
                   },
                 ),
               ),
-              if (isHovered && (WorkspaceAccess.maybeOf(context)?.knowledge.canManage ?? false) &&
-                  category != KnowledgeBaseCategory.favorites)
+              if (isHovered &&
+                  state != null &&
+                  (category == KnowledgeBaseCategory.private ||
+                      (category == KnowledgeBaseCategory.shared &&
+                          (WorkspaceAccess.maybeOf(context)
+                                  ?.knowledge
+                                  .canManage ??
+                              false))))
                 IconButton(
                   key: ValueKey('knowledge-base-create-${category.name}'),
                   tooltip: kbText(
                     context,
-                    '创建${category.label(context)}',
+                    '创建$label',
                     'Create ${category == KnowledgeBaseCategory.private ? 'private' : 'shared'} knowledge base',
                   ),
                   constraints: const BoxConstraints.tightFor(
@@ -268,7 +305,7 @@ class _SidebarKnowledgeBaseButtonState
             ],
           ),
         ),
-        if (expanded)
+        if (expanded && state != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 2),
             child: _bases(category, state, activeBaseId),
@@ -306,7 +343,13 @@ class _SidebarKnowledgeBaseButtonState
         ],
       );
     }
-    final bases = (state.data ?? []).where(category.includes).toList();
+    final bases = (state.data ?? [])
+        .where(
+          (base) =>
+              (_canUseShared || base.visibility == 'private') &&
+              category.includes(base),
+        )
+        .toList();
     if (bases.isEmpty) {
       return Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(
@@ -416,11 +459,17 @@ class _SidebarKnowledgeBaseButtonState
                   SizedBox.square(
                     dimension: 28,
                     child: base.isFaq
-                        ? IconButton(
-                            padding: EdgeInsets.zero,
-                            tooltip: kbText(context, '打开 FAQ 条目', 'Open FAQ entries'),
-                            onPressed: () => _open(base),
-                            icon: Icon(Icons.add, size: 17, color: appearance.muted),
+                        ? knowledgeBaseFaqAddMenu(
+                            this.context,
+                            base,
+                            key: ValueKey(
+                              'knowledge-base-add-${category.name}-${base.id}',
+                            ),
+                            compact: true,
+                            onOpenChanged: menuChanged,
+                            onChanged: (_) {
+                              if (!selected) _open(base);
+                            },
                           )
                         : KnowledgeBaseAddMenu(
                             key: ValueKey(

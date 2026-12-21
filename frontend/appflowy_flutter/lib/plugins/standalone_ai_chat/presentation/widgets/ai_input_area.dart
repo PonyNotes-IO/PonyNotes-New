@@ -1,7 +1,13 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:appflowy/ai/widgets/knowledge_search_button.dart';
+import 'package:appflowy/ai/widgets/prompt_input/knowledge_search_access.dart';
+import 'package:appflowy/features/agent/application/agent_starter_question.dart';
 import 'package:appflowy/features/agent/presentation/agent_model_settings.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer.dart';
+import 'package:appflowy/features/agent/presentation/agent_composer_input.dart';
+import 'package:appflowy/features/agent/presentation/agent_welcome.dart';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
@@ -27,6 +33,15 @@ import '../../services/image_service.dart';
 import '../../models/chat_image.dart';
 import 'package:flowy_svg/flowy_svg.dart';
 
+typedef AIMessageHandler = FutureOr<void> Function(
+  String message,
+  AIModel? model,
+  List<ChatImage>? images,
+  bool enableDeepThinking,
+  bool enableWebSearch,
+  bool enableKnowledgeSearch,
+);
+
 /// AI欢迎页面的输入交互区域
 /// 对应设计图中的 block_3 区域
 class AIInputArea extends StatefulWidget {
@@ -39,17 +54,13 @@ class AIInputArea extends StatefulWidget {
     this.customToolbarPadding,
     this.customToolbarWidth,
     this.agentMode = false,
-  });
+    this.showWelcome = false,
+    this.preferredModelId,
+    this.initialThinking = false,
+    this.initialSearch = false,
+  }) : assert(!showWelcome || !agentMode);
 
-  /// 发送消息的回调（使用AIModel系统）
-  /// 参数：message - 消息内容, model - 选择的模型, images - 图片列表, enableDeepThinking - 是否启用深度思考, enableWebSearch - 是否启用全网搜索
-  final Function(
-      String message,
-      AIModel? model,
-      List<ChatImage>? images,
-      bool enableDeepThinking,
-      bool enableWebSearch,
-      bool enableKnowledgeSearch)? onMessageSent;
+  final AIMessageHandler? onMessageSent;
 
   /// 点击聊天记录按钮的回调（若提供，则在工具栏显示图标按钮）
   final VoidCallback? onChatHistoryTap;
@@ -58,6 +69,12 @@ class AIInputArea extends StatefulWidget {
   final EdgeInsets? customToolbarPadding; // 可选的自定义工具栏边距
   final double? customToolbarWidth; // 可选的自定义工具栏宽度
   final bool agentMode;
+
+  // Ordinary chat can use the shared welcome screen without an agent session.
+  final bool showWelcome;
+  final String? preferredModelId;
+  final bool initialThinking;
+  final bool initialSearch;
 
   @override
   State<AIInputArea> createState() => _AIInputAreaState();
@@ -85,8 +102,15 @@ class _AIInputAreaState extends State<AIInputArea> {
   final ScrollController _attachmentScrollController = ScrollController();
 
   // 功能开关状态
-  bool _isDeepThinkingEnabled = false; // 深度思考开关
-  bool _isWebSearchEnabled = false; // 全网搜索开关
+  late bool _isDeepThinkingEnabled = widget.initialThinking;
+  late bool _isWebSearchEnabled = widget.initialSearch;
+  int _suggestionSet = 0;
+  bool _sending = false;
+
+  bool get _showKnowledgeButton =>
+      _isKnowledgeSearchEnabled ||
+      WorkspaceAccess.maybeOf(context) != null;
+
   bool _isKnowledgeSearchEnabled = false;
   // 文本长度限制与计数
   static const int _kMaxMessageLength = 120;
@@ -146,8 +170,11 @@ class _AIInputAreaState extends State<AIInputArea> {
           _availableModels = models;
           // 选择默认模型
           _selectedModel = models.firstWhere(
-            (model) => model.isDefault,
-            orElse: () => models.isNotEmpty ? models.first : _getDefaultModel(),
+            (model) => model.id == widget.preferredModelId,
+            orElse: () => models.firstWhere(
+              (model) => model.isDefault,
+              orElse: () => models.isNotEmpty ? models.first : _getDefaultModel(),
+            ),
           );
           debugPrint('✅ AIInputArea: 模型列表加载完成，当前选择: ${_selectedModel?.name}');
         });
@@ -204,7 +231,19 @@ class _AIInputAreaState extends State<AIInputArea> {
     }
   }
 
-  void _sendMessage() async {
+  Future<void> _sendMessage() async {
+    if (_sending || (widget.showWelcome && _textController.text.trim().isEmpty)) {
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      await _submit();
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _submit() async {
     final text = _textController.text.trim();
     if (text.isEmpty && _selectedImages.isEmpty) return;
 
@@ -249,10 +288,14 @@ class _AIInputAreaState extends State<AIInputArea> {
     if (!widget.agentMode) {
       final canUseAI = await context.checkAndHandleAIChatLimit();
       if (!canUseAI || !mounted) return;
+      if (!await canSendWithKnowledgeSearch(context, _isKnowledgeSearchEnabled) ||
+          !mounted ||
+          text != _textController.text.trim()) {
+        return;
+      }
     }
 
     debugPrint('📤 AIInputArea: 准备发送消息');
-    debugPrint('   - 消息: $text');
     debugPrint('   - 模型: ${_selectedModel?.name} (${_selectedModel?.id})');
     debugPrint('   - 图片数: ${_selectedImages.length}');
     debugPrint('   - 深度思考: ${_isDeepThinkingEnabled ? "开启" : "关闭"}');
@@ -262,22 +305,72 @@ class _AIInputAreaState extends State<AIInputArea> {
     _textController.clear();
     final images = List<ChatImage>.from(_selectedImages);
     _selectedImages.clear();
+    _attachments.clear();
 
     // 调用回调，使用AIModel系统，传递深度思考和全网搜索状态
-    widget.onMessageSent?.call(
+    FocusScope.of(context).unfocus();
+    await widget.onMessageSent?.call(
         text,
         widget.agentMode ? null : _selectedModel,
         images.isNotEmpty ? images : null,
         !widget.agentMode && _isDeepThinkingEnabled,
         !widget.agentMode && _isWebSearchEnabled,
-        !widget.agentMode && _isKnowledgeSearchEnabled);
-
-    // 发送后收起键盘
-    FocusScope.of(context).unfocus();
+        !widget.agentMode && _isKnowledgeSearchEnabled,
+    );
+    if (mounted && widget.showWelcome && _isKnowledgeSearchEnabled) {
+      setState(() => _isKnowledgeSearchEnabled = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.showWelcome) return _buildInput();
+    final prompts = _suggestionSet == 0
+        ? const [
+            AgentStarterQuestion('帮我总结最近的笔记，提炼重点'),
+            AgentStarterQuestion('从知识库中查找相关资料'),
+            AgentStarterQuestion('把会议记录整理成待办清单'),
+            AgentStarterQuestion('对比两份资料的异同'),
+            AgentStarterQuestion('帮我拟一份本周工作计划'),
+            AgentStarterQuestion('把这个想法扩展成一篇文章'),
+          ]
+        : const [
+            AgentStarterQuestion('梳理笔记中的关键观点和结论'),
+            AgentStarterQuestion('为这个主题整理一份学习提纲'),
+            AgentStarterQuestion('从资料中提取重要数据'),
+            AgentStarterQuestion('把零散笔记整理成结构化文档'),
+            AgentStarterQuestion('帮我润色这段文字'),
+            AgentStarterQuestion('根据项目记录生成一份周报'),
+          ];
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        children: [
+          Expanded(
+            child: AgentWelcome(
+              pageHeight: constraints.maxHeight,
+              prompts: prompts,
+              onPrompt: _sending
+                  ? null
+                  : (prompt) {
+                      final text = prompt.question;
+                      _textController.value = TextEditingValue(
+                        text: text,
+                        selection: TextSelection.collapsed(
+                          offset: text.length,
+                        ),
+                      );
+                      _focusNode.requestFocus();
+                    },
+              onRefresh: () => setState(() => _suggestionSet = 1 - _suggestionSet),
+            ),
+          ),
+          AgentComposerFrame(child: _buildInput()),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInput() {
     return Focus(
       canRequestFocus: false, // 防止与TextField的焦点冲突
       skipTraversal: true, // 跳过焦点遍历
@@ -289,7 +382,7 @@ class _AIInputAreaState extends State<AIInputArea> {
               HardwareKeyboard.instance.isMetaPressed;
           final isVPressed = event.logicalKey == LogicalKeyboardKey.keyV;
 
-          if (isControlPressed && isVPressed) {
+          if (!widget.showWelcome && isControlPressed && isVPressed) {
             // 异步检查剪贴板是否有图片
             _pasteImageFromClipboard();
           }
@@ -320,7 +413,14 @@ class _AIInputAreaState extends State<AIInputArea> {
             _closeDropdown();
           }
         },
-        child: widget.agentMode
+        child: widget.showWelcome
+            ? _buildChatComposer()
+            : _buildStandaloneInput(),
+      ),
+    );
+  }
+
+  Widget _buildStandaloneInput() => widget.agentMode
             ? Container(
                 margin:
                     widget.customMargin ?? AIWelcomeTheme.inputContainerPadding,
@@ -433,12 +533,7 @@ class _AIInputAreaState extends State<AIInputArea> {
                             const SizedBox(width: 10),
                             _buildWebSearchButton(),
                             const SizedBox(width: 10),
-                            KnowledgeSearchButton(
-                              enabled: _isKnowledgeSearchEnabled,
-                              onChanged: (enabled) => setState(() {
-                                _isKnowledgeSearchEnabled = enabled;
-                              }),
-                            ),
+                            if (_showKnowledgeButton) _knowledgeButton(),
                           ],
                           const Spacer(),
                           // 功能图标按钮组
@@ -466,10 +561,140 @@ class _AIInputAreaState extends State<AIInputArea> {
                     if (_attachments.isNotEmpty) _buildAttachmentPreviewArea(),
                   ],
                 ),
+              );
+
+  Widget _knowledgeButton() => KnowledgeSearchButton(
+        enabled: _isKnowledgeSearchEnabled,
+        onChanged: (enabled) {
+          if (!_sending) setState(() => _isKnowledgeSearchEnabled = enabled);
+        },
+      );
+
+  void _addPastedImage(PlatformFile file) {
+    final bytes = file.bytes;
+    if (bytes == null || _sending || _hasFeatureEnabled) return;
+    final image = ChatImage.fromBytes(bytes, name: file.name);
+    setState(() {
+      _selectedImages.add(image);
+      _attachments.add(
+        _AttachmentItem(
+          type: _AttachmentType.image,
+          name: file.name,
+          size: file.size,
+          image: image,
+          uploadStatus: _UploadStatus.success,
+        ),
+      );
+    });
+    _ensureModelSupportsImages();
+  }
+
+  Widget _buildChatModelMenu() {
+    final theme = AppFlowyTheme.of(context);
+    final models = _getFilteredModels();
+    return PopupMenuButton<AIModel>(
+      tooltip: '选择模型',
+      enabled: !_sending && models.isNotEmpty,
+      color: theme.surfaceColorScheme.layer01,
+      surfaceTintColor: Colors.transparent,
+      initialValue: _selectedModel,
+      onSelected: _selectModel,
+      itemBuilder: (_) => [
+        for (final model in models)
+          PopupMenuItem(
+            value: model,
+            height: 36,
+            child: Text(model.name, style: const TextStyle(fontSize: 13)),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
+                child: Text(
+                  _selectedModel?.name ?? '加载模型…',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: theme.textColorScheme.primary,
+                  ),
+                ),
               ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.expand_more, size: 14),
+          ],
+        ),
       ),
     );
   }
+
+  Widget _buildChatComposer() => AgentComposer(
+        compact: true,
+        inputFocus: _focusNode,
+        input: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AgentComposerInput(
+              controller: _textController,
+              focusNode: _focusNode,
+              enabled: !_sending,
+              onImagePasted: _hasFeatureEnabled ? null : _addPastedImage,
+            ),
+            if (_attachments.isNotEmpty) _buildAttachmentPreviewArea(),
+            if (_currentCharCount >= _kMaxMessageLength)
+              _buildCharCountIndicator(),
+          ],
+        ),
+        leading: [
+          IconButton(
+            tooltip: '上传图片',
+            visualDensity: VisualDensity.compact,
+            onPressed: _sending || _hasFeatureEnabled ? null : _handleAttachmentTap,
+            icon: const Icon(Icons.attach_file, size: 18),
+          ),
+          IconButton(
+            tooltip: '深度思考',
+            visualDensity: VisualDensity.compact,
+            isSelected: _isDeepThinkingEnabled,
+            onPressed: _hasAttachments ? null : () => setState(() {
+              _isDeepThinkingEnabled = !_isDeepThinkingEnabled;
+            }),
+            icon: const Icon(Icons.lightbulb_outline, size: 18),
+            selectedIcon: const Icon(Icons.lightbulb, size: 18),
+          ),
+          IconButton(
+            tooltip: '联网搜索',
+            visualDensity: VisualDensity.compact,
+            isSelected: _isWebSearchEnabled,
+            onPressed: _hasAttachments ? null : () => setState(() {
+              _isWebSearchEnabled = !_isWebSearchEnabled;
+            }),
+            icon: const Icon(Icons.language, size: 18),
+            selectedIcon: Icon(
+              Icons.language,
+              size: 18,
+              color: AppFlowyTheme.of(context).textColorScheme.action,
+            ),
+          ),
+          if (_showKnowledgeButton) _knowledgeButton(),
+        ],
+        modelSelector: _buildChatModelMenu(),
+        actions: [
+          AIComposerSendButton(
+            sending: _sending,
+            onPressed: !_sending && _textController.text.trim().isNotEmpty
+                ? _sendMessage
+                : null,
+          ),
+        ],
+      );
 
   /// 构建聊天记录图标按钮（仅图标）
   Widget _buildHistoryButton() {
@@ -811,7 +1036,7 @@ class _AIInputAreaState extends State<AIInputArea> {
     setState(() {
       _selectedModel = model;
     });
-    _closeDropdown();
+    if (_isDropdownOpen) _closeDropdown();
   }
 
   /// 选择图片 - Pad 端和手机端从相册选择，桌面端从文件选择
@@ -1311,9 +1536,7 @@ class _AIInputAreaState extends State<AIInputArea> {
         ),
       ),
       child: Scrollbar(
-        controller: _attachmentScrollController.hasClients
-            ? _attachmentScrollController
-            : null,
+        controller: _attachmentScrollController,
         thumbVisibility: true,
         child: SingleChildScrollView(
           controller: _attachmentScrollController,

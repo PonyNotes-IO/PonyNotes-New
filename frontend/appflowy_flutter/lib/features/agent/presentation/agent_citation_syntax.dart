@@ -36,7 +36,7 @@ class AgentCitationSyntax extends md.InlineSyntax {
     final source = sources[result?['knowledge_id']];
     final base = result?['knowledge_base_id'];
     final url = source?['url'] as String?;
-    final title = source?['title'] ?? attributes['doc'] ?? '引用资料';
+    final title = source?['title'] ?? '引用资料';
     if (source == null ||
         url == null ||
         url.isEmpty ||

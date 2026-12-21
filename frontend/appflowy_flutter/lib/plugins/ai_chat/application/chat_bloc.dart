@@ -48,6 +48,7 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     this.enableDeepThinking = false,
     this.enableWebSearch = false,
     this.enableKnowledgeSearch = false,
+    required this.checkInitialKnowledge,
     this.initialImagePaths,
   })  : chatController = InMemoryChatController(),
         listener = ChatMessageListener(chatId: chatId),
@@ -111,6 +112,8 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
   final bool enableDeepThinking;
   final bool enableWebSearch;
   final bool enableKnowledgeSearch;
+  final Future<bool> Function() checkInitialKnowledge;
+  final initialDraft = ValueNotifier<String?>(null);
   final List<String>? initialImagePaths;
   String? _workspaceId;
   final ChatMessageListener listener;
@@ -149,6 +152,7 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     unawaited(FolderEventCloseView(request).send());
 
     _settingsManager.dispose();
+    initialDraft.dispose();
     chatController.dispose();
 
     // 重置全局欢迎页标志，以免影响下一个Chat
@@ -926,7 +930,15 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
         return;
       }
 
-      if (!isClosed) {
+      if (isClosed) return;
+      if (enableKnowledgeSearch && !await checkInitialKnowledge()) {
+        if (!isClosed && chatController.messages.isEmpty) {
+          initialDraft.value = initialMessage;
+          unawaited(_clearInitialMessageFromViewExtra());
+        }
+        return;
+      }
+      if (!isClosed && chatController.messages.isEmpty) {
         add(
           ChatEvent.sendMessage(
             message: initialMessage!,

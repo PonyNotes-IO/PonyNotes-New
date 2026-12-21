@@ -13,6 +13,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 import '../application/agent_controller.dart';
+import '../application/agent_definition.dart';
+import '../application/agent_starter_question.dart';
 import '../application/agent_attachments.dart';
 import '../application/agent_permissions.dart';
 import 'agent_model_settings.dart';
@@ -27,7 +29,7 @@ import 'agent_reference_preview.dart';
 import 'agent_prompt_card.dart';
 import 'agent_citation_syntax.dart';
 import 'agent_reply_actions.dart';
-import 'agent_welcome.dart';
+import 'agent_starter_welcome.dart';
 
 class AgentWorkspace extends StatefulWidget {
   const AgentWorkspace({
@@ -67,7 +69,6 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
   late int clearanceVersion;
   bool _followOutput = true;
   bool _scrollScheduled = false;
-  int suggestionSet = 0;
 
   @override
   void initState() {
@@ -84,6 +85,19 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     WidgetsBinding.instance
         .addPostFrameCallback((_) => unawaited(_openDocument()));
     _scrollToLatest();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final access = WorkspaceAccess.maybeOf(context);
+    agent.canUseSharedAgents = access?.agent.canUse ?? !agent.independent;
+    agent.canUseSharedKnowledge =
+        access?.knowledge.canUse ?? !agent.independent;
+    if (agent.canUseSharedKnowledge &&
+        agent.error == AgentController.knowledgeDenied) {
+      agent.error = null;
+    }
   }
 
   void _followConversation() {
@@ -125,7 +139,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
   Future<void> _openDocument() async {
     if (!mounted) return;
     try {
-      final paths = initialPending ? widget.initialImagePaths : const <String>[];
+      final paths =
+          initialPending ? widget.initialImagePaths : const <String>[];
       for (final path in paths) {
         final file = File(path);
         if (await file.length() > 5 * 1024 * 1024) {
@@ -160,18 +175,25 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     }
   }
 
-  Future<void> _send() async {
+  Future<void> _send([AgentStarterQuestion? starter]) async {
     final draft = input.value;
-    final text = draft.text.trim();
+    final text = starter?.question ?? draft.text.trim();
     if (text.isEmpty || submitting || agent.connecting) return;
+    final references =
+        starter?.withReferences(selectedReferences) ?? selectedReferences;
+    if (agent.blockUnavailableSelections(references)) return;
     setState(() {
       _followOutput = true;
     });
     _scrollToLatest();
-    await agent.submit(() => _submit(draft, text));
+    await agent.submit(() => _submit(draft, text, references));
   }
 
-  Future<void> _submit(TextEditingValue draft, String text) async {
+  Future<void> _submit(
+    TextEditingValue draft,
+    String text,
+    List<AgentReference> references,
+  ) async {
     final version = agent.clearanceVersion;
     final initial = initialPending;
     final onInitialAccepted = widget.onInitialAccepted;
@@ -191,7 +213,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         text,
         behavior: agent.running ? behavior : 'prompt',
         attachments: files,
-        contextReferences: selectedReferences.toList(),
+        contextReferences: references.toList(),
         initialRequest: initial ? agent.chatId : null,
       );
       if (accepted && version == agent.clearanceVersion) {
@@ -241,9 +263,6 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
 
   @override
   Widget build(BuildContext context) {
-    if (WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none) {
-      return const Center(child: Text('当前没有智能体访问权限'));
-    }
     final theme = AppFlowyTheme.of(context);
     return ListenableBuilder(
       listenable: agent,
@@ -270,7 +289,14 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                                 : _timeline(),
                           ),
                           if (agent.interactions.isNotEmpty)
-                            _approval(agent.interactions.first),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: constraints.maxHeight * .48,
+                              ),
+                              child: SingleChildScrollView(
+                                child: _approval(agent.interactions.first),
+                              ),
+                            ),
                           if (agent.prompts.isNotEmpty && !agent.canControlRun)
                             const Padding(
                               padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
@@ -430,15 +456,26 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           )
         : null;
     if (agent.independent) {
-      return AgentWelcome(
-        starterPrompts: agent.selectedAgent?.starterPrompts,
+      final definition = agent.selectedAgent ??
+          (agent.mode == 'quick-answer'
+              ? AgentDefinition.quick
+              : AgentDefinition.smartReasoning);
+      return AgentStarterWelcome(
         pageHeight: pageHeight,
-        input: input,
-        inputFocus: inputFocus,
-        enabled: !submitting && agent.prompts.isEmpty,
-        suggestionSet: suggestionSet,
-        onSuggestionSetChanged: (value) =>
-            setState(() => suggestionSet = value),
+        enabled: agent.connected && !submitting && agent.prompts.isEmpty,
+        scope: (
+          agent.workspaceId,
+          agent.chatId,
+          agent.clearanceVersion,
+          definition.key,
+          definition.builtinScope,
+          agent.canUseSharedKnowledge,
+        ),
+        references: selectedReferences,
+        load: agent.connected && !initialPending
+            ? () => agent.loadStarterQuestions(definition, selectedReferences)
+            : null,
+        onPrompt: _send,
         footer: retry,
       );
     }
@@ -600,6 +637,25 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
               : _assistantMessage(message, text),
         ),
       );
+      if (message['library_search']
+          case {'documents': int docs, 'faq': int faq}) {
+        final matches = [
+          if (docs > 0) '$docs 条文档片段',
+          if (faq > 0) '$faq 条问答',
+        ];
+        rows.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              matches.isEmpty ? '已检索知识库，未找到相关资料' : '知识库命中：${matches.join('、')}',
+              style: TextStyle(
+                fontSize: 13,
+                color: theme.textColorScheme.secondary,
+              ),
+            ),
+          ),
+        );
+      }
     }
     return rows;
   }
@@ -612,7 +668,12 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
       theme.surfaceColorScheme.primary,
     );
     final mentions =
-        (message['mentioned_items'] as List? ?? []).whereType<Map>();
+        (message['mentioned_items'] as List? ?? []).whereType<Map>().where(
+              (item) =>
+                  agent.canUseSharedKnowledge ||
+                  item['kind'] == 'note' ||
+                  item['visibility'] == 'private',
+            );
     return FractionallySizedBox(
       widthFactor: .84,
       alignment: Alignment.centerRight,
@@ -816,7 +877,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: submitting ? null : () => agent.submit(agent.retryUpload),
+            onPressed:
+                submitting ? null : () => agent.submit(agent.retryUpload),
             icon: const Icon(Icons.refresh, size: 16),
             label: const Text('重新上传'),
           ),
@@ -825,6 +887,14 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
   }
 
   Widget _toolFlow(List<AgentActivity> activities) {
+    if (agent.hasUnavailableKnowledge) {
+      activities = activities
+          .where(
+            (activity) =>
+                !AgentController.knowledgeTools.contains(activity.name),
+          )
+          .toList();
+    }
     if (activities.isEmpty) return const SizedBox.shrink();
     final failed = activities.where((a) => a.status == 'failed').length;
     final running = activities
@@ -833,8 +903,12 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     final searchCompleted = running.isEmpty &&
         failed == 0 &&
         activities.every(
-          (activity) => const {'search_knowledge', 'search_notes', 'web_search'}
-              .contains(activity.name),
+          (activity) => const {
+            'search_library',
+            'search_knowledge',
+            'search_notes',
+            'web_search',
+          }.contains(activity.name),
         );
     return ExpansionTile(
       key: ValueKey('tool-flow-${activities.first.id}'),
@@ -909,6 +983,10 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         'thinking': '分析问题',
         'todo_write': '更新任务计划',
         'search_knowledge': '检索知识库',
+        'search_library': '检索知识库',
+        'list_library_bases': '查看知识库列表',
+        'list_library_documents': '查看知识库资料',
+        'read_library_document': '阅读知识库原文',
         'read_document': '阅读资料',
         'list_documents': '查看资料列表',
         'query_knowledge_graph': '查询知识关系',
@@ -1052,13 +1130,16 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
             if (request['before'] is String)
               _snapshot('修改前', request['before'] as String),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 150),
+              constraints: BoxConstraints(
+                maxHeight: request['preview'] == null ? 150 : 220,
+              ),
               child: SingleChildScrollView(
                 child: SelectableText(
-                  agentDisplayText(
-                    const JsonEncoder.withIndent('  ')
-                        .convert(request['arguments']),
-                  ),
+                  request['preview'] as String? ??
+                      agentDisplayText(
+                        const JsonEncoder.withIndent('  ')
+                            .convert(request['arguments']),
+                      ),
                   style: const TextStyle(fontSize: 13),
                 ),
               ),
@@ -1154,26 +1235,44 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
             width: 540,
             height: MediaQuery.sizeOf(context).height * .55,
             child: ListView(
-              children: agent.noteTools.toolSpecs
-                  .map(
-                    (spec) => CheckboxListTile(
-                      value: !disabled.contains(spec.name),
-                      title: Text(
-                        spec.name,
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                      subtitle: Text(
-                        spec.description,
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      onChanged: (value) => setDialogState(
-                        () => value == true
-                            ? disabled.remove(spec.name)
-                            : disabled.add(spec.name),
-                      ),
+              children: [
+                CheckboxListTile(
+                  title: const Text('文档编辑'),
+                  subtitle: const Text('局部改写、保留格式、转换标题和批量编辑。其他权限不变。'),
+                  tristate: true,
+                  value: AgentPermissions.documentEditing
+                          .every(disabled.contains)
+                      ? false
+                      : AgentPermissions.documentEditing.any(disabled.contains)
+                          ? null
+                          : true,
+                  onChanged: (value) => setDialogState(() {
+                    if (value == null) {
+                      disabled.addAll(AgentPermissions.documentEditing);
+                    } else {
+                      disabled.removeAll(AgentPermissions.documentEditing);
+                    }
+                  }),
+                ),
+                const Divider(),
+                for (final spec in agent.noteTools.toolSpecs)
+                  CheckboxListTile(
+                    value: !disabled.contains(spec.name),
+                    title: Text(
+                      spec.name,
+                      style: const TextStyle(fontSize: 13),
                     ),
-                  )
-                  .toList(),
+                    subtitle: Text(
+                      spec.description,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    onChanged: (value) => setDialogState(
+                      () => value == true
+                          ? disabled.remove(spec.name)
+                          : disabled.add(spec.name),
+                    ),
+                  ),
+              ],
             ),
           ),
           actions: [
@@ -1277,6 +1376,11 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
         child: AgentReferenceField(
           controller: input,
           selected: selectedReferences,
+          hasUnavailableAgent: agent.hasUnavailableAgent,
+          onDismissAgent: agent.dismissUnavailableAgent,
+          canUseSharedKnowledge: agent.canUseSharedKnowledge,
+          hasUnavailableKnowledge: agent.hasUnavailableKnowledge,
+          onDismissKnowledge: agent.dismissUnavailableKnowledge,
           attachments: attachments,
           onAttachmentRemoved: submitting
               ? null
@@ -1340,9 +1444,13 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                     },
                   ),
             actions: [
-              if (!widget.showModeSelector)
+              if (!widget.showModeSelector || !agent.canUseSharedAgents)
                 IconButton(
                   tooltip: '对话设置',
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    minimumSize: const Size(30, 30),
+                  ),
                   visualDensity: VisualDensity.compact,
                   onPressed: _settings,
                   icon: const Icon(Icons.tune, size: 18),

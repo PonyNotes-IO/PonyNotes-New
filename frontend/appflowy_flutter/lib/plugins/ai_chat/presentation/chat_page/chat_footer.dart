@@ -1,4 +1,5 @@
 import 'package:appflowy/ai/ai.dart';
+import 'package:path/path.dart' as path;
 import 'package:flowy_infra/platform_extension.dart';
 // PonyNotes: 添加AIPromptInputBloc导入以获取深度思考和联网搜索状态
 import 'package:appflowy/plugins/ai_chat/application/ai_chat_prelude.dart';
@@ -28,9 +29,31 @@ class ChatFooter extends StatefulWidget {
 
 class _ChatFooterState extends State<ChatFooter> {
   final textController = AiPromptInputTextEditingController();
+  late final ChatBloc _chat;
+
+  @override
+  void initState() {
+    super.initState();
+    _chat = context.read<ChatBloc>();
+    _chat.initialDraft.addListener(_restoreInitialDraft);
+    _restoreInitialDraft();
+  }
+
+  void _restoreInitialDraft() {
+    final draft = _chat.initialDraft.value;
+    if (draft == null) return;
+    _chat.initialDraft.value = null;
+    final existing = textController.text;
+    textController.usePrompt(existing.isEmpty ? draft : '$draft\n$existing');
+    final input = context.read<AIPromptInputBloc>();
+    for (final file in _chat.initialImagePaths ?? const <String>[]) {
+      input.add(AIPromptInputEvent.attachFile(file, path.basename(file)));
+    }
+  }
 
   @override
   void dispose() {
+    _chat.initialDraft.removeListener(_restoreInitialDraft);
     textController.dispose();
     super.dispose();
   }
@@ -125,11 +148,7 @@ class _ChatFooterState extends State<ChatFooter> {
           ChatEvent.sendMessage(
             message: text,
             format: format,
-            metadata: {
-              ...metadata,
-              'enable_knowledge_search':
-                  promptInputBloc?.knowledgeSearchEnabled.value ?? false,
-            },
+            metadata: metadata,
             promptId: promptId,
             // PonyNotes: 传递深度思考和联网搜索状态
             enableDeepThinking: enableDeepThinking,
@@ -154,6 +173,7 @@ class _ChatFooterState extends State<ChatFooter> {
     bool canSendMessage,
   ) {
     return MobileChatInput(
+      textController: textController,
       isStreaming: !canSendMessage,
       onStopStreaming: () {
         chatBloc.add(const ChatEvent.stopStream());
@@ -167,11 +187,7 @@ class _ChatFooterState extends State<ChatFooter> {
           ChatEvent.sendMessage(
             message: text,
             format: format,
-            metadata: {
-              ...metadata,
-              'enable_knowledge_search':
-                  promptInputBloc?.knowledgeSearchEnabled.value ?? false,
-            },
+            metadata: metadata,
             enableDeepThinking: enableDeepThinking,
             enableWebSearch: enableWebSearch,
           ),

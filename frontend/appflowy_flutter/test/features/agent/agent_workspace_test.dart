@@ -242,6 +242,31 @@ void main() {
       expect(find.text('产物云同步'), findsOneWidget);
       expect(find.byKey(const Key('agent-approval-mode')), findsOneWidget);
       expect(find.byTooltip('笔记工具设置'), findsOneWidget);
+      controller.permissions.disabledTools.add('document_text');
+      await tester.tap(find.byTooltip('笔记工具设置'));
+      await tester.pumpAndSettle();
+      final preset = find.widgetWithText(CheckboxListTile, '文档编辑');
+      expect(tester.widget<CheckboxListTile>(preset).value, isNull);
+      await tester.tap(preset);
+      await tester.pump();
+      expect(tester.widget<CheckboxListTile>(preset).value, isTrue);
+      await tester.pumpAndSettle();
+      final toolOutput = Platform.environment['PONYNOTES_AGENT_SCREENSHOTS'];
+      if (toolOutput != null) {
+        await tester.runAsync(() async {
+          final image = await (screenBoundary.currentContext!
+                  .findRenderObject()! as RenderRepaintBoundary)
+              .toImage();
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          await Directory(toolOutput).create(recursive: true);
+          await File('$toolOutput/tools-${variant.name}.png')
+              .writeAsBytes(bytes!.buffer.asUint8List());
+          image.dispose();
+        });
+      }
+      await tester.tap(find.text('取消').last);
+      await tester.pumpAndSettle();
+      expect(controller.permissions.disabledTools, contains('document_text'));
       await tester.tap(find.text('联网'));
       await tester.pump();
       expect(controller.webSearch, true);
@@ -285,14 +310,26 @@ void main() {
       controller.running = true;
       controller.interactions.add({
         'id': 'pending',
-        'title': 'append_content',
+        'title': variant.dark ? '批量编辑 · 2 项' : 'append_content',
         'arguments': {'page_id': 'page', 'content': '项目行动清单'},
-        'before': '原有会议记录',
+        if (variant.dark)
+          'preview':
+              '项目会议记录 · 2 个内容块\n\n标题 3 → 标题 2 · ks2bf\n本周进展\n\n段落 · rM2xC\n修改前：下周开会\n修改后：下周二开会'
+        else
+          'before': '原有会议记录',
         'confirmation': approval,
       });
       controller.changed();
       await tester.pump();
       expect(find.text('允许这次'), findsOneWidget);
+      if (variant.dark) {
+        expect(find.textContaining('修改后：下周二开会'), findsOneWidget);
+        expect(find.textContaining('"page_id"'), findsNothing);
+        expect(
+          tester.getRect(find.text('允许这次')).bottom,
+          lessThan(variant.size.height),
+        );
+      }
       expect(find.text('拒绝'), findsOneWidget);
       expect(find.byTooltip('停止任务'), findsOneWidget);
       final output = Platform.environment['PONYNOTES_AGENT_SCREENSHOTS'];

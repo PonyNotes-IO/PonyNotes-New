@@ -1,6 +1,7 @@
 import 'package:appflowy/ai/ai.dart';
 import 'package:appflowy/ai/service/ai_model_capabilities.dart';
 import 'package:appflowy/ai/service/ai_model_state_notifier.dart';
+import 'package:appflowy/ai/widgets/prompt_input/knowledge_search_access.dart';
 import 'package:appflowy/ai/widgets/prompt_input/mentioned_page_text_span.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/ai_chat/application/chat_input_control_cubit.dart';
@@ -28,11 +29,13 @@ class MobileChatInput extends StatefulWidget {
     required this.isStreaming,
     required this.onStopStreaming,
     required this.onSubmitted,
+    required this.textController,
     required this.selectedSourcesNotifier,
     required this.onUpdateSelectedSources,
   });
 
   final bool isStreaming;
+  final TextEditingController textController;
   final void Function() onStopStreaming;
   final ValueNotifier<List<String>> selectedSourcesNotifier;
   final void Function(String, PredefinedFormat?, Map<String, dynamic>)
@@ -46,7 +49,7 @@ class MobileChatInput extends StatefulWidget {
 class _MobileChatInputState extends State<MobileChatInput> {
   final inputControlCubit = ChatInputControlCubit();
   final focusNode = FocusNode();
-  final textController = TextEditingController();
+  TextEditingController get textController => widget.textController;
 
   // 附件加载状态
   bool _isAttachmentLoading = false;
@@ -72,7 +75,7 @@ class _MobileChatInputState extends State<MobileChatInput> {
   @override
   void dispose() {
     focusNode.dispose();
-    textController.dispose();
+    textController.removeListener(handleTextControllerChanged);
     inputControlCubit.close();
     super.dispose();
   }
@@ -130,6 +133,12 @@ class _MobileChatInputState extends State<MobileChatInput> {
                     ),
                   // 输入框主体
                   inputTextField(context),
+                  // 历史或首条消息可能带有检索开关，撤权后仍需能手动关闭。
+                  ChatKnowledgeToggle(
+                    onlyWhenSelected: true,
+                    selection:
+                        context.read<AIPromptInputBloc>().knowledgeSearchEnabled,
+                  ),
                   const SizedBox(height: 10),
                   // 底部工具栏：对标欢迎页
                   _buildBottomToolbar(context, state),
@@ -599,7 +608,7 @@ class _MobileChatInputState extends State<MobileChatInput> {
   Future<void> handleSendPressed() async {
     final bloc = context.read<AIPromptInputBloc>();
     final canUseAI = await context.checkAndHandleAIChatLimit();
-    if (!canUseAI) return;
+    if (!canUseAI || !mounted) return;
 
     if (widget.isStreaming) return;
     final trimmedText = textController.text.trim();
@@ -620,10 +629,18 @@ class _MobileChatInputState extends State<MobileChatInput> {
       }
     }
 
+    if (!mounted) return;
+    final knowledge = bloc.knowledgeSearchEnabled.value;
+    if (!await canSendWithKnowledgeSearch(context, knowledge) ||
+        !mounted ||
+        widget.isStreaming ||
+        trimmedText != textController.text.trim()) {
+      return;
+    }
     textController.clear();
     // 发送后收起输入法，避免键盘继续挡住刚发出的消息
     focusNode.unfocus();
-    onSubmitText(trimmedText);
+    await onSubmitText(trimmedText, knowledge);
   }
 
   /// 判断文件名是否为图片（基于扩展名）
@@ -636,11 +653,11 @@ class _MobileChatInputState extends State<MobileChatInput> {
         ext == 'webp';
   }
 
-  Future<void> onSubmitText(String text) async {
-    final metadata =
-        await context.read<AIPromptInputBloc>().consumeMetadata();
-
+  Future<void> onSubmitText(String text, bool knowledge) async {
     final bloc = context.read<AIPromptInputBloc>();
+    final metadata = await bloc.consumeMetadata();
+    if (!mounted) return;
+    metadata['enable_knowledge_search'] = knowledge;
     final showPredefinedFormats = bloc.state.showPredefinedFormats;
     final predefinedFormat = bloc.state.predefinedFormat;
 
@@ -663,10 +680,17 @@ class _MobileChatInputState extends State<MobileChatInput> {
     if (query.isEmpty) return;
     final sources =
         (paletteState.askAISources ?? []).map((e) => e.id).toList();
-    final metadata =
-        await context.read<AIPromptInputBloc?>()?.consumeMetadata() ?? {};
-    final promptState = context.read<AIPromptInputBloc?>()?.state;
-    final predefinedFormat = promptState?.predefinedFormat;
+    final bloc = context.read<AIPromptInputBloc>();
+    final knowledge = bloc.knowledgeSearchEnabled.value;
+    if (!await canSendWithKnowledgeSearch(context, knowledge)) {
+      if (mounted && textController.text.isEmpty) textController.text = query;
+      return;
+    }
+    if (!mounted) return;
+    final metadata = await bloc.consumeMetadata();
+    if (!mounted) return;
+    metadata['enable_knowledge_search'] = knowledge;
+    final predefinedFormat = bloc.state.predefinedFormat;
     if (sources.isNotEmpty) {
       widget.onUpdateSelectedSources(sources);
     }
