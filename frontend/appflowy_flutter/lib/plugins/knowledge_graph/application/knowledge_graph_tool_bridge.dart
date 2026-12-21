@@ -10,7 +10,7 @@ class KnowledgeGraphToolBridge {
   static Future<Map<String, dynamic>> update(
       String key, Map<String, dynamic> settings,) async {
     final update = _views[key];
-    if (update == null) throw StateError('请先打开对应的知识图谱');
+    if (update == null) throw StateError('请先打开对应的关系图谱');
     return update(settings);
   }
 }

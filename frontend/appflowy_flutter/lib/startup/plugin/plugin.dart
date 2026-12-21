@@ -30,7 +30,6 @@ enum PluginType {
   aiWelcome,
   handwritingSaber,
   knowledgeGraph,
-  noteGraph,
   knowledgeBase,
   agentArtifacts,
   agentAutomations,

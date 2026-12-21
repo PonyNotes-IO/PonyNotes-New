@@ -388,6 +388,16 @@ class KnowledgeGraphCanvasState extends State<KnowledgeGraphCanvas>
     for (final point in _positions.values) {
       bounds = bounds.expandToInclude(Rect.fromPoints(point, point));
     }
+    final focus = _positions[widget.selectedId];
+    if (focus != null) {
+      // Mirror the farthest extents so fitting keeps the note centered.
+      bounds = bounds.expandToInclude(
+        Rect.fromPoints(
+          focus * 2 - bounds.topLeft,
+          focus * 2 - bounds.bottomRight,
+        ),
+      );
+    }
     bounds = bounds.inflate(_wiki ? 100 : 130);
     final scale = math
         .min(

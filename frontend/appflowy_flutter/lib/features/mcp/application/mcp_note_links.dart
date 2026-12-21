@@ -128,7 +128,7 @@ final _noteNavigateSchema = JsonObject(
 const _noteOpenGraphSchema = JsonObject(
   properties: {
     'workspace_id': JsonString(description: '当前工作区 ID'),
-    'focus_page_id': JsonString(description: '可选：打开该笔记的局部双链图谱；省略打开全局图谱'),
+    'focus_page_id': JsonString(description: '可选：打开该笔记的关系图谱；省略打开全局图谱'),
   },
   required: [
     'workspace_id',
@@ -174,7 +174,7 @@ extension _McpNoteLinks on McpTools {
         ),
         McpToolSpec(
           name: 'get_note_graph',
-          description: '查询独立双链图谱：只含真实笔记引用，不含目录或 AI 关系。默认包含无连线的孤立笔记；'
+          description: '查询关系图谱：只含真实笔记引用，不含目录或 AI 关系。默认包含无连线的孤立笔记；'
               '支持中心笔记、1～3 跳、入链/出链、标题和段落引用筛选。不读取全部笔记正文，不调用 AI。',
           inputSchema: _noteGraphSchema,
           readOnly: true,
@@ -182,7 +182,7 @@ extension _McpNoteLinks on McpTools {
         ),
         McpToolSpec(
           name: 'open_note_graph',
-          description: '在客户端打开独立的双链图谱（全局或指定笔记局部图谱），改变界面上下文，不替换原知识图谱的功能。',
+          description: '在客户端打开关系图谱（全局或以指定笔记为中心），改变界面上下文。',
           inputSchema: _noteOpenGraphSchema,
           handler: (args) => _noteCall(args, _openNoteGraph),
         ),
@@ -674,7 +674,7 @@ extension _McpNoteLinks on McpTools {
     final (workspace, views) = await _noteScope(args);
     final id = _noteId(args, 'focus_page_id');
     final focus = id.isEmpty ? null : _noteView(views, id);
-    final plugin = NoteGraphPlugin(focusView: focus);
+    final plugin = KnowledgeGraphPlugin(focusView: focus);
     if (noteLinks?.openGraph != null) {
       await noteLinks!.openGraph!(focus);
     } else {

@@ -1,6 +1,5 @@
 import 'package:appflowy/plugins/document/document.dart';
 import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_plugin.dart';
-import 'package:appflowy/plugins/note_graph/note_graph_plugin.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
@@ -59,8 +58,6 @@ void main() {
     final button = find.text('Back to graph');
     expect(button, findsNothing);
     for (final graph in [
-      NoteGraphPlugin(),
-      NoteGraphPlugin(focusView: ViewPB(id: 'local')),
       KnowledgeGraphPlugin(),
       KnowledgeGraphPlugin(focusView: ViewPB(id: 'local')),
     ]) {

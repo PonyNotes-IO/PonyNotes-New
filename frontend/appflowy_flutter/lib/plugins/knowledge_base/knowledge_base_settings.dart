@@ -54,8 +54,8 @@ enum _Panel {
   graph(
     '索引与解析',
     'Indexing & parsing',
-    '知识图谱',
-    'Knowledge graph',
+    '关系图谱',
+    'Relationship graph',
     Icons.schema_outlined,
   ),
   advanced(

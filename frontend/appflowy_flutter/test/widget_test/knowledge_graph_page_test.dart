@@ -360,7 +360,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.text(
-        previewPath == null ? 'Build your knowledge graph' : '尚未生成知识图谱',
+        previewPath == null ? 'Build your relationship graph' : '尚未生成关系图谱',
       ),
       findsOneWidget,
     );
@@ -382,7 +382,7 @@ void main() {
       find.text(
         previewPath == null
             ? 'Configure an AI model to build the graph'
-            : '先配置 AI 模型，再生成知识图谱',
+            : '先配置 AI 模型，再生成关系图谱',
       ),
       findsOneWidget,
     );

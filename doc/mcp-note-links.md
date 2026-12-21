@@ -1,8 +1,8 @@
-# MCP 双链笔记与独立图谱工具
+# MCP 双链笔记与关系图谱工具
 
 适用范围：PonyNotes Flutter 客户端 MCP 与内部 AI；日期：2026-11-03。仅客户端改动，不影响服务端接口。
 
-客户端 MCP 版本：`0.7.0`。本次新增 6 项工具，注册表共 36 项；外部 MCP 和内部 AI 使用相同工具表。工具权限开关与审计列表自动包含新增工具。原知识图谱及其 AI 语义功能保持独立。
+客户端 MCP 版本：`0.7.0`。本次新增 6 项工具，注册表共 36 项；外部 MCP 和内部 AI 使用相同工具表。工具权限开关与审计列表自动包含新增工具。
 
 ## 工具契约
 
@@ -12,8 +12,8 @@
 | `remove_note_reference` | 按来源段落、偏移和预期目标移除一次引用 | 写正文，使用破坏性操作注解 |
 | `get_reference_context` | 验证引用仍存在，读取两端的当前内容片段 | 只读 |
 | `open_note_reference` | 验证引用后定位其来源或目标段落 | 修改界面上下文 |
-| `get_note_graph` | 查询独立双链图谱，默认包括孤立笔记 | 只读 |
-| `open_note_graph` | 在客户端打开全局或局部独立双链图谱 | 修改界面上下文 |
+| `get_note_graph` | 查询关系图谱，默认包括孤立笔记 | 只读 |
+| `open_note_graph` | 在客户端打开全局或局部关系图谱 | 修改界面上下文 |
 | `get_backlinks` | 保留旧工具名，增强段落过滤、分页、计数与上下文 | 只读 |
 | `get_workspace_links_graph` | 保留旧工具名及原始边字段，新增节点和可访问性过滤 | 只读 |
 | `reindex_page_links` | 从本机正文重建指定笔记的派生索引 | 修改派生索引，不改正文 |
@@ -91,7 +91,7 @@
 - 兼容返回 `backlinks`、`outgoing`、`unresolved`、`indexed_pages`、`truncated`。
 - 新增来源／目标笔记数、引用次数、记录数和分页状态；不能用记录条数冒充笔记数。
 - `include_context` 默认 false；开启后按需读取来源片段，按页复用同一次正文读取。
-- 同笔记内的块引用可反查；独立图谱仍不展示自环。
+- 同笔记内的块引用可反查；关系图谱仍不展示自环。
 - 只输出当前可访问的端点，排除父子目录关系，不返回失去访问权限的来源缓存标题和正文。
 
 ## 图谱查询和打开
@@ -117,7 +117,7 @@
 - 不传 `focus_page_id`：全局图谱，默认保留无连线的笔记。
 - 可选 `space_id` 限定当前工作区内的空间。`include_external=true` 显示与该空间直接关联的可访问外部笔记；节点返回 `space_id`、`space_name` 与 `is_external`，不会展开无关外部连线。空间筛选不改变真实引用关系，`get_backlinks` 仍展示跨空间的可访问来源。
 - 局部深度为 1～3；方向是 `both`、`incoming` 或 `outgoing`。
-- 使用与独立图谱界面相同的数据构建与筛选代码；只包含明确正文引用，不含目录和 AI 关系。
+- 查询结果只包含明确正文引用，不含目录和 AI 关系。
 - 返回笔记节点、方向聚合边及引用次数；单条关系的内容和精确位置继续用 `get_backlinks`、`get_reference_context` 获取。
 - `get_workspace_links_graph` 保留未聚合原始边，其中含来源块、目标块和 `occurrence`，同时补充孤立笔记节点；大范围分析优先使用有节点上限的 `get_note_graph`。
 - `coverage=local_synced_accessible_notes` 表示只覆盖本机已同步且可访问的内容。`incomplete`、`truncated`、`omitted_notes` 分别说明索引范围、底层结果上限、显示筛选上限。
@@ -132,7 +132,7 @@
 }
 ```
 
-打开 `note_graph:<note-id>`；省略中心笔记则打开 `note_graph:global`。该工具不会打开或改写原 `knowledge_graph` 插件。没有客户端标签页界面时返回 `ui_unavailable`；切换尚未确认时返回 `open_unconfirmed`。
+打开 `knowledge_graph:<note-id>`；省略中心笔记则打开侧边栏的全局关系图谱 `knowledge_graph`。没有客户端标签页界面时返回 `ui_unavailable`；切换尚未确认时返回 `open_unconfirmed`。
 
 ## 参数、权限与审计
 
@@ -142,8 +142,8 @@ JSON Schema 对 MCP 和内部 AI 调用同样生效，拒绝错误类型、负�
 
 ## 验证
 
-`test/features/mcp/mcp_note_links_test.dart` 覆盖结构化引用读写、Unicode 偏移、页级／块级引用、反向查询与同页引用、计数与分页、权限及锁定、索引失败、真实 MCP IOStream 协议的发现／插入／查询／移除，以及独立图谱打开请求。
+`test/features/mcp/mcp_note_links_test.dart` 覆盖结构化引用读写、Unicode 偏移、页级／块级引用、反向查询与同页引用、计数与分页、权限及锁定、索引失败、真实 MCP IOStream 协议的发现／插入／查询／移除，以及关系图谱打开请求。
 
 测试中的正文和工作区服务为内存适配器；持久化提交继续复用现有 `persistDocument`，其后端读回确认由原 MCP 测试单独验证。尚未在真实运行客户端执行新工具的端到端验收。
 
-本次验证结果：联合执行双链编辑／导航、独立双链图谱、原知识图谱、MCP 工具与设置页回归，共 123 项通过，其中新增双链 MCP 测试 24 项。使用真实 MCP IOStream 协议完成工具发现、创建、反查、移除闭环。受当前环境本机端口限制，原有 HTTP session 跟踪测试未执行；依赖真实后端的 `mcp_write_safety_test.dart` 与运行客户端 HTTP 端到端验收未执行。
+本次验证结果：联合执行双链编辑／导航、关系图谱、原知识图谱、MCP 工具与设置页回归，共 123 项通过，其中新增双链 MCP 测试 24 项。使用真实 MCP IOStream 协议完成工具发现、创建、反查、移除闭环。受当前环境本机端口限制，原有 HTTP session 跟踪测试未执行；依赖真实后端的 `mcp_write_safety_test.dart` 与运行客户端 HTTP 端到端验收未执行。
