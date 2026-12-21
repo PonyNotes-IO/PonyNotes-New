@@ -4,6 +4,8 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_document_detail.d
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/shared/af_user_profile_extension.dart';
 import 'package:appflowy/shared/appflowy_network_image.dart';
+import 'package:appflowy/workspace/presentation/home/home_stack.dart'
+    show homeContentBackgroundColor;
 import 'package:appflowy/workspace/presentation/home/page_stack_visibility.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
@@ -205,7 +207,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
     if (!_visible) return const SizedBox.shrink();
     final style = KnowledgeBaseStyle.of(context);
     return Scaffold(
-      backgroundColor: style.surface,
+      backgroundColor: homeContentBackgroundColor(context),
       body: SafeArea(
         child: !_active
             ? const Center(child: Text('账号已切换，请重新打开资料库'))

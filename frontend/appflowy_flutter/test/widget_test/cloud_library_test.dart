@@ -802,6 +802,11 @@ void main() {
       expect(find.text(_file), findsOneWidget);
       expect(find.text('页面数据.json'), findsOneWidget);
       expect(find.text('新手指南.pdf'), findsNothing);
+      final title = tester.element(find.text('资料库'));
+      expect(
+        title.findAncestorWidgetOfExactType<Material>()?.color,
+        variant.dark ? const Color(0xFF191919) : Colors.white,
+      );
       await captureLibrary(tester, boundary, 'cloud-library-${variant.name}');
       final wide = variant.size.width > 600;
       if (wide) {
