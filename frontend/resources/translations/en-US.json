@@ -1,6 +1,6 @@
 {
   "knowledgeGraph": {
-    "title": "Knowledge graph",
+    "title": "Relationship graph",
     "shareUnavailable": "Sharing is not available for workspace graphs",
     "favoriteUnavailable": "Favorites are only available for documents",
     "fullscreen": "Enter full window",
@@ -66,7 +66,7 @@
     },
     "entityGraph": "Entity graph",
     "documentLinks": "Document links",
-    "emptyGraph": "Build your knowledge graph",
+    "emptyGraph": "Build your relationship graph",
     "setupTitle": "Configure an AI model to build the graph",
     "setupHint": "The entity graph extracts people, concepts and their relationships from note text. Configure your model address, name and API key, then start extraction."
   },
@@ -3897,7 +3897,6 @@
     "close": "Close"
   },
   "viewPanes": {
-    "noteGraph": "Relationship graph",
     "splitRight": "Split right",
     "splitDown": "Split down",
     "openInNewWindow": "Open in new window",

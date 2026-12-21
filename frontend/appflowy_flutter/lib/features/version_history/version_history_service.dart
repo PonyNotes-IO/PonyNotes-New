@@ -17,7 +17,6 @@ String historyErrorText(Object value) {
       'version_history_unavailable': 'membershipRequired',
       'cloud_storage_full': 'storageFull',
       'history_document_changed': 'documentChanged',
-      'history_block_conflict': 'blockConflict',
     }.entries) {
       if (value.msg.contains(entry.key)) {
         return 'versionHistory.${entry.value}'.tr();
@@ -108,25 +107,6 @@ class VersionHistoryService {
             documentId: documentId,
             workspaceId: workspaceId,
             snapshotId: snapshotId,
-            expected: expected,
-          ),
-        ).send();
-        return result.fold((value) => value, (error) => throw error);
-      });
-
-  Future<DocumentSnapshotMetaPB> restoreBlock(
-    String documentId,
-    String snapshotId,
-    String blockId, {
-    required DocumentDataPB expected,
-  }) =>
-      _withEditableDocument(documentId, () async {
-        final result = await DocumentEventRestoreDocumentBlock(
-          DocumentHistoryQueryPB(
-            documentId: documentId,
-            workspaceId: workspaceId,
-            snapshotId: snapshotId,
-            blockId: blockId,
             expected: expected,
           ),
         ).send();

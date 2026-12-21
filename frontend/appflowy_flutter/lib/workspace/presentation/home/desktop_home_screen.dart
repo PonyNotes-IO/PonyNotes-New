@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/features/workspace/data/repositories/rust_workspace_repository_impl.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
@@ -343,16 +344,18 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
 
                               _checkAndHandleWorkspaceRemoved(context, state);
                             },
-                            child: KnowledgeBaseWorkspaceListener(
-                              child: _WorkspaceLifecycleRefresher(
-                                child: HomeHotKeys(
-                                  userProfile: userProfile,
-                                  child: FlowyContainer(
-                                    Theme.of(context).colorScheme.surface,
-                                    child: _buildBody(
-                                      context,
-                                      userProfile,
-                                      workspaceLatest,
+                            child: _FeatureAccessScope(
+                              child: KnowledgeBaseWorkspaceListener(
+                                child: _WorkspaceLifecycleRefresher(
+                                  child: HomeHotKeys(
+                                    userProfile: userProfile,
+                                    child: FlowyContainer(
+                                      Theme.of(context).colorScheme.surface,
+                                      child: _buildBody(
+                                        context,
+                                        userProfile,
+                                        workspaceLatest,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -876,6 +879,27 @@ class DesktopHomeScreenStackAdaptor extends HomeStackDelegate {
         },
         (err) => Log.error(err),
       ),
+    );
+  }
+}
+
+class _FeatureAccessScope extends StatelessWidget {
+  const _FeatureAccessScope({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final identity = context.select(
+      (UserWorkspaceBloc bloc) => (
+        bloc.state.userProfile.id.toString(),
+        bloc.state.currentWorkspace?.workspaceId,
+      ),
+    );
+    return WorkspaceRoleListener(
+      user: identity.$1,
+      workspace: identity.$2,
+      onKnowledgeChanged: context.read<KnowledgeBaseCubit>().invalidateAccess,
+      child: child,
     );
   }
 }

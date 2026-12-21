@@ -33,10 +33,10 @@ class SidebarFileLibraryButton extends StatelessWidget {
             ? sidebarEntryPadding
             : const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
         borderRadius: theme.borderRadius.s,
-        iconBuilder: (context, isHover, disabled) => FlowySvg(
+        iconBuilder: sidebarEntryIcon(
           FlowySvgs.icon_file_library_s,
-          size: const Size.square(18.0),
-          color: Theme.of(context).textTheme.bodyMedium?.color,
+          footer: true,
+          size: const Size(18, 14),
         ),
       ),
     );

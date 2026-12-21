@@ -1,4 +1,6 @@
-import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'dart:async';
+
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/copy_and_paste/clipboard_service.dart';
 import 'package:appflowy/shared/af_role_pb_extension.dart';
@@ -9,7 +11,6 @@ import 'package:appflowy/workspace/presentation/settings/widgets/members/invitat
 import 'package:appflowy/workspace/presentation/settings/widgets/members/invitation/invite_member_by_link.dart';
 import 'package:appflowy/workspace/presentation/settings/widgets/members/workspace_member_bloc.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
-import 'package:appflowy/workspace/presentation/widgets/pop_up_action.dart';
 import 'package:appflowy/workspace/presentation/widgets/user_avatar.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-error/code.pbenum.dart';
@@ -48,6 +49,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
   @override
   Widget build(BuildContext context) {
     return BlocProvider<WorkspaceMemberBloc>(
+      key: ValueKey((widget.workspaceId, widget.userProfile.id)),
       create: (context) => WorkspaceMemberBloc(
         userProfile: widget.userProfile,
         workspaceId: widget.workspaceId,
@@ -67,7 +69,6 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
                   child: Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         FlowyText(
                           '当前云同步未启用。请启用云同步以使用人员管理功能。',
@@ -154,73 +155,108 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
                   child: Center(child: CircularProgressIndicator()),
                 ),
               ] else ...[
-                // Invite section (owners/admins)
                 if (state.myRole.canInvite) ...[
-                  // Invite link above; place the "添加成员" button and the search box on the same row.
                   const InviteMemberByLink(),
                   const SettingsCategorySpacer(),
-                  Row(
-                    children: [
-                      // "添加成员" button (renders from InviteMemberByEmail widget)
-                      const InviteMemberByEmail(),
-                      const Spacer(),
-                      SizedBox(
-                        width: 320,
-                        child: Theme(
-                          data: Theme.of(context)
-                              .copyWith(hoverColor: Colors.transparent),
-                          child: TextField(
-                            controller: _searchController,
-                            decoration: InputDecoration(
-                              hintText: '搜索姓名或联系方式',
-                              isDense: true,
-                              prefixIcon: const Icon(Icons.search, size: 20),
-                              suffixIcon: _searchQuery.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(Icons.clear, size: 20),
-                                      splashRadius: 20,
-                                      onPressed: () {
-                                        _searchController.clear();
-                                        setState(() {
-                                          _searchQuery = '';
-                                        });
-                                      },
-                                    )
-                                  : null,
-                              filled: true,
-                              fillColor:
-                                  Theme.of(context).cardColor.withOpacity(0.03),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: BorderSide.none,
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 12),
-                            ),
-                            onChanged: (v) {
-                              setState(() {
-                                _searchQuery = v.trim().toLowerCase();
-                              });
-                            },
+                ],
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final title = Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          '成员',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 18,
                           ),
                         ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${state.members.length}',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(color: Theme.of(context).hintColor),
+                        ),
+                      ],
+                    );
+                    final search = TextField(
+                      controller: _searchController,
+                      style: const TextStyle(fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: '搜索姓名或联系方式',
+                        hintStyle: const TextStyle(fontSize: 14),
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                        prefixIconConstraints:
+                            const BoxConstraints(minWidth: 34),
+                        suffixIconConstraints:
+                            const BoxConstraints(maxHeight: 34),
+                        suffixIcon: _searchQuery.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: '清空搜索',
+                                icon: const Icon(Icons.close, size: 16),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              ),
+                        filled: true,
+                        fillColor: Theme.of(context)
+                            .colorScheme
+                            .onSurface
+                            .withValues(alpha: 0.04),
+                        border: OutlineInputBorder(
+                          borderSide: BorderSide.none,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 11,
+                        ),
                       ),
-                    ],
-                  ),
-                  const SettingsCategorySpacer(bottomSpacing: 0),
-                ],
-
-                // Members list or friendly placeholder when empty
+                      onChanged: (value) => setState(
+                        () => _searchQuery = value.trim().toLowerCase(),
+                      ),
+                    );
+                    final narrow = constraints.maxWidth < 490;
+                    return Column(
+                      children: [
+                        Row(
+                          children: [
+                            title,
+                            const Spacer(),
+                            if (!narrow)
+                              SizedBox(
+                                width: constraints.maxWidth < 600 ? 200 : 244,
+                                child: search,
+                              ),
+                            if (state.myRole.canInvite) ...[
+                              const SizedBox(width: 10),
+                              const InviteMemberByEmail(),
+                            ],
+                          ],
+                        ),
+                        if (narrow) ...[const SizedBox(height: 12), search],
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 18),
                 if (state.members.isNotEmpty)
-                  _MemberList(
-                    members: (_searchQuery.isEmpty)
-                        ? state.members
-                        : state.members.where((m) {
-                            final q = _searchQuery;
-                            final name = m.name.toLowerCase();
-                            final email = m.email.toLowerCase();
-                            return name.contains(q) || email.contains(q);
-                          }).toList(),
+                  MemberRoleTable(
+                    key: ValueKey((widget.workspaceId, widget.userProfile.id)),
+                    workspace: widget.workspaceId,
+                    workspaceName: context
+                            .watch<UserWorkspaceBloc>()
+                            .state
+                            .currentWorkspace
+                            ?.name ??
+                        '—',
+                    members: state.members,
+                    query: _searchQuery,
                     userProfile: widget.userProfile,
                     myRole: state.myRole,
                   )
@@ -228,7 +264,6 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 24.0),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         const SizedBox(height: 20),
                         FlowyText(
@@ -244,10 +279,13 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
                               text: '重试',
                               onTap: () {
                                 context.read<WorkspaceMemberBloc>().add(
-                                    const WorkspaceMemberEvent.getInviteCode());
+                                      const WorkspaceMemberEvent
+                                          .getInviteCode(),
+                                    );
                                 context.read<WorkspaceMemberBloc>().add(
-                                    const WorkspaceMemberEvent
-                                        .getWorkspaceMembers());
+                                      const WorkspaceMemberEvent
+                                          .getWorkspaceMembers(),
+                                    );
                               },
                             ),
                             // "去设置" removed per UX: guide user to enable cloud sync directly.
@@ -267,7 +305,8 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
                                   );
                                 } catch (e) {
                                   Log.error(
-                                      'Request to enable cloud sync failed: $e');
+                                    'Request to enable cloud sync failed: $e',
+                                  );
                                   showToastNotification(
                                     type: ToastificationType.error,
                                     message: '无法启用数据同步，请在服务器端检查配置或联系管理员。',
@@ -287,142 +326,6 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
       ),
     );
   }
-
-  // Enable it when the backend support admin panel
-  // Widget _buildDescription(BuildContext context) {
-  //   final theme = AppFlowyTheme.of(context);
-  //   return Text.rich(
-  //     TextSpan(
-  //       children: [
-  //         TextSpan(
-  //           text:
-  //               '${LocaleKeys.settings_appearance_members_memberPageDescription1.tr()} ',
-  //           style: theme.textStyle.caption.standard(
-  //             color: theme.textColorScheme.secondary,
-  //           ),
-  //         ),
-  //         TextSpan(
-  //           text: LocaleKeys.settings_appearance_members_adminPanel.tr(),
-  //           style: theme.textStyle.caption.underline(
-  //             color: theme.textColorScheme.secondary,
-  //           ),
-  //           mouseCursor: SystemMouseCursors.click,
-  //           recognizer: TapGestureRecognizer()
-  //             ..onTap = () async {
-  //               final baseUrl = await getAppFlowyCloudUrl();
-  //               await afLaunchUrlString(baseUrl);
-  //             },
-  //         ),
-  //         TextSpan(
-  //           text:
-  //               ' ${LocaleKeys.settings_appearance_members_memberPageDescription2.tr()} ',
-  //           style: theme.textStyle.caption.standard(
-  //             color: theme.textColorScheme.secondary,
-  //           ),
-  //         ),
-  //       ],
-  //     ),
-  //   );
-  // }
-
-  // Widget _showMemberLimitWarning(
-  //   BuildContext context,
-  //   WorkspaceMemberState state,
-  // ) {
-  //   // We promise that state.actionResult != null before calling
-  //   // this method
-  //   final actionResult = state.actionResult!.result;
-  //   final actionType = state.actionResult!.actionType;
-
-  //   if (actionType == WorkspaceMemberActionType.inviteByEmail &&
-  //       actionResult.isFailure) {
-  //     final error = actionResult.getFailure().code;
-  //     if (error == ErrorCode.WorkspaceMemberLimitExceeded) {
-  //       return Row(
-  //         children: [
-  //           const FlowySvg(
-  //             FlowySvgs.warning_s,
-  //             blendMode: BlendMode.dst,
-  //             size: Size.square(20),
-  //           ),
-  //           const HSpace(12),
-  //           Expanded(
-  //             child: RichText(
-  //               text: TextSpan(
-  //                 children: [
-  //                   if (state.subscriptionInfo?.plan ==
-  //                       WorkspacePlanPB.ProPlan) ...[
-  //                     TextSpan(
-  //                       text: LocaleKeys
-  //                           .settings_appearance_members_memberLimitExceededPro
-  //                           .tr(),
-  //                       style: TextStyle(
-  //                         fontSize: 14,
-  //                         fontWeight: FontWeight.w400,
-  //                         color: AFThemeExtension.of(context).strongText,
-  //                       ),
-  //                     ),
-  //                     WidgetSpan(
-  //                       child: MouseRegion(
-  //                         cursor: SystemMouseCursors.click,
-  //                         child: GestureDetector(
-  //                           // Hardcoded support email, in the future we might
-  //                           // want to add this to an environment variable
-  //                           onTap: () async => afLaunchUrlString(
-  //                             'mailto:support@appflowy.io',
-  //                           ),
-  //                           child: FlowyText(
-  //                             LocaleKeys
-  //                                 .settings_appearance_members_memberLimitExceededProContact
-  //                                 .tr(),
-  //                             fontSize: 14,
-  //                             fontWeight: FontWeight.w400,
-  //                             color: Theme.of(context).colorScheme.primary,
-  //                           ),
-  //                         ),
-  //                       ),
-  //                     ),
-  //                   ] else ...[
-  //                     TextSpan(
-  //                       text: LocaleKeys
-  //                           .settings_appearance_members_memberLimitExceeded
-  //                           .tr(),
-  //                       style: TextStyle(
-  //                         fontSize: 14,
-  //                         fontWeight: FontWeight.w400,
-  //                         color: AFThemeExtension.of(context).strongText,
-  //                       ),
-  //                     ),
-  //                     WidgetSpan(
-  //                       child: MouseRegion(
-  //                         cursor: SystemMouseCursors.click,
-  //                         child: GestureDetector(
-  //                           onTap: () => context
-  //                               .read<WorkspaceMemberBloc>()
-  //                               .add(const WorkspaceMemberEvent.upgradePlan()),
-  //                           child: FlowyText(
-  //                             LocaleKeys
-  //                                 .settings_appearance_members_memberLimitExceededUpgrade
-  //                                 .tr(),
-  //                             fontSize: 14,
-  //                             fontWeight: FontWeight.w400,
-  //                             color: Theme.of(context).colorScheme.primary,
-  //                           ),
-  //                         ),
-  //                       ),
-  //                     ),
-  //                   ],
-  //                 ],
-  //               ),
-  //             ),
-  //           ),
-  //         ],
-  //       );
-  //     }
-  //   }
-
-  //   return const SizedBox.shrink();
-  // }
 
   void _showResultDialog(BuildContext context, WorkspaceMemberState state) {
     final actionResult = state.actionResult;
@@ -504,6 +407,14 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
           );
         },
       );
+    } else if (actionType == WorkspaceMemberActionType.updateRole) {
+      result.fold(
+        (_) {},
+        (_) => showToastNotification(
+          type: ToastificationType.error,
+          message: '笔记角色保存失败，请重试',
+        ),
+      );
     } else if (actionType == WorkspaceMemberActionType.removeByEmail) {
       result.fold(
         (s) {
@@ -546,410 +457,424 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
   }
 }
 
-class _MemberList extends StatelessWidget {
-  const _MemberList({
+class MemberRoleTable extends StatefulWidget {
+  const MemberRoleTable({
+    super.key,
     required this.members,
-    required this.myRole,
+    required this.workspace,
+    required this.workspaceName,
+    required this.query,
     required this.userProfile,
+    required this.myRole,
+    this.service = const FeatureRoleService(),
   });
 
   final List<WorkspaceMemberPB> members;
-  final AFRolePB myRole;
+  final String workspace;
+  final String workspaceName;
+  final String query;
   final UserProfilePB userProfile;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = AppFlowyTheme.of(context);
-    return SeparatedColumn(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      separatorBuilder: () => Divider(
-        color: theme.borderColorScheme.primary,
-      ),
-      children: [
-        const _MemberListHeader(),
-        ...members.map(
-          (member) => _MemberItem(
-            member: member,
-            myRole: myRole,
-            userProfile: userProfile,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-const double _memberActionColumnWidth = 72.0;
-
-class _MemberListHeader extends StatelessWidget {
-  const _MemberListHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = AppFlowyTheme.of(context);
-    return Row(
-      children: [
-        Expanded(
-          flex: 4,
-          child: Text(
-            LocaleKeys.settings_appearance_members_user.tr(),
-            style: theme.textStyle.body.standard(
-              color: theme.textColorScheme.secondary,
-            ),
-          ),
-        ),
-        Expanded(
-          flex: 3,
-          child: Text(
-            '团队协作区',
-            style: theme.textStyle.body.standard(
-              color: theme.textColorScheme.secondary,
-            ),
-          ),
-        ),
-        Expanded(
-          flex: 2,
-          child: Text(
-            LocaleKeys.settings_appearance_members_role.tr(),
-            style: theme.textStyle.body.standard(
-              color: theme.textColorScheme.secondary,
-            ),
-          ),
-        ),
-        // Expanded(
-        //   flex: 2,
-        //   child: Text(
-        //     '群组',
-        //     style: theme.textStyle.body.standard(
-        //       color: theme.textColorScheme.secondary,
-        //     ),
-        //   ),
-        // ),
-        // email column removed per design
-        const SizedBox(width: _memberActionColumnWidth),
-      ],
-    );
-  }
-}
-
-class _MemberItem extends StatefulWidget {
-  const _MemberItem({
-    required this.member,
-    required this.myRole,
-    required this.userProfile,
-  });
-
-  final WorkspaceMemberPB member;
   final AFRolePB myRole;
-  final UserProfilePB userProfile;
-
+  final FeatureRoleService service;
   @override
-  State<_MemberItem> createState() => _MemberItemState();
+  State<MemberRoleTable> createState() => _MemberRoleTableState();
 }
 
-class _MemberItemState extends State<_MemberItem> {
-  String? _contact;
+class _MemberRoleTableState extends State<MemberRoleTable> {
+  final _roles = <String, FeatureRoles>{};
+  final _saving = <(String, WorkspaceFeature)>{};
+  bool _failed = false;
+  Timer? _timer;
+  int _revision = 0;
+  String get _user => widget.userProfile.id.toString();
 
   @override
   void initState() {
     super.initState();
-    // 优先使用 email；email 为空时直接显示空（避免 N+1 API 查询）
-    _contact = widget.member.email.isNotEmpty ? widget.member.email : '';
+    unawaited(_load());
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _load());
   }
 
   @override
-  Widget build(BuildContext context) {
-    final member = widget.member;
-    final myRole = widget.myRole;
-    final userProfile = widget.userProfile;
-    final theme = AppFlowyTheme.of(context);
-    final currentWorkspace =
-        context.watch<UserWorkspaceBloc>().state.currentWorkspace;
-    return Row(
-      children: [
-        Expanded(
-          flex: 4,
-          child: Row(
-            children: [
-              UserAvatar(
-                iconUrl: member.avatarUrl,
-                name: member.name,
-                size: AFAvatarSize.s,
-              ),
-              HSpace(8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      member.name,
-                      style: theme.textStyle.body.enhanced(
-                        color: theme.textColorScheme.primary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              HSpace(8),
-            ],
-          ),
-        ),
-        // 团队协作区 列
-        Expanded(
-          flex: 3,
-          child: Text(
-            currentWorkspace?.name ?? '—',
-            style: theme.textStyle.body.standard(
-              color: theme.textColorScheme.primary,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        Expanded(
-          flex: 2,
-          child: () {
-            // 不能修改自己的角色；myRole 无权限时也只显示文本
-            final isSelf = member.uid.toInt() != 0 &&
-                member.uid.toInt() == userProfile.id.toInt();
-            return (!myRole.canUpdate || isSelf)
-                ? FlowyText.regular(
-                    member.role.description,
-                    color: theme.textColorScheme.primary,
-                    fontSize: 14,
-                  )
-                : _MemberRoleActionList(member: member);
-          }(),
-        ),
-        // 群组 列（placeholder，目前 backend 未提供 group 字段）
-        // Expanded(
-        //   flex: 2,
-        //   child: Text(
-        //     '—',
-        //     style: theme.textStyle.body.standard(
-        //       color: theme.textColorScheme.primary,
-        //     ),
-        //     maxLines: 1,
-        //     overflow: TextOverflow.ellipsis,
-        //   ),
-        // ),
-        // email column removed per design; keep member.email available for internal logic (e.g., delete check)
-        SizedBox(
-          width: _memberActionColumnWidth,
-          child: myRole.isOwner &&
-                  member.name != userProfile.name // can't delete self
-              ? _MemberMoreActionList(member: member)
-              : const SizedBox(width: 24.0),
-        ),
-      ],
-    );
-  }
-}
-
-enum _MemberMoreAction {
-  delete,
-}
-
-class _MemberMoreActionList extends StatefulWidget {
-  const _MemberMoreActionList({
-    required this.member,
-  });
-
-  final WorkspaceMemberPB member;
-
-  @override
-  State<_MemberMoreActionList> createState() => _MemberMoreActionListState();
-}
-
-class _MemberMoreActionListState extends State<_MemberMoreActionList> {
-  late final String _memberIdentifier;
-
-  @override
-  void initState() {
-    super.initState();
-    final member = widget.member;
-    // 优先使用 uid（最可靠），其次 email，最后 name（作为兜底）
-    // uid=0 说明服务端未返回 uid（旧版本），退回 email/name 逻辑
-    if (member.uid.toInt() != 0) {
-      _memberIdentifier = member.uid.toString();
-    } else {
-      _memberIdentifier = member.email.isNotEmpty ? member.email : member.name;
+  void didUpdateWidget(MemberRoleTable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.members.length != oldWidget.members.length ||
+        widget.myRole != oldWidget.myRole) {
+      unawaited(_load());
     }
   }
 
   @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    if (_saving.isNotEmpty) return;
+    final revision = ++_revision;
+    try {
+      final data = await widget.service.members(_user, widget.workspace);
+      if (!mounted || revision != _revision) return;
+      setState(() {
+        _roles
+          ..clear()
+          ..addAll(data);
+        _failed = false;
+      });
+    } catch (_) {
+      if (mounted && revision == _revision) setState(() => _failed = true);
+    }
+  }
+
+  Future<void> _save(
+    String uid,
+    WorkspaceFeature feature,
+    FeatureRole role,
+  ) async {
+    final key = (uid, feature);
+    if (_saving.contains(key)) return;
+    ++_revision;
+    setState(() => _saving.add(key));
+    try {
+      await widget.service.update(_user, widget.workspace, uid, feature, role);
+      if (!mounted) return;
+      final previous = _roles[uid]!;
+      _roles[uid] = (
+        knowledge:
+            feature == WorkspaceFeature.knowledge ? role : previous.knowledge,
+        agent: feature == WorkspaceFeature.agent ? role : previous.agent,
+        owner: previous.owner,
+      );
+    } catch (_) {
+      if (mounted) {
+        showToastNotification(
+          type: ToastificationType.error,
+          message: '角色保存失败，请重试',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving.remove(key));
+        unawaited(_load());
+      }
+    }
+  }
+
+  static const _headings = ['用户', '工作区', '知识库角色', '笔记角色', '智能体角色', '操作'];
+  // Keep the existing workspace role values on the wire.
+  static const _notePermissions = {
+    AFRolePB.Guest: '只读',
+    AFRolePB.Member: '仅修改',
+    AFRolePB.Owner: '全部权限',
+  };
+
+  Widget _columns(List<Widget> cells) => Row(
+        children: [
+          Expanded(flex: 3, child: cells[0]),
+          Expanded(flex: 2, child: cells[1]),
+          for (final i in [2, 3, 4])
+            SizedBox(
+              width: i == 3 ? 114 : 104,
+              child: Align(alignment: Alignment.centerLeft, child: cells[i]),
+            ),
+          SizedBox(width: 44, child: Center(child: cells[5])),
+        ],
+      );
+
+  @override
   Widget build(BuildContext context) {
-    return PopoverActionList<_MemberMoreActionWrapper>(
-      asBarrier: true,
-      direction: PopoverDirection.bottomWithCenterAligned,
-      actions: _MemberMoreAction.values
-          .map((e) => _MemberMoreActionWrapper(e, widget.member))
-          .toList(),
-      buildChild: (controller) {
-        return FlowyButton(
-          expandText: false,
-          text: FlowyText.regular(
-            LocaleKeys.settings_appearance_members_removeMember.tr(),
-            color: Theme.of(context).colorScheme.primary,
-            fontSize: 12,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          onTap: () {
-            controller.show();
-          },
+    final colors = Theme.of(context).colorScheme;
+    final visible = widget.members
+        .where(
+          (member) =>
+              widget.query.isEmpty ||
+              member.name.toLowerCase().contains(widget.query) ||
+              member.email.toLowerCase().contains(widget.query),
+        )
+        .toList();
+    final heading = TextStyle(fontSize: 13, color: colors.onSurfaceVariant);
+    return LayoutBuilder(
+      builder: (context, size) {
+        final compact = size.maxWidth < 640;
+        return Column(
+          children: [
+            if (_failed)
+              TextButton.icon(
+                onPressed: _load,
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('权限加载失败，点击重试'),
+              ),
+            const Divider(height: 1),
+            if (!compact) ...[
+              SizedBox(
+                height: 40,
+                child: _columns([
+                  for (final label in _headings) Text(label, style: heading),
+                ]),
+              ),
+              const Divider(height: 1),
+            ],
+            if (visible.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Text('没有匹配的成员'),
+              ),
+            for (final member in visible) ...[
+              KeyedSubtree(
+                key: ValueKey((member.uid, member.email)),
+                child: _row(member, compact, heading),
+              ),
+              const Divider(height: 1),
+            ],
+          ],
         );
       },
-      onSelected: (action, controller) {
-        switch (action.inner) {
-          case _MemberMoreAction.delete:
-            final identifier = _memberIdentifier;
+    );
+  }
 
-            Log.info(
-                '准备删除成员: name=${widget.member.name}, identifier=$identifier, email=${widget.member.email}');
+  Widget _row(WorkspaceMemberPB member, bool compact, TextStyle heading) {
+    final colors = Theme.of(context).colorScheme;
+    final uid = member.uid.toString();
+    final identifier = uid != '0'
+        ? uid
+        : member.email.isNotEmpty
+            ? member.email
+            : member.name;
+    final self = uid != '0'
+        ? uid == _user
+        : member.email.isNotEmpty && member.email == widget.userProfile.email;
+    final roles = _roles[uid];
+    final owner = roles?.owner == true;
+    final editable = widget.myRole.canUpdate && !self;
+    final name = member.name.isEmpty ? member.email : member.name;
+    Widget featureCell(WorkspaceFeature feature) {
+      if (roles == null) return const Text('—');
+      if (owner) return const Text('所有者');
+      final role =
+          feature == WorkspaceFeature.knowledge ? roles.knowledge : roles.agent;
+      final label = feature == WorkspaceFeature.knowledge ? '知识库' : '智能体';
+      return _RoleMenu<FeatureRole>(
+        title: '$name的$label角色',
+        value: role,
+        choices: FeatureRole.values,
+        label: (role) => role.label,
+        saving: _saving.contains((uid, feature)),
+        onChange: editable && !_failed && uid != '0'
+            ? (value) => _save(uid, feature, value)
+            : null,
+      );
+    }
 
-            showCancelAndDeleteDialog(
-              context: context,
-              title: LocaleKeys.settings_appearance_members_removeMember.tr(),
-              description: LocaleKeys
-                  .settings_appearance_members_areYouSureToRemoveMember
-                  .tr(),
-              confirmLabel: LocaleKeys.button_delete.tr(),
-              onDelete: () {
-                Log.info('确认删除成员: identifier=$identifier');
-                // 使用 BlocBuilder 确保在 widget active 时才发送事件
-                if (!context.mounted) {
-                  Log.error('删除失败: context 已卸载');
-                  return;
-                }
+    final cells = <Widget>[
+      Row(
+        children: [
+          UserAvatar(
+            iconUrl: member.avatarUrl,
+            name: name,
+            size: AFAvatarSize.s,
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Tooltip(
+              message: member.email.isEmpty ? name : member.email,
+              child: Text(
+                name,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+        ],
+      ),
+      Padding(
+        padding: const EdgeInsets.only(right: 10),
+        child: Text(
+          widget.workspaceName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+      featureCell(WorkspaceFeature.knowledge),
+      _RoleMenu<AFRolePB>(
+        title: '$name的笔记角色',
+        value: member.role,
+        choices: _notePermissions.keys,
+        label: (role) => _notePermissions[role]!,
+        optionTooltips: const {AFRolePB.Owner: '全部权限包括删除笔记和管理成员'},
+        onChange: editable
+            ? (role) => context.read<WorkspaceMemberBloc>().add(
+                  WorkspaceMemberEvent.updateWorkspaceMember(identifier, role),
+                )
+            : null,
+      ),
+      featureCell(WorkspaceFeature.agent),
+      if (editable && roles != null && !owner)
+        PopupMenuButton<String>(
+          tooltip: '成员操作',
+          icon: const Icon(Icons.more_horiz, size: 20),
+          position: PopupMenuPosition.under,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: 'remove',
+              child: Text('移出成员', style: TextStyle(color: colors.error)),
+            ),
+          ],
+          onSelected: (_) => showCancelAndDeleteDialog(
+            context: context,
+            title: '移出成员',
+            description: '确定要将「$name」移出当前工作区吗？',
+            confirmLabel: '移出成员',
+            onDelete: () {
+              if (mounted) {
                 context.read<WorkspaceMemberBloc>().add(
                       WorkspaceMemberEvent.removeWorkspaceMemberByEmail(
-                          identifier),
+                        identifier,
+                      ),
                     );
-              },
-              closeOnAction: true,
-            );
-            break;
-        }
-        controller.close();
-      },
+              }
+            },
+            closeOnAction: true,
+          ),
+        )
+      else
+        const SizedBox.shrink(),
+    ];
+    return Material(
+      color:
+          self ? colors.onSurface.withValues(alpha: 0.025) : Colors.transparent,
+      child: compact
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(flex: 2, child: cells[0]),
+                      Expanded(child: cells[1]),
+                      cells[5],
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      for (final i in [2, 3, 4])
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(_headings[i], style: heading),
+                              const SizedBox(height: 6),
+                              cells[i],
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            )
+          : SizedBox(height: 56, child: _columns(cells)),
     );
   }
 }
 
-class _MemberMoreActionWrapper extends ActionCell {
-  _MemberMoreActionWrapper(this.inner, this.member);
-
-  final _MemberMoreAction inner;
-  final WorkspaceMemberPB member;
-
-  @override
-  String get name {
-    switch (inner) {
-      case _MemberMoreAction.delete:
-        return LocaleKeys.settings_appearance_members_removeFromWorkspace.tr();
-    }
-  }
-}
-
-class _RoleActionWrapper extends ActionCell {
-  _RoleActionWrapper(this.role, this.member);
-
-  final AFRolePB role;
-  final WorkspaceMemberPB member;
-
-  @override
-  String get name {
-    switch (role) {
-      case AFRolePB.Owner:
-        return '空间所有者';
-      case AFRolePB.Member:
-        return '成员';
-      case AFRolePB.Guest:
-        return '受限成员';
-    }
-    return "";
-  }
-}
-
-class _MemberRoleActionList extends StatelessWidget {
-  const _MemberRoleActionList({
-    required this.member,
+class _RoleMenu<T> extends StatelessWidget {
+  const _RoleMenu({
+    required this.title,
+    required this.value,
+    required this.choices,
+    required this.label,
+    this.optionTooltips = const {},
+    this.saving = false,
+    required this.onChange,
   });
-
-  final WorkspaceMemberPB member;
+  final String title;
+  final T value;
+  final Iterable<T> choices;
+  final String Function(T) label;
+  final Map<T, String> optionTooltips;
+  final bool saving;
+  final ValueChanged<T>? onChange;
 
   @override
   Widget build(BuildContext context) {
-    final theme = AppFlowyTheme.of(context);
-
-    // 定义角色选项
-    final roleOptions = [
-      _RoleActionWrapper(AFRolePB.Owner, member),
-      _RoleActionWrapper(AFRolePB.Member, member),
-      _RoleActionWrapper(AFRolePB.Guest, member),
-    ];
-
-    return PopoverActionList<_RoleActionWrapper>(
-      asBarrier: true,
-      direction: PopoverDirection.bottomWithCenterAligned,
-      actions: roleOptions,
-      buildChild: (controller) {
-        return FlowyButton(
-          onTap: () {
-            controller.show();
-          },
-          text: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: FlowyText.regular(
-                  _getRoleDisplayName(member.role),
-                  color: theme.textColorScheme.primary,
-                  fontSize: 14,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+    final colors = Theme.of(context).colorScheme;
+    final style = TextStyle(fontSize: 14, color: colors.onSurface);
+    if (onChange == null) return Text(label(value), style: style);
+    return PopupMenuButton<T>(
+      tooltip: title,
+      enabled: !saving,
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      color: colors.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      constraints: const BoxConstraints.tightFor(width: 148),
+      onSelected: (role) {
+        if (role != value) onChange?.call(role);
+      },
+      itemBuilder: (_) => [
+        for (final role in choices)
+          PopupMenuItem<T>(
+            value: role,
+            height: 40,
+            child: Row(
+              children: [
+                Expanded(
+                  child: optionTooltips.containsKey(role)
+                      ? Tooltip(
+                          message: optionTooltips[role]!,
+                          child: Text(label(role), style: style),
+                        )
+                      : Text(label(role), style: style),
                 ),
-              ),
-              FlowySvg(FlowySvgs.arrow_down_s),
-            ],
+                if (role == value)
+                  Icon(Icons.check_rounded, size: 17, color: colors.primary),
+              ],
+            ),
           ),
-        );
-      },
-      onSelected: (action, controller) {
-        if (action.role == member.role) {
-          controller.close();
-          return;
-        }
-
-        // 优先使用 uid 字符串，确保无 email 的手机号用户也能正确更新角色
-        final memberIdentifier = member.uid.toInt() != 0
-            ? member.uid.toString()
-            : (member.email.isNotEmpty ? member.email : member.name);
-        context.read<WorkspaceMemberBloc>().add(
-              WorkspaceMemberEvent.updateWorkspaceMember(
-                memberIdentifier,
-                action.role,
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+        decoration: BoxDecoration(
+          color: colors.onSurface.withValues(alpha: 0.04),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                label(value),
+                style: style,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            );
-        controller.close();
-      },
+            ),
+            const SizedBox(width: 5),
+            if (saving)
+              const SizedBox.square(
+                dimension: 14,
+                child: CircularProgressIndicator(strokeWidth: 1.5),
+              )
+            else
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 16,
+                color: colors.onSurfaceVariant,
+              ),
+          ],
+        ),
+      ),
     );
-  }
-
-  String _getRoleDisplayName(AFRolePB role) {
-    switch (role) {
-      case AFRolePB.Owner:
-        return '空间所有者';
-      case AFRolePB.Member:
-        return '成员';
-      case AFRolePB.Guest:
-        return '受限成员';
-    }
-    return "";
   }
 }

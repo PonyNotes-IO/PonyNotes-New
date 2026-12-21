@@ -284,7 +284,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                _addMenu(style),
+                if (widget.base.canWrite) _addMenu(style),
               ],
             ),
             if (narrow) _toolbar(style, false),
@@ -623,34 +623,36 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            PopupMenuButton<String>(
-              enabled: widget.base.ready && !_busy,
-              position: PopupMenuPosition.under,
-              onSelected: _export,
-              tooltip: _t('下载', 'Download'),
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'csv',
-                  child: Text(_t('导出 CSV', 'Export CSV')),
-                ),
-                PopupMenuItem(
-                  value: 'json',
-                  child: Text(_t('导出 JSON', 'Export JSON')),
-                ),
-              ],
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                child: Row(
-                  children: [
-                    const Icon(Icons.download_outlined, size: 17),
-                    const SizedBox(width: 5),
-                    Text(_t('下载', 'Download')),
-                  ],
+            if (widget.base.canWrite) ...[
+              PopupMenuButton<String>(
+                enabled: widget.base.ready && !_busy,
+                position: PopupMenuPosition.under,
+                onSelected: _export,
+                tooltip: _t('下载', 'Download'),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'csv',
+                    child: Text(_t('导出 CSV', 'Export CSV')),
+                  ),
+                  PopupMenuItem(
+                    value: 'json',
+                    child: Text(_t('导出 JSON', 'Export JSON')),
+                  ),
+                ],
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.download_outlined, size: 17),
+                      const SizedBox(width: 5),
+                      Text(_t('下载', 'Download')),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            Container(width: 1, height: 16, color: style.border),
+              Container(width: 1, height: 16, color: style.border),
+            ],
             TextButton.icon(
               onPressed: widget.base.ready
                   ? () => showDialog<void>(

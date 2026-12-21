@@ -32,7 +32,6 @@ import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:easy_localization/easy_localization.dart' show StringTranslateExtension;
-import 'package:flowy_infra/platform_extension.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -174,22 +173,18 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
           ),
         ],
         child: BlocBuilder<DocumentAppearanceCubit, DocumentAppearance>(
-          builder: (_, state) => _buildContentWithToolbar(
+          builder: (_, state) => DocumentPage(
+            key: ValueKey(view.id),
             view: view,
+            // 永久删除由 DocumentPage 的 forceClose 状态触发；移入回收站
+            // 则由外层 PluginDeletionListener 转发。
+            onDeleted: () => context.onDeleted?.call(view, deletedViewIndex),
+            initialSelection: initialSelection,
+            initialBlockId: blockId,
+            fixedTitle: fixedTitle,
+            tabs: tabs,
             viewInfoBloc: bloc,
-            pageAccessLevelBloc: pageAccessLevelBloc,
-            child: DocumentPage(
-              key: ValueKey(view.id),
-              view: view,
-              // 永久删除由 DocumentPage 的 forceClose 状态触发；移入回收站
-              // 则由外层 PluginDeletionListener 转发。
-              onDeleted: () => context.onDeleted?.call(view, deletedViewIndex),
-              initialSelection: initialSelection,
-              initialBlockId: blockId,
-              fixedTitle: fixedTitle,
-              tabs: tabs,
-              viewInfoBloc: bloc, // 传入 ViewInfoBloc
-            ),
+            wrapDesktopHeader: _buildDesktopHeader,
           ),
         ),
       ),
@@ -201,31 +196,11 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
     );
   }
 
-  Widget _buildContentWithToolbar({
-    required ViewPB view,
-    required ViewInfoBloc viewInfoBloc,
-    required PageAccessLevelBloc pageAccessLevelBloc,
-    required Widget child,
-  }) {
+  Widget _buildDesktopHeader(Widget header) {
     final isWhiteboard = view.layout == ViewLayoutPB.Whiteboard;
-
-    // On mobile, the floating top-left/right action overlays are not used:
-    //   - the inner DocumentPage._buildTopBar renders the back button + the
-    //     collaborators / share / favorite / more actions on a single row;
-    //   - the legacy _SidebarExpandFloatingButton assumes a HomeSettingBloc
-    //     (desktop only) and would otherwise render a no-op "expand sidebar"
-    //     icon on mobile.
-    // Stacking these Positioned overlays on top of the inner toolbar would
-    // also cause vertical misalignment, since the toolbar lives inside the
-    // editor Column (under the status bar) while the overlays are pinned to
-    // (top: 0).
-    if (PlatformInfo.isMobile) {
-      return child;
-    }
-
     return Stack(
       children: [
-        child,
+        header,
         // 侧边栏收起后，在文档左上角显示"展开侧边栏"按钮。
         // 仅当顶层文档（最爱/共享/最近等，直接打开为标签页）使用，
         // SpaceHub 内嵌文档由中间栏头部的展开按钮负责，不走此分支。
@@ -247,7 +222,7 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
           right: 0,
           child: UnifiedViewTopRightActions(
             view: view,
-            viewInfoBloc: viewInfoBloc,
+            viewInfoBloc: bloc,
             pageAccessLevelBloc: pageAccessLevelBloc,
             showCollaborators: FeatureFlag.syncDocument.isOn && !isWhiteboard,
             useFloatingSurface: true,

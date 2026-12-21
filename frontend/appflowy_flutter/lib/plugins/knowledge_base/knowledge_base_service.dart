@@ -5,12 +5,15 @@ import 'dart:typed_data';
 
 import 'package:appflowy/shared/af_user_profile_extension.dart';
 import 'package:appflowy/user/application/user_service.dart';
+import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
+import 'package:appflowy_backend/protobuf/flowy-folder/protobuf.dart' show ViewPB;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 // MediaType is part of the public MultipartFile API.
 // ignore: depend_on_referenced_packages
 import 'package:http_parser/http_parser.dart';
+import 'package:uuid/uuid.dart';
 
 import 'knowledge_base_folder_task.dart';
 
@@ -53,6 +56,8 @@ class KnowledgeBase {
         visibility = json['visibility'] as String,
         isFavorite = json['is_favorite'] == true,
         canManage = json['can_manage'] == true,
+        canChangeVisibility =
+            (json['can_change_visibility'] ?? json['can_manage']) == true,
         canWrite = (json['can_write'] ?? json['can_manage']) == true,
         ready = json['ready'] == true;
 
@@ -65,6 +70,7 @@ class KnowledgeBase {
   final String visibility;
   final bool isFavorite;
   final bool canManage;
+  final bool canChangeVisibility;
   final bool canWrite;
   final bool ready;
 
@@ -73,6 +79,24 @@ class KnowledgeBase {
 
   Map<String, String> get target =>
       {'workspace_id': workspaceId, 'base_id': id};
+
+  // Imported notes are snapshots. can_edit refers to the snapshot only.
+  String? sourceNoteId(Map<String, dynamic> entry) {
+    if (!canWrite || entry['is_note'] != true || entry['status'] == 'deleting') {
+      return null;
+    }
+    final url = entry['url'];
+    final uri = url is String ? Uri.tryParse(url) : null;
+    if (uri == null ||
+        uri.scheme != 'ponynotes' ||
+        uri.authority != 'open' ||
+        uri.path.isNotEmpty ||
+        uri.queryParameters['workspaceId'] != workspaceId) {
+      return null;
+    }
+    final id = uri.queryParameters['viewId'];
+    return id != null && Uuid.isValidUUID(fromString: id) ? id : null;
+  }
 }
 
 class KnowledgeBaseException implements Exception {
@@ -393,6 +417,9 @@ class KnowledgeBaseService {
   final Future<(String, String)> Function() credentials;
   final http.Client _client;
   bool _closed = false;
+
+  Future<ViewPB?> loadSourceNote(String viewId) async =>
+      (await ViewBackendService.getView(viewId)).toNullable();
 
   Future<Map<String, dynamic>> post(
     String action, [

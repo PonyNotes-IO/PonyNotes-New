@@ -1,3 +1,4 @@
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/core/network/ai_model_service.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/ai_chat/presentation/chat_page/ai_chat_usage_indicator.dart';
@@ -95,7 +96,7 @@ class _AIWelcomePageState extends State<AIWelcomePage> {
         enableDeepThinking: thinking,
         enableWebSearch: search,
         enableKnowledgeSearch: knowledgeSearch,
-        agentMode: agentMode,
+        agentMode: false,
       );
       if (view == null) throw StateError('创建 Agent 对话失败，请重试');
     } catch (e) {
@@ -110,9 +111,10 @@ class _AIWelcomePageState extends State<AIWelcomePage> {
 
   @override
   Widget build(BuildContext context) {
-    if (agentMode) {
+    final canUseAgents = WorkspaceAccess.maybeOf(context)?.agent != FeatureRole.none;
+    if (agentMode && canUseAgents) {
       final scope = context.select((UserWorkspaceBloc? bloc) =>
-          (bloc?.state.userProfile.id, bloc?.state.currentWorkspace?.workspaceId));
+          (bloc?.state.userProfile.id, bloc?.state.currentWorkspace?.workspaceId),);
       return AgentConversationsPage(
         key: ValueKey(scope),
         onLegacy: () => setState(() => agentMode = false),
@@ -139,9 +141,8 @@ class _AIWelcomePageState extends State<AIWelcomePage> {
                           AIWelcomeHeader(
                             onChatHistoryTap: widget.onChatHistoryTap,
                           ),
-                          const AllAgentArtifactsButton(),
-                          // 输入交互区域和使用提示 / Input area and usage hint.
-                          TextButton(
+                          if (canUseAgents) const AllAgentArtifactsButton(),
+                          if (canUseAgents) TextButton(
                             onPressed: () => setState(() => agentMode = true),
                             child: const Text('切换到 Agent 原型'),
                           ),

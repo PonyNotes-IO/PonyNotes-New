@@ -1,5 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:appflowy/workspace/presentation/home/menu/view/view_item.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:flowy_svg/flowy_svg.dart';
+import 'package:flutter/material.dart';
 
 const sidebarSearchTopGap = 6.0;
 const sidebarSearchToEntryGroupGap = 0.0;
@@ -20,6 +22,48 @@ const sidebarHomeEntryPadding = EdgeInsets.symmetric(
   vertical: 6,
 );
 const sidebarEntryIconTextGap = 7.0;
+
+Color sidebarIconColor(BuildContext context, {bool footer = false}) {
+  if (Theme.of(context).brightness == Brightness.dark) {
+    final icons = AppFlowyTheme.of(context).iconColorScheme;
+    return footer ? icons.secondary : icons.primary;
+  }
+  return footer ? const Color(0xFF666666) : const Color(0xFF333333);
+}
+
+AFGhostIconBuilder sidebarEntryIcon(
+  FlowySvgData icon, {
+  bool footer = false,
+  Size size = const Size.square(18),
+}) {
+  return (context, _, __) => FlowySvg(
+        icon,
+        size: size,
+        color: sidebarIconColor(context, footer: footer),
+      );
+}
+
+AFGhostIconBuilder sidebarArtworkIcon(String asset, {Color? color}) {
+  return (context, _, __) {
+    final tint = color ??
+        (Theme.of(context).brightness == Brightness.dark
+            ? sidebarIconColor(context)
+            : null);
+    // Keep the 18 px entry slot while displaying the original artwork.
+    return SizedBox.square(
+      dimension: 18,
+      child: OverflowBox(
+        maxWidth: 22,
+        maxHeight: 23,
+        child: SvgPicture.asset(
+          asset,
+          colorFilter:
+              tint == null ? null : ColorFilter.mode(tint, BlendMode.srcIn),
+        ),
+      ),
+    );
+  };
+}
 
 TextStyle sidebarEntryTextStyle(BuildContext context) {
   return TextStyle(

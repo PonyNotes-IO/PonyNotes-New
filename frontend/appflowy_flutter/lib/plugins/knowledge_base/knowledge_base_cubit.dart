@@ -9,6 +9,7 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
 
   final KnowledgeBaseService service;
   final dataSourceBaseId = ValueNotifier<String?>(null);
+  final newDocumentBaseId = ValueNotifier<String?>(null);
   final documentChanges = ValueNotifier<(String, int)?>(null);
   ({String base, Set<String> ids, DateTime until})? _upload;
 
@@ -38,8 +39,13 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
     if (_workspaceScoped && _workspaceId == workspaceId) return;
     _workspaceScoped = true;
     _workspaceId = workspaceId;
+    invalidateAccess();
+  }
+
+  void invalidateAccess() {
     ++_request;
     dataSourceBaseId.value = null;
+    newDocumentBaseId.value = null;
     documentChanges.value = null;
     _upload = null;
     emit(const AsyncSnapshot.nothing());
@@ -60,7 +66,9 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
     if (_workspaceScoped && workspaceId == null) return;
     if (_workspaceScoped &&
         action != null &&
-        payload?['workspace_id'] != workspaceId) return;
+        payload?['workspace_id'] != workspaceId) {
+      return;
+    }
     final request = ++_request;
     // Keep the current list mounted until the refresh succeeds or fails.
     if (!state.hasData) emit(const AsyncSnapshot.waiting());
@@ -81,6 +89,7 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
   @override
   Future<void> close() {
     dataSourceBaseId.dispose();
+    newDocumentBaseId.dispose();
     documentChanges.dispose();
     service.close();
     return super.close();

@@ -1,3 +1,4 @@
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
@@ -37,7 +38,7 @@ class _SidebarKnowledgeBaseButtonState
 
   KnowledgeBaseCubit get _cubit => context.read<KnowledgeBaseCubit>();
 
-  void _open(Object? target, {bool dataSources = false}) =>
+  void _open(Object? target, {bool dataSources = false, bool newDocument = false}) =>
       CalendarUnsavedGuard.instance.maybeConfirmLeave(context, () {
         if (!mounted ||
             (target is KnowledgeBase &&
@@ -51,6 +52,8 @@ class _SidebarKnowledgeBaseButtonState
         }
         _cubit.dataSourceBaseId.value =
             dataSources && target is KnowledgeBase ? target.id : null;
+        _cubit.newDocumentBaseId.value =
+            newDocument && target is KnowledgeBase ? target.id : null;
         context.read<TabsBloc>().add(
               TabsEvent.openPlugin(
                 plugin: makePlugin(
@@ -100,6 +103,10 @@ class _SidebarKnowledgeBaseButtonState
     KnowledgeBase base,
     KnowledgeBaseAddition addition,
   ) async {
+    if (addition == KnowledgeBaseAddition.editor) {
+      _open(base, newDocument: true);
+      return;
+    }
     final cubit = _cubit;
     final changed =
         await showKnowledgeBaseAddition(context, base, cubit.service, addition);
@@ -110,6 +117,9 @@ class _SidebarKnowledgeBaseButtonState
 
   @override
   Widget build(BuildContext context) {
+    if (WorkspaceAccess.maybeOf(context)?.knowledge == FeatureRole.none) {
+      return const SizedBox.shrink();
+    }
     final activePlugin = context.select((TabsBloc bloc) {
       final plugin = bloc.state.currentPageManager.plugin;
       return plugin is KnowledgeBasePlugin ? plugin : null;
@@ -233,7 +243,8 @@ class _SidebarKnowledgeBaseButtonState
                   },
                 ),
               ),
-              if (isHovered && category != KnowledgeBaseCategory.favorites)
+              if (isHovered && (WorkspaceAccess.maybeOf(context)?.knowledge.canManage ?? false) &&
+                  category != KnowledgeBaseCategory.favorites)
                 IconButton(
                   key: ValueKey('knowledge-base-create-${category.name}'),
                   tooltip: kbText(
@@ -401,30 +412,31 @@ class _SidebarKnowledgeBaseButtonState
                     },
                   ),
                 ),
-                SizedBox.square(
-                  dimension: 28,
-                  child: base.isFaq
-                      ? IconButton(
-                          padding: EdgeInsets.zero,
-                          tooltip: kbText(context, '打开 FAQ 条目', 'Open FAQ entries'),
-                          onPressed: () => _open(base),
-                          icon: Icon(Icons.add, size: 17, color: appearance.muted),
-                        )
-                      : KnowledgeBaseAddMenu(
-                    key: ValueKey(
-                      'knowledge-base-add-${category.name}-${base.id}',
-                    ),
-                    canManage: base.canManage,
-                    canAddContent: base.canWrite && base.ready,
-                    onAddContent: (addition) => _addContent(base, addition),
-                    iconColor: appearance.muted,
-                    onOpenChanged: menuChanged,
-                    onImportWebPage: () => _importWebPage(base),
-                    onLinkDataSource: () => _open(base, dataSources: true),
+                if (base.canWrite)
+                  SizedBox.square(
+                    dimension: 28,
+                    child: base.isFaq
+                        ? IconButton(
+                            padding: EdgeInsets.zero,
+                            tooltip: kbText(context, '打开 FAQ 条目', 'Open FAQ entries'),
+                            onPressed: () => _open(base),
+                            icon: Icon(Icons.add, size: 17, color: appearance.muted),
+                          )
+                        : KnowledgeBaseAddMenu(
+                            key: ValueKey(
+                              'knowledge-base-add-${category.name}-${base.id}',
+                            ),
+                            canManage: base.canManage,
+                            canAddContent: base.canWrite && base.ready,
+                            onAddContent: (addition) => _addContent(base, addition),
+                            iconColor: appearance.muted,
+                            onOpenChanged: menuChanged,
+                            onImportWebPage: () => _importWebPage(base),
+                            onLinkDataSource: () => _open(base, dataSources: true),
+                          ),
                   ),
-                ),
               ] else
-                const SizedBox(width: 54),
+                SizedBox(width: base.canWrite ? 54 : 26),
             ],
           ),
         );

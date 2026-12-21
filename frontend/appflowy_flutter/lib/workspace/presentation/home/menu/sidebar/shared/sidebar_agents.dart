@@ -1,8 +1,8 @@
-import 'package:appflowy/features/agent/application/agent_definition.dart';
 import 'package:appflowy/features/agent/application/agent_service.dart';
 import 'package:appflowy/features/agent/application/workspace_agent_catalog.dart';
 import 'package:appflowy/features/agent/presentation/workspace_agent_actions.dart';
 import 'package:appflowy/features/agent/presentation/workspace_agents_plugin.dart';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -21,333 +21,81 @@ class SidebarAgents extends StatefulWidget {
 
 class _SidebarAgentsState extends State<SidebarAgents> {
   late final service = widget.service ?? AgentService();
-  WorkspaceAgentCatalog? _catalog;
-  bool expanded = false;
+  bool expanded = true;
 
-  WorkspaceAgentsPlugin? _findPlugin(
-    TabsBloc? tabs,
-    WorkspaceAgentScope scope,
-  ) =>
-      tabs?.state.pageManagers
-          .map((manager) => manager.plugin)
-          .whereType<WorkspaceAgentsPlugin>()
-          .where((plugin) => plugin.catalog.scope == scope)
-          .firstOrNull;
-
-  Future<void> _show(
-    WorkspaceAgentCatalog catalog, {
-    String? agentId,
-    AgentWorkspaceEntry? agentWorkspace,
-    String? directoryGroup,
-  }) async {
+  Future<void> _open(WorkspaceAgentScope scope, String group) async {
     final tabs = context.read<TabsBloc?>();
     if (tabs == null ||
         !await CalendarUnsavedGuard.instance.maybeConfirmLeaveAsync(context) ||
         !mounted ||
-        !isWorkspaceAgentScopeActive(context, catalog.scope)) {
+        !isWorkspaceAgentScopeActive(context, scope)) {
       return;
     }
-    final plugin =
-        _findPlugin(tabs, catalog.scope) ?? WorkspaceAgentsPlugin(catalog);
-    plugin.catalog.openDirectory(
-      agentId: agentId,
-      agentWorkspace: agentWorkspace,
-      directoryGroup: directoryGroup,
-    );
+
+    final plugin = tabs.state.pageManagers
+            .map((manager) => manager.plugin)
+            .whereType<WorkspaceAgentsPlugin>()
+            .where((plugin) => plugin.catalog.scope == scope)
+            .firstOrNull ??
+        WorkspaceAgentsPlugin(WorkspaceAgentCatalog(scope, service));
+    plugin.catalog.openDirectory(directoryGroup: group);
     tabs.add(TabsEvent.openPlugin(plugin: plugin, setLatest: false));
   }
 
   @override
   Widget build(BuildContext context) {
-    final scope = context.select(workspaceAgentScope);
-    if (_catalog?.scope != scope) {
-      _catalog = scope == null
-          ? null
-          : _findPlugin(context.read<TabsBloc?>(), scope)?.catalog ??
-              WorkspaceAgentCatalog(scope, service);
+    if (WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none) {
+      return const SizedBox.shrink();
     }
-    final catalog = _catalog;
+    final scope = context.select(workspaceAgentScope);
+    final theme = AppFlowyTheme.of(context);
+    final style = sidebarEntryTextStyle(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: InkWell(
-                onTap: catalog == null
-                    ? null
-                    : () {
-                        if (!expanded) setState(() => expanded = true);
-                        _show(catalog);
-                      },
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
-                  child: Text('智能体', style: sidebarTextStyle(context)),
-                ),
-              ),
+        Semantics(
+          expanded: expanded,
+          child: AFGhostIconTextButton.primary(
+            text: '智能体',
+            mainAxisAlignment: MainAxisAlignment.start,
+            textStyle: sidebarTextStyle(context),
+            padding: EdgeInsetsDirectional.fromSTEB(
+              sidebarEntryPaddingNoIcon.left + theme.spacing.m,
+              7,
+              6,
+              7,
             ),
-            if (catalog != null)
-              _action(
-                expanded ? '折叠智能体' : '展开智能体',
-                expanded ? Icons.expand_more : Icons.chevron_right,
-                () => setState(() => expanded = !expanded),
-                color: AppFlowyTheme.of(context).textColorScheme.secondary,
-              ),
-          ],
-        ),
-        if (expanded && catalog != null)
-          _SidebarAgentDirectory(
-            key: ValueKey(catalog.scope),
-            catalog: catalog,
-            onSelect: (agent, workspace) => _show(
-              catalog,
-              agentId: agent.id,
-              agentWorkspace: workspace,
-              directoryGroup: workspace == null ? agent.group : null,
+            iconTextGap: 0,
+            showExpandArrow: true,
+            isExpanded: expanded,
+            iconBuilder: (_, __, ___) => const SizedBox.shrink(),
+            expandArrowBuilder: (_, __, ___) => Icon(
+              expanded ? Icons.keyboard_arrow_down : Icons.chevron_right,
+              size: 14,
+              color: theme.textColorScheme.secondary,
             ),
-            onGroup: (group) => _show(catalog, directoryGroup: group),
-            onWorkspace: (workspace) =>
-                _show(catalog, agentWorkspace: workspace),
+            onTap: () => setState(() => expanded = !expanded),
           ),
+        ),
+        if (expanded && scope != null)
+          for (final group in WorkspaceAgentCatalog.groups.entries)
+            AFGhostIconTextButton.primary(
+              text: group.value,
+              mainAxisAlignment: MainAxisAlignment.start,
+              padding: sidebarEntryPadding,
+              borderRadius: theme.borderRadius.s,
+              textStyle: style,
+              iconTextGap: sidebarEntryIconTextGap,
+              iconBuilder: (_, __, ___) => Icon(
+                group.key == 'shared'
+                    ? Icons.group_outlined
+                    : Icons.smart_toy_outlined,
+                size: 18,
+                color: sidebarIconColor(context),
+              ),
+              onTap: () => _open(scope, group.key),
+            ),
       ],
     );
   }
-}
-
-class _SidebarAgentDirectory extends StatefulWidget {
-  const _SidebarAgentDirectory({
-    super.key,
-    required this.catalog,
-    required this.onSelect,
-    required this.onGroup,
-    required this.onWorkspace,
-  });
-  final WorkspaceAgentCatalog catalog;
-  final void Function(AgentDefinition, AgentWorkspaceEntry?) onSelect;
-  final ValueChanged<String> onGroup;
-  final ValueChanged<AgentWorkspaceEntry> onWorkspace;
-
-  @override
-  State<_SidebarAgentDirectory> createState() => _SidebarAgentDirectoryState();
-}
-
-class _SidebarAgentDirectoryState extends State<_SidebarAgentDirectory> {
-  final expanded = {'private', 'shared'};
-  WorkspaceAgentCatalog get catalog => widget.catalog;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: catalog,
-        builder: (context, _) => FutureBuilder(
-          future: catalog.directory,
-          builder: (context, snapshot) {
-            final ready = snapshot.connectionState == ConnectionState.done &&
-                snapshot.hasData;
-            final agents = snapshot.data?.agents ?? const <AgentDefinition>[];
-            final workspaces =
-                snapshot.data?.workspaces ?? const <AgentWorkspaceEntry>[];
-            final rootAgents =
-                agents.where((agent) => agent.agentWorkspaceId == null);
-            final activeWorkspace = catalog.agentWorkspace;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (snapshot.connectionState != ConnectionState.done)
-                  const LinearProgressIndicator(minHeight: 2),
-                if (snapshot.hasError)
-                  TextButton(
-                    onPressed: catalog.refresh,
-                    child: Tooltip(
-                      message: '${snapshot.error}',
-                      child: const Text('智能体目录加载失败，重试'),
-                    ),
-                  ),
-                for (final group in WorkspaceAgentCatalog.groups.entries) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _Header(
-                          label: group.value,
-                          expanded: expanded.contains(group.key),
-                          onTap: () => widget.onGroup(group.key),
-                          onToggle: () => setState(() {
-                            if (!expanded.remove(group.key)) {
-                              expanded.add(group.key);
-                            }
-                          }),
-                        ),
-                      ),
-                      if (ready)
-                        _action(
-                          '创建${group.value}',
-                          Icons.add,
-                          () => showWorkspaceAgentSettings(
-                            context,
-                            catalog,
-                            group.key,
-                          ),
-                        ),
-                    ],
-                  ),
-                  if (expanded.contains(group.key)) ...[
-                    for (final workspace in workspaces
-                        .where((workspace) => workspace.group == group.key))
-                      ListTile(
-                        key: ValueKey('agent-workspace:${workspace.id}'),
-                        title: Text(
-                          workspace.name,
-                          overflow: TextOverflow.ellipsis,
-                          style: sidebarEntryTextStyle(context),
-                        ),
-                        leading: const Icon(Icons.workspaces_outline, size: 16),
-                        minLeadingWidth: 16,
-                        minTileHeight: 28,
-                        horizontalTitleGap: 5,
-                        contentPadding:
-                            const EdgeInsets.only(left: 16, right: 6),
-                        visualDensity: VisualDensity.compact,
-                        selected: catalog.agentWorkspace?.id == workspace.id,
-                        onTap: () => widget.onWorkspace(workspace),
-                      ),
-                    for (final agent in [
-                      if (activeWorkspace != null &&
-                          activeWorkspace.group == group.key)
-                        ...agents.where(
-                          (agent) =>
-                              !agent.canEdit &&
-                              agent.agentWorkspaceId == activeWorkspace.id,
-                        ),
-                      ...rootAgents.where((agent) => agent.group == group.key),
-                    ])
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Tooltip(
-                              message: agent.name,
-                              child: InkWell(
-                                onTap: () => widget.onSelect(
-                                  agent,
-                                  agent.agentWorkspaceId == null
-                                      ? null
-                                      : activeWorkspace,
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    5,
-                                    0,
-                                    5,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        group.key == 'shared'
-                                            ? Icons.group_outlined
-                                            : Icons.smart_toy_outlined,
-                                        size: 16,
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Flexible(
-                                        child: Text(
-                                          agent.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: sidebarEntryTextStyle(
-                                            context,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (agent.canEdit)
-                            _action(
-                              '编辑智能体',
-                              Icons.more_horiz,
-                              () => showWorkspaceAgentSettings(
-                                context,
-                                catalog,
-                                group.key,
-                                agent: agent,
-                              ),
-                            ),
-                        ],
-                      ),
-                    if (ready &&
-                        !rootAgents.any((agent) => agent.group == group.key) &&
-                        !workspaces
-                            .any((workspace) => workspace.group == group.key))
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 2, 0, 6),
-                        child: Text('暂无智能体', style: sidebarTextStyle(context)),
-                      ),
-                  ],
-                ],
-              ],
-            );
-          },
-        ),
-      );
-}
-
-Widget _action(
-  String label,
-  IconData icon,
-  VoidCallback tap, {
-  Color? color,
-}) =>
-    IconButton(
-      tooltip: label,
-      icon: Icon(icon, size: 16, color: color),
-      onPressed: tap,
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 26, height: 28),
-      style: IconButton.styleFrom(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-    );
-
-class _Header extends StatelessWidget {
-  const _Header({
-    required this.label,
-    required this.expanded,
-    required this.onTap,
-    required this.onToggle,
-  });
-  final String label;
-  final bool expanded;
-  final VoidCallback onTap;
-  final VoidCallback onToggle;
-  @override
-  Widget build(BuildContext context) => Row(
-        children: [
-          Flexible(
-            child: Semantics(
-              button: true,
-              child: InkWell(
-                onTap: onTap,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(13, 6, 0, 6),
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: sidebarEntryTextStyle(context),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Semantics(
-            expanded: expanded,
-            child: _action(
-              '${expanded ? '折叠' : '展开'}$label',
-              expanded ? Icons.expand_more : Icons.chevron_right,
-              onToggle,
-            ),
-          ),
-        ],
-      );
 }

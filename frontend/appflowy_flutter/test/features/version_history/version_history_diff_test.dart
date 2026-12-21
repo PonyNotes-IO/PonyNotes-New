@@ -35,8 +35,6 @@ void main() {
     expect(diff.lines[1].afterId, first);
     expect(diff.added, 1);
     expect(diff.removed, 1);
-    expect(historyBlockDiffers(before, after, first), isTrue);
-    expect(historyBlockDiffers(before, after, before.pageId), isFalse);
   });
 
   test('equal-format text segmentation does not appear as a content change',

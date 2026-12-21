@@ -1,9 +1,13 @@
+import 'package:appflowy/core/config/kv.dart';
+import 'package:appflowy/core/config/kv_keys.dart';
 import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
 import 'package:appflowy/features/version_history/version_history_diff.dart';
 import 'package:appflowy/features/version_history/version_history_diff_view.dart';
 import 'package:appflowy/features/version_history/version_history_service.dart';
 import 'package:appflowy/features/version_history/version_history_timeline.dart';
+import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/util/int64_extension.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -51,7 +55,7 @@ class VersionHistoryPage extends StatefulWidget {
           child: SizedBox(
             width: 1124,
             height: 746,
-            child: ScaffoldMessenger(child: this),
+            child: this,
           ),
         );
       },
@@ -65,13 +69,16 @@ class VersionHistoryPage extends StatefulWidget {
 class _VersionHistoryPageState extends State<VersionHistoryPage> {
   late final service =
       widget.service ?? VersionHistoryService(workspaceId: widget.workspaceId);
+  final preferences = getIt<KeyValueStorage>();
   final items = <DocumentSnapshotMetaPB>[];
   final edits = <String, List<DocumentBlockEditPB>>{};
+  // A null target represents the live document, including a matching snapshot.
+  final versionDays = <DateTime?, List<DocumentSnapshotMetaPB?>>{};
+  DateTime? timelineDay;
   bool loading = true;
   bool saving = false;
   bool restoring = false;
   bool showDiff = false;
-  bool expanded = false;
   bool loadingPreview = false;
   bool comparing = false;
   bool showNarrowPreview = false;
@@ -89,10 +96,10 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   DocumentDataPB? previous;
   HistoryPreview? preview;
   HistoryDiff? difference;
-  List<BlockRecord> records = [];
   bool latestIsCurrent = false;
   bool differsFromCurrent = false;
 
+  bool get expanded => timelineDay != null;
   bool get busy => saving || restoring;
   bool get editable {
     final bloc = widget.access;
@@ -108,35 +115,28 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   DocumentSnapshotMetaPB? get currentMeta =>
       latestIsCurrent ? items.firstOrNull : null;
   DocumentSnapshotMetaPB? get metadata => selected ?? currentMeta;
-  HistoryBlock? get focused => preview?.focus.value;
   int get previousIndex => metadata == null ? 0 : items.indexOf(metadata!) + 1;
   DocumentSnapshotMetaPB? get previousMeta =>
       items.elementAtOrNull(previousIndex);
-  bool get restorePrevious =>
-      focused != null && (selected == null || focused!.previous);
-  DocumentSnapshotMetaPB? get restoreTarget =>
-      restorePrevious ? previousMeta : selected;
-
-  bool get canRestore {
-    if (busy ||
-        loadingPreview ||
-        comparing ||
-        !editable ||
-        previewError != null ||
-        restoreTarget == null ||
-        current == null) {
-      return false;
-    }
-    final block = focused;
-    if (block == null) return differsFromCurrent;
-    final source = restorePrevious ? previous : preview?.data;
-    return source != null && historyBlockDiffers(current!, source, block.id);
-  }
+  bool get canCompare => previousMeta != null || hasMore;
+  bool get canRestore =>
+      !busy &&
+      !loadingPreview &&
+      !comparing &&
+      editable &&
+      previewError == null &&
+      selected != null &&
+      current != null &&
+      differsFromCurrent;
 
   @override
   void initState() {
     super.initState();
-    load();
+    preferences.get(KVKeys.showHistoryDiff).then((value) {
+      if (!mounted) return;
+      showDiff = value == 'true';
+      load();
+    });
   }
 
   @override
@@ -153,16 +153,12 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     }
   }
 
-  void notify(String message) {
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          content: Text(message),
-        ),
-      );
+  void notifyError(Object error) {
+    if (!mounted) return;
+    showToastNotification(
+      message: historyErrorText(error),
+      type: ToastificationType.error,
+    );
   }
 
   Future<void> load({bool more = false}) async {
@@ -174,26 +170,26 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
       if (!more) {
         selected = null;
         latestIsCurrent = false;
-        expanded = false;
-        showDiff = false;
+        timelineDay = null;
         comparing = false;
         previewError = null;
         loadingPreview = false;
         current = null;
         items.clear();
         edits.clear();
+        versionDays.clear();
         days = 0;
         hasMore = false;
         storageLimited = false;
         comparisonError = null;
         previous = null;
         difference = null;
-        records = [];
         replacePreview(null);
       }
     });
     try {
-      final result = await service.list(widget.view.id, offset: items.length);
+      final offset = items.length;
+      final result = await service.list(widget.view.id, offset: offset);
       if (!mounted || ticket != request) return;
       setState(() {
         final seen = items.map((item) => item.snapshotId).toSet();
@@ -201,7 +197,8 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
         for (final edit in result.blockEdits) {
           (edits[edit.snapshotId] ??= []).add(edit);
         }
-        hasMore = result.hasMore;
+        groupVersions();
+        hasMore = result.hasMore && items.length > offset;
         days = result.retentionDays;
         storageLimited = result.storageLimited;
         loading = false;
@@ -224,10 +221,10 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     try {
       final saved = await service.save(widget.view.id);
       if (!mounted) return;
-      notify(historySaveMessage(saved));
+      showToastNotification(message: historySaveMessage(saved));
       await load();
     } catch (e) {
-      if (mounted) notify(historyErrorText(e));
+      notifyError(e);
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -242,11 +239,8 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     setState(() {
       selected = item;
       showNarrowPreview = openPreview;
-      expanded = false;
-      showDiff = false;
       difference = null;
       previous = null;
-      records = [];
       comparing = false;
       loadingPreview = true;
       previewError = null;
@@ -265,11 +259,20 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
       final diff =
           saved == null ? null : await compute(compareHistory, (saved, live));
       if (!mounted || ticket != request) return;
-      final next = HistoryPreview(item == null ? live : saved!);
+      final matches = item == null && diff != null && !diff.hasChanges;
+      final next = HistoryPreview(
+        item == null ? live : saved!,
+        previous: showDiff && item == null && !matches ? saved : null,
+        diff: diff,
+      );
       setState(() {
         current = live;
         if (item == null) {
-          latestIsCurrent = diff != null && !diff.hasChanges;
+          if (latestIsCurrent != matches) {
+            latestIsCurrent = matches;
+            groupVersions();
+            if (!versionDays.containsKey(timelineDay)) timelineDay = null;
+          }
           if (!latestIsCurrent) {
             difference = diff;
             previous = saved;
@@ -280,6 +283,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
         replacePreview(next);
         loadingPreview = false;
       });
+      if (showDiff && difference == null && canCompare) await showChanges();
     } catch (e) {
       if (mounted && request == ticket) {
         setState(() {
@@ -327,30 +331,37 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     }
   }
 
-  void displayChanges(bool value) {
-    if (value == showDiff || preview == null) return;
+  void displayChanges({Set<HistoryBlock>? deleted}) {
     final next = HistoryPreview(
       preview!.data,
-      previous: value ? previous : null,
-      diff: value ? difference : null,
+      previous: showDiff || deleted != null ? previous : null,
+      diff: difference,
+      deleted: deleted,
     );
-    final selection = focused;
-    if (next.nodes.containsKey(selection)) next.focus.value = selection;
-    setState(() {
-      replacePreview(next);
-      showDiff = value;
-    });
-    if (selection != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && preview == next) next.reveal(selection);
-      });
+    final anchors = preview!.anchors;
+    setState(() => replacePreview(next));
+    if (anchors.isNotEmpty) next.reveal(anchors);
+  }
+
+  Future<void> showChanges() async {
+    final ticket = request;
+    if (await compare(showChanges) && mounted && ticket == request) {
+      displayChanges();
     }
   }
 
   Future<void> toggleDiff(bool value) async {
-    final ticket = request;
-    if (value && !await compare(() => toggleDiff(true))) return;
-    if (mounted && ticket == request) displayChanges(value);
+    setState(() {
+      showDiff = value;
+      comparisonError = null;
+    });
+    final saved = preferences.set(KVKeys.showHistoryDiff, value.toString());
+    if (value) {
+      await showChanges();
+    } else if (difference != null) {
+      displayChanges();
+    }
+    await saved;
   }
 
   List<DocumentBlockEditPB> editsFor(DocumentSnapshotMetaPB? item) {
@@ -362,73 +373,37 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     return saved;
   }
 
-  Future<void> toggleDetails() async {
+  Future<void> toggleDay(DateTime? day) async {
     if (expanded) {
-      setState(() {
-        expanded = false;
-        preview?.focus.value = null;
-      });
+      preview?.anchors = const {};
+      setState(() => timelineDay = null);
       return;
     }
-    if (busy || comparing || preview == null) return;
+    if (day == null) {
+      await select(null);
+      return;
+    }
+    final target = versionDays[day]!.first;
+    if (target != selected || preview == null) {
+      await select(target, openPreview: false);
+      if (!mounted || target != selected || preview == null) return;
+    }
     final ticket = request;
-    await compare(toggleDetails);
-    if (!mounted || ticket != request || comparisonError != null) return;
-    final events = editsFor(metadata);
-    setState(() {
-      records = blockRecords(preview!.data, previous, difference, events);
-      expanded = true;
-    });
-  }
-
-  Future<void> selectBlock(HistoryBlock block, {bool reveal = false}) async {
-    if (busy || comparing || preview == null) return;
-    if (focused == block && !reveal) {
-      setState(() => preview!.focus.value = null);
-      return;
+    // Fetch only metadata until the day is complete, not every document body.
+    while (hasMore && DateUtils.isSameDay(day, versionTime(items.last))) {
+      await load(more: true);
+      if (!mounted || ticket != request) return;
+      if (error != null) return;
     }
-    if (selected == null &&
-        difference == null &&
-        (previousMeta != null || hasMore)) {
-      final ticket = request;
-      await compare(() => selectBlock(block, reveal: reveal));
-      if (!mounted || ticket != request || comparisonError != null) return;
-    }
-    if (block.previous && !showDiff) displayChanges(true);
-    if (!preview!.nodes.containsKey(block)) {
-      notify('versionHistory.blockMissing'.tr());
-      return;
-    }
-    setState(() {
-      preview!.focus.value = block;
-      showNarrowPreview = true;
-    });
-    if (reveal) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) preview?.reveal(block);
-      });
-    }
+    setState(() => timelineDay = day);
   }
 
   Future<void> restore() async {
     if (!canRestore) return;
-    final target = restoreTarget!;
-    final block = focused;
+    final target = selected!;
     final expected = current!;
-    final action = (block == null
-            ? 'versionHistory.restoreAll'
-            : 'versionHistory.restoreBlock')
-        .tr();
-    final hint = block == null
-        ? 'versionHistory.restoreHint'.tr()
-        : (expected.blocks.containsKey(block.id)
-                ? 'versionHistory.restoreBlockHint'
-                : 'versionHistory.restoreTreeHint')
-            .tr(
-            namedArgs: {
-              'time': historyTime(context, target.createdAt.toDateTime()),
-            },
-          );
+    final action = 'versionHistory.restoreAll'.tr();
+    final hint = 'versionHistory.restoreHint'.tr();
     final approved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -458,30 +433,16 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     if (!mounted || approved != true || !canRestore) return;
     setState(() => restoring = true);
     try {
-      if (block == null) {
-        await service.restore(
-          widget.view.id,
-          target.snapshotId,
-          expected: expected,
-        );
-      } else {
-        await service.restoreBlock(
-          widget.view.id,
-          target.snapshotId,
-          block.id,
-          expected: expected,
-        );
-      }
-      if (!mounted) return;
-      notify(
-        (block == null
-                ? 'versionHistory.restored'
-                : 'versionHistory.restoredBlock')
-            .tr(),
+      await service.restore(
+        widget.view.id,
+        target.snapshotId,
+        expected: expected,
       );
+      if (!mounted) return;
+      showToastNotification(message: 'versionHistory.restored'.tr());
       await load();
     } catch (e) {
-      if (mounted) notify(historyErrorText(e));
+      notifyError(e);
     } finally {
       if (mounted) setState(() => restoring = false);
     }
@@ -504,13 +465,45 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
         ),
       );
 
+  DateTime? versionTime(DocumentSnapshotMetaPB? item) {
+    final time = item?.createdAt ??
+        edits['']?.firstOrNull?.editedAt ??
+        widget.view.lastEdited;
+    return time.toInt() > 0 ? time.toDateTime() : null;
+  }
+
   String date(DocumentSnapshotMetaPB? item) {
-    final recent =
-        item == currentMeta ? edits['']?.firstOrNull?.editedAt : null;
-    final time = recent ?? item?.createdAt ?? widget.view.lastEdited;
-    return time.toInt() <= 0
+    final time = versionTime(item);
+    return time == null
         ? 'versionHistory.currentVersion'.tr()
-        : historyTime(context, time.toDateTime());
+        : historyTime(context, time);
+  }
+
+  DateTime? get selectedDay {
+    final time = versionTime(metadata);
+    return time == null ? null : DateUtils.dateOnly(time);
+  }
+
+  void groupVersions() {
+    versionDays.clear();
+    void add(DateTime? time, DocumentSnapshotMetaPB? target) {
+      final day = time == null ? null : DateUtils.dateOnly(time);
+      (versionDays[day] ??= []).add(target);
+    }
+
+    // Snapshots arrive newest first. Insert the live document in display
+    // order without changing the snapshot indices for comparison and restore.
+    final live = versionTime(null);
+    var insertLive = !latestIsCurrent;
+    for (final item in items) {
+      final time = item.createdAt.toDateTime();
+      if (insertLive && (live == null || !time.isAfter(live))) {
+        add(live, null);
+        insertLive = false;
+      }
+      add(time, identical(item, currentMeta) ? null : item);
+    }
+    if (insertLive) add(live, null);
   }
 
   String source(DocumentSnapshotMetaPB? item) => switch (item?.source) {
@@ -520,22 +513,22 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
         _ => 'versionHistory.unknownEditor'.tr(),
       };
 
-  Widget tile(DocumentSnapshotMetaPB? target) {
+  String versionLabel(DocumentSnapshotMetaPB? item) =>
+      item != null && item.savedBy.isNotEmpty
+          ? 'versionHistory.savedBy'.tr(namedArgs: {'name': item.savedBy})
+          : source(item);
+
+  Widget dayTile(DateTime? day) {
+    final target = versionDays[day]!.first;
     final item = target ?? currentMeta;
-    final active = target == selected;
     final names = editsFor(item)
         .map((e) => e.editorName)
         .where((s) => s.isNotEmpty)
         .toSet();
-    final label = names.isNotEmpty
-        ? names.first
-        : item != null && item.savedBy.isNotEmpty
-            ? 'versionHistory.savedBy'.tr(namedArgs: {'name': item.savedBy})
-            : source(item);
     return VersionTile(
-      key: ValueKey(target?.snapshotId ?? 'current-version'),
+      key: day == null ? const ValueKey('undated-current') : ValueKey(day),
       date: date(item),
-      label: label,
+      label: names.isNotEmpty ? names.first : versionLabel(item),
       tooltip: [
         if (names.isNotEmpty)
           names.join(context.locale.languageCode == 'zh' ? '、' : ', '),
@@ -543,20 +536,69 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
         if (days > 0)
           'versionHistory.retention'.tr(namedArgs: {'days': '$days'}),
       ].join(' · '),
-      active: active,
-      expanded: active && expanded,
-      onSelect: busy || loading
+      active: expanded || day == selectedDay,
+      expanded: expanded,
+      onSelect: busy || loading || loadingPreview || comparing
           ? null
-          : expanded
-              ? toggleDetails
-              : () => select(target),
-      onExpand:
-          busy || loading || loadingPreview || comparing ? null : toggleDetails,
+          : () => toggleDay(day),
+    );
+  }
+
+  Future<void> openSnapshot(
+    DocumentSnapshotMetaPB? target,
+    List<DocumentBlockEditPB> activity,
+  ) async {
+    final changes = <HistoryBlock>{
+      for (final edit in activity)
+        if (edit.blockId.isNotEmpty) (id: edit.blockId, previous: edit.deleted),
+    };
+    if (changes.isEmpty) {
+      // An ordinary version click refreshes the live document as well as the
+      // snapshot; a later edit can make the two distinct again.
+      await select(target);
+      return;
+    }
+    if (target != selected || preview == null || comparing) {
+      final ready = select(target);
+      final ticket = request;
+      await ready;
+      if (!mounted || ticket != request || preview == null) return;
+    } else if (!showNarrowPreview) {
+      setState(() => showNarrowPreview = true);
+    }
+
+    if (!showDiff && changes.any((block) => block.previous)) {
+      final ticket = request;
+      final compared = await compare(() => openSnapshot(target, activity));
+      if (!mounted || request != ticket) return;
+      if (compared) displayChanges(deleted: changes);
+    }
+    preview!.reveal(changes);
+  }
+
+  Widget snapshotTile(DocumentSnapshotMetaPB? target) {
+    final item = target ?? currentMeta;
+    final activity = editsFor(item);
+    return SnapshotTimelineTile(
+      key: ValueKey(target?.snapshotId ?? 'current-version'),
+      edits: activity,
+      time: date(item),
+      fallback: target == null
+          ? 'versionHistory.currentVersion'.tr()
+          : versionLabel(target),
+      legacyType: (id) =>
+          current?.blocks[id]?.ty ??
+          preview?.data.blocks[id]?.ty ??
+          previous?.blocks[id]?.ty ??
+          '',
+      selected: target == selected,
+      onTap: busy || loading ? null : () => openSnapshot(target, activity),
     );
   }
 
   Widget versionList(bool wide) {
-    final count = items.length + (latestIsCurrent ? 0 : 1);
+    final count = versionDays.length;
+    final snapshots = versionDays[timelineDay];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -626,32 +668,17 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
                           children: [
                             Padding(
                               padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-                              child: tile(selected),
+                              child: dayTile(timelineDay),
                             ),
                             Expanded(
-                              child: records.isEmpty
-                                  ? notice('versionHistory.noBlockEdits'.tr())
-                                  : ListView.builder(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                      ),
-                                      itemCount: records.length,
-                                      itemBuilder: (context, index) {
-                                        final record = records[index];
-                                        return BlockTimelineTile(
-                                          key:
-                                              ValueKey('history-record-$index'),
-                                          record: record,
-                                          selected: record.block == focused,
-                                          onTap: busy
-                                              ? null
-                                              : () => selectBlock(
-                                                    record.block,
-                                                    reveal: true,
-                                                  ),
-                                        );
-                                      },
-                                    ),
+                              child: ListView.builder(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                itemCount: snapshots!.length,
+                                itemBuilder: (_, index) =>
+                                    snapshotTile(snapshots[index]),
+                              ),
                             ),
                           ],
                         )
@@ -681,19 +708,11 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
                                 ],
                               );
                             }
-                            final target = index == 0
-                                ? null
-                                : items[index - (latestIsCurrent ? 0 : 1)];
                             return Column(
                               children: [
-                                tile(target),
-                                if (index < count - 1)
-                                  Divider(
-                                    height: 1,
-                                    color: target == selected
-                                        ? Colors.transparent
-                                        : border,
-                                  ),
+                                dayTile(versionDays.keys.elementAt(index)),
+                                if (index + 1 < count)
+                                  Divider(height: 1, color: border),
                               ],
                             );
                           },
@@ -714,23 +733,10 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
       );
 
   Widget restoreButton() {
-    final label = restoring
-        ? 'versionHistory.restoring'
-        : focused == null
-            ? 'versionHistory.startRestore'
-            : restorePrevious
-                ? 'versionHistory.restorePreviousBlock'
-                : 'versionHistory.restoreBlock';
+    final label =
+        restoring ? 'versionHistory.restoring' : 'versionHistory.startRestore';
     return Tooltip(
-      message: !editable
-          ? 'versionHistory.locked'.tr()
-          : focused != null && !canRestore && !busy
-              ? (restorePrevious &&
-                          previous?.blocks.containsKey(focused!.id) != true
-                      ? 'versionHistory.noPreviousBlock'
-                      : 'versionHistory.sameBlock')
-                  .tr()
-              : '',
+      message: !editable ? 'versionHistory.locked'.tr() : '',
       child: FilledButton.icon(
         key: const ValueKey('history-restore'),
         style: FilledButton.styleFrom(
@@ -755,15 +761,15 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   }
 
   Widget diffToggle() {
-    final enabled = previousMeta != null || hasMore;
-    final onChanged =
-        !enabled || comparing || busy || loadingPreview ? null : toggleDiff;
+    final onChanged = !canCompare || comparing || busy || preview == null
+        ? null
+        : toggleDiff;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (showDiff) const _DiffLegend(),
+        if (showDiff && difference != null) const _DiffLegend(),
         Tooltip(
-          message: enabled
+          message: canCompare
               ? 'versionHistory.previousToCurrent'.tr()
               : 'versionHistory.noPrevious'.tr(),
           child: InkWell(
@@ -809,7 +815,6 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   Widget header(bool wide, bool compact) {
     final time = date(metadata);
     final currentLabel = 'versionHistory.currentVersion'.tr();
-    final showOptions = !expanded || showDiff;
     return Padding(
       padding:
           EdgeInsetsDirectional.only(start: wide ? 26 : 4, end: wide ? 10 : 4),
@@ -868,17 +873,8 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
                   ),
                 ),
                 if (!compact) ...[
-                  if (showOptions) diffToggle(),
-                  if (focused != null)
-                    IconButton(
-                      tooltip: 'versionHistory.clearSelection'.tr(),
-                      icon: const Icon(Icons.deselect, size: 17),
-                      onPressed: busy
-                          ? null
-                          : () => setState(() => preview?.focus.value = null),
-                    )
-                  else
-                    const SizedBox(width: 41),
+                  diffToggle(),
+                  const SizedBox(width: 41),
                   restoreButton(),
                   const SizedBox(width: 8),
                 ],
@@ -894,15 +890,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  if (showOptions) diffToggle(),
-                  if (focused != null)
-                    IconButton(
-                      tooltip: 'versionHistory.clearSelection'.tr(),
-                      onPressed: busy
-                          ? null
-                          : () => setState(() => preview?.focus.value = null),
-                      icon: const Icon(Icons.deselect, size: 17),
-                    ),
+                  diffToggle(),
                   restoreButton(),
                 ],
               ),
@@ -915,8 +903,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   Widget previewPane(bool wide) => LayoutBuilder(
         builder: (context, constraints) {
           final compact = constraints.maxWidth <
-              MediaQuery.textScalerOf(context)
-                  .scale(focused != null ? 710 : 614);
+              MediaQuery.textScalerOf(context).scale(614);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -935,7 +922,6 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
                                 key: ObjectKey(preview),
                                 view: widget.view,
                                 preview: preview!,
-                                onSelect: selectBlock,
                               )
                             : notice('versionHistory.select'.tr()),
               ),

@@ -727,14 +727,14 @@ void main() {
   });
 
   test(
-      'open graph routes to independent global or local plugin and denies inaccessible focus',
+      'open graph routes to the global or local relationship graph and denies inaccessible focus',
       () async {
     final fixture = _Fixture();
     final global = body(await fixture.call('open_note_graph'));
     final local =
         body(await fixture.call('open_note_graph', {'focus_page_id': 'b'}));
-    expect(global['plugin_id'], 'note_graph:global');
-    expect(local['plugin_id'], 'note_graph:b');
+    expect(global['plugin_id'], 'knowledge_graph');
+    expect(local['plugin_id'], 'knowledge_graph:b');
     expect(fixture.openedGraphs, [null, 'b']);
     expect(
       (await fixture.call('open_note_graph', {'focus_page_id': 'private'}))

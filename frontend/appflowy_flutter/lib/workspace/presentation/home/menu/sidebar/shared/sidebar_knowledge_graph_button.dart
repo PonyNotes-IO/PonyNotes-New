@@ -20,10 +20,8 @@ class SidebarKnowledgeGraphButton extends StatelessWidget {
       borderRadius: theme.borderRadius.s,
       textStyle: sidebarEntryTextStyle(context),
       iconTextGap: sidebarEntryIconTextGap,
-      iconBuilder: (context, isHover, disabled) => Icon(
-        Icons.hub_outlined,
-        size: 18,
-        color: sidebarEntryTextStyle(context).color,
+      iconBuilder: sidebarArtworkIcon(
+        'assets/images/icons/sidebar_knowledge_graph.svg',
       ),
       onTap: () => CalendarUnsavedGuard.instance.maybeConfirmLeave(context, () {
         context.read<TabsBloc>().add(

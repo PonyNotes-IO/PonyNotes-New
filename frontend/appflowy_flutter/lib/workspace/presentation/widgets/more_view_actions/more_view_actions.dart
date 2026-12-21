@@ -5,7 +5,7 @@ import 'package:appflowy/features/share_tab/data/models/share_access_level.dart'
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/handwriting_saber/presentation/handwriting_export_action.dart';
-import 'package:appflowy/plugins/note_graph/note_graph_plugin.dart';
+import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_plugin.dart';
 import 'package:appflowy/plugins/whiteboard/presentation/whiteboard_export_action.dart';
 import 'package:appflowy/shared/feature_flags.dart';
 import 'package:appflowy/startup/startup.dart';
@@ -351,13 +351,13 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
           ),
         if (isHistoryDocument(view))
           _NoteAction(
-            label: 'viewPanes.noteGraph'.tr(),
+            label: 'knowledgeGraph.title'.tr(),
             icon: Icons.hub_outlined,
             onTap: () {
               popoverMutex.close();
               getIt<TabsBloc>().add(
                 TabsEvent.openPlugin(
-                  plugin: NoteGraphPlugin(focusView: viewFromState),
+                  plugin: KnowledgeGraphPlugin(focusView: viewFromState),
                 ),
               );
             },

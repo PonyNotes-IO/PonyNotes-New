@@ -19,7 +19,7 @@ import 'package:appflowy/plugins/document/application/note_link_service.dart';
 import 'package:appflowy/plugins/document/application/note_link_data.dart';
 import 'package:appflowy/plugins/note_graph/application/note_graph_data.dart';
 import 'package:appflowy/plugins/document/presentation/note_block_navigation.dart';
-import 'package:appflowy/plugins/note_graph/note_graph_plugin.dart';
+import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_plugin.dart';
 import 'package:appflowy/mobile/presentation/home/space/space_change_notifier.dart';
 import 'package:appflowy/workspace/application/sidebar/space/space_bloc.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';

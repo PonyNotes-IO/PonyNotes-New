@@ -11,11 +11,13 @@ class KnowledgeBaseManualEditor extends StatefulWidget {
     required this.base,
     required this.service,
     this.documentId,
+    this.onFinished,
   });
 
   final KnowledgeBase base;
   final KnowledgeBaseService service;
   final String? documentId;
+  final ValueChanged<bool>? onFinished;
 
   @override
   State<KnowledgeBaseManualEditor> createState() =>
@@ -74,6 +76,15 @@ class _KnowledgeBaseManualEditorState extends State<KnowledgeBaseManualEditor> {
     }
   }
 
+  void _finish(bool saved) {
+    final finish = widget.onFinished;
+    if (finish != null) {
+      finish(saved);
+    } else {
+      Navigator.of(context).pop(saved);
+    }
+  }
+
   Future<void> _save(String status) async {
     final message = _validateContent();
     if (!_form.currentState!.validate() || message != null) {
@@ -99,7 +110,7 @@ class _KnowledgeBaseManualEditorState extends State<KnowledgeBaseManualEditor> {
         'content': _content.text,
         'status': status,
       });
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) _finish(true);
     } catch (error) {
       if (mounted) setState(() => _error = kbError(context, error));
     } finally {
@@ -122,104 +133,120 @@ class _KnowledgeBaseManualEditorState extends State<KnowledgeBaseManualEditor> {
     final editable =
         !_loading && (widget.documentId == null || _revision != null);
     final errorColor = Theme.of(context).colorScheme.error;
+    final title = Text(
+      widget.documentId == null
+          ? text('新建文档', 'New document')
+          : text('在线编辑', 'Edit online'),
+      style: widget.onFinished == null
+          ? null
+          : Theme.of(context).textTheme.titleMedium,
+    );
+    final form = Form(
+      key: _form,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_loading || _saving) const LinearProgressIndicator(),
+          if (_error != null)
+            Text(_error!, style: TextStyle(color: errorColor)),
+          if (!editable && !_loading)
+            TextButton(
+              onPressed: _load,
+              child: Text(text('重试', 'Retry')),
+            ),
+          if (editable) ...[
+            if (_uploadedMarkdown)
+              Text(_title.text, maxLines: 1, overflow: TextOverflow.ellipsis)
+            else
+              TextFormField(
+                controller: _title,
+                enabled: !_saving,
+                maxLength: 100,
+                decoration: InputDecoration(labelText: text('标题', 'Title')),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? text('请输入标题。', 'Enter a title.')
+                    : null,
+              ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed:
+                    _saving ? null : () => setState(() => _preview = !_preview),
+                icon: Icon(
+                  _preview ? Icons.edit_outlined : Icons.visibility_outlined,
+                ),
+                label: Text(
+                  _preview
+                      ? text('编辑 Markdown', 'Edit Markdown')
+                      : text('预览', 'Preview'),
+                ),
+              ),
+            ),
+            Expanded(
+              child: _preview
+                  ? MarkdownWidget(
+                      data: _content.text,
+                      markdownGenerator: knowledgeMarkdownGenerator,
+                    )
+                  : TextField(
+                      controller: _content,
+                      enabled: !_saving,
+                      expands: true,
+                      maxLines: null,
+                      textAlignVertical: TextAlignVertical.top,
+                      decoration: const InputDecoration(
+                        labelText: 'Markdown',
+                        alignLabelWithHint: true,
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+            ),
+          ],
+        ],
+      ),
+    );
+    final actions = <Widget>[
+      TextButton(
+        onPressed: _saving ? null : () => _finish(false),
+        child: Text(text('取消', 'Cancel')),
+      ),
+      if (!_uploadedMarkdown && editable)
+        OutlinedButton(
+          onPressed: _saving ? null : () => _save('draft'),
+          child: Text(text('保存草稿', 'Save draft')),
+        ),
+      FilledButton(
+        onPressed: editable && !_saving ? () => _save('publish') : null,
+        child: Text(
+            _uploadedMarkdown ? text('保存', 'Save') : text('发布', 'Publish')),
+      ),
+    ];
+    if (widget.onFinished != null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            title,
+            const SizedBox(height: 16),
+            Expanded(child: form),
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 6,
+              children: actions,
+            ),
+          ],
+        ),
+      );
+    }
     return PopScope(
       canPop: !_saving,
       child: AlertDialog(
-        title: Text(
-          widget.documentId == null
-              ? text('新建文档', 'New document')
-              : text('在线编辑', 'Edit online'),
-        ),
-        content: SizedBox(
-          width: 640,
-          height: 400,
-          child: Form(
-            key: _form,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_loading || _saving) const LinearProgressIndicator(),
-                if (_error != null)
-                  Text(_error!, style: TextStyle(color: errorColor)),
-                if (!editable && !_loading)
-                  TextButton(
-                    onPressed: _load,
-                    child: Text(text('重试', 'Retry')),
-                  ),
-                if (editable) ...[
-                  if (_uploadedMarkdown)
-                    Text(_title.text,
-                        maxLines: 1, overflow: TextOverflow.ellipsis)
-                  else
-                    TextFormField(
-                      controller: _title,
-                      enabled: !_saving,
-                      maxLength: 100,
-                      decoration:
-                          InputDecoration(labelText: text('标题', 'Title')),
-                      validator: (value) =>
-                          value == null || value.trim().isEmpty
-                              ? text('请输入标题。', 'Enter a title.')
-                              : null,
-                    ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: _saving
-                          ? null
-                          : () => setState(() => _preview = !_preview),
-                      icon: Icon(
-                        _preview
-                            ? Icons.edit_outlined
-                            : Icons.visibility_outlined,
-                      ),
-                      label: Text(
-                        _preview
-                            ? text('编辑 Markdown', 'Edit Markdown')
-                            : text('预览', 'Preview'),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: _preview
-                        ? MarkdownWidget(
-                            data: _content.text,
-                            markdownGenerator: knowledgeMarkdownGenerator,
-                          )
-                        : TextField(
-                            controller: _content,
-                            enabled: !_saving,
-                            expands: true,
-                            maxLines: null,
-                            textAlignVertical: TextAlignVertical.top,
-                            decoration: const InputDecoration(
-                              labelText: 'Markdown',
-                              alignLabelWithHint: true,
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-            child: Text(text('取消', 'Cancel')),
-          ),
-          if (!_uploadedMarkdown && editable)
-            OutlinedButton(
-              onPressed: _saving ? null : () => _save('draft'),
-              child: Text(text('保存草稿', 'Save draft')),
-            ),
-          FilledButton(
-            onPressed: editable && !_saving ? () => _save('publish') : null,
-            child: Text(
-                _uploadedMarkdown ? text('保存', 'Save') : text('发布', 'Publish')),
-          ),
-        ],
+        title: title,
+        content: SizedBox(width: 640, height: 400, child: form),
+        actions: actions,
       ),
     );
   }

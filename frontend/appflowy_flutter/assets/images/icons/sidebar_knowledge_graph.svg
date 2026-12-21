@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="22px" height="23px" viewBox="0 0 22 23" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <g id="二期" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd" stroke-linecap="round" stroke-linejoin="round">
+        <g id="左侧-tab-按钮及关系图谱" transform="translate(-23.0022, -285.4286)" stroke="#333333">
+            <g id="编组" transform="translate(23, 286)">
+                <g transform="translate(2.0022, 2)" id="路径" stroke-width="1.7">
+                    <path d="M9,9 L13.5,4.5 C13.5,2.0147175 11.48526,0 9,0 C6.51474,0 4.5,2.0147175 4.5,4.5 L9,9 Z"></path>
+                    <path d="M4.5,13.5 L9,9 L4.5,4.5 C2.0147175,4.5 0,6.51474 0,9 C0,11.48526 2.0147175,13.5 4.5,13.5 Z"></path>
+                    <path d="M13.5,13.5 C15.98526,13.5 18,11.48526 18,9 C18,6.51474 15.98526,4.5 13.5,4.5 L9,9 L13.5,13.5 Z"></path>
+                    <path d="M9,18 C11.48526,18 13.5,15.98526 13.5,13.5 L9,9 L4.5,13.5 C4.5,15.98526 6.51474,18 9,18 Z"></path>
+                </g>
+            </g>
+        </g>
+    </g>
+</svg>

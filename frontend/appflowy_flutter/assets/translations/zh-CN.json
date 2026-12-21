@@ -28,8 +28,8 @@
     "untitled": "未命名",
     "extract": "抽取实体与关系",
     "cancel": "停止抽取",
-    "extracting": "正在抽取知识图谱",
-    "extractHint": "点击“抽取实体与关系”，使用已配置的 AI 模型生成知识图谱。笔记正文会发送至该模型，成功结果缓存在本机。",
+    "extracting": "正在抽取关系图谱",
+    "extractHint": "点击“抽取实体与关系”，使用已配置的 AI 模型生成关系图谱。笔记正文会发送至该模型，成功结果缓存在本机。",
     "noEntities": "抽取完成，可读取的笔记正文中未发现实体。",
     "entitiesOnly": "仅显示实体",
     "entityType": "实体类型",
@@ -43,7 +43,7 @@
     "configureModel": "配置 AI 模型",
     "cacheError": "本地图谱缓存读写失败，重试抽取可重新保存结果。",
     "aiErrors": {
-      "notConfigured": "请先配置 AI 模型，再抽取知识图谱。",
+      "notConfigured": "请先配置 AI 模型，再抽取关系图谱。",
       "network": "无法连接 AI 模型，可重试继续未完成的文档。",
       "unauthorized": "模型 API Key 无效或无权访问，请检查模型配置。",
       "quotaExhausted": "模型额度已用尽或触发限流，请稍后重试。",
@@ -66,8 +66,8 @@
     },
     "entityGraph": "实体图谱",
     "documentLinks": "文档关系",
-    "emptyGraph": "尚未生成知识图谱",
-    "setupTitle": "先配置 AI 模型，再生成知识图谱",
+    "emptyGraph": "尚未生成关系图谱",
+    "setupTitle": "先配置 AI 模型，再生成关系图谱",
     "setupHint": "实体图谱会从笔记正文中提取人物、概念及其关系。请填写模型地址、模型名称和 API Key，然后开始抽取。"
   },
   "handwritingStorage": {
@@ -3964,7 +3964,6 @@
     "close": "关闭"
   },
   "viewPanes": {
-    "noteGraph": "关系图谱",
     "splitRight": "左右分屏",
     "splitDown": "上下分屏",
     "openInNewWindow": "在新窗口中打开",

@@ -1,3 +1,4 @@
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
@@ -28,6 +29,9 @@ class _SidebarArtifactsButtonState extends State<SidebarArtifactsButton> {
 
   @override
   Widget build(BuildContext context) {
+    if (WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none) {
+      return const SizedBox.shrink();
+    }
     final theme = AppFlowyTheme.of(context);
     final style = sidebarEntryTextStyle(context);
     return Column(
@@ -69,7 +73,7 @@ class _SidebarArtifactsButtonState extends State<SidebarArtifactsButton> {
               iconBuilder: (_, __, ___) => Icon(
                 members ? Icons.group_outlined : Icons.folder_open_outlined,
                 size: 18,
-                color: style.color,
+                color: sidebarIconColor(context),
               ),
               onTap: () => _open(members),
             ),

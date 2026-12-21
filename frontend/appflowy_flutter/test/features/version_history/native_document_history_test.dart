@@ -49,15 +49,6 @@ void main() {
       await DocumentEventGetDocumentVersion(query).send(),
       await DocumentEventSaveDocumentVersion(query).send(),
       await DocumentEventRestoreDocumentVersion(query).send(),
-      await DocumentEventRestoreDocumentBlock(query).send(),
-      await DocumentEventRestoreDocumentBlock(
-        DocumentHistoryQueryPB(
-          documentId: 'invalid-document-id',
-          snapshotId: 'snapshot',
-          blockId: 'one',
-          expected: DocumentDataPB(pageId: 'root'),
-        ),
-      ).send(),
     ];
     for (final result in results) {
       result.fold(

@@ -5,7 +5,7 @@ import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/workspace/application/home/home_setting_bloc.dart';
 import 'package:appflowy/workspace/application/menu/sidebar_sections_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/home_sizes.dart';
-import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_entry_style.dart';
 import 'package:flowy_infra_ui/style_widget/hover.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -63,8 +63,6 @@ class SidebarTopMenu extends StatelessWidget {
   // }
 
   Widget _buildCollapseMenuButton(BuildContext context) {
-    final theme = AppFlowyTheme.of(context);
-
     return ValueListenableBuilder(
       valueListenable: isSidebarOnHover,
       builder: (_, value, ___) => Opacity(
@@ -82,7 +80,7 @@ class SidebarTopMenu extends StatelessWidget {
                   Platform.isMacOS
                       ? FlowySvgs.sidebar_toggle_macos_m
                       : FlowySvgs.double_back_arrow_m,
-                  color: theme.iconColorScheme.secondary,
+                  color: sidebarIconColor(context),
                 ),
               ),
             ),

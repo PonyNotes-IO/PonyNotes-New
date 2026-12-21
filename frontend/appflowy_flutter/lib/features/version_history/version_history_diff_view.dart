@@ -34,19 +34,16 @@ Color historyMark(BuildContext context, HistoryChange change) {
 /// The preview tree is disposable. A removed block can share its ID with the
 /// replacement, so keep its snapshot identity separate from the render ID.
 class HistoryPreview {
-  HistoryPreview(this.data, {DocumentDataPB? previous, HistoryDiff? diff}) {
+  HistoryPreview(
+    this.data, {
+    DocumentDataPB? previous,
+    HistoryDiff? diff,
+    Set<HistoryBlock>? deleted,
+  }) {
     final document = data.toDocument();
     if (document == null) throw StateError('Invalid document');
-    void index(Node node) {
-      nodes[(id: node.id, previous: false)] = node;
-      for (final child in node.children) {
-        index(child);
-      }
-    }
-
-    index(document.root);
     if (previous != null && diff != null) {
-      _markChanges(document, previous, diff);
+      _markChanges(document, previous, diff, deleted);
     }
     editor = EditorState(document: document)..editable = false;
     scroll = EditorScrollController(editorState: editor);
@@ -55,29 +52,40 @@ class HistoryPreview {
   final DocumentDataPB data;
   late final EditorState editor;
   late final EditorScrollController scroll;
-  final nodes = <HistoryBlock, Node>{};
   final removed = <Node, String>{};
   final added = <Node>{};
-  final focus = ValueNotifier<HistoryBlock?>(null);
-  final hover = ValueNotifier<Node?>(null);
 
   void _markChanges(
     Document document,
     DocumentDataPB previous,
     HistoryDiff diff,
+    Set<HistoryBlock>? deleted,
   ) {
+    final nodes = <String, Node>{};
+    void index(Node node) {
+      nodes[node.id] = node;
+      for (final child in node.children) {
+        index(child);
+      }
+    }
+
+    index(document.root);
     final anchors = <String, Node>{previous.pageId: document.root};
     for (final line in diff.lines) {
-      final after = nodes[(id: line.afterId ?? '', previous: false)];
-      if (line.change == HistoryChange.added && after != null) {
+      final after = nodes[line.afterId];
+      if (deleted == null && line.change == HistoryChange.added && after != null) {
         added.add(after);
       }
       if (line.beforeId == null || line.beforeId == previous.pageId) continue;
       if (line.change == HistoryChange.removed) {
+        // Jumping to a deletion with diffs off reveals only the requested blocks.
+        if (deleted != null &&
+            !deleted.contains((id: line.beforeId!, previous: true))) {
+          continue;
+        }
         final block = previous.blocks[line.beforeId]!;
         final node = block.toNode(meta: previous.meta).copyWith();
         removed[node] = block.id;
-        nodes[(id: block.id, previous: true)] = node;
         anchors[block.id] = node;
       } else if (after != null) {
         anchors[line.beforeId!] = after;
@@ -87,7 +95,7 @@ class HistoryPreview {
     final nextByParent = <Node, Node>{};
     for (final line in diff.lines.reversed) {
       if (line.change != HistoryChange.removed) {
-        final node = nodes[(id: line.afterId!, previous: false)];
+        final node = nodes[line.afterId];
         // Keep a newly inserted document heading above deleted body paragraphs.
         if (node?.type == HeadingBlockKeys.type &&
             node == document.root.children.firstOrNull &&
@@ -115,28 +123,53 @@ class HistoryPreview {
   HistoryBlock identity(Node node) =>
       (id: removed[node] ?? node.id, previous: removed.containsKey(node));
 
-  void reveal(HistoryBlock block) {
-    final node = nodes[block];
-    if (node == null || node.path.isEmpty) return;
-    final items = scroll.itemScrollController;
-    if (node.key.currentContext == null && items.isAttached) {
-      items.jumpTo(index: node.path.first + 1, alignment: .3);
+  Set<HistoryBlock> anchors = const {};
+
+  void reveal(Set<HistoryBlock> changes) {
+    // One snapshot is one selection. Always start at its first visible change
+    // in document order, independent of the order of the edit events.
+    Node? firstChange(Node parent) {
+      for (final child in parent.children) {
+        if (changes.contains(identity(child))) return child;
+        if (child.children.isNotEmpty) {
+          final match = firstChange(child);
+          if (match != null) return match;
+        }
+      }
+      return null;
     }
+
+    anchors = changes;
+    final node = firstChange(editor.document.root);
+    if (node == null) return;
+    void align() {
+      if (anchors != changes) return;
+      final context = node.key.currentContext;
+      if (context == null || !context.mounted) return;
+      Scrollable.ensureVisible(
+        context,
+        alignment: .3,
+        duration: const Duration(milliseconds: 160),
+      );
+    }
+
+    // A newly opened snapshot must be laid out before its virtual list can
+    // jump. The first list item is the document header, not a body block.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final target = node.key.currentContext;
-      if (target != null && target.mounted) {
-        Scrollable.ensureVisible(
-          target,
-          alignment: .3,
-          duration: const Duration(milliseconds: 160),
-        );
+      if (anchors != changes) return;
+      final items = scroll.itemScrollController;
+      if (node.key.currentContext == null && items.isAttached) {
+        items.jumpTo(index: node.path.first + 1, alignment: .3);
+        WidgetsBinding.instance.addPostFrameCallback((_) => align());
+      } else {
+        align();
       }
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void dispose() {
-    hover.dispose();
-    focus.dispose();
+    anchors = const {};
     scroll.dispose();
     editor.dispose();
   }
@@ -147,12 +180,10 @@ class HistoryDiffView extends StatelessWidget {
     super.key,
     required this.preview,
     required this.view,
-    required this.onSelect,
   });
 
   final HistoryPreview preview;
   final ViewPB view;
-  final ValueChanged<HistoryBlock> onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -233,48 +264,13 @@ class HistoryDiffView extends StatelessWidget {
       ),
       footer: const SizedBox(height: 64),
       blockComponentBuilders: builders,
-      blockWrapper: (context, {required node, required child}) {
-        Node? picked;
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: node.type == HeadingBlockKeys.type ? 18 : 23,
-          ),
-          child: Semantics(
-            button: true,
-            label: 'versionHistory.selectBlock'.tr(),
-            child: InkWell(
-              key: ValueKey(
-                'select-block-${preview.removed.containsKey(node)}-${preview.identity(node).id}',
-              ),
-              onTapDown: (details) =>
-                  picked = _hit(node, details.globalPosition),
-              onTapCancel: () => picked = null,
-              onTap: () {
-                onSelect(preview.identity(picked ?? node));
-                picked = null;
-              },
-              onHover: (hovering) =>
-                  preview.hover.value = hovering ? node : null,
-              hoverColor: Colors.transparent,
-              child: IgnorePointer(child: child),
-            ),
-          ),
-        );
-      },
+      blockWrapper: (context, {required node, required child}) => Padding(
+        padding: EdgeInsets.only(
+          bottom: node.type == HeadingBlockKeys.type ? 18 : 23,
+        ),
+        child: IgnorePointer(child: child),
+      ),
     );
-  }
-
-  // Read-only embeds cannot handle input; still allow picking a nested paragraph.
-  Node _hit(Node parent, Offset point) {
-    for (final child in parent.children) {
-      final box = child.key.currentContext?.findRenderObject();
-      if (box is RenderBox &&
-          box.hasSize &&
-          box.paintBounds.contains(box.globalToLocal(point))) {
-        return _hit(child, point);
-      }
-    }
-    return parent;
   }
 }
 
@@ -327,47 +323,28 @@ class _PreviewBlock extends BlockComponentStatelessWidget {
             fontWeight: FontWeight.w700,
           )
         : base.copyWith(height: 1.63);
-    return ListenableBuilder(
-      listenable: Listenable.merge([preview.focus, preview.hover]),
-      child: plain
-          ? Text(
-              delta.toPlainText(),
-              key: node.key,
-              style: face,
-              textScaler: TextScaler.linear(style.textScaleFactor),
-            )
-          : child,
-      builder: (context, child) {
-        final selected = preview.focus.value;
-        final outlined = selected == block ||
-            (selected == null && node == preview.hover.value);
-        final content = Semantics(
-          selected: selected == block,
-          label: switch (change) {
-            HistoryChange.added => 'versionHistory.added'.tr(),
-            HistoryChange.removed => 'versionHistory.removed'.tr(),
-            HistoryChange.unchanged => null,
-          },
-          child: Container(
-            key: ValueKey('history-block-${block.previous}-${block.id}'),
-            color: historyMark(context, change),
-            foregroundDecoration: outlined
-                ? BoxDecoration(
-                    border: Border.all(
-                      color: historyAccent,
-                      width: 1.5,
-                      strokeAlign: BorderSide.strokeAlignOutside,
-                    ),
-                  )
-                : null,
-            child: child,
-          ),
-        );
-        return plain
-            ? Align(alignment: AlignmentDirectional.centerStart, child: content)
-            : content;
+    final content = Semantics(
+      label: switch (change) {
+        HistoryChange.added => 'versionHistory.added'.tr(),
+        HistoryChange.removed => 'versionHistory.removed'.tr(),
+        HistoryChange.unchanged => null,
       },
+      child: ColoredBox(
+        key: ValueKey('history-block-${block.previous}-${block.id}'),
+        color: historyMark(context, change),
+        child: plain
+            ? Text(
+                delta.toPlainText(),
+                key: node.key,
+                style: face,
+                textScaler: TextScaler.linear(style.textScaleFactor),
+              )
+            : child,
+      ),
     );
+    return plain
+        ? Align(alignment: AlignmentDirectional.centerStart, child: content)
+        : content;
   }
 }
 

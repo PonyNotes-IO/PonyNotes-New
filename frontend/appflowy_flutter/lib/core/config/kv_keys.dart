@@ -37,6 +37,7 @@ class KVKeys {
   static const String kDocumentAppearanceSelectionColor =
       'kDocumentAppearanceSelectionColor';
   static const String kDocumentAppearanceWidth = 'kDocumentAppearanceWidth';
+  static const String showHistoryDiff = 'showHistoryDiff';
 
   /// The key for saving the expanded views
   ///

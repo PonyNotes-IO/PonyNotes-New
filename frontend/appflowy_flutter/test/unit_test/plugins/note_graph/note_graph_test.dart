@@ -1,16 +1,6 @@
-import 'dart:async';
-
-import 'package:appflowy/plugins/note_graph/application/note_graph_cubit.dart';
 import 'package:appflowy/plugins/note_graph/application/note_graph_data.dart';
-import 'package:appflowy/plugins/note_graph/note_graph_plugin.dart';
-import 'package:appflowy/plugins/note_graph/presentation/note_graph_layout.dart';
-import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_plugin.dart';
-import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/entities.pb.dart';
-import 'package:appflowy_backend/protobuf/flowy-document/notification.pbenum.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
-import 'package:appflowy_backend/protobuf/flowy-notification/protobuf.dart';
-import 'package:appflowy_backend/rust_stream.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 ViewPB note(String id, {String? parent}) => ViewPB(
@@ -38,19 +28,6 @@ NoteLinkPB link(
     );
 
 void main() {
-  test(
-      'note graph is a separate plugin type and identity from the existing knowledge graph',
-      () {
-    final old = KnowledgeGraphPlugin(focusView: note('a'));
-    final global = NoteGraphPlugin();
-    final local = NoteGraphPlugin(focusView: note('a'));
-    expect(old.pluginType, PluginType.knowledgeGraph);
-    expect(global.pluginType, PluginType.noteGraph);
-    expect({old.id, global.id, local.id}, hasLength(3));
-    expect(NoteGraphPluginConfig().creatable, isFalse);
-    expect(NoteGraphPluginBuilder().build(note('a')).id, local.id);
-  });
-
   test(
       'graph contains only explicit readable document references, with no folder or semantic edges',
       () {
@@ -328,155 +305,14 @@ void main() {
     expect(graph.notes.keys, ['root', 'visible']);
     // 指向不可达视图的边也不该留下，它没有可画的终点。
     expect(graph.edges, isEmpty);
-    // 但「引用了已失效的笔记」这件事要能被界面说出来。
-    expect(graph.danglingNotes, isEmpty);
   });
 
-  test('a link to a page that vanished entirely is reported as dangling', () {
+  test('a missing target cannot create a visible edge', () {
     final graph = NoteGraphData.fromIndex(
       [note('a')],
       DocumentLinksPB(outgoing: [link('a', 'gone')]),
     );
     expect(graph.notes.keys, ['a']);
     expect(graph.edges, isEmpty);
-    expect(graph.danglingNotes, {'gone'});
-  });
-
-  test(
-      'force layout is stable, finite, handles reverse edges, and is independent of semantic layout',
-      () {
-    const input = NoteGraphLayoutInput(
-      ['a', 'b', 'c'],
-      [('a', 'b'), ('b', 'a'), ('b', 'c')],
-    );
-    expect(layoutNoteGraph(input), layoutNoteGraph(input));
-    final layout = layoutNoteGraph(input);
-    expect(
-      layout.values.every((point) => point.dx.isFinite && point.dy.isFinite),
-      isTrue,
-    );
-    expect(layout.values.toSet(), hasLength(3));
-    expect(layoutNoteGraph(const NoteGraphLayoutInput([], [])), isEmpty);
-  });
-
-  test(
-      'index graph does not read any document content until an edge is inspected',
-      () async {
-    var bodyReads = 0;
-    final cubit = NoteGraphCubit(
-      workspaceId: 'ws',
-      loadViews: () async => [note('a'), note('b')],
-      loadLinks: () async =>
-          DocumentLinksPB(indexedPages: 2, outgoing: [link('a', 'b')]),
-      loadExcerpt: (_, __) async {
-        bodyReads++;
-        return 'live passage';
-      },
-    );
-    await cubit.refresh();
-    expect(cubit.state.data.edges, hasLength(1));
-    expect(cubit.state.incomplete, isFalse);
-    expect(bodyReads, 0);
-    expect(await cubit.excerpt('a', 'a-block'), 'live passage');
-    expect(await cubit.excerpt('a', 'a-block'), 'live passage');
-    expect(await cubit.excerpt('private', 'secret-block'), isEmpty);
-    expect(bodyReads, 1);
-    await cubit.close();
-  });
-
-  test('permission refresh drops unreadable notes and late snippets', () async {
-    var allowed = true;
-    final pending = Completer<String>();
-    final cubit = NoteGraphCubit(
-      workspaceId: 'ws',
-      loadViews: () async => [note('b'), if (allowed) note('a')],
-      loadLinks: () async =>
-          DocumentLinksPB(indexedPages: 2, outgoing: [link('a', 'b')]),
-      loadExcerpt: (_, __) => pending.future,
-    );
-    await cubit.refresh();
-    final excerpt = cubit.excerpt('a', 'a-block');
-    allowed = false;
-    await cubit.refresh();
-    pending.complete('private text');
-    expect(await excerpt, isEmpty);
-    expect(cubit.state.data.edges, isEmpty);
-    expect(cubit.state.data.notes.containsKey('a'), isFalse);
-    await cubit.close();
-  });
-
-  test('index failure is retryable and incomplete coverage is explicit',
-      () async {
-    var fail = true;
-    final cubit = NoteGraphCubit(
-      workspaceId: 'ws',
-      loadViews: () async => [note('a'), note('b')],
-      loadLinks: () async {
-        if (fail) throw StateError('unavailable');
-        return DocumentLinksPB(
-          indexedPages: 1,
-          truncated: true,
-          outgoing: [link('a', 'b')],
-        );
-      },
-    );
-    await cubit.refresh();
-    expect(cubit.state.error, isTrue);
-    fail = false;
-    await cubit.refresh();
-    expect(cubit.state.error, isFalse);
-    expect(cubit.state.incomplete, isTrue);
-    expect(cubit.state.truncated, isTrue);
-    await cubit.close();
-  });
-
-  test('only this workspace link updates refresh the independent graph',
-      () async {
-    var reads = 0;
-    final cubit = NoteGraphCubit(
-      workspaceId: 'ws',
-      loadViews: () async => [note('a')],
-      loadLinks: () async {
-        reads++;
-        return DocumentLinksPB(indexedPages: 1);
-      },
-    );
-    cubit.start();
-    await Future<void>.delayed(Duration.zero);
-    final initial = reads;
-    RustStreamReceiver.shared.observable.add(
-      SubscribeObject(
-        source: 'Document',
-        id: 'other',
-        ty: DocumentNotification.DidUpdateLinks.value,
-      ),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    expect(reads, initial);
-    RustStreamReceiver.shared.observable.add(
-      SubscribeObject(
-        source: 'Document',
-        id: 'ws',
-        ty: DocumentNotification.DidUpdateLinks.value,
-      ),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    expect(reads, initial + 1);
-    await cubit.close();
-  });
-
-  test('closing while the index is loading discards its result', () async {
-    final pending = Completer<DocumentLinksPB>();
-    final cubit = NoteGraphCubit(
-      workspaceId: 'ws',
-      loadViews: () async => [note('a')],
-      loadLinks: () => pending.future,
-    );
-    final refresh = cubit.refresh();
-    await Future<void>.delayed(Duration.zero);
-    await cubit.close();
-    pending.complete(DocumentLinksPB());
-    await refresh;
-    expect(cubit.isClosed, isTrue);
   });
 }

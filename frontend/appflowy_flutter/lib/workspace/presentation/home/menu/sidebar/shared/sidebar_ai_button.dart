@@ -5,7 +5,6 @@ import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_entry_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:appflowy_backend/log.dart';
@@ -28,16 +27,9 @@ class SidebarAiButton extends StatelessWidget {
           borderRadius: theme.borderRadius.s,
           textStyle: sidebarEntryTextStyle(context),
           iconTextGap: sidebarEntryIconTextGap,
-          iconBuilder: (context, isHover, disabled) => Image.asset(
-            'assets/images/home_icon_ai.png',
-            width: 18,
-            height: 18,
+          iconBuilder: sidebarArtworkIcon(
+            'assets/images/icons/sidebar_ai.svg',
           ),
-          //     FlowySvg(
-          //   FlowySvgs.icon_ai_s,
-          //   size: const Size.square(16.0),
-          //   color: Theme.of(context).textTheme.bodyMedium?.color,
-          // ),
         );
       },
     );

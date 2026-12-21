@@ -18,6 +18,8 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki_history.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_manual_editor.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_note_editor.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_graph.dart';
@@ -228,6 +230,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   final _collapsedWikiFolders = <String>{};
   String _wikiQuery = '';
   bool _isSource = false;
+  bool _editing = false;
   bool _enablingWiki = false;
   final _summaryRequests = <(String, String, String)>{};
   Future<Map<String, dynamic>>? _gallery;
@@ -242,6 +245,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
 
   late final _documentChanges =
       context.read<KnowledgeBaseCubit>().documentChanges;
+  late final _newDocumentBaseId =
+      context.read<KnowledgeBaseCubit>().newDocumentBaseId;
 
   ValueNotifier<String?> get _dataSourceBaseId =>
       context.read<KnowledgeBaseCubit>().dataSourceBaseId;
@@ -254,6 +259,16 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     super.initState();
     _documentChanges.addListener(_onDocumentsChanged);
     _load();
+    _newDocumentBaseId.addListener(_onNewDocument);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _onNewDocument();
+    });
+  }
+
+  void _onNewDocument() {
+    if (_newDocumentBaseId.value != widget.base.id) return;
+    _newDocumentBaseId.value = null;
+    if (!_editing || _selected?['is_note'] == true) _startEditing(null);
   }
 
   @override
@@ -263,6 +278,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     _documentsPoll?.cancel();
     _folderPoll?.cancel();
     _documentChanges.removeListener(_onDocumentsChanged);
+    _newDocumentBaseId.removeListener(_onNewDocument);
     super.dispose();
   }
 
@@ -524,6 +540,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       _wikiHistory.clear();
     }
     if (changedBase ||
+        oldWidget.base.canWrite != widget.base.canWrite ||
         oldWidget.base.ready != widget.base.ready ||
         oldWidget.base.canManage != widget.base.canManage) {
       _load();
@@ -537,6 +554,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   void _clearSelection() {
+    _editing = false;
     _dismissFolderDialog();
     _selectedFolderId = null;
     _selected = null;
@@ -557,27 +575,66 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     }
   }
 
-  Future<void> _addContent(
-    KnowledgeBaseAddition addition, {
-    String? documentId,
-  }) async {
+  Future<void> _addContent(KnowledgeBaseAddition addition) async {
+    if (addition == KnowledgeBaseAddition.editor) {
+      _startEditing(null);
+      return;
+    }
     final base = widget.base;
     final changed = await showKnowledgeBaseAddition(
       context,
       base,
       _service,
       addition,
-      documentId: documentId,
     );
     if (changed != true || !mounted) return;
-    if (base.id == widget.base.id &&
-        documentId != null &&
-        _documentId == documentId) {
-      _updateDetail(() {
-        _preview = _document(documentId);
-      });
-    }
     context.read<KnowledgeBaseCubit>().refreshDocuments(base.id);
+  }
+
+  void _startEditing(Map<String, dynamic>? entry) {
+    if (!widget.base.canWrite) return;
+    _dataSourceBaseId.value = null;
+    setState(() {
+      _clearSelection();
+      _libraryTab = null;
+      _isSource = false;
+      _selected = entry;
+      _editing = true;
+    });
+  }
+
+  void _finishEditing(bool saved) {
+    if (!mounted || !_editing) return;
+    setState(() {
+      _editing = false;
+      _loadFileView();
+    });
+    if (saved) {
+      context.read<KnowledgeBaseCubit>().refreshDocuments(widget.base.id);
+    }
+  }
+
+  Widget _editor() {
+    final base = widget.base;
+    final entry = _selected;
+    if (entry != null && entry['is_note'] == true) {
+      final viewId = base.sourceNoteId(entry);
+      if (viewId == null) return _fileView();
+      return KnowledgeNoteEditor(
+        key: ValueKey((base.workspaceId, base.id, viewId, _documentId)),
+        viewId: viewId,
+        base: base,
+        service: _service,
+        onFinished: _finishEditing,
+      );
+    }
+    return KnowledgeBaseManualEditor(
+      key: ValueKey((base.workspaceId, base.id, _documentId)),
+      base: base,
+      documentId: _documentId,
+      service: _service,
+      onFinished: _finishEditing,
+    );
   }
 
   void _open(
@@ -729,7 +786,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       if (_libraryTab != null) {
         _graphCenter = null;
         _reloadLibraryTab();
-      } else {
+      } else if (!_editing) {
         _loadFileView();
       }
     });
@@ -1047,27 +1104,39 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       )
                     else
                       _toolbar(),
-                    Expanded(
-                      child: ValueListenableBuilder<String?>(
-                        valueListenable: _dataSourceBaseId,
-                        builder: (_, baseId, __) => baseId == widget.base.id
-                            ? KnowledgeBaseDataSources(
-                                key: ValueKey((
-                                  widget.base.workspaceId,
-                                  widget.base.id,
-                                  widget.base.canManage,
-                                )),
-                                base: widget.base,
-                                service: _service,
-                                onChanged: () => setState(() {
-                                  _sources = _request('sources');
-                                  _loadDocuments();
-                                }),
-                                onClose: () => _dataSourceBaseId.value = null,
-                              )
-                            : _fileView(),
+                    if (_editing && widget.base.canWrite)
+                      Expanded(
+                        child: IndexedStack(
+                          sizing: StackFit.expand,
+                          index: _tab == KnowledgeBaseTab.documents ? 0 : 1,
+                          children: [
+                            _editor(),
+                            if (_tab != KnowledgeBaseTab.documents) _fileView(),
+                          ],
+                        ),
+                      )
+                    else
+                      Expanded(
+                        child: ValueListenableBuilder<String?>(
+                          valueListenable: _dataSourceBaseId,
+                          builder: (_, baseId, __) => baseId == widget.base.id
+                              ? KnowledgeBaseDataSources(
+                                  key: ValueKey((
+                                    widget.base.workspaceId,
+                                    widget.base.id,
+                                    widget.base.canManage,
+                                  )),
+                                  base: widget.base,
+                                  service: _service,
+                                  onChanged: () => setState(() {
+                                    _sources = _request('sources');
+                                    _loadDocuments();
+                                  }),
+                                  onClose: () => _dataSourceBaseId.value = null,
+                                )
+                              : _fileView(),
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -1797,7 +1866,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         maintainState: true,
         child: DocumentMoreButton(
           entry: entry,
-          canWrite: widget.base.canWrite,
+          base: widget.base,
           onSelected: (action) => _runDocumentAction(entry, action),
         ),
       );
@@ -1832,7 +1901,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         return;
       }
       if (action == KnowledgeDocumentAction.edit) {
-        await _addContent(KnowledgeBaseAddition.editor, documentId: id);
+        _startEditing(entry);
         return;
       }
       if (action == KnowledgeDocumentAction.tags) {
@@ -2296,8 +2365,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       onSaveSummary: widget.base.canWrite
           ? (expected, summary) => _saveSummary(id, expected, summary)
           : null,
-      onEdit: widget.base.canWrite
-          ? () => _addContent(KnowledgeBaseAddition.editor, documentId: id)
+      onEdit: widget.base.canWrite &&
+              (entry['is_note'] != true || widget.base.sourceNoteId(entry) != null)
+          ? () => _runDocumentAction(entry, KnowledgeDocumentAction.edit)
           : null,
       onRefresh: () => _refreshDetail(id),
       loadChunks: (page) => _document(id, page: page),

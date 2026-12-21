@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/core/helpers/url_launcher.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
@@ -240,6 +241,9 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
 
   @override
   Widget build(BuildContext context) {
+    if (WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none) {
+      return const Center(child: Text('当前没有智能体访问权限'));
+    }
     final theme = AppFlowyTheme.of(context);
     return ListenableBuilder(
       listenable: agent,

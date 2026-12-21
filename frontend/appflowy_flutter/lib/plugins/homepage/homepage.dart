@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:appflowy/features/agent/application/agent_conversations.dart';
 import 'package:appflowy/features/agent/presentation/ai_mode_button.dart';
@@ -278,6 +279,7 @@ class _HomePageState extends State<HomePage> {
                   // 问候语区域 - 右对齐，与头像一起
                   _buildGreetingSection(greeting, userName),
                   const SizedBox(height: 36),
+                  if (WorkspaceAccess.maybeOf(context)?.agent != FeatureRole.none) ...[
                   // 问AI区域标题
                   Container(
                     alignment: Alignment.centerLeft,
@@ -332,6 +334,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(height: 36),
 
+                  ],
                   // 最近访问标题
                   Container(
                     alignment: Alignment.centerLeft,

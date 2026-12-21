@@ -21,15 +21,16 @@ class DocumentMoreButton extends StatelessWidget {
   const DocumentMoreButton({
     super.key,
     required this.entry,
-    required this.canWrite,
+    required this.base,
     required this.onSelected,
   });
   final Map<String, dynamic> entry;
-  final bool canWrite;
+  final KnowledgeBase base;
   final ValueChanged<KnowledgeDocumentAction> onSelected;
 
   @override
   Widget build(BuildContext context) {
+    final canWrite = base.canWrite;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final button = SizedBox.square(
@@ -66,12 +67,11 @@ class DocumentMoreButton extends StatelessWidget {
                           (entry['type'] != 'url' &&
                               entry['type'] != 'folder')) ==
                       true,
-              KnowledgeDocumentAction.edit => canWrite &&
-                  (entry['can_edit'] ??
-                          (entry['type'] == 'manual' &&
-                              entry['is_note'] != true &&
-                              entry['status'] != 'deleting')) ==
-                      true,
+              KnowledgeDocumentAction.edit => entry['is_note'] == true
+                  ? base.sourceNoteId(entry) != null
+                  : canWrite &&
+                      entry['status'] != 'deleting' &&
+                      (entry['can_edit'] ?? entry['type'] == 'manual') == true,
               _ => canWrite,
             };
             if (isDelete) {

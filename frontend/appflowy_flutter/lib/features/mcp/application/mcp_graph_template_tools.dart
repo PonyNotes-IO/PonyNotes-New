@@ -28,7 +28,7 @@ extension _McpGraphTemplateTools on McpTools {
         ),
         _actionTool(
           'knowledge_graph',
-          '读取混合知识图谱并启动/取消语义抽取，返回节点、边、进度与失败数量。',
+          '读取混合关系图谱并启动/取消语义抽取，返回节点、边、进度与失败数量。',
           {
             'focus_view_id': const JsonString(),
             'task_id': const JsonString(),
@@ -160,7 +160,7 @@ extension _McpGraphTemplateTools on McpTools {
     }
     if (action == 'extract_knowledge_graph') {
       if (!await _confirm('knowledge_graph', args)) {
-        return _error('permission_denied', '未批准调用AI抽取知识图谱。');
+        return _error('permission_denied', '未批准调用AI抽取关系图谱。');
       }
       unawaited(graph.extract());
     } else if (action == 'knowledge_graph_task' &&

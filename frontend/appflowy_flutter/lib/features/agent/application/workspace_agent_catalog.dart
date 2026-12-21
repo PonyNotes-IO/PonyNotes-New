@@ -151,6 +151,12 @@ class WorkspaceAgentCatalog extends ChangeNotifier {
     }
   }
 
+  void invalidateAccess() {
+    _directory = null;
+    _pageItems = null;
+    _pendingChats.clear();
+  }
+
   void refresh({bool builtinsOnly = false}) {
     if (!builtinsOnly) _directory = null;
     _pageItems = null;

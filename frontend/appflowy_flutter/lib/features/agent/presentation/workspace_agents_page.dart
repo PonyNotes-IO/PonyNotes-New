@@ -1,3 +1,4 @@
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -17,12 +18,28 @@ class WorkspaceAgentsPage extends StatefulWidget {
 }
 
 class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
+  FeatureRole? _role;
+  bool get _admin => _role == FeatureRole.admin;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = WorkspaceAccess.maybeOf(context)?.agent;
+    if (_role != next) {
+      _role = next;
+      catalog.invalidateAccess();
+    }
+  }
+
   String _query = '';
   String? _queryDirectory;
   WorkspaceAgentCatalog get catalog => widget.catalog;
 
   @override
   Widget build(BuildContext context) {
+    if (_role == FeatureRole.none) {
+      return const Center(child: Text('当前没有智能体访问权限'));
+    }
     if (context.select(workspaceAgentScope) != catalog.scope) {
       return const SizedBox.shrink();
     }
@@ -55,8 +72,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             final accessible = {
               for (final agent in agents)
                 if (switch (group) {
-                  'private' => agent.isBuiltin ||
-                      (agent.group == 'private' && agent.canEdit),
+                  'private' => agent.isBuiltin || agent.group == 'private',
                   'shared' => agent.group == 'shared',
                   _ => agent.isBuiltin ||
                       (agent.id.startsWith('workspace-') &&
@@ -69,7 +85,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             final builtins =
                 accessible.values.where((agent) => agent.isBuiltin);
             final own = accessible.values.where(
-              (agent) => agent.id.startsWith('workspace-') && agent.canEdit,
+              (agent) => agent.id.startsWith('workspace-') && agent.isCreator,
             );
             final all = group == 'shared'
                 ? accessible.values.toList()
@@ -259,35 +275,39 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                   ),
                 ),
               ),
-              SizedBox(
-                width: 36,
-                height: 36,
-                child: workspace != null || group != null
-                    ? IconButton(
-                        tooltip: workspace != null ? '在此工作区创建智能体' : '创建智能体',
-                        icon: const Icon(Icons.add, size: 20),
-                        onPressed: () => showWorkspaceAgentSettings(
-                          context,
-                          catalog,
-                          workspace?.group ?? group!,
-                          agentWorkspaceId: workspace?.id,
+              if (_admin)
+                SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: workspace != null || group != null
+                      ? IconButton(
+                          tooltip: workspace != null ? '在此工作区创建智能体' : '创建智能体',
+                          icon: const Icon(Icons.add, size: 20),
+                          onPressed: () => showWorkspaceAgentSettings(
+                            context,
+                            catalog,
+                            workspace?.group ?? group!,
+                            agentWorkspaceId: workspace?.id,
+                          ),
+                        )
+                      : PopupMenuButton<String>(
+                          tooltip: '创建智能体',
+                          icon: const Icon(Icons.add, size: 20),
+                          onSelected: (group) => showWorkspaceAgentSettings(
+                            context,
+                            catalog,
+                            group,
+                          ),
+                          itemBuilder: (_) => [
+                            for (final group
+                                in WorkspaceAgentCatalog.groups.entries)
+                              PopupMenuItem(
+                                value: group.key,
+                                child: Text('创建${group.value}'),
+                              ),
+                          ],
                         ),
-                      )
-                    : PopupMenuButton<String>(
-                        tooltip: '创建智能体',
-                        icon: const Icon(Icons.add, size: 20),
-                        onSelected: (group) =>
-                            showWorkspaceAgentSettings(context, catalog, group),
-                        itemBuilder: (_) => [
-                          for (final group
-                              in WorkspaceAgentCatalog.groups.entries)
-                            PopupMenuItem(
-                              value: group.key,
-                              child: Text('创建${group.value}'),
-                            ),
-                        ],
-                      ),
-              ),
+                ),
             ],
           ),
           const SizedBox(height: 13),
@@ -399,7 +419,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                           ),
                         ),
                       ),
-                      if (agent.canEdit || agent.isBuiltin)
+                      if (_admin && (agent.canEdit || agent.isBuiltin))
                         _cardMenu(context, agent),
                     ],
                   ),
@@ -539,6 +559,8 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
               child: const Text('停用'),
             ),
           ),
+        ],
+        if (canManage && agent.canDelete) ...[
           Divider(height: 16, thickness: 0.5, color: _border(context)),
           MenuItemButton(
             style: itemStyle,
@@ -693,7 +715,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (agent.canEdit && !agent.isBuiltin)
+                    if (_admin && agent.canEdit && !agent.isBuiltin)
                       _moveMenu(context, agent),
                     TextButton.icon(
                       onPressed: () => openWorkspaceAgentConversation(
@@ -718,7 +740,8 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
               ? Center(
                   child: Text(
                     switch (catalog.filter) {
-                      WorkspaceAgentFilter.all => '选择或创建智能体',
+                      WorkspaceAgentFilter.all =>
+                        _admin ? '选择或创建智能体' : '暂无可用智能体',
                       WorkspaceAgentFilter.favorites => '暂无收藏的智能体',
                       WorkspaceAgentFilter.recent => '暂无最近查看的智能体',
                     },
@@ -739,12 +762,12 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     final user = context.read<UserWorkspaceBloc>().state.userProfile;
     final creator = agent.creatorName?.trim();
     final avatar = Uri.tryParse(
-      agent.creatorAvatarUrl ?? (agent.canEdit ? user.iconUrl : ''),
+      agent.creatorAvatarUrl ?? (agent.isCreator ? user.iconUrl : ''),
     );
     final creatorName = switch (creator) {
       final name? when name.isNotEmpty => name,
       _ when agent.group == 'builtin' => '系统内置',
-      _ when agent.canEdit && user.name.isNotEmpty => user.name,
+      _ when agent.isCreator && user.name.isNotEmpty => user.name,
       _ => '未提供',
     };
     final favorite = catalog.favoriteIds.contains(agent.id);
@@ -922,7 +945,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                   ],
                 ),
               ),
-              if (agent.canEdit || agent.isBuiltin)
+              if (_admin && (agent.canEdit || agent.isBuiltin))
                 OutlinedButton.icon(
                   onPressed: () => _editAgent(context, agent),
                   icon: const Icon(Icons.edit_outlined, size: 16),
@@ -939,7 +962,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                     ),
                   ),
                 ),
-              if (agent.canEdit && !agent.isBuiltin)
+              if (_admin && agent.canDelete && !agent.isBuiltin)
                 IconButton(
                   tooltip: '删除智能体',
                   onPressed: () =>

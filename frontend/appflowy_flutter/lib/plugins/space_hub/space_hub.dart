@@ -922,21 +922,22 @@ class _SpaceHubContentState extends State<_SpaceHubContent> {
           key: ValueKey('page_access_${view.id}'),
           create: (_) => PageAccessLevelBloc(view: view)
             ..add(const PageAccessLevelEvent.initial()),
-          child: _buildContentWithToolbar(
+          child: DocumentPage(
+            key: ValueKey(view.id),
             view: view,
+            onDeleted: () => _onChildViewDeleted(view, null),
+            tabs: const [
+              PickerTabType.emoji,
+              PickerTabType.icon,
+              PickerTabType.custom,
+            ],
             viewInfoBloc: viewInfoBloc,
-            child: DocumentPage(
-              key: ValueKey(view.id),
+            wrapDesktopHeader: (header) => _buildContentWithToolbar(
               view: view,
-              onDeleted: () => _onChildViewDeleted(view, null),
-              tabs: const [
-                PickerTabType.emoji,
-                PickerTabType.icon,
-                PickerTabType.custom,
-              ],
               viewInfoBloc: viewInfoBloc,
+              child: header,
+              parentView: parentView,
             ),
-            parentView: parentView,
           ),
         );
       }

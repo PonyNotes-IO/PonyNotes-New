@@ -10,8 +10,6 @@ use lib_dispatch::prelude::{AFPluginData, AFPluginState, DataResult, data_result
 use std::sync::Weak;
 use uuid::Uuid;
 
-mod block;
-
 #[derive(Default, flowy_derive::ProtoBuf)]
 pub struct DocumentHistoryQueryPB {
   #[pb(index = 1)]
@@ -22,8 +20,7 @@ pub struct DocumentHistoryQueryPB {
   pub snapshot_id: String,
   #[pb(index = 4)]
   pub offset: i32,
-  #[pb(index = 5)]
-  pub block_id: String,
+  // Field 5 belonged to the retired block restore request.
   #[pb(index = 6, one_of)]
   pub expected: Option<DocumentDataPB>,
 }
@@ -42,6 +39,8 @@ pub struct DocumentBlockEditPB {
   pub edited_at: i64,
   #[pb(index = 6)]
   pub deleted: bool,
+  #[pb(index = 7)]
+  pub block_type: String,
 }
 
 #[derive(Default, flowy_derive::ProtoBuf)]
@@ -177,6 +176,7 @@ pub(crate) async fn list_document_versions_handler(
       .map(|edit| DocumentBlockEditPB {
         snapshot_id: edit.snapshot_id,
         block_id: edit.block_id,
+        block_type: edit.block_type,
         editor_name: edit.editor_name,
         avatar_url: edit.avatar_url,
         edited_at: edit.edited_at,
@@ -227,27 +227,6 @@ pub(crate) async fn restore_document_version_handler(
   manager: AFPluginState<Weak<DocumentManager>>,
 ) -> DataResult<DocumentSnapshotMetaPB, FlowyError> {
   let query = data.into_inner();
-  if !query.block_id.is_empty() {
-    return Err(FlowyError::invalid_data());
-  }
-  restore_version(manager, query).await
-}
-
-pub(crate) async fn restore_document_block_handler(
-  data: AFPluginData<DocumentHistoryQueryPB>,
-  manager: AFPluginState<Weak<DocumentManager>>,
-) -> DataResult<DocumentSnapshotMetaPB, FlowyError> {
-  let query = data.into_inner();
-  if query.block_id.is_empty() || query.expected.is_none() {
-    return Err(FlowyError::invalid_data());
-  }
-  restore_version(manager, query).await
-}
-
-async fn restore_version(
-  manager: AFPluginState<Weak<DocumentManager>>,
-  query: DocumentHistoryQueryPB,
-) -> DataResult<DocumentSnapshotMetaPB, FlowyError> {
   let manager = manager.upgrade().ok_or_else(FlowyError::ref_drop)?;
   let (document, workspace) = parse(&manager, &query)?;
   let snapshot = Uuid::parse_str(&query.snapshot_id).map_err(|_| FlowyError::invalid_data())?;
@@ -275,7 +254,6 @@ async fn restore_version(
     &document,
     &workspace,
     target,
-    &query.block_id,
     expected,
   )
   .await?;
@@ -289,23 +267,17 @@ async fn restore_with_backup(
   document: &Uuid,
   workspace: &Uuid,
   target: DocumentData,
-  block_id: &str,
   expected: Option<DocumentData>,
 ) -> FlowyResult<DocumentVersionMeta> {
   let current = live.read().await.get_document_data()?;
   if expected.is_some_and(|data| !same_document(&data, &current)) {
     return Err(FlowyError::invalid_data().with_context("history_document_changed"));
   }
-  let patch = if block_id.is_empty() {
-    Document::create(&document.to_string(), target.clone())?;
-    None
-  } else {
-    Some(block::BlockPatch::prepare(&current, &target, block_id)?)
-  };
+  Document::create(&document.to_string(), target.clone())?;
   let backup = cloud
     .save_document_backup(document, workspace, current.clone())
     .await?;
-  replace_if_unchanged(&mut *live.write().await, &current, target, patch)?;
+  replace_if_unchanged(&mut *live.write().await, &current, target)?;
   Ok(backup)
 }
 
@@ -332,16 +304,12 @@ fn replace_if_unchanged(
   document: &mut Document,
   expected: &DocumentData,
   target: DocumentData,
-  patch: Option<block::BlockPatch>,
 ) -> FlowyResult<()> {
   let mut body = DocumentBody::from_collab(document).ok_or_else(FlowyError::invalid_data)?;
   let mut txn = document.transact_mut();
   let actual = body.get_document_data(&txn)?;
   if !same_document(&actual, expected) {
     return Err(FlowyError::invalid_data().with_context("history_document_changed"));
-  }
-  if let Some(patch) = patch {
-    return patch.apply(&body, &mut txn);
   }
   // reset_with_data appends text deltas; remove old text and child maps first.
   for id in actual
@@ -438,164 +406,29 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn restoring_a_block_changes_only_its_own_content_and_preserves_children() {
+  async fn stale_preview_stops_restore_before_backup() {
     let id = Uuid::new_v4();
     let mut doc =
       Document::create(&id.to_string(), default_document_data(&id.to_string())).unwrap();
-    let root = doc.get_page_id().unwrap();
-    let first = doc.get_block_children_ids(&root)[0].clone();
-    let text = doc.get_block(&first).unwrap().external_id.unwrap();
-    doc.apply_text_delta(
-      &text,
-      r#"[{"insert":"old","attributes":{"bold":true}}]"#.into(),
-    );
-    let mut target = doc.get_document_data().unwrap();
-    let title = target.blocks.get_mut(&first).unwrap();
-    title.ty = "heading".into();
-    title.data.insert("level".into(), 2.into());
-    doc.apply_text_delta(&text, r#"[{"delete":3},{"insert":"new"}]"#.into());
-    for (name, parent) in [("sibling", &root), ("nested", &first)] {
-      let mut block = doc.get_block(&first).unwrap();
-      block.id = name.into();
-      block.parent = parent.clone();
-      block.children = format!("{name}-children");
-      block.external_id = Some(name.into());
-      doc.insert_block(block, None).unwrap();
-      doc.apply_text_delta(name, r#"[{"insert":"keep"}]"#.into());
-    }
-    let before = doc.get_document_data().unwrap();
-    let live = RwLock::new(doc);
-    let cloud = TestCloud::default();
-    restore_with_backup(
-      &live,
-      &cloud,
-      &id,
-      &Uuid::new_v4(),
-      target.clone(),
-      &first,
-      Some(before.clone()),
-    )
-    .await
-    .unwrap();
-    assert_eq!(cloud.saved.lock().unwrap()[0], before);
-    let mut expected = before;
-    expected
-      .blocks
-      .insert(first.clone(), target.blocks[&first].clone());
-    expected
-      .meta
-      .text_map
-      .as_mut()
-      .unwrap()
-      .insert(text.clone(), target.meta.text_map.unwrap()[&text].clone());
-    assert_eq!(live.read().await.get_document_data().unwrap(), expected);
-  }
-
-  #[tokio::test]
-  async fn restoring_a_deleted_subtree_reinserts_it_after_the_surviving_anchor() {
-    let id = Uuid::new_v4();
-    let mut doc =
-      Document::create(&id.to_string(), default_document_data(&id.to_string())).unwrap();
-    let root = doc.get_page_id().unwrap();
-    let anchor = doc.get_block_children_ids(&root)[0].clone();
-    for (name, parent, previous) in [
-      ("missing", root.as_str(), Some(anchor.clone())),
-      ("child", "missing", None),
-    ] {
-      let mut block = doc.get_block(&anchor).unwrap();
-      block.id = name.into();
-      block.parent = parent.to_owned();
-      block.children = format!("{name}-children");
-      block.external_id = Some(name.into());
-      doc.insert_block(block, previous).unwrap();
-      doc.apply_text_delta(name, r#"[{"insert":"saved"}]"#.into());
-    }
-    let target = doc.get_document_data().unwrap();
-    doc.delete_block("missing").unwrap();
-    let before = doc.get_document_data().unwrap();
-    let cloud = TestCloud::default();
-    let live = RwLock::new(doc);
-    for invalid in ["child", &root, "absent"] {
-      assert!(
-        restore_with_backup(
-          &live,
-          &cloud,
-          &id,
-          &Uuid::new_v4(),
-          target.clone(),
-          invalid,
-          Some(before.clone())
-        )
-        .await
-        .is_err()
-      );
-    }
-    assert!(cloud.saved.lock().unwrap().is_empty());
-    restore_with_backup(
-      &live,
-      &cloud,
-      &id,
-      &Uuid::new_v4(),
-      target,
-      "missing",
-      Some(before),
-    )
-    .await
-    .unwrap();
-    let after = live.read().await;
-    assert_eq!(
-      after.get_block_children_ids(&root),
-      vec![anchor, "missing".into()]
-    );
-    assert_eq!(after.get_block_children_ids("missing"), vec!["child"]);
-    assert_eq!(
-      after.get_plain_text_from_block("child").as_deref(),
-      Some("saved")
-    );
-  }
-
-  #[tokio::test]
-  async fn stale_preview_failed_backup_and_incoming_edits_stop_a_block_restore() {
-    let id = Uuid::new_v4();
-    let mut doc =
-      Document::create(&id.to_string(), default_document_data(&id.to_string())).unwrap();
-    let block = doc.get_block_children_ids(&doc.get_page_id().unwrap())[0].clone();
-    let text = doc.get_block(&block).unwrap().external_id.unwrap();
-    let old = doc.get_document_data().unwrap();
-    doc.apply_text_delta(&text, r#"[{"insert":"keep"}]"#.into());
+    let preview = doc.get_document_data().unwrap();
+    doc.apply_text_delta("shared-text", r#"[{"insert":"keep"}]"#.into());
     let current = doc.get_document_data().unwrap();
-    let live = Arc::new(RwLock::new(doc));
-    let mut cloud = TestCloud::default();
-    for (expected, fail, concurrent) in [
-      (old.clone(), false, None),
-      (current.clone(), true, None),
-      (current.clone(), false, Some(live.clone())),
-    ] {
-      cloud.fail = fail;
-      cloud.concurrent = concurrent;
-      assert!(
-        restore_with_backup(
-          &live,
-          &cloud,
-          &id,
-          &Uuid::new_v4(),
-          old.clone(),
-          &block,
-          Some(expected)
-        )
-        .await
-        .is_err()
-      );
-      assert_eq!(
-        live
-          .read()
-          .await
-          .get_plain_text_from_block(&block)
-          .as_deref(),
-        Some("keep")
-      );
-    }
-    assert_eq!(cloud.saved.lock().unwrap().len(), 1);
+    let live = RwLock::new(doc);
+    let cloud = TestCloud::default();
+    let error = restore_with_backup(
+      &live,
+      &cloud,
+      &id,
+      &Uuid::new_v4(),
+      preview.clone(),
+      Some(preview),
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(error.msg.contains("history_document_changed"));
+    assert!(cloud.saved.lock().unwrap().is_empty());
+    assert_eq!(live.read().await.get_document_data().unwrap(), current);
   }
 
   #[tokio::test]
@@ -609,7 +442,7 @@ mod tests {
     let newer = document.get_document_data().unwrap();
     let live = RwLock::new(document);
     let cloud = TestCloud::default();
-    restore_with_backup(&live, &cloud, &id, &workspace, older.clone(), "", None)
+    restore_with_backup(&live, &cloud, &id, &workspace, older.clone(), None)
       .await
       .unwrap();
     assert_eq!(
@@ -621,7 +454,7 @@ mod tests {
       serde_json::to_value(&saved_newer).unwrap(),
       serde_json::to_value(&newer).unwrap()
     );
-    restore_with_backup(&live, &cloud, &id, &workspace, saved_newer, "", None)
+    restore_with_backup(&live, &cloud, &id, &workspace, saved_newer, None)
       .await
       .unwrap();
     assert_eq!(
@@ -632,7 +465,7 @@ mod tests {
       serde_json::to_value(&cloud.saved.lock().unwrap()[1]).unwrap(),
       serde_json::to_value(&older).unwrap()
     );
-    let result = restore_with_backup(&live, &cloud, &id, &workspace, older.clone(), "", None)
+    let result = restore_with_backup(&live, &cloud, &id, &workspace, older.clone(), None)
       .await
       .unwrap();
     assert!(result.reused);
@@ -662,7 +495,7 @@ mod tests {
       ..Default::default()
     };
     assert!(
-      restore_with_backup(&live, &cloud, &id, &Uuid::new_v4(), target, "", None)
+      restore_with_backup(&live, &cloud, &id, &Uuid::new_v4(), target, None)
         .await
         .is_err()
     );
@@ -684,7 +517,7 @@ mod tests {
       concurrent: Some(live.clone()),
       ..Default::default()
     };
-    let error = restore_with_backup(&live, &cloud, &id, &Uuid::new_v4(), target, "", None)
+    let error = restore_with_backup(&live, &cloud, &id, &Uuid::new_v4(), target, None)
       .await
       .err()
       .unwrap();
@@ -717,7 +550,7 @@ mod tests {
     );
     let older = document.get_document_data().unwrap();
     for (from, to) in [(&older, &newer), (&newer, &older), (&older, &newer)] {
-      replace_if_unchanged(&mut document, from, to.clone(), None).unwrap();
+      replace_if_unchanged(&mut document, from, to.clone()).unwrap();
       assert_eq!(
         serde_json::to_value(document.get_document_data().unwrap()).unwrap(),
         serde_json::to_value(to).unwrap()
@@ -759,7 +592,7 @@ mod tests {
     let backup = document.get_document_data().unwrap();
     document.apply_text_delta("new-text", r#"[{"insert":"concurrent edit"}]"#.into());
     let current = document.get_document_data().unwrap();
-    let error = replace_if_unchanged(&mut document, &backup, backup.clone(), None).unwrap_err();
+    let error = replace_if_unchanged(&mut document, &backup, backup.clone()).unwrap_err();
     assert!(error.msg.contains("history_document_changed"));
     assert_eq!(
       serde_json::to_value(document.get_document_data().unwrap()).unwrap(),
