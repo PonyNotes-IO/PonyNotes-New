@@ -21,7 +21,7 @@ Future<bool?> showKnowledgeBaseAddition(
   KnowledgeBaseAddition addition, {
   String? documentId,
 }) async {
-  if (addition == KnowledgeBaseAddition.folder && (kIsWeb || !base.canWrite)) {
+  if (!base.canWrite || (addition == KnowledgeBaseAddition.folder && kIsWeb)) {
     return false;
   }
   final workspaceBloc = addition == KnowledgeBaseAddition.notes ||
@@ -160,6 +160,7 @@ class KnowledgeBaseAddMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!canManage && !canAddContent) return const SizedBox.shrink();
     VoidCallback? add(KnowledgeBaseAddition type) =>
         canAddContent ? () => onAddContent(type) : null;
 
@@ -217,7 +218,7 @@ class KnowledgeBaseAddMenu extends StatelessWidget {
             '导入网页',
             'Import web page',
             FlowySvgs.ft_link_s,
-            onImportWebPage
+            canAddContent ? onImportWebPage : null,
           ),
           (
             'editor',

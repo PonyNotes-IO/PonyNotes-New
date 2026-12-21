@@ -33,23 +33,9 @@ class _InviteMemberByEmailState extends State<InviteMemberByEmail> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = AppFlowyTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Removed the prompt text as requested.
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AFFilledTextButton.primary(
-              text: '添加成员',
-              onTap: () => _openInviteDialog(context),
-            ),
-            HSpace(theme.spacing.l),
-            const SizedBox.shrink(),
-          ],
-        ),
-      ],
+    return AFFilledTextButton.primary(
+      text: '添加成员',
+      onTap: () => _openInviteDialog(context),
     );
   }
 
@@ -73,7 +59,7 @@ class _InviteMemberByEmailState extends State<InviteMemberByEmail> {
           String normalizeIdentifier(String value) {
             return value
                 .replaceAll(
-                    RegExp(r'[\u200B-\u200D\uFEFF\u200E\u200F\u00A0]'), '')
+                    RegExp(r'[\u200B-\u200D\uFEFF\u200E\u200F\u00A0]'), '',)
                 .trim()
                 .toLowerCase();
           }
@@ -113,7 +99,7 @@ class _InviteMemberByEmailState extends State<InviteMemberByEmail> {
             // Normalize common invisible characters copied from DB, then trim
             final normalized = q
                 .replaceAll(
-                    RegExp(r'[\u200B-\u200D\uFEFF\u200E\u200F\u00A0]'), '')
+                    RegExp(r'[\u200B-\u200D\uFEFF\u200E\u200F\u00A0]'), '',)
                 .trim();
             hasSearched = true;
             if (normalized.isEmpty) {
@@ -151,7 +137,7 @@ class _InviteMemberByEmailState extends State<InviteMemberByEmail> {
                 final variants = <String>{};
                 variants.add(digitsOnly);
                 // strip leading zeros
-                variants.add(digitsOnly.replaceFirst(RegExp(r'^0+'), ''));
+                variants.add(digitsOnly.replaceFirst(RegExp('^0+'), ''));
                 // try with +86 and without
                 if (!digitsOnly.startsWith('86') && digitsOnly.length == 11) {
                   variants.add('86$digitsOnly');
@@ -170,7 +156,7 @@ class _InviteMemberByEmailState extends State<InviteMemberByEmail> {
                     if (u2.isNotEmpty) {
                       users = u2;
                     }
-                  }, (_) {});
+                  }, (_) {},);
                   if (users.isNotEmpty) break;
                 }
               }
@@ -330,15 +316,15 @@ class _InviteMemberByEmailState extends State<InviteMemberByEmail> {
                               leading: CircleAvatar(
                                 child: Text(user.name.isNotEmpty
                                     ? user.name[0].toUpperCase()
-                                    : '?'),
+                                    : '?',),
                               ),
                               title: Text(user.name.isNotEmpty
                                   ? user.name
-                                  : user.email),
+                                  : user.email,),
                               subtitle: Text(user.name),
                               trailing: Icon(already
                                   ? Icons.check_box
-                                  : Icons.check_box_outline_blank),
+                                  : Icons.check_box_outline_blank,),
                               onTap: () {
                                 toggleSelectUser(user);
                               },
@@ -438,7 +424,7 @@ class _InviteMemberByEmailState extends State<InviteMemberByEmail> {
               ),
             ),
           );
-        });
+        },);
       },
     );
   }
@@ -504,7 +490,7 @@ class _InviteRoleActionList extends StatelessWidget {
             decoration: BoxDecoration(
                 color: AppFlowyTheme.of(context).borderColorScheme.primary,
                 borderRadius: BorderRadius.circular(6),
-                border:Border.all(color: AppFlowyTheme.of(context).surfaceContainerColorScheme.layer01,width: 1)
+                border:Border.all(color: AppFlowyTheme.of(context).surfaceContainerColorScheme.layer01),
             ),
             child: Row(
               children: [
@@ -516,7 +502,7 @@ class _InviteRoleActionList extends StatelessWidget {
                 Spacer(),
                 FlowySvg(
                   FlowySvgs.arrow_right_m,
-                )
+                ),
               ],
             ),
           ),

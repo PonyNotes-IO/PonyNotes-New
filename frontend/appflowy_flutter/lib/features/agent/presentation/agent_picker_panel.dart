@@ -254,29 +254,31 @@ class _AgentPickerPanelState extends State<AgentPickerPanel> {
                   ),
                 const SizedBox(height: 8),
               ],
-              Divider(height: 1, color: _border.withValues(alpha: .65)),
-              SizedBox(
-                height: 28,
-                child: MenuItemButton(
-                  key: const ValueKey('agent-picker-configure'),
-                  onPressed: widget.onConfigure,
-                  style: MenuItemButton.styleFrom(
-                    foregroundColor: _foreground,
-                    disabledForegroundColor: _foreground,
-                    textStyle: _text(13),
-                    padding: const EdgeInsets.symmetric(horizontal: 7),
-                    minimumSize: const Size(0, 28),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.edit_outlined, size: 15, color: _foreground),
-                      const SizedBox(width: 6),
-                      const Text('配置智能体'),
-                    ],
+              if (widget.onConfigure != null) ...[
+                Divider(height: 1, color: _border.withValues(alpha: .65)),
+                SizedBox(
+                  height: 28,
+                  child: MenuItemButton(
+                    key: const ValueKey('agent-picker-configure'),
+                    onPressed: widget.onConfigure,
+                    style: MenuItemButton.styleFrom(
+                      foregroundColor: _foreground,
+                      disabledForegroundColor: _foreground,
+                      textStyle: _text(13),
+                      padding: const EdgeInsets.symmetric(horizontal: 7),
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit_outlined, size: 15, color: _foreground),
+                        const SizedBox(width: 6),
+                        const Text('配置智能体'),
+                      ],
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         ),

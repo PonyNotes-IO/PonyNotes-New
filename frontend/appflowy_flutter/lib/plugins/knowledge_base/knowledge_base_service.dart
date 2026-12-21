@@ -56,6 +56,8 @@ class KnowledgeBase {
         visibility = json['visibility'] as String,
         isFavorite = json['is_favorite'] == true,
         canManage = json['can_manage'] == true,
+        canChangeVisibility =
+            (json['can_change_visibility'] ?? json['can_manage']) == true,
         canWrite = (json['can_write'] ?? json['can_manage']) == true,
         ready = json['ready'] == true;
 
@@ -68,6 +70,7 @@ class KnowledgeBase {
   final String visibility;
   final bool isFavorite;
   final bool canManage;
+  final bool canChangeVisibility;
   final bool canWrite;
   final bool ready;
 

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:appflowy/features/agent/presentation/agent_artifact_library.dart';
 import 'package:appflowy/features/agent/presentation/agent_conversations_page.dart';
-import 'package:appflowy/features/agent/presentation/ai_mode_button.dart';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 
 import 'package:appflowy/ai/ai.dart';
 import 'package:appflowy/core/network/ai_model_service.dart';
@@ -69,6 +69,7 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
   bool _enableWebSearch = false;
 
   UserProfilePB? _userProfile;
+  String? _workspaceId;
   bool _isLoading = true;
   bool _isSending = false;
   bool _agentMode = true;
@@ -95,12 +96,13 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
   Future<void> _loadProfile() async {
     final profileResult = await UserBackendService.getCurrentUserProfile();
     _userProfile = profileResult.fold((p) => p, (_) => null);
+    _workspaceId = await AIChatViewService.getCurrentWorkspaceId();
     if (!mounted) {
       return;
     }
-    setState(() => _isLoading = false);
     final initialMessage = _initialMessage ?? '';
-    if (_userProfile != null &&
+    if (!_hasChat &&
+        _userProfile != null &&
         shouldAutoSendMobileSearchMessage(
           isAndroid: Platform.isAndroid,
           requested: _autoSendRequested,
@@ -108,8 +110,9 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
           message: initialMessage,
         )) {
       _autoSendHandled = true;
-      await _sendMessage(initialMessage.trim());
+      await _sendMessage(initialMessage.trim(), preferAgent: _agentMode);
     }
+    if (mounted) setState(() => _isLoading = false);
   }
 
   bool get _hasChat => widget.id != null;
@@ -164,6 +167,14 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
       );
     }
 
+    return WorkspaceRoleListener(
+      user: _userProfile!.id.toString(),
+      workspace: _workspaceId,
+      child: Builder(builder: _chatBody),
+    );
+  }
+
+  Widget _chatBody(BuildContext context) {
     if (_hasChat) {
       // Use MobileViewPage to render the chat view — it provides every
       // dependency (ChatBloc, ViewBloc, UserWorkspaceBloc, …) via the
@@ -209,7 +220,11 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
       );
     }
 
-    if (_agentMode) return AgentConversationsPage(onLegacy: () => setState(() => _agentMode = false));
+    if (_agentMode && WorkspaceAccess.maybeOf(context)?.agent.canUse == true) {
+      return AgentConversationsPage(
+        onLegacy: () => setState(() => _agentMode = false),
+      );
+    }
     return _buildWelcomeLayout(context);
   }
 
@@ -261,9 +276,14 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
           child: Column(
             children: [
               _buildHeader(context),
-              const AllAgentArtifactsButton(),
-              const SizedBox(height: 8),
-              TextButton(onPressed: () => setState(() => _agentMode = true), child: const Text('切换到 Agent 原型')),
+              if (WorkspaceAccess.maybeOf(context)?.agent.canUse == true) ...[
+                const AllAgentArtifactsButton(),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => setState(() => _agentMode = true),
+                  child: const Text('切换到智能体'),
+                ),
+              ],
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) => SingleChildScrollView(
@@ -332,14 +352,13 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
                 enableWebSearch: _enableWebSearch,
               ),
               // AI 剩余次数提示（输入框卡片下方，水平居中，底部额外安全距离）
-              if (!_agentMode)
-                Padding(
-                  padding: EdgeInsets.only(
-                    top: 4,
-                    bottom: MediaQuery.of(context).padding.bottom + 10,
-                  ),
-                  child: _buildRemainingUsageHint(context),
+              Padding(
+                padding: EdgeInsets.only(
+                  top: 4,
+                  bottom: MediaQuery.of(context).padding.bottom + 10,
                 ),
+                child: _buildRemainingUsageHint(context),
+              ),
             ],
           ),
         ),
@@ -347,19 +366,28 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
     );
   }
 
-  void _handleWelcomeInputSubmit(String text, String? modelId,
-      bool deepThinking, bool webSearch, List<ChatImage> images) {
+  void _handleWelcomeInputSubmit(
+    String text,
+    String? modelId,
+    bool deepThinking,
+    bool webSearch,
+    List<ChatImage> images,
+  ) {
     if (_isSending) return;
     if (text.trim().isEmpty && images.isEmpty) return;
-    _sendMessage(text,
-        modelId: modelId,
-        enableDeepThinking: deepThinking,
-        enableWebSearch: webSearch,
-        images: images);
+    _sendMessage(
+      text,
+      preferAgent: false,
+      modelId: modelId,
+      enableDeepThinking: deepThinking,
+      enableWebSearch: webSearch,
+      images: images,
+    );
   }
 
   Future<void> _sendMessage(
     String message, {
+    required bool preferAgent,
     String? modelId,
     bool? enableDeepThinking,
     bool? enableWebSearch,
@@ -378,10 +406,19 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
     setState(() => _isSending = true);
 
     try {
-      final workspaceId = await AIChatViewService.getCurrentWorkspaceId();
+      // Android search can auto-submit before the role listener is mounted.
+      // Manual submissions from the ordinary chat composer stay in that mode.
+      final workspaceId = _workspaceId;
+      final useAgent = preferAgent &&
+          workspaceId != null &&
+          (await const FeatureRoleService()
+                  .mine(_userProfile!.id.toString(), workspaceId))
+              .agent
+              .canUse;
+      final currentWorkspace = await AIChatViewService.getCurrentWorkspaceId();
       if (!mounted) return;
-      if (workspaceId == null) {
-        _showError('无法获取空间信息');
+      if (workspaceId == null || workspaceId != currentWorkspace) {
+        _showError('工作区不可用或已切换，请重新打开对话');
         setState(() => _isSending = false);
         return;
       }
@@ -393,11 +430,11 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
       final view = await AIChatViewService.createAndOpenAIChat(
         parentViewId: workspaceId,
         initialMessage: message,
-        selectedModelId: _agentMode ? null : effectiveModelId,
-        enableDeepThinking: !_agentMode && effectiveDeepThinking,
-        enableWebSearch: !_agentMode && effectiveWebSearch,
+        selectedModelId: useAgent ? null : effectiveModelId,
+        enableDeepThinking: !useAgent && effectiveDeepThinking,
+        enableWebSearch: !useAgent && effectiveWebSearch,
         initialImages: images,
-        agentMode: _agentMode,
+        agentMode: useAgent,
       );
 
       if (!mounted) return;
@@ -502,7 +539,7 @@ class _MobileWelcomeInputBar extends StatefulWidget {
   const _MobileWelcomeInputBar({
     required this.isSending,
     required this.onSend,
-    this.agentMode = false,
+    required this.agentMode,
     this.preferredModelId,
     this.enableDeepThinking = false,
     this.enableWebSearch = false,

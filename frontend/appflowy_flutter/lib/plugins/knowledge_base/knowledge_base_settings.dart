@@ -931,12 +931,13 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         ),
       ),
       if (!_creating) ...[
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text(t('可见性', 'Visibility')),
-        trailing: const Icon(Icons.chevron_right, size: 18),
-        onTap: _changeVisibility,
-      ),
+        if (widget.base.canChangeVisibility)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(t('可见性', 'Visibility')),
+            trailing: const Icon(Icons.chevron_right, size: 18),
+            onTap: _changeVisibility,
+          ),
       _label(t('知识库 ID', 'Knowledge base ID')),
       _hint(t('API 集成时可使用此 ID 指定知识库', 'Use this ID in WeKnora API requests.')),
       ListTile(
@@ -2083,15 +2084,16 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                   ),
                 ),
               ),
-              TextButton(
-                onPressed: _changeVisibility,
-                style: TextButton.styleFrom(
-                  foregroundColor: KnowledgeBaseStyle.of(context).secondary,
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              if (widget.base.canChangeVisibility)
+                TextButton(
+                  onPressed: _changeVisibility,
+                  style: TextButton.styleFrom(
+                    foregroundColor: KnowledgeBaseStyle.of(context).secondary,
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(t('可见性', 'Visibility')),
                 ),
-                child: Text(t('可见性', 'Visibility')),
-              ),
             ],
           )
         else if (_creating || _panel == _Panel.storage)

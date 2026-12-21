@@ -1,4 +1,5 @@
 import 'package:appflowy/features/agent/presentation/agent_automation_plugin.dart';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
@@ -10,7 +11,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 class SidebarAutomationButton extends StatelessWidget {
   const SidebarAutomationButton({super.key});
   @override
-  Widget build(BuildContext context) => BlocSelector<TabsBloc, TabsState, bool>(
+  Widget build(BuildContext context) {
+    if (WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none) {
+      return const SizedBox.shrink();
+    }
+    return BlocSelector<TabsBloc, TabsState, bool>(
         selector: (state) =>
             state.currentPageManager.plugin.pluginType ==
             PluginType.agentAutomations,
@@ -43,4 +48,5 @@ class SidebarAutomationButton extends StatelessWidget {
           ),
         ),
       );
+  }
 }

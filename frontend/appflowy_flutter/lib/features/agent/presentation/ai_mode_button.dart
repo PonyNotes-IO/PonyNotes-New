@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/workspace/application/view/ai_chat_view_service.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -8,7 +9,6 @@ import 'package:flowy_infra/platform_extension.dart';
 import 'package:go_router/go_router.dart';
 import 'package:universal_platform/universal_platform.dart';
 import '../application/agent_conversations.dart';
-import 'agent_conversations_page.dart';
 import '../application/agent_definition.dart';
 import 'agent_picker_panel.dart';
 import '../application/agent_controller.dart';
@@ -25,11 +25,7 @@ void openIndependentAiConversation(BuildContext context, [String? id]) {
       ),
     );
   } else {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => const AgentConversationsPage(),
-      ),
-    );
+    context.push(MobileChatScreen.routeName);
   }
 }
 
@@ -205,6 +201,8 @@ class _AiModeButtonState extends State<AiModeButton> {
 
   @override
   Widget build(BuildContext context) {
+    final role = WorkspaceAccess.maybeOf(context)?.agent;
+    if (role == FeatureRole.none) return const SizedBox.shrink();
     final theme = AppFlowyTheme.maybeOf(context);
     final foreground = theme?.textColorScheme.primary ??
         Theme.of(context).colorScheme.onSurface;
@@ -248,7 +246,7 @@ class _AiModeButtonState extends State<AiModeButton> {
             smartMode: widget.agentMode,
             autofocus: true,
             onModeSelected: _select,
-            onConfigure: _configure,
+            onConfigure: role == FeatureRole.member ? null : _configure,
             agents: _agents,
             selectedAgent: widget.selectedAgent,
             onAgentSelected: _selectAgent,
