@@ -23,12 +23,7 @@ class SidebarCalendarButton extends StatelessWidget {
           borderRadius: theme.borderRadius.s,
           textStyle: sidebarEntryTextStyle(context),
           iconTextGap: sidebarEntryIconTextGap,
-          iconBuilder: (context, isHover, disabled) => FlowySvg(
-            FlowySvgs.icon_calendar_s,
-            size: const Size.square(18.0),
-            color: Theme.of(context).textTheme.bodyMedium?.color,
-            blendMode: null,
-          ),
+          iconBuilder: sidebarEntryIcon(FlowySvgs.icon_calendar_s),
         );
       },
     );

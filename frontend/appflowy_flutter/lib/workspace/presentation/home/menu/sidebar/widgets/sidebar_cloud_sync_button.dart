@@ -62,7 +62,9 @@ class _SidebarCloudSyncButtonState extends State<SidebarCloudSyncButton>
   }
 
   double _neutralOpacity() {
-    if (widget.useHighContrastForeground || widget.isHover) {
+    if (widget.foregroundColorOverride != null ||
+        widget.useHighContrastForeground ||
+        widget.isHover) {
       return 1.0;
     }
     return 0.7;

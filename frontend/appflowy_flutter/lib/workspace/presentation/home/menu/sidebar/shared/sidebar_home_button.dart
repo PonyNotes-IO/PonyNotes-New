@@ -28,11 +28,7 @@ class SidebarHomeButton extends StatelessWidget {
           borderRadius: theme.borderRadius.s,
           textStyle: sidebarEntryTextStyle(context),
           iconTextGap: sidebarEntryIconTextGap,
-          iconBuilder: (context, isHover, disabled) => FlowySvg(
-            FlowySvgs.icon_home_s,
-            size: const Size.square(18.0),
-            blendMode: null,
-          ),
+          iconBuilder: sidebarEntryIcon(FlowySvgs.icon_home_s),
         );
       },
     );

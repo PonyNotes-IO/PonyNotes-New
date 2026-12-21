@@ -64,11 +64,9 @@ class _SidebarSettingsButtonState extends State<SidebarSettingsButton> {
           ),
           padding: sidebarEntryPadding,
           borderRadius: theme.borderRadius.s,
-          iconBuilder: (context, isHover, disabled) => FlowySvg(
-            FlowySvgs.icon_settings_s,
-            size: const Size.square(18.0),
-            color: Theme.of(context).textTheme.bodyMedium?.color,
-            blendMode: null,
+          iconBuilder: sidebarEntryIcon(
+            const FlowySvgData('assets/images/icons/sidebar_settings.svg'),
+            footer: true,
           ),
         );
       },

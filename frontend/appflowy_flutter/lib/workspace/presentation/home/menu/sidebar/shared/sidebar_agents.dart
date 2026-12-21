@@ -87,7 +87,7 @@ class _SidebarAgentsState extends State<SidebarAgents> {
                     ? Icons.group_outlined
                     : Icons.smart_toy_outlined,
                 size: 18,
-                color: style.color,
+                color: sidebarIconColor(context),
               ),
               onTap: () => _open(scope, group.key),
             ),

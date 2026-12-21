@@ -69,7 +69,7 @@ class _SidebarArtifactsButtonState extends State<SidebarArtifactsButton> {
               iconBuilder: (_, __, ___) => Icon(
                 members ? Icons.group_outlined : Icons.folder_open_outlined,
                 size: 18,
-                color: style.color,
+                color: sidebarIconColor(context),
               ),
               onTap: () => _open(members),
             ),

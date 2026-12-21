@@ -28,16 +28,9 @@ class SidebarAiButton extends StatelessWidget {
           borderRadius: theme.borderRadius.s,
           textStyle: sidebarEntryTextStyle(context),
           iconTextGap: sidebarEntryIconTextGap,
-          iconBuilder: (context, isHover, disabled) => Image.asset(
-            'assets/images/home_icon_ai.png',
-            width: 18,
-            height: 18,
+          iconBuilder: sidebarEntryIcon(
+            const FlowySvgData('assets/images/icons/sidebar_ask_ai.svg'),
           ),
-          //     FlowySvg(
-          //   FlowySvgs.icon_ai_s,
-          //   size: const Size.square(16.0),
-          //   color: Theme.of(context).textTheme.bodyMedium?.color,
-          // ),
         );
       },
     );

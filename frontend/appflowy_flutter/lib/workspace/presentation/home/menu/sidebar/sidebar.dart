@@ -806,9 +806,10 @@ class _SidebarSearchButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Row(
             children: [
-              const FlowySvg(
-                FlowySvgs.search_s,
-                size: Size.square(16),
+              FlowySvg(
+                FlowySvgs.search_icon_m,
+                size: const Size.square(16),
+                color: sidebarIconColor(context),
               ),
               const HSpace(8),
               Expanded(
@@ -847,8 +848,6 @@ class _PonyNotesHeaderState extends State<_PonyNotesHeader> {
   static const Duration _headerActionsCloseDelay = Duration(milliseconds: 250);
   static const Color _headerActionsPopupDarkBackgroundColor = Color(0xFF111111);
   static const Color _headerActionsPopupDarkForegroundColor = Color(0xFFF5F5F5);
-  static const Color _headerActionsPopupLightForegroundColor =
-      Color(0xFF2B2B2B);
   static const double _headerActionsPopupWidth = 148.0;
   static const double _headerActionsPopupHistoryWidth = 178.0;
   static const double _headerActionsPopupHeight = 50.0;
@@ -1146,9 +1145,7 @@ class _PonyNotesHeaderState extends State<_PonyNotesHeader> {
                                       offset: const Offset(0, 2),
                                       child: FlowySvg(
                                         FlowySvgs.drop_menu_show_s,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onSurface,
+                                        color: sidebarIconColor(context),
                                       ),
                                     ),
                                   ],
@@ -1180,6 +1177,8 @@ class _PonyNotesHeaderState extends State<_PonyNotesHeader> {
                                     _buildHeaderSyncActionsRow(
                                       context,
                                       highContrastOnDarkBackground: false,
+                                      foregroundColorOverride:
+                                          sidebarIconColor(context),
                                     ),
                                 ],
                               );
@@ -1406,8 +1405,8 @@ class _PonyNotesHeaderState extends State<_PonyNotesHeader> {
               radius: BorderRadius.circular(8),
               backgroundColor: Colors.transparent,
               text: FlowySvg(
-                FlowySvgs.workspace_three_dots_s,
-                color: Theme.of(context).colorScheme.onSurface,
+                FlowySvgs.three_dots_s,
+                color: sidebarIconColor(context),
               ),
               onTap: () {
                 _showHeaderActionsPopover();
@@ -1433,7 +1432,7 @@ class _PonyNotesHeaderState extends State<_PonyNotesHeader> {
   Color _headerActionsPopupForegroundColor(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark
         ? _headerActionsPopupDarkForegroundColor
-        : _headerActionsPopupLightForegroundColor;
+        : sidebarIconColor(context);
   }
 
   Color _headerActionsPopupBorderColor(BuildContext context) {
@@ -1560,7 +1559,6 @@ class _PonyNotesHeaderState extends State<_PonyNotesHeader> {
   }
 
   Widget _buildInlineCollapseButton(BuildContext context) {
-    final theme = AppFlowyTheme.of(context);
     return FlowyTooltip(
       message: LocaleKeys.sideBar_closeSidebar.tr(),
       child: SizedBox.square(
@@ -1572,7 +1570,7 @@ class _PonyNotesHeaderState extends State<_PonyNotesHeader> {
           backgroundColor: Colors.transparent,
           text: FlowySvg(
             FlowySvgs.sidebar_collapse_custom_m,
-            color: theme.iconColorScheme.secondary,
+            color: sidebarIconColor(context),
           ),
           onTap: () {
             _collapseSidebarOnly(context);
