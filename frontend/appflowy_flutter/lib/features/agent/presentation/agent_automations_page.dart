@@ -1,3 +1,4 @@
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/workspace/application/view/ai_chat_view_service.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:dotted_border/dotted_border.dart';
@@ -220,6 +221,9 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none) {
+      return const Center(child: Text('当前没有智能体访问权限'));
+    }
     final material = Theme.of(context);
     final theme = AppFlowyTheme.of(context);
     final body = Column(

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
@@ -85,12 +86,8 @@ class _AgentReplyActionsState extends State<AgentReplyActions>
       if (message['id'] is String) '消息 ID': message['id'] as String,
       '对话 ID': widget.agent.chatId,
       if (time != null)
-        '回复时间': MaterialLocalizations.of(context).formatFullDate(time) +
-            ' ' +
-            MaterialLocalizations.of(context).formatTimeOfDay(
-              TimeOfDay.fromDateTime(time),
-              alwaysUse24HourFormat: true,
-            ),
+        '回复时间': '${MaterialLocalizations.of(context).formatFullDate(time)} '
+            '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(time), alwaysUse24HourFormat: true)}',
     };
     showDialog<void>(
       context: context,
@@ -162,12 +159,13 @@ class _AgentReplyActionsState extends State<AgentReplyActions>
             onPressed: _copy,
             icon: const Icon(Icons.content_copy_outlined, size: 17),
           ),
-          IconButton(
-            style: style,
-            tooltip: '加入知识库',
-            onPressed: agent.connected ? _save : null,
-            icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-          ),
+          if (WorkspaceAccess.maybeOf(context)?.knowledge.canManage ?? false)
+            IconButton(
+              style: style,
+              tooltip: '加入知识库',
+              onPressed: agent.connected ? _save : null,
+              icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+            ),
           IconButton(
             style: style,
             tooltip: '请求信息',
@@ -205,8 +203,12 @@ class _SaveAgentReplyState extends State<_SaveAgentReply> {
   });
   late final _choices = _service.bases().then(
         (bases) => bases
-            .where((base) =>
-                base.workspaceId == _workspace && base.ready && base.canManage)
+            .where(
+              (base) =>
+                  base.workspaceId == _workspace &&
+                  base.ready &&
+                  base.canManage,
+            )
             .toList(),
       );
   late final _title = TextEditingController(
@@ -316,7 +318,8 @@ class _SaveAgentReplyState extends State<_SaveAgentReply> {
                       Text(
                         _error!,
                         style: TextStyle(
-                            color: Theme.of(context).colorScheme.error),
+                          color: Theme.of(context).colorScheme.error,
+                        ),
                       ),
                   ],
                 );

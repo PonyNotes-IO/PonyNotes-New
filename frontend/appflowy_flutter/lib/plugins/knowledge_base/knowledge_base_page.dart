@@ -1,3 +1,4 @@
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
@@ -21,6 +22,10 @@ class KnowledgeBasePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final role = WorkspaceAccess.maybeOf(context)?.knowledge;
+    if (role == FeatureRole.none) {
+      return const Center(child: Text('当前没有知识库访问权限'));
+    }
     final identity = context.select(
       (UserWorkspaceBloc bloc) => (
         bloc.state.userProfile.id.toString(),
@@ -28,7 +33,7 @@ class KnowledgeBasePage extends StatelessWidget {
       ),
     );
     return KnowledgeBaseView(
-      key: ValueKey((identity, category, baseId)),
+      key: ValueKey((identity, category, baseId, role)),
       category: category ?? KnowledgeBaseCategory.shared,
       currentBaseId: baseId ?? (category == null ? identity.$2 : null),
     );
@@ -307,7 +312,7 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
               },
             ),
           ),
-          if (base.canManage)
+          if (base.canChangeVisibility)
             PopupMenuButton<String>(
               constraints: const BoxConstraints(minWidth: 200),
               padding: EdgeInsets.zero,

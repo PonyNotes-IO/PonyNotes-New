@@ -1,3 +1,4 @@
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_page.dart';
@@ -67,6 +68,9 @@ class _KnowledgeBaseWidgetBuilder extends PluginWidgetBuilder {
   @override
   Widget get leftBarItem => Builder(
         builder: (context) {
+          if (WorkspaceAccess.maybeOf(context)?.knowledge == FeatureRole.none) {
+            return const Text('知识库');
+          }
           final name = context.select((KnowledgeBaseCubit? cubit) {
             final bases = cubit?.state.data;
             if (bases == null) return base?.name;

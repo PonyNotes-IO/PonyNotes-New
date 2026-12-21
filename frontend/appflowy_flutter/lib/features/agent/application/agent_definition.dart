@@ -28,8 +28,11 @@ class AgentDefinition {
     this.multiTurn = true,
     this.webSearch = false,
     this.canEdit = false,
+    bool? isCreator,
+    bool? canDelete,
     this.imageUpload = false,
-  });
+  })  : isCreator = isCreator ?? canEdit,
+        canDelete = canDelete ?? canEdit;
 
   factory AgentDefinition.fromJson(Map value) => AgentDefinition(
         id: value['id'] as String,
@@ -68,6 +71,8 @@ class AgentDefinition {
         multiTurn: value['multi_turn'] == true,
         webSearch: value['web_search'] == true,
         canEdit: value['can_edit'] == true,
+        isCreator: value['is_creator'] as bool?,
+        canDelete: value['can_delete'] as bool?,
         imageUpload: value['image_upload'] == true,
       );
 
@@ -101,6 +106,8 @@ class AgentDefinition {
   final bool multiTurn;
   final bool webSearch;
   final bool canEdit;
+  final bool isCreator;
+  final bool canDelete;
   bool get privateWorkspaceAgent =>
       id.startsWith('workspace-') && group == 'private';
   final bool imageUpload;

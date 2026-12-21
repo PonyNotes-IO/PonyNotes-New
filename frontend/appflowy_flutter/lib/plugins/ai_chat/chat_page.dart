@@ -1,4 +1,6 @@
 import 'dart:convert';
+
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/features/agent/presentation/ai_mode_button.dart';
 import 'package:appflowy/features/agent/presentation/ai_conversation.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
@@ -38,6 +40,9 @@ class AIChatPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (isAgentDocument(view.extra)) {
+      if (WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none) {
+        return const Center(child: Text('当前没有智能体访问权限'));
+      }
       final extra = Map<String, dynamic>.from(jsonDecode(view.extra) as Map);
       return AiConversation(
         key: ValueKey(view.id),

@@ -2,6 +2,7 @@ import 'package:appflowy/features/agent/application/agent_service.dart';
 import 'package:appflowy/features/agent/application/workspace_agent_catalog.dart';
 import 'package:appflowy/features/agent/presentation/workspace_agent_actions.dart';
 import 'package:appflowy/features/agent/presentation/workspace_agents_plugin.dart';
+import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -43,6 +44,9 @@ class _SidebarAgentsState extends State<SidebarAgents> {
 
   @override
   Widget build(BuildContext context) {
+    if (WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none) {
+      return const SizedBox.shrink();
+    }
     final scope = context.select(workspaceAgentScope);
     final theme = AppFlowyTheme.of(context);
     final style = sidebarEntryTextStyle(context);

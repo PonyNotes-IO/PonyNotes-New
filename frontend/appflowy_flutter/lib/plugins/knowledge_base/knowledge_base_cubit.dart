@@ -39,6 +39,10 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
     if (_workspaceScoped && _workspaceId == workspaceId) return;
     _workspaceScoped = true;
     _workspaceId = workspaceId;
+    invalidateAccess();
+  }
+
+  void invalidateAccess() {
     ++_request;
     dataSourceBaseId.value = null;
     newDocumentBaseId.value = null;
@@ -62,7 +66,9 @@ class KnowledgeBaseCubit extends Cubit<AsyncSnapshot<List<KnowledgeBase>>> {
     if (_workspaceScoped && workspaceId == null) return;
     if (_workspaceScoped &&
         action != null &&
-        payload?['workspace_id'] != workspaceId) return;
+        payload?['workspace_id'] != workspaceId) {
+      return;
+    }
     final request = ++_request;
     // Keep the current list mounted until the refresh succeeds or fails.
     if (!state.hasData) emit(const AsyncSnapshot.waiting());
