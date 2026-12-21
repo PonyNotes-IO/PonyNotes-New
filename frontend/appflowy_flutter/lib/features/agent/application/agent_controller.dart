@@ -240,6 +240,7 @@ class AgentController extends ChangeNotifier {
   int _attachmentPollTicks = 0;
   Map<String, dynamic>? _pendingRetry;
 
+  static const agentDenied = '当前没有智能体访问权限，请先取消选择智能体再发送。';
   static const knowledgeDenied = '当前没有知识库访问权限，请先取消选择知识库再发送。';
   static bool isKnowledgeReference(AgentReference item) =>
       item.kind == 'base' || item.kind == 'file';
@@ -255,6 +256,47 @@ class AgentController extends ChangeNotifier {
     'read_library_document',
   };
 
+  bool _canUseAgent = true;
+  bool _agentSelected = false;
+  bool _blockedAgentDraft = false;
+  bool _dismissAgent = false;
+  bool get canUseAgent => _canUseAgent;
+  set canUseAgent(bool allowed) {
+    if (allowed == _canUseAgent) return;
+    _canUseAgent = allowed;
+    if (!allowed) {
+      if (selectedAgent != null) {
+        _blockedAgentDraft = _modeSelected;
+        if (selectedAgent!.hasWorkspaceSettings ||
+            selectedAgent!.sourceTenantId != null) {
+          webSearch = false;
+        }
+      }
+      selectedAgent = null;
+      mode = 'smart-reasoning';
+      _modeSelected = false;
+    } else {
+      _blockedAgentDraft = false;
+      if (error == agentDenied) error = null;
+      if (_agentSelected && !_dismissAgent && connected && !running) {
+        unawaited(_reloadHistory());
+      }
+    }
+  }
+
+  bool get hasUnavailableAgent =>
+      !canUseAgent && !_dismissAgent && (_agentSelected || _blockedAgentDraft);
+
+  void dismissUnavailableAgent() {
+    if (!hasUnavailableAgent) return;
+    _dismissAgent = true;
+    _blockedAgentDraft = false;
+    _modeSelected = true;
+    selectedAgent = null;
+    if (error == agentDenied) error = null;
+    changed();
+  }
+
   bool canUseKnowledge = true;
   bool _knowledgeSelected = false;
   bool _dismissKnowledge = false;
@@ -265,7 +307,12 @@ class AgentController extends ChangeNotifier {
           (_pendingRetry?['references'] as List<AgentReference>? ?? const [])
               .any(isKnowledgeReference));
 
-  bool blockUnavailableKnowledge(List<AgentReference> selected) {
+  bool blockUnavailableSelections(List<AgentReference> selected) {
+    if (hasUnavailableAgent) {
+      error = agentDenied;
+      changed();
+      return true;
+    }
     if (!hasUnavailableKnowledge &&
         (canUseKnowledge || !selected.any(isKnowledgeReference))) {
       return false;
@@ -378,8 +425,7 @@ class AgentController extends ChangeNotifier {
       _startHeartbeat();
       await Future.wait([
         _loadInitialHistory(workspace, epoch, timing),
-        if (modeIsSmartWithLocalTools)
-          _registerNoteTools(),
+        if (modeIsSmartWithLocalTools) _registerNoteTools(),
       ]);
       if (epoch != _epoch) return;
       final current = await _isCurrent();
@@ -455,6 +501,13 @@ class AgentController extends ChangeNotifier {
     if (data['visibility'] == 'shared') collaborative = true;
     // A refresh or reconnect before the next accepted turn must preserve a
     // local dismissal. Historical citations can remain after a dismissal.
+    final savedAgent = data['selected_agent'];
+    _agentSelected = data['agent_selected'] as bool? ??
+        (savedAgent is Map &&
+            (savedAgent['id'] != AgentDefinition.smartReasoning.id ||
+                savedAgent['builtin_configured'] == true ||
+                savedAgent['source_tenant_id'] != null));
+    if (!_agentSelected) _dismissAgent = false;
     _knowledgeSelected = data['knowledge_selected'] == true;
     if (!_knowledgeSelected) _dismissKnowledge = false;
     canControlRun = data['can_control_run'] != false;
@@ -464,12 +517,15 @@ class AgentController extends ChangeNotifier {
           .addAll(Map<String, dynamic>.from(data['cloud_artifacts'] as Map));
     }
     // History reports the last submitted mode, not the user's next-turn choice.
-    if (!_modeSelected &&
+    if (!canUseAgent) {
+      mode = 'smart-reasoning';
+    } else if (!_modeSelected &&
         ['quick-answer', 'smart-reasoning'].contains(data['mode'])) {
       mode = data['mode'] as String;
     }
-    if (!_modeSelected && data['selected_agent'] is Map) {
-      final restored = AgentDefinition.fromJson(data['selected_agent'] as Map);
+    if (!_modeSelected && !_agentSelected) selectedAgent = null;
+    if (canUseAgent && !_modeSelected && _agentSelected && savedAgent is Map) {
+      final restored = AgentDefinition.fromJson(savedAgent);
       if (restored.hasWorkspaceSettings && restored.id != selectedAgent?.id) {
         webSearch = restored.webSearch;
       }
@@ -568,7 +624,7 @@ class AgentController extends ChangeNotifier {
     final workspace = await _workspace();
     if (workspace == null) throw StateError('请先打开工作区');
     if (_identity != null && !await _isCurrent()) throw StateError('账号或工作区已切换');
-    final items = await service.references(
+    final references = await service.references(
       workspace,
       conversation: collaborative ? chatId : '',
     );
@@ -578,6 +634,9 @@ class AgentController extends ChangeNotifier {
         (_identity != null && !await _isCurrent())) {
       throw StateError('账号或工作区已切换，请重新选择引用');
     }
+    final items = canUseKnowledge
+        ? references
+        : references.where((item) => !isKnowledgeReference(item)).toList();
     final agent = selectedAgent;
     if (agent == null ||
         !agent.hasWorkspaceSettings ||
@@ -625,7 +684,7 @@ class AgentController extends ChangeNotifier {
     }
     if (collaborative && !running && !_streamOpen) await _reloadHistory();
     if (_disposed || !connected || !await _isCurrent()) return false;
-    if (blockUnavailableKnowledge(contextReferences)) return false;
+    if (blockUnavailableSelections(contextReferences)) return false;
     if (running) {
       if (!canControlRun) {
         throw StateError('其他成员正在对话，请等待当前回答结束后发送');
@@ -728,21 +787,25 @@ class AgentController extends ChangeNotifier {
       changed();
     }
     // Permissions may have changed during local note retrieval or tool setup.
-    if (blockUnavailableKnowledge(contextReferences)) {
+    if (blockUnavailableSelections(contextReferences)) {
       messages.remove(question);
       running = false;
       progressText = '';
       changed();
       return false;
     }
+    final dismissAgent = _dismissAgent && !canUseAgent;
     final dismiss = _dismissKnowledge && !canUseKnowledge;
     final body = <String, dynamic>{
       'query': text,
+      if (dismissAgent) 'dismiss_agent': true,
       if (dismiss) 'dismiss_knowledge': true,
       'client_id': _clientId,
       'mode': mode,
-      if (selectedAgent != null) 'agent': selectedAgent!.toJson(),
-      if (selectedAgent?.builtinScope == 'shared') 'builtin_scope': 'shared',
+      if (canUseAgent && selectedAgent != null) ...{
+        'agent': selectedAgent!.toJson(),
+        if (selectedAgent!.builtinScope == 'shared') 'builtin_scope': 'shared',
+      },
       'model': {
         'model_name': config.modelName,
         'is_internal': config.isInternal,
@@ -803,6 +866,8 @@ class AgentController extends ChangeNotifier {
       changed();
     } else if (sent && epoch == _epoch) {
       _pendingRetry = null;
+      _dismissAgent = false;
+      _agentSelected = body.containsKey('agent');
       _dismissKnowledge = false;
       if (dismiss) {
         _knowledgeSelected = false;
@@ -819,7 +884,7 @@ class AgentController extends ChangeNotifier {
   /// first so the conversation does not keep a duplicate question.
   Future<bool> retryUpload() async {
     final pending = _pendingRetry;
-    if (pending == null || running || blockUnavailableKnowledge(const [])) {
+    if (pending == null || running || blockUnavailableSelections(const [])) {
       return false;
     }
     _pendingRetry = null;
@@ -1426,6 +1491,9 @@ class AgentController extends ChangeNotifier {
   }
 
   void configureAgent(AgentDefinition agent) {
+    if (!canUseAgent) {
+      throw StateError(agentDenied);
+    }
     if (independent && agent.sourceTenantId != null) {
       throw StateError('私有和协作对话不能使用自带模型的共享智能体');
     }
@@ -1439,8 +1507,10 @@ class AgentController extends ChangeNotifier {
   }
 
   Future<List<AgentDefinition>> loadAgents() async {
+    if (!canUseAgent) return const [];
     final workspace = await _workspace();
     if (workspace == null) throw StateError('请先打开工作区');
+    if (!canUseAgent) return const [];
     final agents = await service.agents(
       workspace,
       sharedBuiltins: !independent || collaborative,
@@ -1448,6 +1518,7 @@ class AgentController extends ChangeNotifier {
     if (workspace != await _workspace()) {
       throw StateError('工作区已切换，请重新选择智能体');
     }
+    if (!canUseAgent) return const [];
     return agents
         .where(
           (agent) =>
@@ -1744,6 +1815,11 @@ class AgentController extends ChangeNotifier {
     running = false;
     ++clearanceVersion;
     _pendingRetry = null;
+    _agentSelected = false;
+    _blockedAgentDraft = false;
+    _dismissAgent = false;
+    selectedAgent = null;
+    _modeSelected = false;
     _knowledgeSelected = false;
     _dismissKnowledge = false;
     messages.clear();
@@ -1979,7 +2055,10 @@ class AgentController extends ChangeNotifier {
               ? '批量编辑 · ${(args['edits'] as List).length} 项'
               : spec.name,
           'confirmation': confirmation,
-          if (proposed != null) 'preview': proposed.summary else 'before': before,
+          if (proposed != null)
+            'preview': proposed.summary
+          else
+            'before': before,
         };
         interactions.add(approval);
         activity.status = 'waiting';

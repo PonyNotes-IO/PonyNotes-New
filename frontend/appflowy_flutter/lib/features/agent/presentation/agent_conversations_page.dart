@@ -55,8 +55,9 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   String thinking = AgentModelPreferences.defaultLevel;
   bool smart = true;
   String? uploadError;
-  bool get _canUseKnowledge =>
-      WorkspaceAccess.maybeOf(context)?.knowledge.canUse ?? false;
+  bool _canUseKnowledge = false;
+  bool _canUseAgent = false;
+  bool _blockedAgentDraft = false;
   bool wasRunning = false;
   bool revoked = false;
   int suggestionSet = 0;
@@ -68,6 +69,24 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     AgentConversations.requestedConversation.addListener(_requested);
     AgentConversations.requestedPrompt.addListener(_prompt);
     unawaited(_load());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final access = WorkspaceAccess.maybeOf(context);
+    _canUseAgent = access?.agent.canUse ?? false;
+    _canUseKnowledge = access?.knowledge.canUse ?? false;
+    if (!_canUseAgent && selectedAgent != null) {
+      _blockedAgentDraft = true;
+      selectedAgent = null;
+      smart = true;
+    }
+    if (_canUseAgent) _blockedAgentDraft = false;
+    if ((_canUseAgent && uploadError == AgentController.agentDenied) ||
+        (_canUseKnowledge && uploadError == AgentController.knowledgeDenied)) {
+      uploadError = null;
+    }
   }
 
   Future<void> _load() async {
@@ -152,8 +171,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     String message = '',
     List<PlatformFile> attachments = const [],
     List<AgentReference> references = const [],
-    bool? smartMode,
-    bool useSelectedAgent = true,
+    bool useSelectedAgent = false,
   }) {
     if (active?.chatId == row.id) return;
     active?.removeListener(_activity);
@@ -172,8 +190,9 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
             workspaceId: sessions.workspace,
           ),
     );
-    if (smartMode != null) active!.configureMode(smartMode);
-    if (useSelectedAgent && smartMode != null && selectedAgent != null) {
+    active!.canUseAgent = _canUseAgent;
+    // Only explicit choices should become saved agent selections.
+    if (_canUseAgent && useSelectedAgent && selectedAgent != null) {
       active!.configureAgent(selectedAgent!);
     }
     active!.addListener(_activity);
@@ -194,6 +213,10 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
   }) async {
     final message = send ? input.text.trim() : '';
     if (send && message.isEmpty) return;
+    if (send && _blockedAgentDraft) {
+      setState(() => uploadError = AgentController.agentDenied);
+      return;
+    }
     if (send &&
         !_canUseKnowledge &&
         selectedReferences.any(AgentController.isKnowledgeReference)) {
@@ -202,12 +225,15 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
     }
     final row = await sessions.create(message, visibility: visibility);
     if (!mounted || revoked || row == null) return;
+    if (send && _blockedAgentDraft) {
+      setState(() => uploadError = AgentController.agentDenied);
+      return;
+    }
     _open(
       row,
       message: message,
       attachments: send ? files.toList() : [],
       references: send ? selectedReferences.toList() : [],
-      smartMode: forAutomation || smart,
       useSelectedAgent: !forAutomation &&
           !(row.shared && selectedAgent?.privateWorkspaceAgent == true),
     );
@@ -215,6 +241,8 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       input.clear();
       files.clear();
       selectedReferences.clear();
+      selectedAgent = null;
+      smart = true;
     }
   }
 
@@ -322,6 +350,11 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
         identity != sessions.identity ||
         identity != await sessions.service.identity(workspace)) {
       throw StateError('账号或工作区已切换');
+    }
+    if (!_canUseKnowledge) {
+      return items
+          .where((item) => !AgentController.isKnowledgeReference(item))
+          .toList();
     }
     return items;
   }
@@ -433,6 +466,13 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                 child: AgentReferenceField(
                   controller: input,
                   selected: selectedReferences,
+                  hasUnavailableAgent: _blockedAgentDraft,
+                  onDismissAgent: () => setState(() {
+                    _blockedAgentDraft = false;
+                    if (uploadError == AgentController.agentDenied) {
+                      uploadError = null;
+                    }
+                  }),
                   canUseKnowledge: _canUseKnowledge,
                   onDismissKnowledge: () {
                     if (uploadError == AgentController.knowledgeDenied) {
@@ -444,12 +484,14 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                       setState(() => files.remove(file)),
                   enabled: enabled,
                   smartMode: smart,
-                  onModeChanged: (value) => setState(() {
-                    smart = value;
-                    selectedAgent = value
-                        ? AgentDefinition.smartReasoning
-                        : AgentDefinition.quick;
-                  }),
+                  onModeChanged: !_canUseAgent
+                      ? null
+                      : (value) => setState(() {
+                            smart = value;
+                            selectedAgent = value
+                                ? AgentDefinition.smartReasoning
+                                : AgentDefinition.quick;
+                          }),
                   load: _loadReferences,
                   onChanged: (items) => setState(
                     () => selectedReferences
@@ -461,35 +503,47 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                     input: field,
                     inputFocus: inputFocus,
                     leading: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: theme.textColorScheme.primary
-                              .withValues(alpha: .04),
-                          borderRadius: BorderRadius.circular(18),
+                      if (_canUseAgent)
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: theme.textColorScheme.primary
+                                .withValues(alpha: .04),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: AiModeButton(
+                            agentMode: smart,
+                            selectedAgent: selectedAgent,
+                            loadAgents: () async {
+                              if (!_canUseAgent) return const [];
+                              final workspace = sessions.workspaceId ??
+                                  await sessions.workspace();
+                              if (workspace == null) {
+                                throw StateError('请先打开工作区');
+                              }
+                              if (!_canUseAgent) return const [];
+                              final agents =
+                                  await sessions.service.agents(workspace);
+                              if (workspace != await sessions.workspace()) {
+                                throw StateError('工作区已切换，请重新选择智能体');
+                              }
+                              if (!_canUseAgent) return const [];
+                              return agents
+                                  .where(
+                                    (agent) => agent.sourceTenantId == null,
+                                  )
+                                  .toList();
+                            },
+                            onAgentSelected: (agent) => setState(() {
+                              if (!_canUseAgent) {
+                                uploadError = AgentController.agentDenied;
+                                return;
+                              }
+                              selectedAgent = agent;
+                              smart = agent.smart;
+                            }),
+                            enabled: enabled,
+                          ),
                         ),
-                        child: AiModeButton(
-                          agentMode: smart,
-                          selectedAgent: selectedAgent,
-                          loadAgents: () async {
-                            final workspace = sessions.workspaceId ??
-                                await sessions.workspace();
-                            if (workspace == null) throw StateError('请先打开工作区');
-                            final agents =
-                                await sessions.service.agents(workspace);
-                            if (workspace != await sessions.workspace()) {
-                              throw StateError('工作区已切换，请重新选择智能体');
-                            }
-                            return agents
-                                .where((agent) => agent.sourceTenantId == null)
-                                .toList();
-                          },
-                          onAgentSelected: (agent) => setState(() {
-                            selectedAgent = agent;
-                            smart = agent.smart;
-                          }),
-                          enabled: enabled,
-                        ),
-                      ),
                       IconButton(
                         tooltip: '上传文件',
                         style: IconButton.styleFrom(

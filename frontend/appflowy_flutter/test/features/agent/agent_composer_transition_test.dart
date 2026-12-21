@@ -123,9 +123,13 @@ void main() {
     (name: 'medium-light', size: const Size(927, 754), dark: false),
     (name: 'phone-dark', size: const Size(390, 844), dark: true),
     (name: 'compact-light', size: const Size(320, 640), dark: false),
+    (name: 'no-resources', size: const Size(390, 844), dark: false),
+    (name: 'no-resources-desktop', size: const Size(1206, 762), dark: false),
   ]) {
     testWidgets('composer stays fixed through first send on ${variant.name}',
         (tester) async {
+      final restricted = variant.name.startsWith('no-resources');
+      final role = restricted ? FeatureRole.none : FeatureRole.member;
       tester.view.physicalSize = variant.size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -144,6 +148,7 @@ void main() {
       final client = MockClient.streaming((request, body) async {
         final requestBody = await body.bytesToString();
         if (request.url.path.endsWith('/messages')) {
+          expect(request.url.path, isNot(endsWith('/history/messages')));
           sent = jsonDecode(requestBody) as Map;
           events.add(
             utf8.encode(
@@ -160,7 +165,8 @@ void main() {
           steered = jsonDecode(requestBody) as Map;
         }
         if (request.url.path.endsWith('/stop')) stopped = true;
-        if (request.url.path.endsWith('/workspace') && request.method == 'POST') {
+        if (request.url.path.endsWith('/workspace') &&
+            request.method == 'POST') {
           conversation = jsonDecode(requestBody) as Map<String, dynamic>;
         }
         final data = request.url.path.endsWith('/workspace')
@@ -225,8 +231,8 @@ void main() {
               ),
               builder: (context, child) => WorkspaceAccess(
                 roles: (
-                  knowledge: FeatureRole.member,
-                  agent: FeatureRole.member,
+                  knowledge: role,
+                  agent: role,
                   owner: false,
                 ),
                 child: child!,
@@ -254,9 +260,14 @@ void main() {
       await tester.pumpAndSettle();
       final composer = find.byType(AgentComposer);
       final before = tester.getRect(composer);
-      final mode = tester.getRect(find.byType(AiModeButton));
-      final reference = tester.getRect(find.byTooltip('引用知识库、文件或笔记'));
-      final attachmentButton = find.widgetWithIcon(IconButton, Icons.attach_file);
+      final mode =
+          restricted ? null : tester.getRect(find.byType(AiModeButton));
+      final referenceButton = find.byTooltip(
+        restricted ? '引用笔记' : '引用知识库、文件或笔记',
+      );
+      final reference = tester.getRect(referenceButton);
+      final attachmentButton =
+          find.widgetWithIcon(IconButton, Icons.attach_file);
       final attach = tester.getRect(attachmentButton);
       final send = tester.getRect(find.byTooltip('发送消息'));
 
@@ -286,8 +297,13 @@ void main() {
 
       void expectStable(Finder primary) {
         expect(tester.getRect(composer), before);
-        expect(tester.getRect(find.byType(AiModeButton)), mode);
-        expect(tester.getRect(find.byTooltip('引用知识库、文件或笔记')), reference);
+        if (mode == null) {
+          expect(find.byType(AiModeButton), findsNothing);
+          expect(find.byTooltip('对话设置'), findsOneWidget);
+        } else {
+          expect(tester.getRect(find.byType(AiModeButton)), mode);
+        }
+        expect(tester.getRect(referenceButton), reference);
         expect(tester.getRect(attachmentButton), attach);
         expect(tester.getRect(primary), send);
         expect(find.text('产物云同步'), findsNothing);
@@ -303,6 +319,13 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(sent?['query'], '帮我整理会议记录');
+      expect(sent!.containsKey('agent'), isFalse);
+      if (restricted) {
+        expect(sent!['mode'], 'smart-reasoning');
+        expect(sent!['model']['model_name'], 'DeepSeek');
+        expect(sent!.containsKey('reasoning_effort'), isTrue);
+        expect(sent!.containsKey('references'), isFalse);
+      }
       final controller =
           tester.widget<AgentWorkspace>(find.byType(AgentWorkspace)).controller;
       expect(controller.error, isNull);

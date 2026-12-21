@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/plugins/file_library/presentation/library_file.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
@@ -352,9 +351,6 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
 
   @override
   Widget build(BuildContext context) {
-    if (WorkspaceAccess.maybeOf(context)?.agent == FeatureRole.none) {
-      return const Center(child: Text('当前没有智能体访问权限'));
-    }
     final tokens = AppFlowyTheme.maybeOf(context) ??
         (Theme.of(context).brightness == Brightness.dark
             ? AppFlowyDefaultTheme().dark()

@@ -1,4 +1,3 @@
-import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/ai_chat/presentation/chat_page/ai_chat_usage_indicator.dart';
 import 'package:appflowy/workspace/application/workspace/workspace_service.dart';
@@ -23,7 +22,6 @@ import '../../../generated/flowy_svgs.g.dart';
 import '../../../generated/locale_keys.g.dart';
 import '../../../workspace/application/home/home_setting_bloc.dart';
 import 'ai_welcome_theme.dart';
-import 'plain_chat_page.dart';
 import 'widgets/ai_input_area.dart';
 import 'widgets/ai_welcome_header.dart';
 
@@ -67,23 +65,13 @@ class _AIWelcomePageState extends State<AIWelcomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final canUseAgents =
-        WorkspaceAccess.maybeOf(context)?.agent != FeatureRole.none;
-    if (agentMode || !canUseAgents) {
+    if (agentMode) {
       final scope = context.select(
         (UserWorkspaceBloc? bloc) => (
           bloc?.state.userProfile.id,
           bloc?.state.currentWorkspace?.workspaceId
         ),
       );
-      if (!canUseAgents) {
-        return PlainChatPage(
-          key: ValueKey(scope),
-          userId: scope.$1,
-          workspaceId: scope.$2,
-          onMessageSent: widget.onMessageSent,
-        );
-      }
       return AgentConversationsPage(
         key: ValueKey(scope),
         onLegacy: () => setState(() => agentMode = false),
@@ -113,7 +101,7 @@ class _AIWelcomePageState extends State<AIWelcomePage> {
                           const AllAgentArtifactsButton(),
                           TextButton(
                             onPressed: () => setState(() => agentMode = true),
-                            child: const Text('切换到 Agent 原型'),
+                            child: const Text('返回问 AI'),
                           ),
                           AIInputArea(
                             onMessageSent: widget.onMessageSent,

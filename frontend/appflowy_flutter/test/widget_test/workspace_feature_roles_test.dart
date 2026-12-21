@@ -8,6 +8,8 @@ import 'package:appflowy/plugins/standalone_ai_chat/presentation/plain_chat_page
 
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer.dart';
+import 'package:appflowy/features/agent/presentation/agent_model_settings.dart';
+import 'package:appflowy/features/agent/presentation/agent_workspace.dart';
 import 'package:appflowy/features/agent/presentation/agent_conversations_page.dart';
 import 'package:appflowy/features/agent/presentation/agent_welcome.dart';
 import 'package:appflowy/features/agent/presentation/ai_mode_button.dart';
@@ -35,7 +37,9 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -518,7 +522,8 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('ordinary Ask AI keeps the current UI at width $width',
+    testWidgets(
+        'Ask AI retains the full conversation and draft across role updates at width $width',
         (tester) async {
       tester.view.physicalSize = Size(width, 750);
       tester.view.devicePixelRatio = 1;
@@ -536,50 +541,11 @@ void main() {
         ),
       );
       addTearDown(workspace.close);
-      Dispatch.requestProxy = (bytes) async {
-        final event = FFIRequest.fromBuffer(bytes).event;
-        final result = switch (event) {
-          'ReadPrivateViews' => RepeatedViewPB(
-              items: [
-                ViewPB(
-                  id: 'private',
-                  name: '我的AI会话',
-                  extra: '{"is_space":true}',
-                ),
-              ],
-            ),
-          'GetView' => ViewPB(
-              id: 'private',
-              childViews: [
-                ViewPB(id: '1', layout: ViewLayoutPB.Chat, name: '普通历史'),
-                ViewPB(
-                  id: '2',
-                  layout: ViewLayoutPB.Chat,
-                  name: '受限历史',
-                  extra: '{"ai_mode":"agent"}',
-                ),
-                ViewPB(
-                  id: '3',
-                  layout: ViewLayoutPB.Chat,
-                  name: '受限历史',
-                  extra: '{"ai_engine":"weknora"}',
-                ),
-              ],
-            ),
-          'GetUserProfile' =>
-            throw StateError('No subscription service in widget tests'),
-          _ => throw StateError('Unexpected event: $event'),
-        };
-        return FFIResponse(
-          code: FFIStatusCode.Ok,
-          payload: result.writeToBuffer(),
-        ).writeToBuffer();
-      };
-      addTearDown(() {
-        Dispatch.requestProxy = null;
-        UserBackendService.clearCurrentUserProfileCache();
-      });
-      final sent = <String>[];
+      Dispatch.requestProxy = (bytes) async =>
+          throw StateError('Workspace lookup is offline for this UI test');
+      addTearDown(() => Dispatch.requestProxy = null);
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
       Future<void> show(FeatureRole knowledge, FeatureRole agent) async {
         await tester.pumpWidget(
           BlocProvider<UserWorkspaceBloc>.value(
@@ -590,12 +556,8 @@ void main() {
                 home: WorkspaceAccess(
                   roles: (knowledge: knowledge, agent: agent, owner: false),
                   child: AIWelcomePage(
-                    onMessageSent:
-                        (text, model, images, thinking, search, library) {
-                      expect(model?.name, '通义千问');
-                      expect(library, text == '授权检索');
-                      sent.add(text);
-                    },
+                    onMessageSent: (_, __, ___, ____, _____, ______) =>
+                        fail('Unexpected legacy message'),
                   ),
                 ),
               ),
@@ -603,65 +565,41 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        expect(find.byType(AgentConversationsPage), findsOneWidget);
+        expect(find.byType(PlainChatPage), findsNothing);
         expect(find.byType(AgentWelcome), findsOneWidget);
         expect(find.byType(AgentComposer), findsOneWidget);
+        expect(find.byType(AgentModelSettingsButton), findsOneWidget);
+        expect(find.byTooltip('上传文件'), findsOneWidget);
+        expect(find.text('智能推理'), agent.canUse ? findsOneWidget : findsNothing);
+        expect(find.text('快速问答'), findsNothing);
+        if (!agent.canUse) {
+          expect(find.byType(AiModeButton), findsNothing);
+          expect(find.byTooltip('选择智能体'), findsNothing);
+          expect(find.byTooltip('选择对话模式'), findsNothing);
+        }
+        expect(
+          find.byTooltip(knowledge.canUse ? '引用知识库、文件或笔记' : '引用笔记'),
+          findsOneWidget,
+        );
         expect(find.byType(AIWelcomeHeader), findsNothing);
         expect(tester.takeException(), isNull);
       }
 
-      await show(FeatureRole.none, FeatureRole.none);
-      expect(find.byType(AgentConversationsPage), findsNothing);
-      expect(find.byType(AiModeButton), findsNothing);
-      expect(find.text('从知识库中查找相关资料'), findsNothing);
-      expect(find.text('知识库检索'), findsNothing);
-      if (width < 820) {
-        await tester.tap(find.byTooltip('AI 历史会话'));
-        await tester.pumpAndSettle();
+      await show(FeatureRole.member, FeatureRole.member);
+      final page = tester.state(find.byType(AgentConversationsPage));
+      await tester.enterText(find.byType(TextField), '保留未发草稿');
+      for (final pair in [
+        (FeatureRole.member, FeatureRole.none),
+        (FeatureRole.none, FeatureRole.none),
+        (FeatureRole.none, FeatureRole.member),
+        (FeatureRole.member, FeatureRole.admin),
+      ]) {
+        await show(pair.$1, pair.$2);
+        expect(tester.state(find.byType(AgentConversationsPage)), same(page));
+        expect(find.text('保留未发草稿'), findsOneWidget);
       }
-      expect(find.text('私有对话'), findsOneWidget);
-      expect(find.text('普通历史'), findsOneWidget);
-      expect(find.text('受限历史'), findsNothing);
-      expect(find.text('协作对话'), findsOneWidget);
-      expect(find.byTooltip('新建协作对话'), findsNothing);
-      expect(find.text('旧对话（保留）'), findsNothing);
-      if (width < 820) {
-        await tester.tap(find.byTooltip('新建对话'));
-        await tester.pumpAndSettle();
-      }
-      await tester.tap(find.byTooltip('选择模型'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('通义千问'));
-      await tester.pumpAndSettle();
-      expect(find.text('通义千问'), findsOneWidget);
-      const question = '帮我总结最近的笔记，提炼重点';
-      await tester.tap(find.text(question));
-      await tester.pump();
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        question,
-      );
-      await tester.tap(find.byTooltip('发送消息'));
-      await tester.pumpAndSettle();
-      expect(sent, [question]);
-      await show(FeatureRole.member, FeatureRole.none);
-      expect(find.text('知识库检索'), findsOneWidget);
-      await tester.tap(find.text('知识库检索'));
-      await tester.pump();
-      await tester.enterText(find.byType(TextField), '授权检索');
-      await tester.pump();
-      await tester.tap(find.byTooltip('发送消息'));
-      await tester.pumpAndSettle();
-      await show(FeatureRole.none, FeatureRole.none);
-      await tester.enterText(find.byType(TextField), '普通问题');
-      await tester.pump();
-      await tester.tap(find.byTooltip('发送消息'));
-      await tester.pumpAndSettle();
-      expect(sent, [question, '授权检索', '普通问题']);
-      await show(FeatureRole.none, FeatureRole.member);
-      expect(find.byType(AgentConversationsPage), findsOneWidget);
-      await show(FeatureRole.none, FeatureRole.none);
-      expect(find.byType(AgentConversationsPage), findsNothing);
-      expect(find.byType(AiModeButton), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
   }
 
@@ -719,21 +657,36 @@ void main() {
     expect(find.text('继续普通问答'), findsNothing);
   });
 
-  testWidgets('revocation blocks note-backed agent chat before connecting',
+  testWidgets('revocation leaves the note-backed Agent workspace available',
       (tester) async {
+    Dispatch.requestProxy = (bytes) async =>
+        throw StateError('Workspace lookup is offline for this UI test');
+    addTearDown(() => Dispatch.requestProxy = null);
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
     await tester.pumpWidget(
-      MaterialApp(
-        home: WorkspaceAccess(
-          roles: noFeatureAccess,
-          child: AIChatPage(
-            view: ViewPB(id: 'blocked', extra: '{"ai_mode":"agent"}'),
-            userProfile: UserProfilePB(),
-            onDeleted: () {},
+      AppFlowyTheme(
+        data: AppFlowyDefaultTheme().light(),
+        child: MaterialApp(
+          home: Scaffold(
+            body: WorkspaceAccess(
+              roles: noFeatureAccess,
+              child: AIChatPage(
+                view: ViewPB(id: 'note', extra: '{"ai_mode":"agent"}'),
+                userProfile: UserProfilePB(),
+                onDeleted: () {},
+              ),
+            ),
           ),
         ),
       ),
     );
-    expect(find.text('当前没有智能体访问权限'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byType(AgentWorkspace), findsOneWidget);
+    expect(find.byTooltip('引用笔记'), findsOneWidget);
+    expect(find.byTooltip('添加图片或文件'), findsOneWidget);
+    expect(find.text('当前没有智能体访问权限'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('readers have no add or import menu', (tester) async {

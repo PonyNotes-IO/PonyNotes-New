@@ -2,16 +2,21 @@ import 'dart:convert';
 
 import 'package:appflowy/features/agent/application/agent_controller.dart';
 import 'package:appflowy/features/agent/application/agent_conversations.dart';
+import 'package:appflowy/features/agent/application/agent_definition.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/features/agent/application/agent_reference.dart';
 import 'package:appflowy/features/agent/application/agent_service.dart';
 import 'package:appflowy/features/agent/presentation/agent_conversations_page.dart';
+import 'package:appflowy/features/agent/presentation/agent_model_settings.dart';
 import 'package:appflowy/features/agent/presentation/agent_reference_field.dart';
 import 'package:appflowy/features/agent/presentation/agent_workspace.dart';
+import 'package:appflowy/features/agent/presentation/ai_mode_button.dart';
 import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -21,6 +26,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 const _base = AgentReference(kind: 'base', id: 'kb', name: '受限资料库');
 const _file = AgentReference(kind: 'file', id: 'doc', name: '受限文件');
 const _note = AgentReference(kind: 'note', id: 'note', name: '个人笔记');
+const _privateAgent = AgentDefinition(
+  id: 'workspace-private',
+  name: '受限智能体',
+  mode: 'smart-reasoning',
+  group: 'private',
+  starterPrompts: ['受限开场白'],
+);
 const _account = AgentCloudAccount(
   baseUrl: 'https://cloud.test',
   accessToken: 'token',
@@ -29,6 +41,9 @@ const _account = AgentCloudAccount(
 
 class _Fixture {
   bool selected = false;
+  bool agentSelected = false;
+  int catalogs = 0;
+  final tools = <String>{};
   bool reject = false;
   int creates = 0;
   final turns = <Map>[];
@@ -36,16 +51,33 @@ class _Fixture {
     account: () async => _account,
     client: MockClient((request) async {
       final endpoint = request.url.pathSegments.last;
-      if (endpoint == 'tools') return http.Response('{"calls":[]}', 200);
+      if (endpoint == 'tools') {
+        if (request.method == 'POST') {
+          final payload = jsonDecode(request.body) as Map;
+          for (final tool in (payload['tools'] as List).cast<Map>()) {
+            tools.add(tool['name'] as String);
+          }
+        }
+        return http.Response('{"calls":[]}', 200);
+      }
+      if (endpoint == 'agents') {
+        catalogs++;
+        return http.Response('{"items":[]}', 200);
+      }
       if (endpoint == 'workspace') {
         if (request.method == 'POST') creates++;
         return http.Response('{"conversations":[]}', 200);
       }
       if (endpoint == 'messages') {
+        expect(
+          request.url.path,
+          '/api/ai/agent/conversations/workspace/history/messages',
+        );
         final turn = jsonDecode(request.body) as Map;
         turns.add(turn);
         if (reject) return http.Response('failed', 503);
         if (turn['dismiss_knowledge'] == true) selected = false;
+        if (turn['dismiss_agent'] == true) agentSelected = false;
         return http.Response(
           'data: {"response_type":"scope","data":{"sources":{}}}\n\n'
           'data: {"response_type":"complete"}\n\n',
@@ -58,6 +90,7 @@ class _Fixture {
           'messages': [],
           'sources': {},
           'knowledge_selected': selected,
+          'agent_selected': agentSelected,
         }),
         200,
       );
@@ -81,10 +114,15 @@ class _Fixture {
       const AiProviderConfig(modelName: 'test', isInternal: true);
 }
 
-Widget _app(FeatureRole knowledge, Widget child) => AppFlowyTheme(
+Widget _app(
+  FeatureRole knowledge,
+  Widget child, {
+  FeatureRole agent = FeatureRole.member,
+}) =>
+    AppFlowyTheme(
       data: AppFlowyDefaultTheme().light(),
       child: WorkspaceAccess(
-        roles: (knowledge: knowledge, agent: FeatureRole.member, owner: false),
+        roles: (knowledge: knowledge, agent: agent, owner: false),
         child: MaterialApp(home: Scaffold(body: child)),
       ),
     );
@@ -94,6 +132,187 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
+  });
+
+  testWidgets(
+      'revoked history selections require separate explicit dismissal and keep Agent tools',
+      (tester) async {
+    final f = _Fixture()
+      ..agentSelected = true
+      ..selected = true;
+    await tester.pumpWidget(
+      _app(
+        FeatureRole.none,
+        AgentWorkspace(
+          controller: f.controller,
+          initialReferences: const [_note],
+          initialAttachments: [
+            PlatformFile(
+              name: 'own.txt',
+              size: 1,
+              bytes: Uint8List.fromList([97]),
+            ),
+          ],
+        ),
+        agent: FeatureRole.none,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(AgentModelSettingsButton), findsOneWidget);
+    expect(find.byTooltip('添加图片或文件'), findsOneWidget);
+    expect(find.byTooltip('对话设置'), findsOneWidget);
+    expect(find.byType(AiModeButton), findsNothing);
+    expect(await f.controller.loadAgents(), isEmpty);
+    expect(f.catalogs, 0);
+    expect(() => f.controller.configureAgent(_privateAgent), throwsStateError);
+    expect(find.text('智能推理'), findsNothing);
+    expect(find.text('快速问答'), findsNothing);
+    expect(find.byTooltip('选择智能体'), findsNothing);
+    expect(find.byTooltip('引用笔记'), findsOneWidget);
+    expect(find.text('智能体（无权限）'), findsOneWidget);
+    expect(find.text('知识库（无权限）'), findsOneWidget);
+    expect(f.tools, contains('search_notes'));
+    await tester.enterText(find.byType(TextField), '保留草稿和附件');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(f.turns, isEmpty);
+    expect(find.text(AgentController.agentDenied), findsOneWidget);
+    await tester.tap(find.byTooltip('取消选择智能体'));
+    await tester.pumpAndSettle();
+    expect(find.text('智能体（无权限）'), findsNothing);
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(find.text(AgentController.knowledgeDenied), findsOneWidget);
+    expect(f.turns, isEmpty);
+    await tester.tap(find.byTooltip('取消选择知识库'));
+    await tester.pumpAndSettle();
+    expect(f.turns, isEmpty);
+    expect(find.text('保留草稿和附件'), findsOneWidget);
+    expect(find.text('own.txt'), findsOneWidget);
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    final sent = f.turns.single;
+    expect(sent['dismiss_agent'], isTrue);
+    expect(sent['dismiss_knowledge'], isTrue);
+    expect(sent.containsKey('agent'), isFalse);
+    expect(sent['mode'], 'smart-reasoning');
+    expect(sent['model']['model_name'], 'test');
+    expect(sent['query'], '保留草稿和附件');
+    expect(sent['references'], [_note.toJson()]);
+    expect((sent['attachments'] as List).single['file_name'], 'own.txt');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await f.controller.disconnect();
+    f.controller.dispose();
+  });
+
+  testWidgets(
+      'revoking a selected workspace agent hides its name and suggestions without removing knowledge access',
+      (tester) async {
+    final f = _Fixture();
+    final store = AgentConversations(
+      service: f.service,
+      workspace: () async => 'workspace',
+    );
+    final page = AgentConversationsPage(conversations: store);
+    await tester.pumpWidget(_app(FeatureRole.member, page));
+    await tester.pumpAndSettle();
+    tester
+        .widget<AiModeButton>(find.byType(AiModeButton))
+        .onAgentSelected!(_privateAgent);
+    await tester.pumpAndSettle();
+    expect(find.text(_privateAgent.name), findsOneWidget);
+    expect(find.text('受限开场白'), findsOneWidget);
+    tester
+        .widget<AgentReferenceField>(find.byType(AgentReferenceField))
+        .onChanged([_base]);
+    await tester.enterText(find.byType(TextField), '这份草稿要保留');
+    await tester
+        .pumpWidget(_app(FeatureRole.member, page, agent: FeatureRole.none));
+    await tester.pumpAndSettle();
+    expect(find.text(_privateAgent.name), findsNothing);
+    expect(find.text('受限开场白'), findsNothing);
+    expect(find.text(_base.name), findsOneWidget);
+    expect(find.text('智能体（无权限）'), findsOneWidget);
+    await tester.tap(find.byTooltip('发送消息'));
+    await tester.pumpAndSettle();
+    expect(find.text(AgentController.agentDenied), findsOneWidget);
+    expect(f.creates, 0);
+    await tester.tap(find.byTooltip('取消选择智能体'));
+    await tester.pumpAndSettle();
+    expect(f.creates, 0);
+    expect(find.text('这份草稿要保留'), findsOneWidget);
+    expect(find.text(_base.name), findsOneWidget);
+    expect(find.text(AgentController.agentDenied), findsNothing);
+    expect(f.catalogs, 0);
+    expect(find.text(_privateAgent.name), findsNothing);
+    expect(find.text('智能推理'), findsNothing);
+    expect(find.text('快速问答'), findsNothing);
+    expect(find.byTooltip('选择智能体'), findsNothing);
+    expect(find.byType(AgentModelSettingsButton), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    store.dispose();
+  });
+
+  testWidgets(
+      'revoking an explicit built-in selection keeps the draft and resumes default Agent execution',
+      (tester) async {
+    final f = _Fixture();
+    final chat = AgentWorkspace(controller: f.controller);
+    await tester.pumpWidget(_app(FeatureRole.member, chat));
+    await tester.pumpAndSettle();
+    f.controller.configureAgent(AgentDefinition.quick);
+    await tester.pumpAndSettle();
+    expect(find.text('快速问答'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '继续处理笔记');
+    await tester.pumpWidget(
+      _app(FeatureRole.none, chat, agent: FeatureRole.none),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('快速问答'), findsNothing);
+    expect(find.text('智能推理'), findsNothing);
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(find.text(AgentController.agentDenied), findsOneWidget);
+    expect(f.turns, isEmpty);
+    await tester.tap(find.byTooltip('取消选择智能体'));
+    await tester.pumpAndSettle();
+    expect(f.turns, isEmpty);
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(f.turns.single['query'], '继续处理笔记');
+    expect(f.turns.single['mode'], 'smart-reasoning');
+    expect(f.turns.single.containsKey('agent'), isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await f.controller.disconnect();
+    f.controller.dispose();
+  });
+
+  test(
+      'allowed knowledge remains usable with no agent role, including after retry',
+      () async {
+    final f = _Fixture()
+      ..selected = true
+      ..agentSelected = true
+      ..reject = true;
+    final controller = f.controller..canUseAgent = false;
+    expect(await controller.send('未取消智能体'), isFalse);
+    expect(f.turns, isEmpty);
+    controller.dismissUnavailableAgent();
+    expect(
+      await controller.send('带上知识库', contextReferences: const [_base]),
+      isFalse,
+    );
+    expect(f.turns.single['dismiss_agent'], isTrue);
+    f.reject = false;
+    expect(await controller.retryUpload(), isTrue);
+    expect(f.turns.last['dismiss_agent'], isTrue);
+    expect(f.turns.last.containsKey('dismiss_knowledge'), isFalse);
+    expect(f.turns.last['references'], [_base.toJson()]);
+    await Future<void>.delayed(Duration.zero);
+    expect(await controller.send('继续'), isTrue);
+    expect(f.turns.last.containsKey('dismiss_agent'), isFalse);
+    await controller.disconnect();
+    controller.dispose();
   });
 
   testWidgets(
@@ -196,7 +415,8 @@ void main() {
     store.dispose();
   });
 
-  test('dismissal survives a failed delivery and clears after acceptance', () async {
+  test('dismissal survives a failed delivery and clears after acceptance',
+      () async {
     final f = _Fixture()
       ..selected = true
       ..reject = true;

@@ -15,7 +15,6 @@ import 'package:appflowy/mobile/presentation/chat/mobile_chat_history_screen.dar
 import 'package:appflowy/mobile/presentation/mobile_bottom_navigation_bar.dart';
 import 'package:appflowy/mobile/presentation/search/mobile_search_ai_policy.dart';
 import 'package:appflowy/plugins/standalone_ai_chat/models/chat_image.dart';
-import 'package:appflowy/plugins/standalone_ai_chat/presentation/plain_chat_page.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/workspace/application/workspace/workspace_service.dart';
@@ -221,26 +220,6 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
       );
     }
 
-    if (WorkspaceAccess.maybeOf(context)?.agent.canUse != true) {
-      return PlainChatPage(
-        key: ValueKey((_userProfile!.id, _workspaceId)),
-        userId: _userProfile!.id,
-        workspaceId: _workspaceId,
-        preferredModelId: _preferredModelId,
-        initialThinking: _enableDeepThinking,
-        initialSearch: _enableWebSearch,
-        onMessageSent: (text, model, images, thinking, search, knowledge) =>
-            _sendMessage(
-          text,
-          preferAgent: false,
-          modelId: model?.id,
-          enableDeepThinking: thinking,
-          enableWebSearch: search,
-          enableKnowledgeSearch: knowledge,
-          images: images,
-        ),
-      );
-    }
     if (_agentMode) {
       return AgentConversationsPage(
         onLegacy: () => setState(() => _agentMode = false),
@@ -297,14 +276,12 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
           child: Column(
             children: [
               _buildHeader(context),
-              if (WorkspaceAccess.maybeOf(context)?.agent.canUse == true) ...[
-                const AllAgentArtifactsButton(),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () => setState(() => _agentMode = true),
-                  child: const Text('切换到智能体'),
-                ),
-              ],
+              const AllAgentArtifactsButton(),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () => setState(() => _agentMode = true),
+                child: const Text('返回问 AI'),
+              ),
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) => SingleChildScrollView(
@@ -428,15 +405,7 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
     setState(() => _isSending = true);
 
     try {
-      // Android search can auto-submit before the role listener is mounted.
-      // Manual submissions from the ordinary chat composer stay in that mode.
       final workspaceId = _workspaceId;
-      final useAgent = preferAgent &&
-          workspaceId != null &&
-          (await const FeatureRoleService()
-                  .mine(_userProfile!.id.toString(), workspaceId))
-              .agent
-              .canUse;
       final currentWorkspace = await AIChatViewService.getCurrentWorkspaceId();
       if (!mounted) return;
       if (workspaceId == null || workspaceId != currentWorkspace) {
@@ -452,12 +421,12 @@ class _MobileChatScreenState extends State<MobileChatScreen> {
       final view = await AIChatViewService.createAndOpenAIChat(
         parentViewId: workspaceId,
         initialMessage: message,
-        selectedModelId: useAgent ? null : effectiveModelId,
-        enableDeepThinking: !useAgent && effectiveDeepThinking,
-        enableWebSearch: !useAgent && effectiveWebSearch,
-        enableKnowledgeSearch: !useAgent && enableKnowledgeSearch,
+        selectedModelId: preferAgent ? null : effectiveModelId,
+        enableDeepThinking: !preferAgent && effectiveDeepThinking,
+        enableWebSearch: !preferAgent && effectiveWebSearch,
+        enableKnowledgeSearch: !preferAgent && enableKnowledgeSearch,
         initialImages: images,
-        agentMode: useAgent,
+        agentMode: preferAgent,
       );
 
       if (!mounted) return;

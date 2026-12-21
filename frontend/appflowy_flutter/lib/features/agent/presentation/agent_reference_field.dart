@@ -22,6 +22,8 @@ class AgentReferenceField extends StatefulWidget {
     this.attachments = const [],
     this.onAttachmentRemoved,
     this.enabled = true,
+    this.hasUnavailableAgent = false,
+    this.onDismissAgent,
     this.canUseKnowledge = true,
     this.hasUnavailableKnowledge = false,
     this.onDismissKnowledge,
@@ -37,6 +39,8 @@ class AgentReferenceField extends StatefulWidget {
   final List<PlatformFile> attachments;
   final ValueChanged<PlatformFile>? onAttachmentRemoved;
   final bool enabled;
+  final bool hasUnavailableAgent;
+  final VoidCallback? onDismissAgent;
   final bool canUseKnowledge;
   final bool hasUnavailableKnowledge;
   final VoidCallback? onDismissKnowledge;
@@ -80,12 +84,12 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
       widget.canUseKnowledge || !AgentController.isKnowledgeReference(item);
 
   List<({String kind, String label, IconData icon})> get _categories => [
-    if (widget.canUseKnowledge)
-      (kind: 'base', label: '知识库', icon: Icons.menu_book_outlined),
-    if (widget.canUseKnowledge)
-      (kind: 'file', label: '文件', icon: Icons.folder_outlined),
-    (kind: 'note', label: '笔记', icon: Icons.insert_drive_file_outlined),
-  ];
+        if (widget.canUseKnowledge)
+          (kind: 'base', label: '知识库', icon: Icons.menu_book_outlined),
+        if (widget.canUseKnowledge)
+          (kind: 'file', label: '文件', icon: Icons.folder_outlined),
+        (kind: 'note', label: '笔记', icon: Icons.insert_drive_file_outlined),
+      ];
 
   static const _imageExtensions = {
     'png',
@@ -108,6 +112,10 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
   @override
   void didUpdateWidget(covariant AgentReferenceField oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.onModeChanged == null && _showModes) {
+      _kind = null;
+      _focused = 0;
+    }
     if (oldWidget.canUseKnowledge && !widget.canUseKnowledge) {
       _items = _items.where(_visible).toList();
       if (_kind == 'file' || _kind == 'base') _kind = 'note';
@@ -1227,6 +1235,16 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
     );
     final onAttachmentRemoved = widget.onAttachmentRemoved;
     final tags = [
+      if (widget.hasUnavailableAgent)
+        _draftTag(
+          key: const ValueKey('agent-unavailable-agent'),
+          backgroundColor: tagColor,
+          icon: Icons.lock_outline,
+          name: '智能体（无权限）',
+          tooltip: AgentController.agentDenied,
+          removeTooltip: '取消选择智能体',
+          onDeleted: widget.enabled ? widget.onDismissAgent : null,
+        ),
       if (!widget.canUseKnowledge &&
           (widget.hasUnavailableKnowledge ||
               widget.selected.any(AgentController.isKnowledgeReference)))
