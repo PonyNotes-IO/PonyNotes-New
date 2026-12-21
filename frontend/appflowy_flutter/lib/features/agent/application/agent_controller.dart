@@ -201,6 +201,7 @@ class AgentController extends ChangeNotifier {
       endpoint: 'internal-agent',
       version: '1.0.0',
       isAgentChannel: true,
+      forAskAi: true,
       agentName: () => '小马 Agent',
       isToolAllowed: (name) => !permissions.disabledTools.contains(name),
       isAuthorizationCurrent: () =>
@@ -329,7 +330,7 @@ class AgentController extends ChangeNotifier {
       _startHeartbeat();
       await Future.wait([
         _loadInitialHistory(workspace, epoch, timing),
-        if (mode == 'smart-reasoning' && selectedAgent?.sourceTenantId == null)
+        if (modeIsSmartWithLocalTools)
           _registerNoteTools(),
       ]);
       if (epoch != _epoch) return;
@@ -606,7 +607,7 @@ class AgentController extends ChangeNotifier {
       return false;
     }
     final epoch = _epoch;
-    if (mode == 'smart-reasoning' && selectedAgent?.sourceTenantId == null) {
+    if (modeIsSmartWithLocalTools) {
       await _registerNoteTools();
     }
     if (epoch != _epoch || !connected) return false;
@@ -912,7 +913,7 @@ class AgentController extends ChangeNotifier {
       workspaceId: _workspaceId!,
       isCurrent: () async =>
           epoch == _epoch && run == _run && await _isCurrent(),
-      approve: (_, __) async => false,
+      approve: (_, __, ___) async => false,
     );
     try {
       final found = await bridge.execute(
@@ -1683,6 +1684,9 @@ class AgentController extends ChangeNotifier {
     changed();
   }
 
+  bool get modeIsSmartWithLocalTools =>
+      mode == 'smart-reasoning' && selectedAgent?.sourceTenantId == null;
+
   Future<void> _registerNoteTools() async {
     _cancelApprovals();
     final toolEpoch = _toolEpoch;
@@ -1755,7 +1759,9 @@ class AgentController extends ChangeNotifier {
         ..addAll(previousDisabled);
       rethrow;
     }
-    if (connected && disabled != null) await _registerNoteTools();
+    if (connected && disabled != null && modeIsSmartWithLocalTools) {
+      await _registerNoteTools();
+    }
     changed();
   }
 
@@ -1831,11 +1837,14 @@ class AgentController extends ChangeNotifier {
     );
     activities[activity.id] = activity;
     changed();
+    DocumentEditPreview? preview;
     final bridge = AgentNoteBridge(
       tools: tools,
       workspaceId: workspace,
+      conversationId: independent ? chatId : null,
       isCurrent: () async {
-        if (epoch != _epoch ||
+        if (!modeIsSmartWithLocalTools ||
+            epoch != _epoch ||
             toolEpoch != _toolEpoch ||
             !connected ||
             !await _isCurrent()) {
@@ -1850,13 +1859,20 @@ class AgentController extends ChangeNotifier {
         return epoch == _epoch &&
             toolEpoch == _toolEpoch &&
             connected &&
+            modeIsSmartWithLocalTools &&
             (pending['calls'] as List? ?? [])
                 .any((value) => value['id'] == call['id']);
       },
-      approve: (spec, args) async {
+      approve: (spec, args, proposed) async {
         // Creation shows its own approval with the validated next run.
         if (spec.name == McpTools.createAutomationTool) return true;
-        if (args['page_id'] is String &&
+        preview = proposed;
+        final needsApproval = permissions.mode != 'full' &&
+            !(permissions.mode == 'auto' &&
+                noteAccess(spec, args) == AgentNoteAccess.edit);
+        if (proposed != null) {
+          before = jsonEncode(proposed.before);
+        } else if (args['page_id'] is String &&
             !permissions.disabledTools.contains('get_page')) {
           final snapshot = await tools.executeTool(
             'get_page',
@@ -1864,16 +1880,18 @@ class AgentController extends ChangeNotifier {
           );
           if (!snapshot.isError) before = _resultText(snapshot);
         }
-        if (permissions.mode == 'full' ||
-            (permissions.mode == 'auto' && !spec.destructive)) {
-          return true;
+        if (!needsApproval) return true;
+        if (epoch != _epoch || toolEpoch != _toolEpoch || !connected) {
+          return false;
         }
         final confirmation = Completer<bool>();
         final approval = <String, dynamic>{
           ...call,
-          'title': spec.name,
+          'title': proposed != null
+              ? '批量编辑 · ${(args['edits'] as List).length} 项'
+              : spec.name,
           'confirmation': confirmation,
-          'before': before,
+          if (proposed != null) 'preview': proposed.summary else 'before': before,
         };
         interactions.add(approval);
         activity.status = 'waiting';
@@ -1883,7 +1901,7 @@ class AgentController extends ChangeNotifier {
         interactions.remove(approval);
         activity.status = 'running';
         changed();
-        if (allowed && before != null) {
+        if (allowed && proposed == null && before != null) {
           final snapshot = await tools.executeTool(
             'get_page',
             {'workspace_id': workspace, 'page_id': args['page_id']},
@@ -1904,11 +1922,15 @@ class AgentController extends ChangeNotifier {
         epoch == _epoch &&
         toolEpoch == _toolEpoch &&
         await _isCurrent()) {
-      final snapshot = await tools.executeTool(
-        'get_page',
-        {'workspace_id': workspace, 'page_id': call['arguments']['page_id']},
-      );
-      if (!snapshot.isError) after = _resultText(snapshot);
+      if (preview != null) {
+        after = jsonEncode(preview!.after);
+      } else {
+        final snapshot = await tools.executeTool(
+          'get_page',
+          {'workspace_id': workspace, 'page_id': call['arguments']['page_id']},
+        );
+        if (!snapshot.isError) after = _resultText(snapshot);
+      }
     }
     activity
       ..status = result.isError ? 'failed' : 'completed'

@@ -270,7 +270,14 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                                 : _timeline(),
                           ),
                           if (agent.interactions.isNotEmpty)
-                            _approval(agent.interactions.first),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: constraints.maxHeight * .48,
+                              ),
+                              child: SingleChildScrollView(
+                                child: _approval(agent.interactions.first),
+                              ),
+                            ),
                           if (agent.prompts.isNotEmpty && !agent.canControlRun)
                             const Padding(
                               padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
@@ -1052,13 +1059,16 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
             if (request['before'] is String)
               _snapshot('修改前', request['before'] as String),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 150),
+              constraints: BoxConstraints(
+                maxHeight: request['preview'] == null ? 150 : 220,
+              ),
               child: SingleChildScrollView(
                 child: SelectableText(
-                  agentDisplayText(
-                    const JsonEncoder.withIndent('  ')
-                        .convert(request['arguments']),
-                  ),
+                  request['preview'] as String? ??
+                      agentDisplayText(
+                        const JsonEncoder.withIndent('  ')
+                            .convert(request['arguments']),
+                      ),
                   style: const TextStyle(fontSize: 13),
                 ),
               ),
@@ -1154,9 +1164,27 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
             width: 540,
             height: MediaQuery.sizeOf(context).height * .55,
             child: ListView(
-              children: agent.noteTools.toolSpecs
-                  .map(
-                    (spec) => CheckboxListTile(
+              children: [
+                CheckboxListTile(
+                  title: const Text('文档编辑'),
+                  subtitle: const Text('局部改写、保留格式、转换标题和批量编辑。其他权限不变。'),
+                  tristate: true,
+                  value: AgentPermissions.documentEditing.every(disabled.contains)
+                      ? false
+                      : AgentPermissions.documentEditing.any(disabled.contains)
+                          ? null
+                          : true,
+                  onChanged: (value) => setDialogState(() {
+                    if (value == null) {
+                      disabled.addAll(AgentPermissions.documentEditing);
+                    } else {
+                      disabled.removeAll(AgentPermissions.documentEditing);
+                    }
+                  }),
+                ),
+                const Divider(),
+                for (final spec in agent.noteTools.toolSpecs)
+                  CheckboxListTile(
                       value: !disabled.contains(spec.name),
                       title: Text(
                         spec.name,
@@ -1172,8 +1200,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                             : disabled.add(spec.name),
                       ),
                     ),
-                  )
-                  .toList(),
+              ],
             ),
           ),
           actions: [

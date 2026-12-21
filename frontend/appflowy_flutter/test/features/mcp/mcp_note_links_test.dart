@@ -83,6 +83,7 @@ class _ReferenceTools extends McpTools {
     required EditorState state,
     required Transaction transaction,
     required bool Function(DocumentDataPB) verify,
+    bool batch = false,
   }) async {
     if (fixture.rejectWrites) return failure('write_failed');
     fixture.writes.add(pageId);

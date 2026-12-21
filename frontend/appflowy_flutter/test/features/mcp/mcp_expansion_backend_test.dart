@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:appflowy/env/backend_env.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
+import 'package:appflowy/features/agent/application/agent_note_bridge.dart';
 import 'package:appflowy/features/mcp/application/mcp_tools.dart';
 import 'package:appflowy/plugins/import_page/enhanced_pdf_import_dialog.dart';
 import 'package:appflowy/plugins/import_page/enhanced_word_import_dialog.dart';
@@ -151,6 +152,157 @@ void main() {
         openAfterCreate: false,
       ).getOrThrow())
           .id;
+
+  final relay = McpTools(
+    endpoint: 'internal-agent', version: '1', forAskAi: true,
+    isAgentChannel: true, isToolAllowed: (_) => true,
+  );
+  Future<Map<String, dynamic>> relayCall(String tool, Map<String, dynamic> args) async {
+    final result = await relay.executeTool(tool, {'workspace_id': workspace, ...args});
+    final text = (result.content.single as TextContent).text;
+    expect(result.isError, isFalse, reason: text);
+    expect(text.length, lessThanOrEqualTo(16000));
+    return jsonDecode(text) as Map<String, dynamic>;
+  }
+
+  test('Ask AI batches preserve IDs, nested children, headings and styled ranges', () async {
+    final page = await document('批量编辑');
+    Future<String> insert(String type, String text, [String? parent]) async =>
+        (await call('insert_block', {
+          'page_id': page, 'block_type': type, 'text': text,
+          if (parent != null) 'parent_block_id': parent,
+        }))['block_id'] as String;
+    final parent = await insert('paragraph', '会议');
+    final child = await insert('paragraph', '记录', parent);
+    const original = '今天完成了小马笔记';
+    final title = await insert('heading3', original);
+    final args = {'page_id': page, 'block_id': title, 'expected_text': original};
+    await call('document_text', {
+      ...args, 'action': 'format_text', 'range': {'start': 0, 'length': 2},
+      'attributes': {'bold': true, 'href': 'https://example.org'},
+    });
+    final batch = {
+      'workspace_id': workspace, 'page_id': page, 'action': 'batch_edit',
+      'edits': [
+        {'block_id': title, 'expected_text': original, 'action': 'format_text','range': {'start': 5, 'length': 4},'attributes': {'italic': true}},
+        {'block_id': parent, 'expected_text': '会议', 'action': 'convert_block', 'target_type': 'heading1'},
+        {'block_id': child, 'expected_text': '记录', 'action': 'edit_text', 'range': {'start': 0, 'length': 0},'replacement_delta': [{'insert': '会议'}]},
+        {'block_id': title, 'expected_text': original, 'action': 'convert_block', 'target_type': 'heading2'},
+        {'block_id': title, 'expected_text': original, 'action': 'edit_text', 'range': {'start': 0, 'length': 2},'replacement_delta': [{'insert': '上周五'}]},
+      ],
+    };
+    final preview = await relay.previewDocumentBatch(batch);
+    expect(preview.summary, contains('标题 3 → 标题 2'));
+    expect(preview.summary, contains('修改后：上周五完成了小马笔记'));
+    expect(preview.summary, contains('italic'));
+    var approvals = 0;
+    final bridge = AgentNoteBridge(
+      tools: relay,
+      workspaceId: workspace,
+      isCurrent: () async => true,
+      approve: (_, __, proposed) async {
+        approvals++;
+        expect(proposed!.summary, preview.summary);
+        return true;
+      },
+    );
+    final read = await bridge.execute('document_text', {
+      'workspace_id': workspace, 'page_id': page, 'block_id': title, 'action': 'get_block',
+    });
+    expect(read.isError, isFalse);
+    expect(approvals, 0);
+    final written = await bridge.execute('document_blocks', batch);
+    expect(approvals, 1);
+    final body = (written.content.single as TextContent).text;
+    expect(written.isError, isFalse, reason: body);
+    final result = jsonDecode(body) as Map;
+    expect(result['verified'], isTrue);
+    expect(result['block_ids'], unorderedEquals([parent, child, title]));
+    final doc = await DocumentService().getDocument(documentId: page).getOrThrow();
+    expect(doc.buildNode(parent)!.type, HeadingBlockKeys.type);
+    expect(doc.buildNode(parent)!.children.single.id, child);
+    expect(doc.buildNode(child)!.delta!.toPlainText(), '会议记录');
+    final heading = doc.buildNode(title)!;
+    expect(heading.attributes[HeadingBlockKeys.level], 2);
+    expect(heading.delta!.toPlainText(), '上周五完成了小马笔记');
+    expect(heading.delta!.first.attributes, {'bold': true, 'href': 'https://example.org'});
+    expect(heading.delta!.last.attributes, {'italic': true});
+    final overwrite = await relay.executeTool('update_block', {
+      'workspace_id': workspace, 'page_id': page, 'block_id': title, 'text': '覆盖',
+    });
+    expect(overwrite.isError, isTrue);
+    expect((overwrite.content.single as TextContent).text, contains('rich_text'));
+  });
+
+  test('Ask AI checks the entire batch before writing and detects format drift', () async {
+    final page = await document('preflight');
+    const value = 'a\u{20000}b';
+    final ids = <String>[];
+    for (var i = 0; i < 2; i++) {
+      ids.add((await call('insert_block', {'page_id': page, 'block_type': 'paragraph', 'text': value}))['block_id'] as String);
+    }
+    final first = {'block_id': ids.first, 'expected_text': value, 'action': 'edit_text',
+      'range': {'start': 0, 'length': 1}, 'replacement_delta': [{'insert': 'new'}],};
+    final batch = {'workspace_id': workspace, 'page_id': page, 'action': 'batch_edit','edits': [first]};
+    final preview = await relay.previewDocumentBatch(batch);
+    await call('document_text', {'action':'format_text','page_id':page,'block_id':ids.first,'expected_text':value,
+        'range':{'start':0,'length':1},'attributes':{'underline':true},});
+    final drift = await relay.executeTool('document_blocks', batch, approvedBatch: preview);
+    expect(drift.isError, isTrue);
+    expect((drift.content.single as TextContent).text, contains('content_changed'));
+    for (final invalid in [
+      {...first, 'block_id':ids.last, 'expected_text':'old'},
+      {...first, 'block_id':ids.last, 'range': {'start':2, 'length':1}},
+      {...first, 'block_id':ids.last, 'replacement_delta':[{'delete':1}]},
+      {...first, 'range': {'start':0, 'length':3}},
+      {...first, 'block_id':'missing'},
+    ]) {
+      final result = await relay.executeTool('document_blocks', {...batch, 'edits':[first,invalid]});
+      expect(result.isError, isTrue);
+    }
+    final saved = await DocumentService().getDocument(documentId:page).getOrThrow();
+    for (final id in ids) {
+      expect(saved.buildNode(id)!.delta!.toPlainText(), value);
+    }
+  });
+
+  test('Ask AI pages long notes and UTF-16 block text without losing the middle', () async {
+    final page = await document('分页');
+    final parts = List.generate(112, (i) => '段落$i ${'测' * 180}');
+    await call('append_content', {'page_id': page, 'markdown': parts.join('\n\n')});
+    final long = '${'字' * 1999}\u{20000}${'中文' * 4300}';
+    final id = (await call('insert_block', {'page_id': page,'block_type':'paragraph','text':long}))['block_id'];
+    final summary = await relayCall('get_page', {'page_id':page});
+    expect(summary['text_truncated'], isTrue);
+    expect(summary['blocks_truncated'], isTrue);
+    final seen = <String>{};
+    int? offset = 0;
+    do {
+      final result = await relayCall('list_blocks', {'page_id':page, 'limit':500, 'offset':offset});
+      for (final block in result['blocks'] as List) {
+        expect(seen.add(block['block_id'] as String), isTrue);
+        if (block['block_id'] == id) {
+          expect(block['text_truncated'], isTrue);
+          expect(block['text'], '字' * 1999);
+        }
+      }
+      if (result['has_more'] == true) expect(result['next_offset'], seen.length);
+      offset = result['next_offset'] as int?;
+    } while (offset != null);
+    expect(seen.length, summary['block_count']);
+    expect(seen, contains(id));
+    final text = StringBuffer();
+    do {
+      final result = await relayCall('document_text', {
+        'action':'get_block','page_id':page,'block_id':id,'offset':text.length,'limit':2000,
+      });
+      text.write(result['text']);
+      expect(Delta.fromJson(result['delta'] as List).toPlainText(), result['text']);
+      offset = result['next_offset'] as int?;
+      if (offset != null) expect(offset, text.length);
+    } while (offset != null);
+    expect(text.toString(), long);
+  });
 
   test('partial rich-text replacement persists and rejects stale source',
       () async {

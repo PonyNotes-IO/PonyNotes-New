@@ -32,6 +32,97 @@ class _Tools extends McpTools {
 }
 
 void main() {
+  test('document permissions follow the action and the most risky batch edit',
+      () {
+    final tools = McpTools(endpoint: 'test', version: '1');
+    AgentNoteAccess access(
+      String name,
+      String action, [
+      Map<String, dynamic>? extra,
+    ]) =>
+        noteAccess(
+          tools.toolSpecs.firstWhere((s) => s.name == name),
+          {'action': action, ...?extra},
+        );
+    expect(access('document_text', 'get_block'), AgentNoteAccess.read);
+    expect(
+      access('document_versions', 'diff_document_versions'),
+      AgentNoteAccess.read,
+    );
+    expect(
+      access('document_versions', 'restore_document_version'),
+      AgentNoteAccess.destructive,
+    );
+    expect(access('document_text', 'format_text'), AgentNoteAccess.edit);
+    expect(access('document_blocks', 'convert_block'), AgentNoteAccess.edit);
+    expect(access('document_blocks', 'unknown'), AgentNoteAccess.destructive);
+    final edits = <Map<String, dynamic>>[
+      {'action': 'format_text'},
+      {
+        'action': 'edit_text',
+        'replacement_delta': [
+          {'insert': 'new'},
+        ],
+      },
+    ];
+    expect(
+      access('document_blocks', 'batch_edit', {'edits': edits}),
+      AgentNoteAccess.edit,
+    );
+    edits.add({'action': 'edit_text', 'replacement_delta': []});
+    expect(
+      access('document_blocks', 'batch_edit', {'edits': edits}),
+      AgentNoteAccess.destructive,
+    );
+  });
+
+  test('conversation IDs and disabled nested edits fail before approval',
+      () async {
+    final tools = McpTools(
+      endpoint: 'test',
+      version: '1',
+      isAgentChannel: true,
+      isToolAllowed: (name) => name != 'document_text',
+    );
+    var approvals = 0;
+    final bridge = AgentNoteBridge(
+      tools: tools,
+      workspaceId: 'one',
+      conversationId: 'session',
+      isCurrent: () async => true,
+      approve: (_, __, ___) async {
+        approvals++;
+        return false;
+      },
+    );
+    final chat = await bridge.execute('append_content', {
+      'workspace_id': 'one',
+      'page_id': 'session',
+      'markdown': 'text',
+    });
+    expect(chat.isError, isTrue);
+    expect((chat.content.single as TextContent).text, contains('对话 ID'));
+    final batch = await bridge.execute('document_blocks', {
+      'workspace_id': 'one',
+      'page_id': 'page',
+      'action': 'batch_edit',
+      'edits': [
+        {
+          'action': 'edit_text',
+          'block_id': 'b',
+          'expected_text': 'old',
+          'range': {'start': 0, 'length': 3},
+          'replacement_delta': [
+            {'insert': 'new'},
+          ],
+        },
+      ],
+    });
+    expect(batch.isError, isTrue);
+    expect((batch.content.single as TextContent).text, contains('禁用'));
+    expect(approvals, 0);
+  });
+
   test('write rejection and invalid arguments never reach the business handler',
       () async {
     final tools = _Tools();
@@ -40,7 +131,7 @@ void main() {
       tools: tools,
       workspaceId: 'one',
       isCurrent: () async => true,
-      approve: (_, __) async {
+      approve: (_, __, ___) async {
         approvals++;
         return false;
       },
@@ -71,7 +162,7 @@ void main() {
       tools: tools,
       workspaceId: 'one',
       isCurrent: () async => current,
-      approve: (_, __) async {
+      approve: (_, __, ___) async {
         current = false;
         return true;
       },
@@ -91,7 +182,7 @@ void main() {
       tools: tools,
       workspaceId: 'one',
       isCurrent: () async => true,
-      approve: (_, __) async => true,
+      approve: (_, __, ___) async => true,
     );
     expect(
       (await bridge.execute('write', {'workspace_id': 'one', 'text': 'new'}))

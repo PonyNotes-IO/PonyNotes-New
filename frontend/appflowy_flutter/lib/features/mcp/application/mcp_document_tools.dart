@@ -4,24 +4,17 @@ extension _McpDocumentTools on McpTools {
   List<McpToolSpec> get _documentSpecs => [
         _actionTool(
           'document_text',
-          '读取完整富文本delta，局部替换或格式化文本。range使用UTF-16偏移，与编辑器一致；编辑须提交expected_text。',
+          'get_block 按 next_offset 续读富文本。edit_text 局部替换，format_text 修改格式。'
+          'range 为 UTF-16 起点和长度；expected_text 必须是完整块原文，replacement_delta 只接受 insert。',
           {
             'page_id': const JsonString(),
             'block_id': const JsonString(),
-            'range': const JsonObject(
-              properties: {
-                'start': JsonInteger(minimum: 0),
-                'length': JsonInteger(minimum: 0),
-              },
-              required: [
-                'start',
-                'length',
-              ],
-              additionalProperties: false,
-            ),
+            'range': _editRange,
             'expected_text': const JsonString(),
             'replacement_delta': const JsonArray(items: JsonObject()),
-            'attributes': const JsonObject(),
+            'attributes': const JsonObject(
+              description: 'bold、italic、underline、strikethrough、code、highlight 用布尔值；href、font_color、bg_color 用字符串，null 移除。',
+            ),
             'offset': const JsonInteger(minimum: 0),
             'limit': const JsonInteger(minimum: 1, maximum: 20000),
           },
@@ -53,11 +46,13 @@ extension _McpDocumentTools on McpTools {
         ),
         _actionTool(
           'document_blocks',
-          '复制/转换块、修改样式/媒体/公式，编辑简单表格与分栏。',
+          '复制/转换块、修改样式/媒体/公式，编辑表格与分栏。除 batch_edit 外均需 block_id。'
+          'batch_edit 用 edits 批量改同一页，先校验全部原文，范围按原文 UTF-16 计算，不可重叠。',
           {
             'page_id': const JsonString(),
             'block_id': const JsonString(),
             'target_type': const JsonString(),
+            'edits': _batchEdits,
             'attributes': const JsonObject(),
             'target_parent_id': const JsonString(),
             'after_block_id': const JsonString(),
@@ -79,6 +74,7 @@ extension _McpDocumentTools on McpTools {
             'user_id': const JsonString(),
           },
           [
+            'batch_edit',
             'convert_block',
             'update_block_style',
             'duplicate_block',
@@ -90,7 +86,7 @@ extension _McpDocumentTools on McpTools {
             'insert_person_mention',
           ],
           _documentBlocks,
-          required: const ['workspace_id', 'action', 'page_id', 'block_id'],
+          required: const ['workspace_id', 'action', 'page_id'],
         ),
       ];
 
@@ -111,87 +107,22 @@ extension _McpDocumentTools on McpTools {
       if (node == null) return _error('not_found', '内容块不存在。');
       final delta = node.delta;
       if (delta == null) return _error('unsupported_block', '此块不包含富文本。');
-      if (action == 'get_block') {
-        final offset = _intArg(args, 'offset', 0, 0, delta.length);
-        final limit = _intArg(args, 'limit', 20000, 1, 20000);
-        final end = min(offset + limit, delta.length);
-        return _ok({
-          'block_id': id,
-          'type': node.type,
-          'attributes': McpTools.blockAttributes(node),
-          'delta': delta.slice(offset, end).toJson(),
-          'text': delta.slice(offset, end).toPlainText(),
-          'length': delta.length,
-          'next_offset': end < delta.length ? end : null,
-        });
-      }
-      final range = _object(args, 'range');
-      final start = range['start'], length = range['length'];
-      if (start is! int ||
-          length is! int ||
-          start < 0 ||
-          length < 0 ||
-          start + length > delta.length) {
-        throw const FormatException('文本范围越界');
-      }
-      if (args['expected_text'] is! String ||
-          delta.toPlainText() != args['expected_text']) {
+      if (action == 'get_block') return _richTextPage(node, delta, args);
+      if (delta.toPlainText() != args['expected_text']) {
         return _error('content_changed', '正文已变化，请重新读取后提交expected_text。');
       }
-      final transaction = state.transaction;
-      final selection = Selection(
-        start: Position(path: node.path, offset: start),
-        end: Position(path: node.path, offset: start + length),
-      );
-      if (action == 'format_text') {
-        final attributes = _object(args, 'attributes');
-        const allowed = {
-          'bold',
-          'italic',
-          'underline',
-          'strikethrough',
-          'code',
-          'href',
-          'font_color',
-          'background_color',
-          'highlight',
-        };
-        if (attributes.keys.any((key) => !allowed.contains(key))) {
-          throw const FormatException('不支持的文本格式属性');
-        }
-        transaction.formatText(node, start, length, attributes);
-      } else {
-        final replacement = args['replacement_delta'];
-        if (replacement is! List) {
-          throw const FormatException('需要replacement_delta');
-        }
-        final inserted = Delta.fromJson(replacement);
-        if (inserted.toJson().any((op) => !op.containsKey('insert'))) {
-          throw const FormatException('replacement_delta只接受insert操作');
-        }
-        final change = Delta()
-          ..retain(start)
-          ..delete(length);
-        for (final op in inserted.toJson()) {
-          change.insert(
-            op['insert'] as String,
-            attributes: op['attributes'] as Map<String, dynamic>?,
-          );
-        }
-        final updated = delta.compose(change);
-        transaction.updateNode(node, {blockComponentDelta: updated.toJson()});
-      }
-      transaction.afterSelection = selection;
+      final updated = _editedDelta(delta, [args]);
+      final transaction = state.transaction
+        ..updateNode(node, {blockComponentDelta: updated.toJson()});
       final failure = await persistDocument(
         pageId: page,
         workspaceId: workspace,
         state: state,
         transaction: transaction,
-        verify: (data) => const DeepCollectionEquality()
-            .equals(data.toDocument()?.toJson(), state.document.toJson()),
+        verify: (data) => _verifiedBlock(data, node, updated),
       );
-      if (failure != null) return failure;
-      return _ok({'block_id': id, 'updated': true});
+      return failure ??
+          _ok({'block_id': id, 'updated': true, 'verified': true});
     } finally {
       await _closeEditorState(page, state);
     }
@@ -271,6 +202,7 @@ extension _McpDocumentTools on McpTools {
   }
 
   Future<CallToolResult> _documentBlocks(Map<String, dynamic> args) async {
+    if (args['action'] == 'batch_edit') return _editBatch(args);
     final workspace = _requiredString(args, 'workspace_id'),
         page = _requiredString(args, 'page_id'),
         id = _requiredString(args, 'block_id');
@@ -285,6 +217,10 @@ extension _McpDocumentTools on McpTools {
       }
       final transaction = state.transaction;
       final action = args['action'];
+      if (args.containsKey('expected_text') &&
+          args['expected_text'] != node.delta?.toPlainText()) {
+        return _error('content_changed', '块原文已变化，请重新读取。');
+      }
       switch (action) {
         case 'convert_block':
           final type = _requiredString(args, 'target_type');
@@ -460,7 +396,17 @@ extension _McpDocumentTools on McpTools {
         verify: (data) => const DeepCollectionEquality()
             .equals(data.toDocument()?.toJson(), state.document.toJson()),
       );
-      return failure ?? _ok({'updated': true});
+      return failure ?? _ok({
+        'updated': true,
+        'verified': true,
+        if (action == 'convert_block')
+          'block_id': transaction.operations
+              .whereType<InsertOperation>()
+              .single
+              .nodes
+              .single
+              .id,
+      });
     } finally {
       await _closeEditorState(page, state);
     }

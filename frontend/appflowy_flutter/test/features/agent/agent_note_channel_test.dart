@@ -92,6 +92,25 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
   });
+  test(
+      'editing defaults never override a saved denial or enable unrelated actions',
+      () async {
+    final settings = AgentPermissions();
+    await settings.load('server|writer|one', 'chat');
+    expect(settings.disabledTools, isNot(contains('document_text')));
+    expect(settings.disabledTools, isNot(contains('document_blocks')));
+    expect(settings.disabledTools, contains('document_versions'));
+    expect(settings.disabledTools, contains('app_navigation'));
+    settings.disabledTools.addAll(['document_text', 'get_page']);
+    settings.mode = 'full';
+    await settings.save();
+    final restored = AgentPermissions();
+    await restored.load('server|writer|one', 'chat');
+    expect(restored.mode, 'full');
+    expect(restored.disabledTools, containsAll(['document_text', 'get_page']));
+    expect(restored.disabledTools, isNot(contains('document_blocks')));
+  });
+
   for (final mode in AgentPermissions.modes) {
     for (final tool in ['read', 'write', 'delete']) {
       testWidgets('$mode handles $tool with the selected approval policy',

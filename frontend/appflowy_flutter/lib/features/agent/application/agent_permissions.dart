@@ -9,6 +9,7 @@ import 'package:appflowy/features/mcp/application/mcp_permissions.dart';
 class AgentPermissions {
   String mode = 'ask';
   final disabledTools = <String>{};
+  static const documentEditing = {'document_text', 'document_blocks'};
   static const modes = ['ask', 'auto', 'full'];
   static const labels = {'ask': '请求批准', 'auto': '自动审批', 'full': '完全放行'};
   static const descriptions = {
@@ -31,12 +32,17 @@ class AgentPermissions {
         .toSet();
     final extended = catalog.difference(McpPermissions.legacyTools);
     disabledTools.addAll(extended.difference({McpTools.createAutomationTool}));
-    if (raw != null) {
-      final enabled = (jsonDecode(raw)['enabledExtendedTools'] as List? ?? [])
-          .cast<String>();
-      disabledTools.removeAll(enabled);
+    // Old settings persisted unchecked defaults and manual denials together.
+    // Never expand an existing grant without an explicit choice in the dialog.
+    if (raw == null) {
+      disabledTools.removeAll(documentEditing);
+    } else {
+      final settings = jsonDecode(raw) as Map;
+      disabledTools.removeAll(
+        (settings['enabledExtendedTools'] as List? ?? []).cast<String>(),
+      );
       disabledTools.addAll(
-        (jsonDecode(raw)['disabledNoteTools'] as List? ?? []).cast<String>(),
+        (settings['disabledNoteTools'] as List? ?? []).cast<String>(),
       );
     }
     final saved = (await SharedPreferences.getInstance())
