@@ -296,7 +296,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                                     !agent.running &&
                                     !agent.connecting
                                 ? _empty(constraints.maxHeight)
-                                : _timeline(),
+                                : _timeline(theme),
                           ),
                           if (agent.interactions.isNotEmpty)
                             ConstrainedBox(
@@ -513,7 +513,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     );
   }
 
-  Widget _timeline() => Stack(
+  Widget _timeline(AppFlowyThemeData theme) => Stack(
         children: [
           NotificationListener<ScrollMetricsNotification>(
             onNotification: (_) {
@@ -590,7 +590,11 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
             Positioned(
               right: 16,
               bottom: 12,
-              child: FilledButton.tonalIcon(
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: theme.fillColorScheme.quaternary,
+                  foregroundColor: theme.surfaceColorScheme.primary,
+                ),
                 onPressed: () {
                   setState(() => _followOutput = true);
                   _scrollToLatest();

@@ -12,7 +12,10 @@ import 'package:appflowy/features/agent/presentation/ai_mode_button.dart';
 import 'package:appflowy/features/agent/presentation/agent_artifact_panel.dart';
 import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
+import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
+import 'package:appflowy/workspace/application/settings/appearance/desktop_appearance.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:flowy_infra/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -356,6 +359,7 @@ void main() {
     });
   }
 
+  final brightness = ValueVariant<Brightness>(Brightness.values.toSet());
   testWidgets(
       'history opens at latest and output follows until the user scrolls up',
       (tester) async {
@@ -373,12 +377,25 @@ void main() {
         },
       ),
     );
+    final mode = brightness.currentValue!;
+    final theme = AppFlowyDefaultTheme();
+    final colors = mode == Brightness.dark ? theme.dark() : theme.light();
+    final boundary = GlobalKey();
     await tester.pumpWidget(
       MaterialApp(
+        theme: DesktopAppearance().getThemeData(
+          AppTheme.fallback,
+          mode,
+          'AgentTestFont',
+          builtInCodeFontFamily,
+        ),
         home: Material(
           child: AppFlowyTheme(
-            data: AppFlowyDefaultTheme().dark(),
-            child: AgentWorkspace(controller: controller),
+            data: colors,
+            child: RepaintBoundary(
+              key: boundary,
+              child: AgentWorkspace(controller: controller),
+            ),
           ),
         ),
       ),
@@ -393,7 +410,17 @@ void main() {
     position.pointerScroll(-24);
     await tester.pumpAndSettle();
     expect(position.pixels, closeTo(bottom - 24, 1));
-    expect(find.text('回到最新'), findsOneWidget);
+    final label = tester.element(find.text('回到最新'));
+    final fill = label.findAncestorWidgetOfExactType<Material>()!.color!;
+    final text = DefaultTextStyle.of(label).style.color!;
+    final arrow = IconTheme.of(tester.element(find.byIcon(Icons.arrow_downward)));
+    expect(arrow.color, text);
+    for (final color in [text, colors.surfaceColorScheme.primary]) {
+      final ratio = (fill.computeLuminance() + .05) /
+          (color.computeLuminance() + .05);
+      expect(ratio < 1 ? 1 / ratio : ratio, greaterThanOrEqualTo(4.5));
+    }
+    await captureLibrary(tester, boundary, 'agent-latest-${mode.name}');
     position.pointerScroll(24);
     await tester.pumpAndSettle();
     expect(find.text('回到最新'), findsNothing);
@@ -423,5 +450,5 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
     await tester.pump(const Duration(seconds: 1));
-  });
+  }, variant: brightness);
 }
