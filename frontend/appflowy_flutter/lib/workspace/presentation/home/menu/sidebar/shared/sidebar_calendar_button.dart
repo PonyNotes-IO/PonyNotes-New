@@ -3,7 +3,6 @@ import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_entry_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 
@@ -23,7 +22,9 @@ class SidebarCalendarButton extends StatelessWidget {
           borderRadius: theme.borderRadius.s,
           textStyle: sidebarEntryTextStyle(context),
           iconTextGap: sidebarEntryIconTextGap,
-          iconBuilder: sidebarEntryIcon(FlowySvgs.icon_calendar_s),
+          iconBuilder: sidebarArtworkIcon(
+            'assets/images/icons/sidebar_calendar.svg',
+          ),
         );
       },
     );

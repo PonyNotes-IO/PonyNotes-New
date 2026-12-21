@@ -4,7 +4,6 @@ import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_entry_style.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
-import 'package:flowy_svg/flowy_svg.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -29,8 +28,11 @@ class SidebarAutomationButton extends StatelessWidget {
               fontWeight: selected ? FontWeight.w600 : null,
             ),
             iconTextGap: sidebarEntryIconTextGap,
-            iconBuilder: sidebarEntryIcon(
-              const FlowySvgData('assets/images/icons/sidebar_automation.svg'),
+            iconBuilder: sidebarArtworkIcon(
+              'assets/images/icons/sidebar_automation.svg',
+              color: selected
+                  ? AppFlowyTheme.of(context).textColorScheme.primary
+                  : null,
             ),
             onTap: () =>
                 CalendarUnsavedGuard.instance.maybeConfirmLeave(context, () {
