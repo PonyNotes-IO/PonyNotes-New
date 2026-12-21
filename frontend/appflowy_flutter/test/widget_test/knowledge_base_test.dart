@@ -203,6 +203,175 @@ void main() {
     variant: brightness,
   );
 
+  testWidgets('sidebar FAQ menu works on hovered and already open libraries',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1180, 830));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final entries = <Map<String, dynamic>>[];
+    final writes = <Map<String, dynamic>>[];
+    final cubit = KnowledgeBaseCubit(
+      KnowledgeBaseService(
+        () async => ('https://notes.example', 'session-token'),
+        client: MockClient((request) async {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final Map<String, dynamic> data;
+          switch (request.url.pathSegments.last) {
+            case 'bases':
+              data = {
+                'bases': [
+                  for (final id in ['faq', 'readonly', 'pending'])
+                    {
+                      'id': id,
+                      'workspace_id': 'team',
+                      'name': id,
+                      'type': 'faq',
+                      'visibility': 'private',
+                      'can_write': id != 'readonly',
+                      'ready': id != 'pending',
+                    },
+                ],
+              };
+            case 'faq_read':
+              expect(body['base_id'], 'faq');
+              data = body['operation'] == 'get'
+                  ? entries.single
+                  : {'data': entries, 'total': entries.length};
+            case 'faq_write':
+              writes.add(body);
+              data = {'id': 42, ...body['entry'] as Map<String, dynamic>};
+              entries.add(data);
+            default:
+              throw StateError('Unexpected request: ${request.url}');
+          }
+          return http.Response(
+            jsonEncode({'success': true, 'data': data}),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }),
+      ),
+    );
+    addTearDown(cubit.close);
+    final tabs = _CapturingTabs();
+    addTearDown(tabs.dispose);
+    final workspace = _Workspace();
+    final team = UserWorkspacePB(workspaceId: 'team', name: 'Team');
+    whenListen(
+      workspace,
+      const Stream<UserWorkspaceState>.empty(),
+      initialState: UserWorkspaceState(
+        userProfile: UserProfilePB(),
+        currentWorkspace: team,
+        workspaces: [team],
+      ),
+    );
+    addTearDown(workspace.close);
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<TabsBloc>.value(value: tabs),
+          BlocProvider<UserWorkspaceBloc>.value(value: workspace),
+          BlocProvider<KnowledgeBaseCubit>.value(value: cubit),
+        ],
+        child: AppFlowyTheme(
+          data: AppFlowyDefaultTheme().light(),
+          child: MaterialApp(
+            locale: const Locale('zh', 'CN'),
+            supportedLocales: const [Locale('zh', 'CN')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: Scaffold(
+              body: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(
+                    width: 220,
+                    child: SidebarKnowledgeBaseButton(),
+                  ),
+                  Expanded(
+                    child: BlocBuilder<TabsBloc, TabsState>(
+                      builder: (_, state) {
+                        final plugin = state.currentPageManager.plugin;
+                        return plugin is KnowledgeBasePlugin
+                            ? plugin.widgetBuilder.buildWidget(
+                                context: PluginContext(),
+                                shrinkWrap: false,
+                              )
+                            : const SizedBox.shrink();
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final sidebar = find.byType(SidebarKnowledgeBaseButton);
+    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(1100, 750));
+    addTearDown(mouse.removePointer);
+    Future<void> hover(Finder finder) async {
+      await mouse.moveTo(tester.getCenter(finder));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.descendant(of: sidebar, matching: find.text('知识库')));
+    await tester.pumpAndSettle();
+    await hover(find.text('readonly'));
+    expect(find.byTooltip('添加 FAQ'), findsNothing);
+    await hover(find.text('pending'));
+    await tester.tap(find.byTooltip('知识库正在准备'));
+    await tester.pumpAndSettle();
+    expect(find.text('新增 FAQ 条目'), findsNothing);
+
+    final add = find.byKey(const ValueKey('knowledge-base-add-private-faq'));
+    await hover(find.text('faq'));
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await hover(find.text('导入 FAQ'));
+    expect(find.text('新增 FAQ 条目'), findsOneWidget);
+    await tester.tap(find.text('导入 FAQ'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择文件'), findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    expect(tabs.events, hasLength(1));
+    expect(writes, isEmpty);
+
+    await tester.tap(find.text('faq'));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无 FAQ 条目'), findsOneWidget);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新增 FAQ 条目'));
+    await tester.pumpAndSettle();
+    Finder field(String hint) => find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.hintText == hint,
+        );
+    await tester.enterText(field('请输入标准问'), '如何导入？');
+    await tester.enterText(field('请输入答案'), '选择文件');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+    expect(writes.single, containsPair('operation', 'create'));
+    expect(writes.single, containsPair('workspace_id', 'team'));
+    expect(writes.single, containsPair('base_id', 'faq'));
+    expect(find.text('如何导入？'), findsOneWidget);
+    expect(tabs.events, hasLength(2));
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(KnowledgeBaseView),
+        matching: find.byTooltip('添加 FAQ'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('导入 FAQ'), findsOneWidget);
+    await tester.tapAt(const Offset(1050, 730));
+    await tester.pumpAndSettle();
+    expect(find.text('新增 FAQ 条目'), findsNothing);
+  });
+
   testWidgets(
       'FAQ batch dialog selects entries and confirms native tag changes',
       (tester) async {

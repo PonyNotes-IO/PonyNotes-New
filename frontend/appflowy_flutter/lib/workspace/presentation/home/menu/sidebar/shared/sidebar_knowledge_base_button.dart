@@ -5,6 +5,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_create_dialog.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_faq.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_plugin.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
@@ -428,11 +429,17 @@ class _SidebarKnowledgeBaseButtonState
                   SizedBox.square(
                     dimension: 28,
                     child: base.isFaq
-                        ? IconButton(
-                            padding: EdgeInsets.zero,
-                            tooltip: kbText(context, '打开 FAQ 条目', 'Open FAQ entries'),
-                            onPressed: () => _open(base),
-                            icon: Icon(Icons.add, size: 17, color: appearance.muted),
+                        ? knowledgeBaseFaqAddMenu(
+                            this.context,
+                            base,
+                            key: ValueKey(
+                              'knowledge-base-add-${category.name}-${base.id}',
+                            ),
+                            compact: true,
+                            onOpenChanged: menuChanged,
+                            onChanged: (_) {
+                              if (!selected) _open(base);
+                            },
                           )
                         : KnowledgeBaseAddMenu(
                             key: ValueKey(
