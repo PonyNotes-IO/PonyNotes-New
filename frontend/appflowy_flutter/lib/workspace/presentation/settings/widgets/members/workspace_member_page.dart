@@ -562,6 +562,13 @@ class _MemberRoleTableState extends State<MemberRoleTable> {
   }
 
   static const _headings = ['用户', '工作区', '知识库角色', '笔记角色', '智能体角色', '操作'];
+  // Keep the existing workspace role values on the wire.
+  static const _notePermissions = {
+    AFRolePB.Guest: '只读',
+    AFRolePB.Member: '仅修改',
+    AFRolePB.Owner: '全部权限',
+  };
+
   Widget _columns(List<Widget> cells) => Row(
         children: [
           Expanded(flex: 3, child: cells[0]),
@@ -652,12 +659,6 @@ class _MemberRoleTableState extends State<MemberRoleTable> {
         value: role,
         choices: FeatureRole.values,
         label: (role) => role.label,
-        hint: (role) => switch (role) {
-          FeatureRole.none => '隐藏$label，禁止访问',
-          FeatureRole.member => '可以使用，不能编辑',
-          FeatureRole.admin =>
-            feature == WorkspaceFeature.knowledge ? '可以创建、编辑和删除' : '可以创建和编辑',
-        },
         saving: _saving.contains((uid, feature)),
         onChange: editable && !_failed && uid != '0'
             ? (value) => _save(uid, feature, value)
@@ -703,8 +704,9 @@ class _MemberRoleTableState extends State<MemberRoleTable> {
       _RoleMenu<AFRolePB>(
         title: '$name的笔记角色',
         value: member.role,
-        choices: const [AFRolePB.Owner, AFRolePB.Member, AFRolePB.Guest],
-        label: (role) => role == AFRolePB.Owner ? '所有者' : role.description,
+        choices: _notePermissions.keys,
+        label: (role) => _notePermissions[role]!,
+        optionTooltips: const {AFRolePB.Owner: '全部权限包括删除笔记和管理成员'},
         onChange: editable
             ? (role) => context.read<WorkspaceMemberBloc>().add(
                   WorkspaceMemberEvent.updateWorkspaceMember(identifier, role),
@@ -790,15 +792,15 @@ class _RoleMenu<T> extends StatelessWidget {
     required this.value,
     required this.choices,
     required this.label,
-    this.hint,
+    this.optionTooltips = const {},
     this.saving = false,
     required this.onChange,
   });
   final String title;
   final T value;
-  final List<T> choices;
+  final Iterable<T> choices;
   final String Function(T) label;
-  final String Function(T)? hint;
+  final Map<T, String> optionTooltips;
   final bool saving;
   final ValueChanged<T>? onChange;
 
@@ -816,7 +818,7 @@ class _RoleMenu<T> extends StatelessWidget {
       color: colors.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 6,
-      constraints: BoxConstraints.tightFor(width: hint == null ? 148 : 212),
+      constraints: const BoxConstraints.tightFor(width: 148),
       onSelected: (role) {
         if (role != value) onChange?.call(role);
       },
@@ -824,25 +826,16 @@ class _RoleMenu<T> extends StatelessWidget {
         for (final role in choices)
           PopupMenuItem<T>(
             value: role,
-            height: hint == null ? 40 : 56,
+            height: 40,
             child: Row(
               children: [
                 Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(label(role), style: style),
-                      if (hint != null)
-                        Text(
-                          hint!(role),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
-                  ),
+                  child: optionTooltips.containsKey(role)
+                      ? Tooltip(
+                          message: optionTooltips[role]!,
+                          child: Text(label(role), style: style),
+                        )
+                      : Text(label(role), style: style),
                 ),
                 if (role == value)
                   Icon(Icons.check_rounded, size: 17, color: colors.primary),
