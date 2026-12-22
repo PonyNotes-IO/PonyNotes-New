@@ -55,6 +55,7 @@ typedef _Publication = ({
   String publishName,
   int timestamp,
   _PublicationStatus status,
+  String? reviewFailure,
 });
 
 class _SettingsSharingViewState extends State<SettingsSharingView> {
@@ -460,7 +461,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
 
   List<_Publication> _publications() {
     if (_workspaceId.isEmpty) return const [];
-    final rows = {
+    final rows = <String, _Publication>{
       for (final item in _publishedViews)
         item.info.viewId: (
           viewId: item.info.viewId,
@@ -468,20 +469,21 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
           publishName: item.info.publishName,
           timestamp: item.info.publishTimestampSec.toInt(),
           status: _PublicationStatus.published,
+          reviewFailure: null,
         ),
     };
     for (final record in PublicationActivity.instance.records(_workspaceId)) {
-      if (!record.reviewing && rows.containsKey(record.viewId)) {
-        continue;
-      }
+      final live = record.reviewing ? null : rows[record.viewId];
+      if (live != null && record.reviewFailure == null) continue;
       rows[record.viewId] = (
         viewId: record.viewId,
-        title: record.title,
-        publishName: record.publishName,
-        timestamp: record.timestamp,
+        title: live?.title ?? record.title,
+        publishName: live?.publishName ?? record.publishName,
+        timestamp: live?.timestamp ?? record.timestamp,
         status: record.reviewing
             ? _PublicationStatus.reviewing
-            : _PublicationStatus.revoked,
+            : live?.status ?? _PublicationStatus.revoked,
+        reviewFailure: record.reviewFailure,
       );
     }
     return rows.values.toList()
@@ -565,7 +567,10 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
                                 if (shared)
                                   _buildSharedListItem(_sharedNotes[index])
                                 else
-                                  _buildPublishListItem(publications[index]),
+                                  _buildPublishListItem(
+                                    publications[index],
+                                    constraints.maxWidth,
+                                  ),
                                 divider,
                               ],
                             ),
@@ -666,7 +671,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
       child: Row(
         children: [
           Expanded(
-            flex: 34,
+            flex: 33,
             child: Padding(
               padding: const EdgeInsets.only(right: 12),
               child: title,
@@ -679,7 +684,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
               child: link,
             ),
           ),
-          Expanded(flex: 11, child: status),
+          Expanded(flex: 12, child: status),
           Expanded(
             flex: 25,
             child: Row(
@@ -691,33 +696,25 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
     );
   }
 
-  Widget _buildPublishListItem(_Publication item) {
+  Widget _buildPublishListItem(_Publication item, double viewportWidth) {
     final theme = AppFlowyTheme.of(context);
     final colors = theme.textColorScheme;
-    final dark = ThemeData.estimateBrightnessForColor(
-          theme.backgroundColorScheme.primary,
-        ) ==
-        Brightness.dark;
     final name = item.title.isNotEmpty ? item.title : item.publishName;
     final title = name.isNotEmpty ? name : '无标题';
     final url = ShareConstants.buildPublishUrl(
       workspaceId: _workspaceId,
       viewId: item.viewId,
     );
-    final (label, color) = switch (item.status) {
-      _PublicationStatus.published => (
-          '已发布',
-          dark ? const Color(0xFFFF986A) : const Color(0xFFCF4A00),
-        ),
-      _PublicationStatus.revoked => ('已撤销', colors.secondary),
-      _PublicationStatus.reviewing => (
-          '审核中',
-          dark ? const Color(0xFF77B5FF) : const Color(0xFF206BD0),
-        ),
-    };
+    final failure = item.reviewFailure;
+    final (label, color) = failure != null
+        ? ('审核失败', colors.error)
+        : switch (item.status) {
+            _PublicationStatus.published => ('已发布', const Color(0xFFFF3800)),
+            _PublicationStatus.revoked => ('已撤销', const Color(0xFF666666)),
+            _PublicationStatus.reviewing => ('审核中', const Color(0xFF2883DE)),
+          };
     final published = item.status == _PublicationStatus.published;
-    final menuStyle = theme.textStyle.body.standard(color: colors.primary);
-    return _publicationRow(
+    final row = _publicationRow(
       title: Tooltip(
         message: title,
         child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -745,7 +742,11 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
                 child: Text(url, maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             ),
-      status: Text(label, style: TextStyle(color: color)),
+      status: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(label, maxLines: 1, style: TextStyle(color: color)),
+      ),
       time: FittedBox(
         fit: BoxFit.scaleDown,
         alignment: Alignment.centerLeft,
@@ -756,51 +757,124 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
         height: 32,
         child: item.status == _PublicationStatus.reviewing
             ? null
-            : PopupMenuButton<_PublicationAction>(
-                tooltip: '更多操作',
-                enabled: !_pendingActions.contains(item.viewId) &&
-                    !PublicationActivity.instance
-                        .revoking(_workspaceId, item.viewId),
-                icon: Icon(Icons.more_horiz, size: 20, color: colors.secondary),
-                padding: EdgeInsets.zero,
-                position: PopupMenuPosition.under,
-                elevation: 3,
-                shadowColor: Colors.black12,
-                color: theme.backgroundColorScheme.primary,
-                surfaceTintColor: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                constraints: const BoxConstraints(minWidth: 100),
-                menuPadding: const EdgeInsets.all(7),
-                onSelected: (action) =>
-                    _runPublicationAction(item, action, url),
-                itemBuilder: (_) => [
-                  if (published)
-                    PopupMenuItem(
-                      value: _PublicationAction.open,
-                      enabled: url.isNotEmpty,
-                      height: 36,
-                      child: Center(
-                        child: Text(
-                          '打开',
-                          style: url.isEmpty
-                              ? menuStyle.copyWith(color: colors.secondary)
-                              : menuStyle,
-                        ),
-                      ),
+            : _buildPublicationMenu(item, url, published: published),
+      ),
+    );
+    if (failure == null) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        row,
+        SizedBox(
+          width: viewportWidth,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(
+              '审核原因：$failure',
+              style: theme.textStyle.body.standard(color: colors.secondary),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPublicationMenu(
+    _Publication item,
+    String url, {
+    required bool published,
+  }) {
+    final theme = AppFlowyTheme.of(context);
+    final colors = theme.textColorScheme;
+    final fills = theme.fillColorScheme;
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final width = 104.0 * math.max(1.0, textScale);
+    const padding = 8.0;
+    final enabled = !_pendingActions.contains(item.viewId) &&
+        !PublicationActivity.instance.revoking(_workspaceId, item.viewId);
+    final itemStyle = MenuItemButton.styleFrom(
+      foregroundColor: colors.primary,
+      disabledForegroundColor: colors.secondary,
+      textStyle: theme.textStyle.body.enhanced(),
+      minimumSize: Size(width - 2 * padding, 36),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+    ).copyWith(
+      overlayColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.pressed)) {
+          return fills.contentVisibleHover;
+        }
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return fills.contentHover;
+        }
+        return null;
+      }),
+    );
+
+    return MenuAnchor(
+      alignmentOffset: Offset(-width, 2),
+      consumeOutsideTap: true,
+      crossAxisUnconstrained: false,
+      style: MenuStyle(
+        alignment: AlignmentDirectional.bottomEnd,
+        backgroundColor: WidgetStatePropertyAll(
+          theme.surfaceColorScheme.primary,
+        ),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        shadowColor: const WidgetStatePropertyAll(Colors.black26),
+        elevation: const WidgetStatePropertyAll(4),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(padding)),
+        fixedSize: WidgetStatePropertyAll(Size.fromWidth(width)),
+        visualDensity: VisualDensity.standard,
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        side: WidgetStatePropertyAll(
+          BorderSide(color: theme.borderColorScheme.primary, width: 0.5),
+        ),
+      ),
+      menuChildren: [
+        if (published) ...[
+          MenuItemButton(
+            autofocus: url.isNotEmpty,
+            style: itemStyle,
+            onPressed: url.isEmpty
+                ? null
+                : () => _runPublicationAction(
+                      item,
+                      _PublicationAction.open,
+                      url,
                     ),
-                  PopupMenuItem(
-                    value: published
-                        ? _PublicationAction.revoke
-                        : _PublicationAction.republish,
-                    height: 36,
-                    child: Center(
-                      child: Text(published ? '撤销' : '重新发布', style: menuStyle),
-                    ),
-                  ),
-                ],
-              ),
+            child: const Text('打开', textAlign: TextAlign.center),
+          ),
+          const SizedBox(height: 2),
+        ],
+        MenuItemButton(
+          autofocus: !published || url.isEmpty,
+          style: itemStyle,
+          onPressed: () => _runPublicationAction(
+            item,
+            published ? _PublicationAction.revoke : _PublicationAction.republish,
+            url,
+          ),
+          child: Text(published ? '撤销' : '重新发布', textAlign: TextAlign.center),
+        ),
+      ],
+      builder: (context, controller, child) => IconButton(
+        tooltip: '更多操作',
+        onPressed: enabled
+            ? () => controller.isOpen ? controller.close() : controller.open()
+            : null,
+        style: IconButton.styleFrom(
+          foregroundColor: colors.secondary,
+          padding: EdgeInsets.zero,
+          minimumSize: const Size(32, 32),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        icon: const Icon(Icons.more_horiz, size: 20),
       ),
     );
   }

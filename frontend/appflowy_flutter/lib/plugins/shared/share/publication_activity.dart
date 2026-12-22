@@ -28,7 +28,10 @@ FlowyError publicationError(Object error) {
 List<String> publicationRisks(FlowyResult<void, FlowyError>? result) {
   if (result == null || result.isSuccess) return const [];
   final message = result.getFailure().msg;
-  if (!message.startsWith(_rejection)) return const [];
+  return message.startsWith(_rejection) ? _rejectionReasons(message) : const [];
+}
+
+List<String> _rejectionReasons(String message) {
   final details = message.split('：').skip(1).join('：').trim();
   if (details.isEmpty) return const ['内容未通过平台审核，请检查后重试'];
   return const LineSplitter()
@@ -45,6 +48,7 @@ class PublicationRecord {
     required this.publishName,
     required this.timestamp,
     required this.reviewing,
+    this.reviewFailure,
   });
 
   final String viewId;
@@ -52,17 +56,18 @@ class PublicationRecord {
   final String publishName;
   final int timestamp;
   final bool reviewing;
+  final String? reviewFailure;
 }
 
-/// Cloud returns only live pages. Keep withdrawals per account on this device;
-/// an in-flight review is shared by settings and the editor, never persisted.
+/// Cloud returns only live pages. Keep withdrawals and failed reviews per
+/// account on this device; in-flight reviews are shared but never persisted.
 class PublicationActivity extends ChangeNotifier {
   PublicationActivity._();
   static final instance = PublicationActivity._();
 
   final _pending = <(String, String), PublicationRecord>{};
   final _revoking = <(String, String)>{};
-  final _withdrawn = <String, Map<String, PublicationRecord>>{};
+  final _history = <String, Map<String, PublicationRecord>>{};
   final _keys = <String, String>{};
 
   Iterable<PublicationRecord> records(String workspaceId) sync* {
@@ -70,7 +75,7 @@ class PublicationActivity extends ChangeNotifier {
       if (entry.key.$1 == workspaceId) yield entry.value;
     }
     for (final record
-        in _withdrawn[workspaceId]?.values ?? const <PublicationRecord>[]) {
+        in _history[workspaceId]?.values ?? const <PublicationRecord>[]) {
       if (!reviewing(workspaceId, record.viewId)) yield record;
     }
   }
@@ -85,6 +90,7 @@ class PublicationActivity extends ChangeNotifier {
     final profile =
         (await UserBackendService.getCurrentUserProfile()).toNullable();
     if (profile == null) return;
+    // Keep the existing key so previously withdrawn pages stay visible.
     final key = 'withdrawn-publications/${profile.id}/$workspaceId';
     if (_keys[workspaceId] == key) return;
     final records = <String, PublicationRecord>{};
@@ -92,23 +98,33 @@ class PublicationActivity extends ChangeNotifier {
       final stored = await getIt<KeyValueStorage>().get(key);
       if (stored != null) {
         for (final item in jsonDecode(stored) as List) {
-          if (item case [String id, String title, String name, int timestamp]) {
+          if (item case [
+            String id,
+            String title,
+            String name,
+            int timestamp,
+            ...,
+          ]) {
             records[id] = PublicationRecord(
               viewId: id,
               title: title,
               publishName: name,
               timestamp: timestamp,
               reviewing: false,
+              reviewFailure: switch (item) {
+                [_, _, _, _, String reason] => reason,
+                _ => null,
+              },
             );
           }
         }
       }
     } catch (error) {
-      Log.warn('Could not load withdrawal history: ${error.runtimeType}');
+      Log.warn('Could not load publication history: ${error.runtimeType}');
     }
     if (_keys[workspaceId] != key) {
       _keys[workspaceId] = key;
-      _withdrawn[workspaceId] = records;
+      _history[workspaceId] = records;
     }
   }
 
@@ -119,13 +135,19 @@ class PublicationActivity extends ChangeNotifier {
       await getIt<KeyValueStorage>().set(
         key,
         jsonEncode([
-          for (final row in _withdrawn[workspaceId]!.values)
-            [row.viewId, row.title, row.publishName, row.timestamp],
+          for (final row in _history[workspaceId]!.values)
+            [
+              row.viewId,
+              row.title,
+              row.publishName,
+              row.timestamp,
+              if (row.reviewFailure case final reason?) reason,
+            ],
         ]),
       );
     } catch (error) {
       // A local storage failure cannot reverse an accepted Cloud operation.
-      Log.warn('Could not save withdrawal history: ${error.runtimeType}');
+      Log.warn('Could not save publication history: ${error.runtimeType}');
     }
   }
 
@@ -139,11 +161,12 @@ class PublicationActivity extends ChangeNotifier {
     if (_pending.containsKey(key) || _revoking.contains(key)) {
       throw FlowyError(msg: '正在处理发布请求');
     }
+    final timestamp = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     _pending[key] = PublicationRecord(
       viewId: view.id,
       title: view.name,
       publishName: publishName,
-      timestamp: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      timestamp: timestamp,
       reviewing: true,
     );
     notifyListeners();
@@ -154,11 +177,27 @@ class PublicationActivity extends ChangeNotifier {
         name: publishName,
         selectedViewIds: selectedViewIds,
       ).getOrThrow();
-      if (_withdrawn[workspaceId]?.remove(view.id) != null) {
+      if (_history[workspaceId]?.remove(view.id) != null) {
         await _save(workspaceId);
       }
       ViewPublishService().markViewAsPublished(view.id);
       PublishRefresh.ping();
+    } catch (error) {
+      final message = publicationError(error).msg;
+      if (message.isNotEmpty) {
+        (_history[workspaceId] ??= {})[view.id] = PublicationRecord(
+          viewId: view.id,
+          title: view.name,
+          publishName: publishName,
+          timestamp: timestamp,
+          reviewing: false,
+          reviewFailure: message.startsWith(_rejection)
+              ? _rejectionReasons(message).join('\n')
+              : message,
+        );
+        await _save(workspaceId);
+      }
+      rethrow;
     } finally {
       _pending.remove(key);
       notifyListeners();
@@ -179,7 +218,7 @@ class PublicationActivity extends ChangeNotifier {
     try {
       await restore(workspaceId);
       await ViewBackendService.unpublish(view).getOrThrow();
-      (_withdrawn[workspaceId] ??= {})[view.id] = PublicationRecord(
+      (_history[workspaceId] ??= {})[view.id] = PublicationRecord(
         viewId: view.id,
         title: view.name,
         publishName: publishName,
