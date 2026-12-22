@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -54,6 +55,7 @@ void main() {
           view: FolderViewMinimalPB(name: '已发布的笔记'),
           info: PublishInfoResponsePB(
             viewId: 'published-note',
+            publishName: 'original-name',
             publishTimestampSec: Int64(sharedSeconds),
           ),
         ),
@@ -73,14 +75,32 @@ void main() {
       ),
     );
     Log.shared.disableLog = true;
+    var live = true;
+    List<String>? revokedIds;
+    PublishViewParamsPB? republished;
+    final review = Completer<void>();
     Dispatch.requestProxy = (bytes) async {
       final request = FFIRequest.fromBuffer(bytes);
+      if (request.event == 'UnpublishViews') {
+        revokedIds = UnpublishViewsPayloadPB.fromBuffer(request.payload).viewIds;
+        live = false;
+        return FFIResponse(code: FFIStatusCode.Ok).writeToBuffer();
+      }
+      if (request.event == 'PublishView') {
+        republished = PublishViewParamsPB.fromBuffer(request.payload);
+        await review.future;
+        live = true;
+        return FFIResponse(code: FFIStatusCode.Ok).writeToBuffer();
+      }
       final payload = switch (request.event) {
         'GetUserProfile' => profile,
-        'ListPublishedViews' => published,
+        'ReadCurrentWorkspace' => WorkspacePB(id: 'workspace'),
+        'ListPublishedViews' => live ? published : RepeatedPublishInfoViewPB(),
         'GetView' => ViewPB(
             id: ViewIdPB.fromBuffer(request.payload).value,
-            name: '细节同步出问题',
+            name: ViewIdPB.fromBuffer(request.payload).value == 'published-note'
+                ? '已更新的标题'
+                : '细节同步出问题',
             createTime: Int64(1),
           ),
         _ => throw StateError('Unexpected request: ${request.event}'),
@@ -103,6 +123,9 @@ void main() {
     if (capturePreviews) {
       await tester.runAsync(() async {
         final font = File('C:/Windows/Fonts/msyh.ttc');
+        await (FontLoader('MaterialIcons')
+              ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
+            .load();
         await (FontLoader('SharingPreviewFont')
               ..addFont(font.readAsBytes().then(ByteData.sublistView)))
             .load();
@@ -166,13 +189,54 @@ void main() {
     await tester.tap(find.text('发布'));
     await tester.pumpAndSettle();
     expect(find.text('已发布的笔记'), findsOneWidget);
-    expect(find.text('打开网址'), findsOneWidget);
+    expect(find.text('链接'), findsOneWidget);
+    expect(find.text('状态'), findsOneWidget);
+    expect(find.text('发布时间'), findsOneWidget);
+    expect(find.text('2026-10-30 14:20'), findsOneWidget);
+    expect(find.text('已发布'), findsOneWidget);
+    const url = 'https://notes.example.com/s/workspace/published-note';
+    expect(find.text(url), findsOneWidget);
     expect(find.text('停止共享'), findsNothing);
     await _capture(tester, 'published');
+
+    final more = find.byIcon(Icons.more_horiz);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.text('打开'), findsOneWidget);
+    expect(find.text('重新发布'), findsNothing);
+    await _capture(tester, 'published-menu');
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(revokedIds, ['published-note']);
+    expect(find.text('已撤销'), findsOneWidget);
+    expect(find.text('已发布'), findsNothing);
+    expect(find.text(url), findsOneWidget);
+
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.text('打开'), findsNothing);
+    expect(find.text('撤销'), findsNothing);
+    await tester.tap(find.text('重新发布'));
+    await tester.pumpAndSettle();
+    expect(republished?.viewId, 'published-note');
+    expect(republished?.publishName, 'original-name');
+    expect(find.text('已更新的标题'), findsOneWidget);
+    expect(find.text('审核中'), findsOneWidget);
+    expect(more, findsNothing);
+    await _capture(tester, 'reviewing');
+    review.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('已发布'), findsOneWidget);
+    expect(find.text('已撤销'), findsNothing);
+    expect(find.text('审核中'), findsNothing);
 
     tester.view.physicalSize = const Size(360, 502);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    final publishedTable = find.byKey(const PageStorageKey('published-table'));
+    await tester.drag(publishedTable, const Offset(-350, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(more).dx, lessThan(360));
     await tester.tap(find.text('共享'));
     await tester.pumpAndSettle();
     final sharedTable = find.byKey(const PageStorageKey('shared-table'));

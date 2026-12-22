@@ -12,15 +12,16 @@ import 'package:appflowy/features/share_tab/logic/share_tab_bloc.dart';
 import 'package:appflowy/features/share_tab/presentation/share_tab.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/shared/share/constants.dart';
+import 'package:appflowy/plugins/shared/share/publication_activity.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/workspace/application/view/view_publish_service.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy/workspace/presentation/panels/publish_notifier.dart';
-import 'package:appflowy/workspace/presentation/settings/shared/settings_header.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
@@ -28,6 +29,7 @@ import 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
 
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:appflowy_backend/log.dart';
+import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/protobuf.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 
@@ -43,11 +45,25 @@ class SettingsSharingView extends StatefulWidget {
   State<SettingsSharingView> createState() => _SettingsSharingViewState();
 }
 
+enum _PublicationStatus { published, revoked, reviewing }
+
+enum _PublicationAction { open, revoke, republish }
+
+typedef _Publication = ({
+  String viewId,
+  String title,
+  String publishName,
+  int timestamp,
+  _PublicationStatus status,
+});
+
 class _SettingsSharingViewState extends State<SettingsSharingView> {
   static final _dateFormat = DateFormat('yyyy-MM-dd HH:mm');
 
   // 发布内容状态
+  String _workspaceId = '';
   List<PublishInfoViewPB> _publishedViews = const [];
+  final Set<String> _pendingActions = {};
   bool _isLoadingPublished = true;
   String? _loadError;
 
@@ -78,7 +94,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
     final colors = theme.textColorScheme;
-    final tabHeight = MediaQuery.textScalerOf(context).scale(22) + 12;
+    final tabHeight = MediaQuery.textScalerOf(context).scale(20) + 10;
     return DefaultTabController(
       length: 2,
       child: Padding(
@@ -86,13 +102,14 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SettingsHeader(
-              title: '共享发布',
-              descriptionBuilder: (_) => Text(
-                '在这里管理您共享的笔记和发布的笔记',
-                textAlign: TextAlign.center,
-                style: theme.textStyle.body.standard(color: colors.secondary),
-              ),
+            Text(
+              '共享发布',
+              style: theme.textStyle.heading2.enhanced(color: colors.primary),
+            ),
+            SizedBox(height: theme.spacing.xs),
+            Text(
+              '在这里管理您共享的笔记和发布的笔记',
+              style: theme.textStyle.body.standard(color: colors.secondary),
             ),
             const SizedBox(height: 24),
             TabBar(
@@ -102,7 +119,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
               unselectedLabelColor: colors.secondary,
               labelStyle: theme.textStyle.heading4.enhanced(),
               unselectedLabelStyle: theme.textStyle.heading4.standard(),
-              labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 10),
               dividerHeight: 0,
               indicatorSize: TabBarIndicatorSize.tab,
               indicator: BoxDecoration(
@@ -114,13 +131,17 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
                 Tab(height: tabHeight, text: '发布'),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 18),
             Expanded(
               child: TabBarView(
                 physics: const NeverScrollableScrollPhysics(),
                 children: [
-                  _buildTable(shared: true),
-                  _buildTable(shared: false),
+                  _buildTable(),
+                  ListenableBuilder(
+                    listenable: PublicationActivity.instance,
+                    builder: (_, __) =>
+                        _buildTable(publications: _publications()),
+                  ),
                 ],
               ),
             ),
@@ -131,10 +152,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
   }
 
   void _onPublishPing() {
-    if (_isLoadingPublished) {
-      return;
-    }
-    _loadPublishedViews();
+    if (!_isLoadingPublished) _loadPublishedViews();
   }
 
   Future<void> _loadSharedNotes() async {
@@ -401,28 +419,34 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
       _loadError = null;
     });
     try {
-      // 与 SidebarPublishButton 保持一致的刷新逻辑
+      final revision = PublishRefresh.notifier.value;
+      final currentId = context
+          .read<UserWorkspaceBloc?>()
+          ?.state
+          .currentWorkspace
+          ?.workspaceId;
+      final String workspaceId;
+      if (currentId == null || currentId.isEmpty) {
+        final result = await UserBackendService.getCurrentWorkspace();
+        workspaceId = result.fold((s) => s.id, (error) => throw error);
+      } else {
+        workspaceId = currentId;
+      }
+      if (workspaceId.isEmpty) throw FlowyError(msg: '未找到空间');
+      await PublicationActivity.instance.restore(workspaceId);
       await ViewPublishService().refreshPublishedViews();
       final result = await FolderEventListPublishedViews().send();
-      final items = result.fold((s) {
-        final views = List<PublishInfoViewPB>.from(s.items);
-        // 按发布时间倒序
-        views.sort(
-          (a, b) =>
-              b.info.publishTimestampSec.toInt() -
-              a.info.publishTimestampSec.toInt(),
-        );
-        return views;
-      }, (f) {
-        Log.error('load published views failed: $f');
-        _loadError = f.msg;
-        return <PublishInfoViewPB>[];
-      });
       if (!mounted) return;
       setState(() {
-        _publishedViews = items;
+        _workspaceId = workspaceId;
+        _publishedViews = result.fold((s) => s.items, (error) {
+          Log.error('load published views failed: $error');
+          _loadError = error.msg;
+          return const <PublishInfoViewPB>[];
+        });
         _isLoadingPublished = false;
       });
+      if (revision != PublishRefresh.notifier.value) _onPublishPing();
     } catch (e) {
       Log.error('load published views exception: $e');
       if (!mounted) return;
@@ -434,9 +458,40 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
     }
   }
 
-  Widget _buildTable({required bool shared}) {
+  List<_Publication> _publications() {
+    if (_workspaceId.isEmpty) return const [];
+    final rows = {
+      for (final item in _publishedViews)
+        item.info.viewId: (
+          viewId: item.info.viewId,
+          title: item.view.name,
+          publishName: item.info.publishName,
+          timestamp: item.info.publishTimestampSec.toInt(),
+          status: _PublicationStatus.published,
+        ),
+    };
+    for (final record in PublicationActivity.instance.records(_workspaceId)) {
+      if (!record.reviewing && rows.containsKey(record.viewId)) {
+        continue;
+      }
+      rows[record.viewId] = (
+        viewId: record.viewId,
+        title: record.title,
+        publishName: record.publishName,
+        timestamp: record.timestamp,
+        status: record.reviewing
+            ? _PublicationStatus.reviewing
+            : _PublicationStatus.revoked,
+      );
+    }
+    return rows.values.toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  }
+
+  Widget _buildTable({List<_Publication>? publications}) {
+    final shared = publications == null;
     final theme = AppFlowyTheme.of(context);
-    final count = shared ? _sharedNotes.length : _publishedViews.length;
+    final count = publications?.length ?? _sharedNotes.length;
     final isLoading = shared ? _isLoadingShared : _isLoadingPublished;
     final error = shared ? _sharedError : _loadError;
     final divider = Divider(
@@ -460,17 +515,26 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
                   style: theme.textStyle.body.enhanced(
                     color: theme.textColorScheme.secondary,
                   ),
-                  child: _tableRow(
-                    title: const Text('文件标题名称'),
-                    time: Text(shared ? '共享时间' : '发布时间'),
-                    access: const Text('访问权限'),
-                    action: const Text('操作'),
-                    minHeight: 36,
-                  ),
+                  child: shared
+                      ? _tableRow(
+                          title: const Text('文件标题名称'),
+                          time: const Text('共享时间'),
+                          access: const Text('访问权限'),
+                          action: const Text('操作'),
+                          minHeight: 36,
+                        )
+                      : _publicationRow(
+                          title: const Text('文件标题名称'),
+                          link: const Text('链接'),
+                          status: const Text('状态'),
+                          time: const Text('发布时间'),
+                          action: const Text('操作'),
+                          minHeight: 36,
+                        ),
                 ),
                 divider,
                 Expanded(
-                  child: count == 0 || isLoading
+                  child: count == 0 || (shared && isLoading)
                       ? Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: SizedBox(
@@ -501,7 +565,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
                                 if (shared)
                                   _buildSharedListItem(_sharedNotes[index])
                                 else
-                                  _buildPublishListItem(_publishedViews[index]),
+                                  _buildPublishListItem(publications[index]),
                                 divider,
                               ],
                             ),
@@ -589,19 +653,155 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
     );
   }
 
-  Widget _buildPublishListItem(PublishInfoViewPB item) {
-    final name =
-        item.view.name.isNotEmpty ? item.view.name : item.info.publishName;
-    final title = name.isNotEmpty ? name : '无标题';
+  Widget _publicationRow({
+    required Widget title,
+    required Widget link,
+    required Widget status,
+    required Widget time,
+    required Widget action,
+    double minHeight = 45,
+  }) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: minHeight),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 34,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: title,
+            ),
+          ),
+          Expanded(
+            flex: 30,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: link,
+            ),
+          ),
+          Expanded(flex: 11, child: status),
+          Expanded(
+            flex: 25,
+            child: Row(
+              children: [Expanded(child: time), action],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-    return _tableRow(
+  Widget _buildPublishListItem(_Publication item) {
+    final theme = AppFlowyTheme.of(context);
+    final colors = theme.textColorScheme;
+    final dark = ThemeData.estimateBrightnessForColor(
+          theme.backgroundColorScheme.primary,
+        ) ==
+        Brightness.dark;
+    final name = item.title.isNotEmpty ? item.title : item.publishName;
+    final title = name.isNotEmpty ? name : '无标题';
+    final url = ShareConstants.buildPublishUrl(
+      workspaceId: _workspaceId,
+      viewId: item.viewId,
+    );
+    final (label, color) = switch (item.status) {
+      _PublicationStatus.published => (
+          '已发布',
+          dark ? const Color(0xFFFF986A) : const Color(0xFFCF4A00),
+        ),
+      _PublicationStatus.revoked => ('已撤销', colors.secondary),
+      _PublicationStatus.reviewing => (
+          '审核中',
+          dark ? const Color(0xFF77B5FF) : const Color(0xFF206BD0),
+        ),
+    };
+    final published = item.status == _PublicationStatus.published;
+    final menuStyle = theme.textStyle.body.standard(color: colors.primary);
+    return _publicationRow(
       title: Tooltip(
         message: title,
         child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
-      time: Text(_formatTimestamp(item.info.publishTimestampSec.toInt())),
-      access: const Text('公开访问'),
-      action: _actionButton('打开网址', () => _openPublishUrl(item)),
+      link: url.isEmpty
+          ? const Text('—')
+          : TextButton(
+              onPressed: published ? () => _copyPublishUrl(url) : null,
+              style: TextButton.styleFrom(
+                alignment: Alignment.centerLeft,
+                backgroundColor: theme.fillColorScheme.contentHover,
+                foregroundColor: colors.secondary,
+                disabledForegroundColor: colors.secondary,
+                disabledBackgroundColor: theme.fillColorScheme.contentHover,
+                textStyle: theme.textStyle.body.standard(),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                minimumSize: const Size(0, 26),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(5),
+                ),
+              ),
+              child: Tooltip(
+                message: published ? '复制链接：$url' : label,
+                child: Text(url, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+      status: Text(label, style: TextStyle(color: color)),
+      time: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(_formatTimestamp(item.timestamp), maxLines: 1),
+      ),
+      action: SizedBox(
+        width: 32,
+        height: 32,
+        child: item.status == _PublicationStatus.reviewing
+            ? null
+            : PopupMenuButton<_PublicationAction>(
+                tooltip: '更多操作',
+                enabled: !_pendingActions.contains(item.viewId) &&
+                    !PublicationActivity.instance
+                        .revoking(_workspaceId, item.viewId),
+                icon: Icon(Icons.more_horiz, size: 20, color: colors.secondary),
+                padding: EdgeInsets.zero,
+                position: PopupMenuPosition.under,
+                elevation: 3,
+                shadowColor: Colors.black12,
+                color: theme.backgroundColorScheme.primary,
+                surfaceTintColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                constraints: const BoxConstraints(minWidth: 100),
+                menuPadding: const EdgeInsets.all(7),
+                onSelected: (action) =>
+                    _runPublicationAction(item, action, url),
+                itemBuilder: (_) => [
+                  if (published)
+                    PopupMenuItem(
+                      value: _PublicationAction.open,
+                      enabled: url.isNotEmpty,
+                      height: 36,
+                      child: Center(
+                        child: Text(
+                          '打开',
+                          style: url.isEmpty
+                              ? menuStyle.copyWith(color: colors.secondary)
+                              : menuStyle,
+                        ),
+                      ),
+                    ),
+                  PopupMenuItem(
+                    value: published
+                        ? _PublicationAction.revoke
+                        : _PublicationAction.republish,
+                    height: 36,
+                    child: Center(
+                      child: Text(published ? '撤销' : '重新发布', style: menuStyle),
+                    ),
+                  ),
+                ],
+              ),
+      ),
     );
   }
 
@@ -628,16 +828,58 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
         DateTime.fromMillisecondsSinceEpoch(secondsSinceEpoch * 1000),
       );
 
-  Future<void> _openPublishUrl(PublishInfoViewPB item) async {
-    final workspaceId =
-        context.read<UserWorkspaceBloc>().state.currentWorkspace?.workspaceId ??
-            '';
-    await afLaunchUrlString(
-      ShareConstants.buildPublishUrl(
-        workspaceId: workspaceId,
-        viewId: item.info.viewId,
-      ),
-    );
+  Future<void> _copyPublishUrl(String url) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: url));
+      if (mounted) showToastNotification(message: '已复制链接');
+    } on PlatformException {
+      if (mounted) {
+        showToastNotification(message: '复制失败', type: ToastificationType.error);
+      }
+    }
+  }
+
+  Future<void> _runPublicationAction(
+    _Publication item,
+    _PublicationAction action,
+    String url,
+  ) async {
+    if (action == _PublicationAction.open) {
+      await afLaunchUrlString(url, context: context);
+      return;
+    }
+    if (!_pendingActions.add(item.viewId)) return;
+    setState(() {});
+    final workspaceId = _workspaceId;
+    try {
+      if (action == _PublicationAction.revoke) {
+        await PublicationActivity.instance.revoke(
+          workspaceId: workspaceId,
+          view: ViewPB(id: item.viewId, name: item.title),
+          publishName: item.publishName,
+          timestamp: item.timestamp,
+        );
+      } else {
+        final result = await ViewBackendService.getView(item.viewId);
+        final view = result.fold((view) => view, (error) => throw error);
+        await PublicationActivity.instance.publish(
+          workspaceId: workspaceId,
+          view: view,
+          publishName: item.publishName,
+          selectedViewIds: const [],
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      final reason = publicationError(error).msg;
+      final fallback = action == _PublicationAction.revoke ? '撤销失败' : '重新发布失败';
+      showToastNotification(
+        message: reason.isEmpty ? fallback : reason,
+        type: ToastificationType.error,
+      );
+    } finally {
+      if (mounted) setState(() => _pendingActions.remove(item.viewId));
+    }
   }
 
   Future<void> _stopSharing(SharedCollabView entry) async {
