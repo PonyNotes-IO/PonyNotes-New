@@ -42,7 +42,11 @@ class SettingsPageSitesEvent {
       workspaceId: workspaceId,
       viewId: publishInfoView.info.viewId,
     );
-    afLaunchUrlString(url);
+    if (url.isEmpty) {
+      showToastNotification(message: LocaleKeys.search_tryAgainOrLater.tr());
+      return;
+    }
+    await afLaunchUrlString(url);
   }
 
   static Future<void> copySiteLink(
@@ -55,7 +59,11 @@ class SettingsPageSitesEvent {
       workspaceId: workspaceId,
       viewId: publishInfoView.info.viewId,
     );
-    getIt<ClipboardService>().setData(ClipboardServiceData(plainText: url));
+    if (url.isEmpty) {
+      showToastNotification(message: LocaleKeys.message_copy_fail.tr());
+      return;
+    }
+    await getIt<ClipboardService>().setData(ClipboardServiceData(plainText: url));
     showToastNotification(
       message: LocaleKeys.message_copy_success.tr(),
     );

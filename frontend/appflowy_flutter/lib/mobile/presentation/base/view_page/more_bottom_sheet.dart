@@ -98,9 +98,6 @@ class MobileViewPageMoreBottomSheet extends StatelessWidget {
         break;
       case MobileViewBottomSheetBodyAction.publish:
         await _publish(context);
-        if (context.mounted) {
-          context.pop();
-        }
         break;
       case MobileViewBottomSheetBodyAction.unpublish:
         _unpublish(context);
@@ -421,7 +418,7 @@ class MobileViewPageMoreBottomSheet extends StatelessWidget {
           message: LocaleKeys.publish_publishSuccessfully.tr(),
         ),
         (error) => showToastNotification(
-          message: '${LocaleKeys.publish_publishFailed.tr()}: ${error.code}',
+          message: error.msg.orDefault(LocaleKeys.publish_publishFailed.tr()),
           type: ToastificationType.error,
         ),
       );

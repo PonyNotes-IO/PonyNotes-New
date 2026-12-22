@@ -217,8 +217,8 @@ class MobileViewBottomSheetBody extends StatelessWidget {
       return [];
     }
 
-    final isPublished = context.watch<ShareBloc>().state.isPublished;
-    if (isPublished) {
+    final share = context.watch<ShareBloc>().state;
+    if (share.isPublished) {
       return [
         MobileQuickActionButton(
           text: LocaleKeys.shareAction_updatePathName.tr(),
@@ -229,15 +229,17 @@ class MobileViewBottomSheetBody extends StatelessWidget {
           ),
         ),
         _divider(),
-        MobileQuickActionButton(
-          text: LocaleKeys.shareAction_visitSite.tr(),
-          icon: FlowySvgs.m_visit_site_s,
-          iconSize: const Size.square(18),
-          onTap: () => onAction(
-            MobileViewBottomSheetBodyAction.visitSite,
+        if (share.url.isNotEmpty) ...[
+          MobileQuickActionButton(
+            text: LocaleKeys.shareAction_visitSite.tr(),
+            icon: FlowySvgs.m_visit_site_s,
+            iconSize: const Size.square(18),
+            onTap: () => onAction(
+              MobileViewBottomSheetBodyAction.visitSite,
+            ),
           ),
-        ),
-        _divider(),
+          _divider(),
+        ],
         MobileQuickActionButton(
           text: LocaleKeys.shareAction_unPublish.tr(),
           icon: FlowySvgs.m_unpublish_s,
