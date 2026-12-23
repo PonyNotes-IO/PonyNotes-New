@@ -1,7 +1,15 @@
 part of 'mcp_tools.dart';
 
 class _NativeAction<T extends GeneratedMessage> {
-  const _NativeAction(
+  _NativeAction(
+    this.create,
+    Future<Object?> Function(T) send, {
+    this.readOnly = false,
+    this.owner = false,
+    this.confirm = false,
+  }) : send = ((_, payload) => send(payload));
+
+  const _NativeAction.scoped(
     this.create,
     this.send, {
     this.readOnly = false,
@@ -9,12 +17,13 @@ class _NativeAction<T extends GeneratedMessage> {
     this.confirm = false,
   });
   final T Function() create;
-  final Future<Object?> Function(T) send;
+  final Future<Object?> Function(String, T) send;
   final bool readOnly;
   final bool owner;
   final bool confirm;
 
-  Future<Object?> execute(GeneratedMessage payload) => send(payload as T);
+  Future<Object?> execute(String workspace, GeneratedMessage payload) =>
+      send(workspace, payload as T);
 }
 
 extension _McpNativeTools on McpTools {
@@ -27,11 +36,24 @@ extension _McpNativeTools on McpTools {
     final branches = <Map<String, dynamic>>[];
     for (final entry in actions.entries) {
       final parts = entry.key.split('.');
+      final declared = entry.value.create();
+      final request = mcpMessageSchema(declared).toJson();
+      if (declared is ViewIdPB) request['required'] = ['value'];
+      if (declared is PublishViewParamsPB) request['required'] = ['viewId'];
+      if (declared is LayoutSettingChangesetPB) {
+        request['required'] = ['layoutType'];
+      }
+      if (declared is SummaryRowPB || declared is TranslateRowPB) {
+        request['required'] = ['rowId', 'fieldId'];
+      }
+      if (declared is ChecklistCellDataChangesetPB) {
+        request['required'] = ['cellId'];
+      }
       branches.add({
         'properties': {
           'action': {'const': parts.first},
           if (parts.length > 1) 'operation': {'const': parts.last},
-          'request': mcpMessageSchema(entry.value.create()).toJson(),
+          'request': request,
         },
         'required': ['action', 'request', if (parts.length > 1) 'operation'],
       });
@@ -113,6 +135,9 @@ extension _McpNativeTools on McpTools {
           request['value'] = args['view_id'];
         }
         if (declared is DatabaseIdPB) {
+          if (!request.containsKey('value') || request['value'] == '') {
+            return _emptyRelationTargets();
+          }
           final databases =
               await DatabaseEventGetDatabases().send().getOrThrow();
           final database = databases.items
@@ -172,7 +197,7 @@ extension _McpNativeTools on McpTools {
         }
 
         await checkViews(request);
-        final payload = action.create();
+        final payload = declared;
         final names = payload.info_.byName.keys;
         if (names.contains('workspaceId')) request['workspaceId'] = workspace;
         if (database && names.contains('viewId')) {
@@ -180,10 +205,11 @@ extension _McpNativeTools on McpTools {
         }
         payload.mergeFromProto3Json(request);
         if (payload is ChatId) {
-          final view = await _scopedView(workspace, payload.value);
-          if (view.layout != ViewLayoutPB.Chat) {
-            throw const FormatException('目标不是聊天页面');
-          }
+          final error = await _validateChatSettings(workspace, payload, args);
+          if (error != null) return error;
+        }
+        if (payload is ChecklistCellDataChangesetPB && payload.hasCellId()) {
+          payload.cellId.viewId = args['view_id'] as String;
         }
         if (payload is MediaCellChangesetPB) {
           for (final file in payload.insertedFiles) {
@@ -198,7 +224,7 @@ extension _McpNativeTools on McpTools {
         if (action.confirm && !await _confirm(name, args)) {
           return _error('permission_denied', '用户未批准操作。');
         }
-        final result = await action.execute(payload);
+        final result = await action.execute(workspace, payload);
         if (result is CallToolResult) return result;
         return result is GeneratedMessage
             ? _message(result)
@@ -265,8 +291,7 @@ extension _McpNativeTools on McpTools {
             'update_checklist_cell':
                 _NativeAction<ChecklistCellDataChangesetPB>(
               ChecklistCellDataChangesetPB.create,
-              (p) async =>
-                  DatabaseEventUpdateChecklistCell(p).send().getOrThrow(),
+              _updateChecklistCell,
             ),
             'update_date_cell': _NativeAction<DateCellChangesetPB>(
               DateCellChangesetPB.create,
@@ -279,8 +304,12 @@ extension _McpNativeTools on McpTools {
             ),
             'list_relation_targets': _NativeAction<DatabaseIdPB>(
               DatabaseIdPB.create,
-              (p) async =>
-                  DatabaseEventGetRelatedDatabaseRows(p).send().getOrThrow(),
+              (p) async {
+                final result = await DatabaseEventGetRelatedDatabaseRows(p)
+                    .send()
+                    .getOrThrow();
+                return result.rows.isEmpty ? _emptyRelationTargets() : result;
+              },
               readOnly: true,
             ),
             'update_media_cell': _NativeAction<MediaCellChangesetPB>(
@@ -329,15 +358,23 @@ extension _McpNativeTools on McpTools {
         ),
         _nativeTool(
           'database_ai_action',
-          '对数据库行执行AI摘要或翻译。',
+          '对数据库行执行AI摘要或翻译并返回结果。fieldId 必须指向对应的 Summary 或 Translate 输出列，不可填源列。',
           {
             'summarize': _NativeAction<SummaryRowPB>(
               SummaryRowPB.create,
-              (p) async => DatabaseEventSummarizeRow(p).send().getOrThrow(),
+              (p) => _runDatabaseAi(
+                CellIdPB(viewId: p.viewId, rowId: p.rowId, fieldId: p.fieldId),
+                FieldType.Summary,
+                () => DatabaseEventSummarizeRow(p).send().getOrThrow(),
+              ),
             ),
             'translate': _NativeAction<TranslateRowPB>(
               TranslateRowPB.create,
-              (p) async => DatabaseEventTranslateRow(p).send().getOrThrow(),
+              (p) => _runDatabaseAi(
+                CellIdPB(viewId: p.viewId, rowId: p.rowId, fieldId: p.fieldId),
+                FieldType.Translate,
+                () => DatabaseEventTranslateRow(p).send().getOrThrow(),
+              ),
             ),
           },
           database: true,
@@ -345,7 +382,7 @@ extension _McpNativeTools on McpTools {
         _withActions(
           _nativeTool(
             'database_views',
-            '数据库视图配置、布局、筛选排序、分组、日历与统计。',
+            '数据库视图配置、布局、筛选排序、分组、日历与统计。update_database_view 只传 layoutType 切换布局，附 board 或 calendar 则修改对应布局设置。',
             {
               'get_database_view_settings': _NativeAction<DatabaseViewIdPB>(
                 DatabaseViewIdPB.create,
@@ -355,8 +392,7 @@ extension _McpNativeTools on McpTools {
               ),
               'update_database_view': _NativeAction<LayoutSettingChangesetPB>(
                 LayoutSettingChangesetPB.create,
-                (p) async =>
-                    DatabaseEventSetLayoutSetting(p).send().getOrThrow(),
+                _updateDatabaseView,
               ),
               'manage_database_filters.list': _NativeAction<DatabaseViewIdPB>(
                 DatabaseViewIdPB.create,

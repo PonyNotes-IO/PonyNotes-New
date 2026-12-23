@@ -152,6 +152,9 @@ extension _McpCanvasTools on McpTools {
         'version_required_for_update': true,
       });
     }
+    if (!WhiteboardToolBridge.isOpen(view)) {
+      return _error('precondition_failed', '请先调用 view_navigation 的 open_view 打开该白板，等待编辑器就绪后重试。');
+    }
     final action = switch (args['action']) {
       'get_whiteboard' => 'read',
       'edit_whiteboard' => 'edit',
@@ -204,9 +207,7 @@ extension _McpCanvasTools on McpTools {
       'export_handwriting',
     ].contains(action);
     final pageView = await _scopedView(workspace, view, write: !read);
-    if (pageView.extra.isEmpty ||
-        (jsonDecode(pageView.extra) as Map)['view_type'] !=
-            'handwriting_saber') {
+    if (!isHandwritingNote(pageView)) {
       throw const FormatException('目标不是手写文档');
     }
     if (action == 'set_handwriting_tool') {

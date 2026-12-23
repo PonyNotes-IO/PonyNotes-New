@@ -100,6 +100,11 @@ curl -s http://127.0.0.1:27861/mcp \
 
 同时允许一个业务的查询和管理时，共用能执行这些查询的管理工具，不重复声明只读入口。若仍超过 100 个工具，部分工具会按业务合并。合并后只在顶层传 `workspace_id`，再传一个子工具对象。例如查询 FAQ 列表，单独声明 `knowledge_faq_read` 时传 `{"workspace_id":"w","base_id":"b","action":"list"}`；发现的是 `knowledge_queries` 时传 `{"workspace_id":"w","knowledge_faq_read":{"base_id":"b","action":"list"}}`。权限仍按子工具校验。
 
+- `read_calendar` 列表查询需传 `from` 和 `to`，单日填同一天；按 ID 获取详情只传 `schedule_id`。日程修改成功返回 `updated: true`。
+- `site_publishing` 发布和查询返回 `url`，列表在 `data.items[].info.url`。发布后收到 `not_ready` 请先用 `get_publish_info` 查询 `request.value` 对应的页面，不要直接重复发布。
+- `database_ai_action` 的 `fieldId` 是输出列，摘要用 `Summary`、翻译用 `Translate`，不能指定标题或其他源列。
+- 手写笔记的 `layout` 为 `Handwriting`，正文请用 `handwriting_documents`。白板和 Agent 会话返回 `precondition_failed` 时，先打开对应编辑器或会话再重试。
+
 ## 5. 目标 Agent 实测清单
 
 以下各项需要在装有对应客户端的机器上逐项执行并记录结果。当前均为**待实测**，不要据此承诺兼容。

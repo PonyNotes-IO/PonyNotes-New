@@ -98,12 +98,14 @@ extension _McpAgentTools on McpTools {
   Future<AgentController> _liveAgent(Map<String, dynamic> args) async {
     final workspace = _requiredString(args, 'workspace_id');
     final error = await _validateWorkspace(workspace);
-    if (error != null) throw StateError('工作区已切换');
+    if (error != null) throw _McpRejection(error);
     final controller = AgentController.forWorkspaceConversation(
       workspace,
       _requiredString(args, 'conversation_id'),
     );
-    if (controller == null) throw StateError('请先在客户端打开此Agent会话，再控制运行');
+    if (controller == null) {
+      throw _McpRejection(_error('precondition_failed', '请先在客户端打开指定的 Agent 会话，再控制运行。'));
+    }
     return controller;
   }
 

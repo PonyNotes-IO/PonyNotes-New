@@ -97,23 +97,12 @@ extension _McpPersonalTools on McpTools {
     final check = await _validateWorkspace(workspace);
     if (check != null) return check;
     const service = ReminderService();
-    final entries = await service.fetchReminders().getOrThrow();
-    final views = await _noteViews(workspace);
-    final available =
-        entries.where((r) => views.containsKey(r.objectId)).toList();
+    final entries = await service.fetchRemindersWhenReady();
+    final current = await _validateWorkspace(workspace);
+    if (current != null) return current;
+    CallToolResult notReady() => _error('not_ready', '提醒服务尚未就绪，请稍后重试。');
+    if (entries == null) return notReady();
     final action = args['action'];
-    if (action == 'list_reminders') {
-      final offset = _intArg(args, 'offset', 0, 0, 0x7fffffff),
-          limit = _intArg(args, 'limit', 100, 1, 500);
-      return _ok({
-        'reminders': available
-            .skip(offset)
-            .take(limit)
-            .map((r) => r.toProto3Json())
-            .toList(),
-        'total': available.length,
-      });
-    }
     if (action == 'create_reminder') {
       final page = _requiredString(args, 'page_id');
       await _scopedView(workspace, page);
@@ -129,8 +118,27 @@ extension _McpPersonalTools on McpTools {
           if (args['block_id'] != null) 'block_id': args['block_id'] as String,
         },
       );
-      await service.addReminder(reminder: reminder).getOrThrow();
+      final result = await service.addReminder(reminder: reminder);
+      if (result.isFailure && ReminderReadiness.isLoading(result.getFailure())) {
+        return notReady();
+      }
+      result.getOrThrow();
       return _message(reminder);
+    }
+    final views = await _noteViews(workspace);
+    final available =
+        entries.where((r) => views.containsKey(r.objectId)).toList();
+    if (action == 'list_reminders') {
+      final offset = _intArg(args, 'offset', 0, 0, 0x7fffffff),
+          limit = _intArg(args, 'limit', 100, 1, 500);
+      return _ok({
+        'reminders': available
+            .skip(offset)
+            .take(limit)
+            .map((r) => r.toProto3Json())
+            .toList(),
+        'total': available.length,
+      });
     }
     final reminder =
         available.where((r) => r.id == args['reminder_id']).firstOrNull;

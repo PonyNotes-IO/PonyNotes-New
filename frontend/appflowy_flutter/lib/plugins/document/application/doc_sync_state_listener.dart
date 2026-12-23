@@ -18,6 +18,11 @@ class DocumentSyncStateListener {
   });
 
   final String id;
+  // Only retain observations while a document is being watched. The UI's
+  // initial Syncing state is not evidence of a backend notification.
+  static final _observations = <String, _SyncObservation>{};
+  static DocumentSyncState? latest(String id) => _observations[id]?.value;
+
   StreamSubscription<SubscribeObject>? _subscription;
   DocumentNotificationParser? _parser;
   DocumentSyncStateCallback? didReceiveSyncState;
@@ -26,6 +31,8 @@ class DocumentSyncStateListener {
     DocumentSyncStateCallback? didReceiveSyncState,
   }) {
     this.didReceiveSyncState = didReceiveSyncState;
+    if (_subscription != null) return;
+    (_observations[id] ??= _SyncObservation()).listeners++;
 
     _parser = DocumentNotificationParser(
       id: id,
@@ -45,6 +52,7 @@ class DocumentSyncStateListener {
         result.map(
           (r) {
             final value = DocumentSyncStatePB.fromBuffer(r);
+            _observations[id]?.value = value.value;
             didReceiveSyncState?.call(value);
           },
         );
@@ -55,7 +63,15 @@ class DocumentSyncStateListener {
   }
 
   Future<void> stop() async {
-    await _subscription?.cancel();
+    final subscription = _subscription;
+    if (subscription == null) return;
     _subscription = null;
+    if (--_observations[id]!.listeners == 0) _observations.remove(id);
+    await subscription.cancel();
   }
+}
+
+class _SyncObservation {
+  int listeners = 0;
+  DocumentSyncState? value;
 }

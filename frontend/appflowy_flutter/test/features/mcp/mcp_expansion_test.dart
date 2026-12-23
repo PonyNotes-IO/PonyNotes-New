@@ -100,6 +100,33 @@ void main() {
     );
   });
 
+  test('discovery enforces action-specific inputs even inside groups', () {
+    final tools = McpTools(endpoint: 'test', version: '1').exposedTools;
+    void check(String name, Map<String, dynamic> args, String key, [String? member]) {
+      final schema = tools.firstWhere((tool) => tool.name == name).inputSchema;
+      Map<String, dynamic> request(Map<String, dynamic> fields) => {
+        'workspace_id': 'w', if (member == null) ...fields else member: fields,
+      };
+      schema.validate(request(args));
+      expect(() => schema.validate(request({...args}..remove(key))),
+          throwsA(isA<JsonSchemaValidationException>()), reason: '$name.$key');
+    }
+    for (final key in ['from', 'to']) {
+      check('read_calendar', {'action': 'list_todos', 'from': '2026-12-25', 'to': '2026-12-25'}, key);
+    }
+    check('knowledge_content', {'action': 'create_knowledge_base', 'name': 'notes',
+      'visibility': 'private', 'request_id': 'new'}, 'visibility', 'knowledge_bases');
+    check('knowledge_content', {'action': 'save_manual', 'base_id': 'kb', 'title': 'title',
+      'content': 'body', 'status': 'draft', 'request_id': 'new'}, 'status', 'knowledge_manage');
+    check('document_text', {'action': 'format_text', 'page_id': 'p', 'block_id': 'b',
+      'range': {'start': 0, 'length': 2}, 'expected_text': 'hi', 'attributes': {'bold': true}}, 'expected_text');
+    check('knowledge_sources', {'action': 'read_data_sources', 'operation': 'types',
+      'base_id': 'kb'}, 'base_id', 'data_sources');
+    final publish = tools.firstWhere((tool) => tool.name == 'site_publishing').inputSchema;
+    expect(() => publish.validate({'workspace_id': 'w', 'action': 'get_publish_info', 'request': {}}),
+        throwsA(isA<JsonSchemaValidationException>()));
+  });
+
   test('registered contracts are unique and fit cloud relay limits', () {
     final tools = McpTools(endpoint: 'test', version: 'test');
     final specs = tools.toolSpecs;

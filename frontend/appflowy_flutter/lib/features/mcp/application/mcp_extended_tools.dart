@@ -1,5 +1,10 @@
 part of 'mcp_tools.dart';
 
+class _McpRejection implements Exception {
+  const _McpRejection(this.result);
+  final CallToolResult result;
+}
+
 extension _McpExtendedTools on McpTools {
   McpToolSpec _withActions(
     McpToolSpec base,
@@ -45,6 +50,7 @@ extension _McpExtendedTools on McpTools {
     List<String> actions,
     Future<CallToolResult> Function(Map<String, dynamic>) handler, {
     List<String> required = const ['workspace_id', 'action'],
+    Map<String, List<String>> requiredByAction = const {},
     bool readOnly = false,
   }) =>
       McpToolSpec(
@@ -58,6 +64,20 @@ extension _McpExtendedTools on McpTools {
           },
           required: required,
           additionalProperties: false,
+          extra: requiredByAction.isEmpty
+              ? null
+              : {
+                  'oneOf': [
+                    for (final action in actions)
+                      {
+                        'properties': {
+                          'action': {'const': action},
+                        },
+                        if (requiredByAction.containsKey(action))
+                          'required': requiredByAction[action],
+                      },
+                  ],
+                },
         ),
         readOnly: readOnly,
         destructive: !readOnly,
@@ -91,16 +111,25 @@ extension _McpExtendedTools on McpTools {
   }
 
   Future<bool> _confirm(String tool, Map<String, dynamic> args) async {
-    if (!_executionIsActive()) return false;
+    void checkGrant() {
+      if (!_executionIsActive()) {
+        throw _McpRejection(_error('permission_denied', '调用超时或授权已撤销，请检查工具权限并重新连接。'));
+      }
+    }
+    checkGrant();
     if (confirmOperation != null) {
-      return await confirmOperation!(tool, args) && _executionIsActive();
+      final approved = await confirmOperation!(tool, args);
+      checkGrant();
+      return approved;
     }
     // External MCP grants authorize execution, not just discovery. Ask AI
     // keeps its own approval flow. Recheck the original grant after awaits.
     if (isAgentChannel && !forAskAi) {
       final workspace = args['workspace_id'] as String?;
-      return (workspace == null || await _validateWorkspace(workspace) == null) &&
-          _executionIsActive();
+      final error = workspace == null ? null : await _validateWorkspace(workspace);
+      if (error != null) throw _McpRejection(error);
+      checkGrant();
+      return true;
     }
     final context = AppGlobals.rootNavKey.currentContext;
     if (context == null || !context.mounted) return false;
@@ -150,10 +179,12 @@ extension _McpExtendedTools on McpTools {
         ],
       ),
     );
-    return accepted == true &&
-        _executionIsActive() &&
-        (await _currentProfile())?.id == profile?.id &&
-        (await _currentWorkspace())?.id == workspace?.id;
+    if ((await _currentProfile())?.id != profile?.id ||
+        (await _currentWorkspace())?.id != workspace?.id) {
+      throw _McpRejection(_error('context_changed', '账号或工作区已切换，请先调用 get_context 核对当前工作区。'));
+    }
+    checkGrant();
+    return accepted == true;
   }
 
   Future<CallToolResult?> _requireOwner(String workspace) async {
@@ -178,13 +209,13 @@ extension _McpExtendedTools on McpTools {
     final check = write
         ? await _requireWriteAccess(workspace)
         : await _validateWorkspace(workspace);
-    if (check != null) throw StateError('当前工作区无权执行此操作。');
+    if (check != null) throw _McpRejection(check);
     final view = await _view(workspace, id);
     if (view == null ||
         (view.workspaceId.isNotEmpty && view.workspaceId != workspace)) {
-      throw StateError('页面不存在或不属于当前工作区。');
+      throw _McpRejection(_error('not_found', '页面不存在或不属于当前工作区。'));
     }
-    if (write && view.isLocked) throw StateError('页面已锁定。');
+    if (write && view.isLocked) throw _McpRejection(_error('permission_denied', '页面已锁定。'));
     return view;
   }
 }

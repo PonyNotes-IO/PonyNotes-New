@@ -47,6 +47,10 @@ extension _McpCloudTools on McpTools {
             'delete_knowledge_base',
           ],
           _knowledgeBases,
+          requiredByAction: const {
+            'create_knowledge_base': ['name', 'visibility', 'request_id'],
+            'set_knowledge_base_visibility': ['base_id', 'visibility'],
+          },
         ),
         _actionTool(
           'knowledge_documents',
@@ -98,7 +102,7 @@ extension _McpCloudTools on McpTools {
     if (expectedAccount != null &&
         (account.userId != expectedAccount.userId ||
             account.baseUrl != expectedAccount.baseUrl)) {
-      throw StateError('账号或后端已切换');
+      throw _McpRejection(_error('context_changed', '账号或后端已切换，请先调用 get_context 核对当前账号。'));
     }
     final request = http.Request(method, Uri.parse('${account.baseUrl}$path'))
       ..followRedirects = false
@@ -118,7 +122,7 @@ extension _McpCloudTools on McpTools {
       final current = await cloudAccount();
       if (current.userId != account.userId ||
           current.baseUrl != account.baseUrl) {
-        throw StateError('账号或后端已切换');
+        throw _McpRejection(_error('context_changed', '账号或后端已切换，请先调用 get_context 核对当前账号。'));
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw StateError('业务请求失败（HTTP ${response.statusCode}）');

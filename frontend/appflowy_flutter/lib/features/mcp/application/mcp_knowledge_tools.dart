@@ -126,6 +126,10 @@ extension _McpKnowledgeTools on McpTools {
         },
         _knowledgeWrites,
         (args) => _knowledgeAction('knowledge_manage', _knowledgeWrites, args),
+        requiredByAction: const {
+          'save_manual': ['title', 'content', 'status'],
+          'save_answer': ['title', 'content'],
+        },
         required: target,
       ),
       _actionTool(

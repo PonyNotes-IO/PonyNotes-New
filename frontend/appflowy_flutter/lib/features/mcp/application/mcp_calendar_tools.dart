@@ -20,7 +20,7 @@ extension _McpCalendarTools on McpTools {
               'get 使用 schedule_id 读取原始日程。list_calendar_notes 按创建日期查找日历中的笔记。',
           {
             'from': const JsonString(description: 'YYYY-MM-DD'),
-            'to': const JsonString(description: 'YYYY-MM-DD，默认与 from 相同'),
+            'to': const JsonString(description: 'YYYY-MM-DD，单日查询与 from 相同'),
             'schedule_id': const JsonString(maxLength: 128),
             'offset': const JsonInteger(minimum: 0),
             'limit': const JsonInteger(minimum: 1, maximum: 100),
@@ -33,6 +33,13 @@ extension _McpCalendarTools on McpTools {
             'list_calendar_notes',
           ],
           _readCalendar,
+          requiredByAction: const {
+            'list_schedules': ['from', 'to'],
+            'list_todos': ['from', 'to'],
+            'list_calendar_notes': ['from', 'to'],
+            'get_schedule': ['schedule_id'],
+            'get_todo': ['schedule_id'],
+          },
           readOnly: true,
         ),
         _actionTool(
@@ -125,9 +132,7 @@ extension _McpCalendarTools on McpTools {
     final single = action.startsWith('get_');
     final id = single ? _requiredString(args, 'schedule_id') : null;
     final from = single ? null : _calendarDay(_requiredString(args, 'from'));
-    final to = single || args['to'] == null
-        ? from
-        : _calendarDay(args['to'] as String);
+    final to = single ? null : _calendarDay(_requiredString(args, 'to'));
     if (from != null &&
         (to!.isBefore(from) ||
             !to.isBefore(DateTime(from.year, from.month, from.day + 31)))) {
@@ -231,8 +236,10 @@ extension _McpCalendarTools on McpTools {
   }
 
   Future<ReminderPB?> _scheduleReminder(String row, String id) async {
-    final reminders =
-        await const ReminderService().fetchReminders().getOrThrow();
+    final reminders = await const ReminderService().fetchRemindersWhenReady();
+    if (reminders == null) {
+      throw _McpRejection(_error('not_ready', '提醒服务尚未就绪，请稍后重试。'));
+    }
     final reminder = reminders.firstWhereOrNull((item) => item.id == id);
     if (reminder != null &&
         (reminder.objectId != _scheduleViewId || reminder.rowId != row)) {
@@ -392,7 +399,7 @@ extension _McpCalendarTools on McpTools {
             details: {'schedule_id': savedId});
       }
       await _checkCalendarScope(workspace, user);
-      return _ok({'schedule_id': savedId, 'created': creating});
+      return _ok({'schedule_id': savedId, 'created': creating, 'updated': !creating});
     } finally {
       model.dispose();
     }

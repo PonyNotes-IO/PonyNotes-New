@@ -33,6 +33,90 @@ extension _McpDatabaseTools on McpTools {
     return option.writeToBuffer();
   }
 
+  Future<CallToolResult> _updateDatabaseView(LayoutSettingChangesetPB p) async {
+    if (!p.hasLayoutType()) throw const FormatException('缺少layoutType');
+    if (!p.hasBoard() && !p.hasCalendar()) {
+      // Switching layouts is a folder operation; SetLayoutSetting edits options only.
+      final view = await DatabaseViewBackendService.updateLayout(
+        viewId: p.viewId,
+        layout: p.layoutType,
+      ).getOrThrow();
+      return _ok({
+        'completed': true,
+        'view_id': view.id,
+        'layout': view.layout.name,
+      });
+    }
+    if (p.hasBoard() != (p.layoutType == DatabaseLayoutPB.Board) ||
+        p.hasCalendar() != (p.layoutType == DatabaseLayoutPB.Calendar)) {
+      throw const FormatException('布局设置必须与layoutType一致');
+    }
+    await DatabaseEventSetLayoutSetting(p).send().getOrThrow();
+    return _ok({'completed': true});
+  }
+
+  CallToolResult _emptyRelationTargets() => _ok({
+        'data': {'rows': <Object>[]},
+      });
+
+  Future<CallToolResult?> _validateDatabaseCell(
+    CellIdPB id,
+    FieldType type,
+  ) async {
+    if (id.fieldId.trim().isEmpty || id.rowId.trim().isEmpty) {
+      throw const FormatException('缺少fieldId或rowId');
+    }
+    final fields = await DatabaseEventGetFields(
+      GetFieldPayloadPB(
+        viewId: id.viewId,
+        fieldIds: RepeatedFieldIdPB(items: [FieldIdPB(fieldId: id.fieldId)]),
+      ),
+    ).send().getOrThrow();
+    final field = fields.items.firstWhereOrNull((f) => f.id == id.fieldId);
+    if (field == null) return _error('not_found', '目标字段不存在。');
+    if (field.fieldType != type) {
+      return _error(
+        'invalid_params',
+        'fieldId 必须指向 ${type.name} 字段，当前为 ${field.fieldType.name}。',
+      );
+    }
+    final row = await DatabaseEventGetRow(
+      DatabaseViewRowIdPB(viewId: id.viewId, rowId: id.rowId),
+    ).send().getOrThrow();
+    return row.hasRow() ? null : _error('not_found', '目标行不存在。');
+  }
+
+  Future<CallToolResult> _updateChecklistCell(
+    ChecklistCellDataChangesetPB p,
+  ) async {
+    final error = await _validateDatabaseCell(p.cellId, FieldType.Checklist);
+    if (error != null) return error;
+    await DatabaseEventUpdateChecklistCell(p).send().getOrThrow();
+    return _ok({'completed': true});
+  }
+
+  Future<CallToolResult> _runDatabaseAi(
+    CellIdPB id,
+    FieldType type,
+    Future<void> Function() run,
+  ) async {
+    // The native AI event writes its response directly into the supplied field.
+    final error = await _validateDatabaseCell(id, type);
+    if (error != null) return error;
+    await run();
+    final cell = await DatabaseEventGetCell(id).send().getOrThrow();
+    final text = McpTools.formatCellValue(cell.fieldType, cell.data).trim();
+    if (text.isEmpty || text == 'No content') {
+      return _error('no_content', '未生成有效内容，请检查行内容及 AI 服务。');
+    }
+    return _ok({
+      'completed': true,
+      'row_id': id.rowId,
+      'field_id': id.fieldId,
+      if (type == FieldType.Summary) 'summary': text else 'translation': text,
+    });
+  }
+
   Future<CallToolResult> _databaseViewActions(Map<String, dynamic> args) async {
     final workspace = _requiredString(args, 'workspace_id');
     final error = await _validateWorkspace(workspace);

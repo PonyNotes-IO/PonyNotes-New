@@ -30,7 +30,7 @@ extension _McpNativeProductTools on McpTools {
           ),
         }),
         _withActions(
-          _nativeTool('ai_chat_action', '读取聊天历史、生成回答、停止生成、读取相关问题或修改聊天设置。', {
+          _nativeTool('ai_chat_action', '读取聊天历史、生成回答、停止生成、读取相关问题或修改聊天设置。get_settings 请用 request.value 或 chat_id 指定聊天页面。', {
             'previous_messages': _NativeAction<LoadPrevChatMessagePB>(
               LoadPrevChatMessagePB.create,
               (p) async => AIEventLoadPrevMessage(p).send().getOrThrow(),
@@ -109,9 +109,9 @@ extension _McpNativeProductTools on McpTools {
         ),
         _withActions(
           _nativeTool('site_publishing', '发布、取消发布、读取发布信息、设置公开路径和站点主页。', {
-            'publish_page': _NativeAction<PublishViewParamsPB>(
+            'publish_page': _NativeAction<PublishViewParamsPB>.scoped(
               PublishViewParamsPB.create,
-              (p) async => FolderEventPublishView(p).send().getOrThrow(),
+              _publishPage,
               owner: true,
               confirm: true,
             ),
@@ -121,14 +121,17 @@ extension _McpNativeProductTools on McpTools {
               owner: true,
               confirm: true,
             ),
-            'list_published_pages': _NativeAction<UserWorkspaceIdPB>(
+            'list_published_pages': _NativeAction<UserWorkspaceIdPB>.scoped(
               UserWorkspaceIdPB.create,
-              (p) async => FolderEventListPublishedViews().send().getOrThrow(),
+              (workspace, _) async => publishedPagesResult(
+                workspace,
+                await FolderEventListPublishedViews().send().getOrThrow(),
+              ),
               readOnly: true,
             ),
-            'get_publish_info': _NativeAction<ViewIdPB>(
+            'get_publish_info': _NativeAction<ViewIdPB>.scoped(
               ViewIdPB.create,
-              (p) async => FolderEventGetPublishInfo(p).send().getOrThrow(),
+              _getPublishInfo,
               readOnly: true,
             ),
             'update_publish_settings': _NativeAction<SetPublishNamePB>(
@@ -172,4 +175,140 @@ extension _McpNativeProductTools on McpTools {
           _publishingCloud,
         ),
       ];
+
+  Future<CallToolResult?> _validateChatSettings(
+    String workspace,
+    ChatId payload,
+    Map<String, dynamic> args,
+  ) async {
+    final chatId = (args['chat_id'] as String?)?.trim() ?? '';
+    final value = payload.value.trim();
+    if (chatId.isNotEmpty && value.isNotEmpty && chatId != value) {
+      throw const FormatException('chat_id 与 request.value 不一致。');
+    }
+    payload.value = value.isEmpty ? chatId : value;
+    if (payload.value.isEmpty) {
+      return _error(
+        'precondition_failed',
+        '请先打开聊天页面，并通过 chat_id 或 request.value 指定聊天页面 ID。',
+      );
+    }
+    ViewPB? view;
+    try {
+      view = await _view(workspace, payload.value);
+    } on FlowyError catch (error) {
+      if (error.code == backend.ErrorCode.InvalidParams) {
+        throw const FormatException('聊天页面 ID 无效。');
+      }
+      if (error.code != backend.ErrorCode.RecordNotFound) rethrow;
+    }
+    if (view == null ||
+        (view.workspaceId.isNotEmpty && view.workspaceId != workspace)) {
+      return _error('not_found', '当前工作区中没有可访问的指定聊天页面。');
+    }
+    if (view.layout != ViewLayoutPB.Chat) {
+      throw const FormatException('目标不是聊天页面');
+    }
+    return null;
+  }
+
+  Future<CallToolResult> _publishPage(
+    String workspace,
+    PublishViewParamsPB request,
+  ) async {
+    if (_publishUrl(workspace, request.viewId).isEmpty) {
+      return _publishUrlUnavailable();
+    }
+    final result = await FolderEventPublishView(request).send();
+    if (result.isFailure) return publishFailure(result.getFailure());
+    return _getPublishInfo(
+      workspace,
+      ViewIdPB(value: request.viewId),
+      published: true,
+    );
+  }
+
+  Future<CallToolResult> _getPublishInfo(
+    String workspace,
+    ViewIdPB request, {
+    bool published = false,
+  }) async =>
+      publishInfoResult(
+        workspace,
+        request.value,
+        await FolderEventGetPublishInfo(request).send(),
+        published: published,
+      );
+}
+
+extension McpPublicationResults on McpTools {
+  String _publishUrl(String workspace, String viewId) =>
+      getIt.isRegistered<AppFlowyCloudSharedEnv>()
+          ? ShareConstants.buildPublishUrl(workspaceId: workspace, viewId: viewId)
+          : '';
+
+  CallToolResult _publishUrlUnavailable() =>
+      _error('not_ready', '无法生成发布链接，请检查客户端的 Web 域名和页面 ID。');
+
+  CallToolResult publishFailure(FlowyError error) {
+    if (error.msg.contains('图片') && error.msg.contains('文件无法读取')) {
+      return _error(
+        'precondition_failed',
+        '${error.msg}。如使用了外链图片，请先将图片上传为附件并替换外链，再重新发布。',
+      );
+    }
+    throw error;
+  }
+
+  CallToolResult publishInfoResult(
+    String workspace,
+    String viewId,
+    FlowyResult<PublishInfoResponsePB, FlowyError> result, {
+    bool published = false,
+  }) {
+    if (result.isFailure &&
+        result.getFailure().code != backend.ErrorCode.RecordNotFound) {
+      if (!published) throw result.getFailure();
+      return _error(
+        'not_ready',
+        '已提交发布，但暂时无法确认结果，请先用 get_publish_info 查询，勿重复发布。',
+      );
+    }
+    final info = result.toNullable();
+    if (info == null || info.hasUnpublishedAtTimestampSec()) {
+      return published
+          ? _error('not_ready', '发布尚未生效，请稍后用 get_publish_info 查询。')
+          : _error('not_found', '页面未发布或已取消发布。');
+    }
+    if (info.viewId != viewId) {
+      return _error('not_ready', '返回的发布信息与请求页面不一致。');
+    }
+    final url = _publishUrl(workspace, viewId);
+    if (url.isEmpty) return _publishUrlUnavailable();
+    final data = info.toProto3Json() as Map;
+    data['url'] = url;
+    return _ok({
+      if (published) 'completed': true,
+      'url': url,
+      'data': data,
+    });
+  }
+
+  CallToolResult publishedPagesResult(
+    String workspace,
+    RepeatedPublishInfoViewPB pages,
+  ) {
+    final items = <Map>[];
+    for (final page in pages.items) {
+      if (page.info.hasUnpublishedAtTimestampSec()) continue;
+      final url = _publishUrl(workspace, page.info.viewId);
+      if (url.isEmpty) return _publishUrlUnavailable();
+      final item = page.toProto3Json() as Map;
+      (item['info'] as Map)['url'] = url;
+      items.add(item);
+    }
+    return _ok({
+      'data': {'items': items},
+    });
+  }
 }

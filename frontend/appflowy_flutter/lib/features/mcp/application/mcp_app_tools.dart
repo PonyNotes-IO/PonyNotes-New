@@ -266,6 +266,13 @@ extension _McpAppTools on McpTools {
         await _validateWorkspace(_requiredString(args, 'workspace_id'));
     if (error != null) return error;
     if (!Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) {
+      if (args['operation'] == 'status') {
+        return _ok({
+          'capability': args['capability'],
+          'supported': false,
+          'status': 'unsupported',
+        });
+      }
       return _error('unsupported_platform', '当前平台不通过此接口管理设备授权。');
     }
     final permission = switch (args['capability']) {
@@ -281,7 +288,11 @@ extension _McpAppTools on McpTools {
         : await permission.status;
     return status == null
         ? _error('permission_denied', '用户未批准系统权限请求。')
-        : _ok({'capability': args['capability'], 'status': status.name});
+        : _ok({
+            'capability': args['capability'],
+            'supported': true,
+            'status': status.name,
+          });
   }
 
   Future<CallToolResult> _appNavigation(Map<String, dynamic> args) async {
@@ -467,29 +478,38 @@ extension _McpAppTools on McpTools {
     final workspace = _requiredString(args, 'workspace_id'),
         page = _requiredString(args, 'page_id');
     await _scopedView(workspace, page);
-    final state = Completer<DocumentSyncStatePB>();
+    final retry = args['operation'] == 'retry';
+    CallToolResult observed(DocumentSyncState value) => _ok({
+          'page_id': page,
+          'state': {'value': value.name},
+          'observed': true,
+          'retry_requested': retry,
+        });
+
+    final current = DocumentSyncStateListener.latest(page);
+    if (!retry && current != null) return observed(current);
+    final state = Completer<DocumentSyncState>();
     final listener = DocumentSyncStateListener(id: page)
       ..start(
         didReceiveSyncState: (value) {
-          if (!state.isCompleted) state.complete(value);
+          if (!state.isCompleted) state.complete(value.value);
         },
       );
     try {
-      if (args['operation'] == 'retry') {
+      if (retry) {
         await _documentService
             .openDocument(documentId: page, workspaceId: workspace)
             .getOrThrow();
       }
-      final result = await state.future.timeout(
-        const Duration(seconds: 2),
-        onTimeout: () => DocumentSyncStatePB(),
-      );
-      return _ok({
-        'page_id': page,
-        'state': state.isCompleted ? result.toProto3Json() : null,
-        'observed': state.isCompleted,
-        'retry_requested': args['operation'] == 'retry',
-      });
+      try {
+        return observed(await state.future.timeout(const Duration(seconds: 2)));
+      } on TimeoutException {
+        return _error(
+          'not_ready',
+          '尚未收到文档同步状态，请打开文档后再查询或使用 operation: retry。',
+          details: {'page_id': page, 'retry_requested': retry},
+        );
+      }
     } finally {
       await listener.stop();
     }

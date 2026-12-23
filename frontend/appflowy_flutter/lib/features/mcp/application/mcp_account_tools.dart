@@ -311,10 +311,17 @@ extension _McpAccountTools on McpTools {
     if (args['kind'] == 'usage') {
       return _ok(await _cloudRequest('GET', '/api/subscription/usage'));
     }
-    final records = await PaymentApi.getMyPaymentList(
-      pageNum: _intArg(args, 'page', 1, 1, 0x7fffffff),
-      pageSize: _intArg(args, 'page_size', 20, 1, 100),
-    ).getOrThrow();
+    final PaymentRecordPage records;
+    try {
+      records = await PaymentApi.getMyPaymentList(
+        pageNum: _intArg(args, 'page', 1, 1, 0x7fffffff),
+        pageSize: _intArg(args, 'page_size', 20, 1, 100),
+      ).getOrThrow();
+    } on FlowyError catch (error) {
+      return error.code == backend.ErrorCode.UserUnauthorized
+          ? _error('permission_denied', '账单身份验证失败，请重新登录或联系管理员检查支付服务。')
+          : _error('read_failed', '暂时无法读取账单，请稍后重试。');
+    }
     return _ok({
       'total': records.total,
       'page': records.pageNum,

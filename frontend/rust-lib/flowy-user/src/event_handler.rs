@@ -791,10 +791,10 @@ pub async fn get_all_reminder_event_handler(
   manager: AFPluginState<Weak<UserManager>>,
 ) -> DataResult<RepeatedReminderPB, FlowyError> {
   let manager = upgrade_manager(manager)?;
+  // An unloaded workspace must not look like a ready, empty reminder list.
   let reminders = manager
     .get_all_reminders()
-    .await
-    .unwrap_or_default()
+    .await?
     .into_iter()
     .map(ReminderPB::from)
     .collect::<Vec<_>>();

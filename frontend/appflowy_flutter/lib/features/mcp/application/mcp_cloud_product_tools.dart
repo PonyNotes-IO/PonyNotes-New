@@ -35,6 +35,7 @@ extension _McpCloudProductTools on McpTools {
             'delete_data_source',
           ],
           _dataSources,
+          required: const ['workspace_id', 'action', 'base_id'],
         ),
         _actionTool(
           'set_data_source_credentials',
@@ -442,26 +443,30 @@ extension _McpCloudProductTools on McpTools {
         ),
       );
     }
+    final account = await cloudAccount();
     if (!await _confirm('agent_automations', args)) {
-      return _error('permission_denied', '未批准修改或执行自动化。');
+      return _error('permission_denied', '自动化操作未获批准，请在客户端确认本次操作。');
     }
+    final current = await _validateWorkspace(workspace);
+    if (current != null) return current;
     if (action == 'update_agent_automation') {
       return _ok(
         await _cloudRequest(
           'PUT',
           '$base/$id',
           body: _object(args, 'config'),
+          expectedAccount: account,
         ),
       );
     }
     if (action == 'delete_agent_automation') {
-      return _ok(await _cloudRequest('DELETE', '$base/$id'));
+      return _ok(await _cloudRequest('DELETE', '$base/$id', expectedAccount: account));
     }
     final operation = _requiredString(args, 'operation');
     if (!const ['pause', 'resume', 'run'].contains(operation)) {
       throw const FormatException('未知自动化控制操作');
     }
-    return _ok(await _cloudRequest('POST', '$base/$id/$operation'));
+    return _ok(await _cloudRequest('POST', '$base/$id/$operation', expectedAccount: account));
   }
 
   Future<CallToolResult> _agentConversations(Map<String, dynamic> args) async {
@@ -481,10 +486,12 @@ extension _McpCloudProductTools on McpTools {
       'update_agent_conversation',
       'fork_agent_conversation',
     }.contains(args['action'])) {
-      if (!await _confirm('agent_conversations', args) ||
-          await _validateWorkspace(workspace) != null ||
+      if (!await _confirm('agent_conversations', args)) {
+        return _error('permission_denied', '会话操作未获批准，请在客户端确认本次操作。');
+      }
+      if (await _validateWorkspace(workspace) != null ||
           await service.identity(workspace) != identity) {
-        return _error('permission_denied', '未批准操作或账号已切换。');
+        return _error('context_changed', '账号或工作区已切换，请先调用 get_context 核对当前工作区。');
       }
     }
     if (args['action'] == 'fork_agent_conversation') {

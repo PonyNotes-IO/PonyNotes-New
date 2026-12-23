@@ -20,6 +20,10 @@ extension _McpDocumentTools on McpTools {
           },
           ['get_block', 'edit_text', 'format_text'],
           _documentText,
+          requiredByAction: const {
+            'format_text': ['expected_text', 'range', 'attributes'],
+            'edit_text': ['expected_text', 'range', 'replacement_delta'],
+          },
           required: const ['workspace_id', 'action', 'page_id', 'block_id'],
         ),
         _actionTool(

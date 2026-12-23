@@ -723,7 +723,10 @@ impl DatabaseManager {
         summary_row_content,
       )
       .await?;
-    trace!("[AI]:summarize row response: {}", response);
+    // Older Cloud servers also return this placeholder on model failure.
+    if matches!(response.trim(), "" | "No content") {
+      return Err(FlowyError::invalid_data().with_context("AI 未生成摘要，原内容已保留"));
+    }
 
     // Update the cell with the response from the cloud service.
     database
@@ -799,7 +802,9 @@ impl DatabaseManager {
       .collect::<Vec<String>>()
       .join(",");
 
-    trace!("[AI]:translate row response: {}", content);
+    if content.trim().is_empty() {
+      return Err(FlowyError::invalid_data().with_context("AI 未生成译文，原内容已保留"));
+    }
     // Update the cell with the response from the cloud service.
     database
       .update_cell_with_changeset(&view_id, &row_id, &field_id, BoxAny::new(content))

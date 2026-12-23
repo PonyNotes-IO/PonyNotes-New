@@ -104,8 +104,10 @@ import 'package:appflowy/shared/settings/show_settings.dart';
 import 'package:appflowy/workspace/application/settings/settings_dialog_bloc.dart';
 import 'package:permission_handler/permission_handler.dart' as permissions;
 import 'package:appflowy/plugins/document/application/doc_sync_state_listener.dart';
+import 'package:appflowy/plugins/shared/share/constants.dart' show ShareConstants;
 import 'package:appflowy/plugins/whiteboard/application/whiteboard_tool_bridge.dart';
 import 'package:appflowy/plugins/handwriting_saber/application/handwriting_saber_data_service.dart';
+import 'package:appflowy/plugins/handwriting_saber/presentation/handwriting_export_action.dart' show isHandwritingNote;
 import 'package:appflowy/plugins/handwriting_saber/third_party/saber_core/data/editor/editor_core_info.dart';
 import 'package:appflowy/plugins/handwriting_saber/services/editor_exporter.dart';
 import 'package:appflowy/plugins/handwriting_saber/services/pdf_text_extraction_service.dart';
@@ -1115,6 +1117,9 @@ class McpTools {
       );
       _recordAudit(name, target, result.isError, stopwatch);
       return result;
+    } on _McpRejection catch (e) {
+      _recordAudit(name, target, true, stopwatch);
+      return e.result;
     } on JsonSchemaValidationException catch (e) {
       _recordAudit(name, target, true, stopwatch);
       return _error('invalid_params', e.message);
@@ -1314,7 +1319,7 @@ class McpTools {
     if (view.workspaceId.isNotEmpty && view.workspaceId != workspaceId) {
       return _error('workspace_mismatch', '页面不属于指定工作区。');
     }
-    if (view.isSpace || view.layout != ViewLayoutPB.Document) {
+    if (view.isSpace || view.layout != ViewLayoutPB.Document || isHandwritingNote(view)) {
       return _ok({
         'page': _viewToJson(view),
         'content_supported': false,
@@ -4129,12 +4134,13 @@ class McpTools {
   }
 
   Map<String, dynamic> _viewToJson(ViewPB view) {
+    final handwritten = view.layout == ViewLayoutPB.Document && isHandwritingNote(view);
     return {
       'page_id': view.id,
       'title': view.name,
-      'layout': view.layout.name,
+      'layout': handwritten ? 'Handwriting' : view.layout.name,
       'parent_id': view.parentViewId,
-      'is_document': view.layout == ViewLayoutPB.Document,
+      'is_document': view.layout == ViewLayoutPB.Document && !handwritten,
       'is_space': view.isSpace,
       if (view.isSpace)
         'visibility': view.spacePermission == SpacePermission.private

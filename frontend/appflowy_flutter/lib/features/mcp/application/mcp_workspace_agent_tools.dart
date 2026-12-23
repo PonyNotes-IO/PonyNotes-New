@@ -93,10 +93,16 @@ extension _McpWorkspaceAgentTools on McpTools {
       AgentService(account: cloudAccount),
     );
     final identity = await catalog.service.identity(workspace);
-    Future<bool> active() async =>
-        await _validateWorkspace(workspace) == null &&
-        await catalog.service.identity(workspace) == identity &&
-        _executionIsActive();
+    Future<void> checkContext() async {
+      final error = await _validateWorkspace(workspace);
+      if (error != null) throw _McpRejection(error);
+      if (await catalog.service.identity(workspace) != identity) {
+        throw _McpRejection(_error('context_changed', '账号已切换，请先调用 get_context 核对当前账号。'));
+      }
+      if (!_executionIsActive()) {
+        throw _McpRejection(_error('permission_denied', '智能体工具授权已失效，请检查权限并重新连接。'));
+      }
+    }
     try {
       final directory = await catalog.directory;
       final folderId = args['folder_id'] as String?;
@@ -124,7 +130,7 @@ extension _McpWorkspaceAgentTools on McpTools {
                   agent.id.startsWith('workspace-')))
             agent.id: agent,
       };
-      if (!await active()) return _error('permission_denied', '账号或工作区已切换。');
+      await checkContext();
       final favorites = catalog.favoriteIds.toSet();
       Map<String, dynamic> summary(AgentDefinition agent) => {
             ..._agentSummary(agent),
@@ -196,9 +202,10 @@ extension _McpWorkspaceAgentTools on McpTools {
           }.any(args.containsKey)) {
         throw const FormatException('请指定要修改的智能体设置');
       }
-      if (!await _confirm('manage_workspace_agents', args) || !await active()) {
-        return _error('permission_denied', '未批准操作或账号已切换。');
+      if (!await _confirm('manage_workspace_agents', args)) {
+        return _error('permission_denied', '智能体操作未获批准，请在客户端确认本次操作。');
       }
+      await checkContext();
       if (action == 'set_workspace_agent_favorite') {
         final favorite = args['favorite'];
         if (favorite is! bool) throw const FormatException('需要 favorite');
@@ -283,7 +290,7 @@ extension _McpWorkspaceAgentTools on McpTools {
           'memory_enabled':
               args['memory_enabled'] ?? original['memory_enabled'] ?? false,
       };
-      if (!await active()) return _error('permission_denied', '账号或工作区已切换。');
+      await checkContext();
       await catalog.request(
           method: 'PUT', path: path, body: body, isActive: _executionIsActive);
       return _ok({
