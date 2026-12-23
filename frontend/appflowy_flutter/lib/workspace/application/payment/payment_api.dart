@@ -512,7 +512,7 @@ class PaymentApi {
             ..msg = '请先登录再查询充值记录',
         );
       }
-      final token = _normalizeToken(accessToken);
+      final token = _normalizeToken(accessToken).trim();
       final uri = paymentApiUri(
         baseUrl,
         '/api/payment/myPaymentList',
@@ -523,14 +523,11 @@ class PaymentApi {
         },
       );
 
-      final response = await http.get(
-        uri,
-        headers: <String, String>{
-          'X-Client-Authorization': token,
-          'Content-Type': 'application/json',
-        },
-      );
-
+      // 不允许网关重定向携带自定义凭据到其他主机。
+      final request = http.Request('GET', uri)
+        ..followRedirects = false
+        ..headers['X-Client-Authorization'] = token;
+      final response = await http.Response.fromStream(await request.send());
       return parsePaymentRecordResponse(response, pageNum, pageSize);
     } on FlowyError catch (error) {
       return FlowyResult.failure(error);
@@ -564,12 +561,18 @@ class PaymentApi {
       if (decoded is! Map<String, dynamic>) return _recordFailure();
       final code = decoded['code'];
       if (code != 200 && code != 0) {
-        // 旧版支付网关用 500 包装验签错误，不把底层异常透传给调用方。
         final message = decoded['msg'] ?? decoded['message'];
-        return _recordFailure(
-          unauthorized: code == 401 || code == 403 ||
-              (message is String && message.contains('JWT signature does not match')),
-        );
+        // 旧网关用 500 包装本地验签失败，新网关用 502 表示无法向 Cloud 验证账号。
+        if (code == 502 ||
+            (code == 500 && message is String &&
+                message.contains('JWT signature does not match'))) {
+          return FlowyResult.failure(
+            FlowyError()
+              ..code = ErrorCode.InvalidAuthConfig
+              ..msg = '支付服务无法验证云端账号，请联系管理员检查支付网关及其云端地址。',
+          );
+        }
+        return _recordFailure(unauthorized: code == 401 || code == 403);
       }
 
       final rawData = decoded['data'];
