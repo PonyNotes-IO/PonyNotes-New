@@ -1326,7 +1326,7 @@ class _UpgradePlanBodyState extends State<_UpgradePlanBody> {
         'iconDark': FlowySvgs.md_rights_cloud_xl
       },
       {
-        'label': '小马收藏夹',
+        'label': '最爱',
         'iconLight': FlowySvgs.m_rights_collect_xl,
         'iconDark': FlowySvgs.md_rights_collect_xl
       },

@@ -150,6 +150,8 @@ class InitAppWidgetTask extends LaunchTask {
           Locale('mr', 'IN'),
         ],
         path: 'assets/translations',
+        extraAssetLoaders:
+            PlatformInfo.isMobile ? const [PhoneChineseAssetLoader()] : null,
         startLocale: const Locale('zh', 'CN'),
         fallbackLocale: const Locale('zh', 'CN'),
         useFallbackTranslations: true,
