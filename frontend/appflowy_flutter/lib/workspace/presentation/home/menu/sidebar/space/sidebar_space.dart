@@ -1,7 +1,6 @@
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/startup/startup.dart';
-import 'package:appflowy/workspace/application/menu/sidebar_sections_bloc.dart';
 import 'package:appflowy/workspace/application/sidebar/space/space_bloc.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
@@ -74,8 +73,8 @@ class SidebarSpace extends StatelessWidget {
             const SidebarFavoriteButton(),
 
             // public or private (只在协作工作空间显示)
-            BlocBuilder<SidebarSectionsBloc, SidebarSectionsState>(
-              builder: (context, state) {
+            BlocBuilder<SpaceBloc, SpaceState>(
+              builder: (context, _) {
                 // 是否协作工作区
                 final isCollaborativeWorkspace =
                     context.read<UserWorkspaceBloc>().state.isCollabWorkspaceOn;

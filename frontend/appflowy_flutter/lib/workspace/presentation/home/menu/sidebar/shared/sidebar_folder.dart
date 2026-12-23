@@ -1,7 +1,6 @@
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/startup/startup.dart';
-import 'package:appflowy/workspace/application/menu/sidebar_sections_bloc.dart';
 import 'package:appflowy/workspace/application/sidebar/folder/folder_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/menu/menu_shared_state.dart';
 import 'package:appflowy/workspace/application/sidebar/space/space_bloc.dart';
@@ -33,6 +32,9 @@ class SidebarFolder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isCollaborativeWorkspace = context.select(
+      (UserWorkspaceBloc bloc) => bloc.state.isCollabWorkspaceOn,
+    );
     // debug log removed
     return ValueListenableBuilder(
       valueListenable: getIt<MenuSharedState>().notifier,
@@ -67,12 +69,8 @@ class SidebarFolder extends StatelessWidget {
             //   },
             // ),
             // public or private (只在协作工作空间显示)
-            BlocBuilder<SidebarSectionsBloc, SidebarSectionsState>(
-              builder: (context, state) {
-                // 是否协作工作区
-                final isCollaborativeWorkspace =
-                    context.read<UserWorkspaceBloc>().state.isCollabWorkspaceOn;
-
+            BlocBuilder<SpaceBloc, SpaceState>(
+              builder: (context, _) {
                 // 使用 SpaceBloc 中的 getter，只展示「空间」类型视图
                 final spaceBloc = context.read<SpaceBloc>();
                 final privateSpaces = spaceBloc.privateSpaces;
