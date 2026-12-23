@@ -31,7 +31,7 @@ use collab_integrate::{CollabKVAction, CollabKVDB};
 use flowy_database_pub::cloud::{
   DatabaseAIService, DatabaseCloudService, SummaryRowContent, TranslateItem, TranslateRowContent,
 };
-use flowy_error::{FlowyError, FlowyResult, internal_error};
+use flowy_error::{ErrorCode, FlowyError, FlowyResult, internal_error};
 
 use lib_infra::box_any::BoxAny;
 use lib_infra::priority_task::TaskDispatcher;
@@ -704,17 +704,24 @@ impl DatabaseManager {
             continue;
           }
           if let Some(cell) = row.cells.get(&field.id) {
-            summary_row_content.insert(field.name.clone(), stringify_cell(cell, &field));
+            let text = stringify_cell(cell, &field);
+            if !text.trim().is_empty() {
+              summary_row_content
+                .entry(field.name)
+                .and_modify(|value| {
+                  value.push('\n');
+                  value.push_str(&text);
+                })
+                .or_insert(text);
+            }
           }
         }
       }
     }
 
-    // Call the cloud service to summarize the row.
-    trace!(
-      "[AI]:summarize row:{}, content:{:?}",
-      row_id, summary_row_content
-    );
+    if summary_row_content.is_empty() {
+      return Err(FlowyError::invalid_data().with_context("没有可摘要的非 AI 单元格内容"));
+    }
     let response = self
       .ai_service
       .summary_database_row(
@@ -725,7 +732,10 @@ impl DatabaseManager {
       .await?;
     // Older Cloud servers also return this placeholder on model failure.
     if matches!(response.trim(), "" | "No content") {
-      return Err(FlowyError::invalid_data().with_context("AI 未生成摘要，原内容已保留"));
+      return Err(FlowyError::new(
+        ErrorCode::AIServiceUnavailable,
+        "AI 未生成摘要，原内容已保留",
+      ));
     }
 
     // Update the cell with the response from the cloud service.
@@ -778,11 +788,10 @@ impl DatabaseManager {
       }
     }
 
-    // Call the cloud service to summarize the row.
-    trace!(
-      "[AI]:translate to {}, content:{:?}",
-      language, translate_row_content
-    );
+    translate_row_content.retain(|item| !item.content.trim().is_empty());
+    if translate_row_content.is_empty() {
+      return Err(FlowyError::invalid_data().with_context("没有可翻译的非 AI 单元格内容"));
+    }
     let response = self
       .ai_service
       .translate_database_row(&self.user.workspace_id()?, translate_row_content, &language)
@@ -792,18 +801,16 @@ impl DatabaseManager {
     let content = response
       .items
       .into_iter()
-      .map(|value| {
-        value
-          .into_values()
-          .map(|v| v.to_string())
-          .collect::<Vec<String>>()
-          .join(", ")
-      })
-      .collect::<Vec<String>>()
-      .join(",");
+      .flat_map(|item| item.into_values())
+      .filter(|text| !matches!(text.trim(), "" | "No content"))
+      .collect::<Vec<_>>()
+      .join(", ");
 
-    if content.trim().is_empty() {
-      return Err(FlowyError::invalid_data().with_context("AI 未生成译文，原内容已保留"));
+    if content.is_empty() {
+      return Err(FlowyError::new(
+        ErrorCode::AIServiceUnavailable,
+        "AI 未生成译文，原内容已保留",
+      ));
     }
     // Update the cell with the response from the cloud service.
     database
