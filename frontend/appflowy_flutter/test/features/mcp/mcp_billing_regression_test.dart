@@ -27,10 +27,6 @@ void main() {
     for (final response in [
       http.Response('private detail', 401),
       http.Response('{"code":403,"msg":"private detail"}', 200),
-      http.Response(
-        '{"code":500,"msg":"JWT signature does not match locally computed signature. private detail"}',
-        200,
-      ),
     ]) {
       PaymentApi.parsePaymentRecordResponse(response, 1, 20).fold(
         (_) => fail('authentication failure must not become an empty page'),
@@ -43,8 +39,25 @@ void main() {
     }
   });
 
+  test('gateway verification failures are not account permission failures', () {
+    for (final body in [
+      '{"code":500,"msg":"JWT signature does not match locally computed signature. private detail"}',
+      '{"code":502,"msg":"private detail"}',
+    ]) {
+      PaymentApi.parsePaymentRecordResponse(http.Response(body, 200), 1, 20)
+          .fold(
+        (_) => fail('gateway failure must not become an empty page'),
+        (error) {
+          expect(error.code, ErrorCode.InvalidAuthConfig);
+          expect(error.msg, isNot(contains('private detail')));
+          expect(error.msg, isNot(contains('JWT')));
+        },
+      );
+    }
+  });
+
   test('a broken payment response is not an empty account or a login error', () {
-    for (final body in ['{"code":502}', '{"code":200}', 'not JSON']) {
+    for (final body in ['{"code":500}', '{"code":200}', 'not JSON']) {
       PaymentApi.parsePaymentRecordResponse(http.Response(body, 200), 1, 20)
           .fold(
         (_) => fail('missing records must be reported'),

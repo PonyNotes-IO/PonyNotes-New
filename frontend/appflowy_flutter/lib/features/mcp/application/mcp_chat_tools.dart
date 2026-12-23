@@ -17,6 +17,11 @@ class _McpChatRun {
 final _mcpChatRuns = <String, _McpChatRun>{};
 
 extension _McpChatTools on McpTools {
+  Int64 _chatHistoryLimit(Int64 limit) {
+    if (limit.isNegative) throw const FormatException('limit 不能为负数');
+    return limit == Int64.ZERO ? Int64(50) : limit;
+  }
+
   Future<CallToolResult> _stopChatAction(StopStreamPB request) async {
     final identity = await _grantIdentity();
     await AIEventStopStream(request).send().getOrThrow();

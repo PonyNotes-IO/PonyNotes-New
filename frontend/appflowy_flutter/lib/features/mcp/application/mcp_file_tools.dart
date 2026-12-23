@@ -13,29 +13,37 @@ extension _McpFileTools on McpTools {
   Future<String> _grantIdentity() async {
     final profile = await _currentProfile(),
         workspace = await _currentWorkspace();
-    if (profile == null || workspace == null) throw StateError('请先登录并打开工作区');
+    if (profile == null || workspace == null) {
+      throw _McpRejection(_error('not_logged_in', '请先登录并打开工作区。'));
+    }
     return '${profile.id}|${profile.workspaceType}|${workspace.id}';
   }
 
   Future<String> _grant(String value, String kind) async {
-    if (!_executionIsActive()) throw StateError('工具调用已结束或授权已撤销');
+    if (!_executionIsActive()) {
+      throw _McpRejection(_error('permission_denied', '工具调用已结束或授权已撤销。'));
+    }
     _mcpGrants
         .removeWhere((_, grant) => grant.expires.isBefore(DateTime.now()));
     final id = const Uuid().v4();
-    if (_mcpGrants.length >= 128) throw StateError('授权句柄数量已达上限，请稍后重试');
+    if (_mcpGrants.length >= 128) {
+      throw _McpRejection(_error('resource_exhausted', '授权句柄数量已达上限，请稍后重试。'));
+    }
     _mcpGrants[id] = _McpGrant(await _grantIdentity(), value, kind);
     Timer(const Duration(minutes: 15), () => _mcpGrants.remove(id));
     return id;
   }
 
   Future<String> _resolveGrant(String id, String kind) async {
-    if (!_executionIsActive()) throw StateError('工具调用已结束或授权已撤销');
+    if (!_executionIsActive()) {
+      throw _McpRejection(_error('permission_denied', '工具调用已结束或授权已撤销。'));
+    }
     final grant = _mcpGrants[id];
     if (grant == null ||
         grant.kind != kind ||
         grant.expires.isBefore(DateTime.now()) ||
         grant.identity != await _grantIdentity()) {
-      throw StateError('授权句柄已失效，请重新由用户选择');
+      throw _McpRejection(_error('permission_denied', '授权句柄无效或已失效，请重新由用户选择。'));
     }
     return grant.value;
   }

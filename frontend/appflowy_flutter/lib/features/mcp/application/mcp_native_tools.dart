@@ -46,8 +46,21 @@ extension _McpNativeTools on McpTools {
       if (declared is SummaryRowPB || declared is TranslateRowPB) {
         request['required'] = ['rowId', 'fieldId'];
       }
-      if (declared is ChecklistCellDataChangesetPB) {
+      if (declared is DatabaseViewRowIdPB) request['required'] = ['rowId'];
+      if (declared is RepeatedSelectOptionPayload) {
+        request['required'] = ['fieldId', 'items'];
+      }
+      if (declared is ChecklistCellDataChangesetPB ||
+          declared is DateCellChangesetPB) {
         request['required'] = ['cellId'];
+        final properties = request['properties'] as Map;
+        (properties['cellId'] as Map)['required'] = ['rowId', 'fieldId'];
+        if (declared is DateCellChangesetPB) {
+          for (final key in ['timestamp', 'endTimestamp']) {
+            (properties[key] as Map)['description'] =
+                'Unix 时间戳（秒），十进制整数字符串，年份 0001–9999；不能传毫秒。';
+          }
+        }
       }
       branches.add({
         'properties': {
@@ -203,12 +216,16 @@ extension _McpNativeTools on McpTools {
         if (database && names.contains('viewId')) {
           request['viewId'] = args['view_id'];
         }
+        if (payload is DateCellChangesetPB) _validateDateSeconds(request);
         payload.mergeFromProto3Json(request);
         if (payload is ChatId) {
           final error = await _validateChatSettings(workspace, payload, args);
           if (error != null) return error;
         }
         if (payload is ChecklistCellDataChangesetPB && payload.hasCellId()) {
+          payload.cellId.viewId = args['view_id'] as String;
+        }
+        if (payload is DateCellChangesetPB && payload.hasCellId()) {
           payload.cellId.viewId = args['view_id'] as String;
         }
         if (payload is MediaCellChangesetPB) {
@@ -236,7 +253,7 @@ extension _McpNativeTools on McpTools {
   List<McpToolSpec> get _nativeSpecs => [
         _nativeTool(
           'database_fields',
-          '数据库列复制、移动、清空、类型选项、选择项与字段展示设置。',
+          '数据库列复制、移动、清空、类型选项、选择项与字段展示设置。manage_select_options 的 create 生成选项，update 写入字段；update/delete 仅在传 rowId 时同步修改该行的选择。',
           {
             'duplicate_database_field': _NativeAction<DuplicateFieldPayloadPB>(
               DuplicateFieldPayloadPB.create,
@@ -265,15 +282,12 @@ extension _McpNativeTools on McpTools {
             'manage_select_options.update':
                 _NativeAction<RepeatedSelectOptionPayload>(
               RepeatedSelectOptionPayload.create,
-              (p) async => DatabaseEventInsertOrUpdateSelectOption(p)
-                  .send()
-                  .getOrThrow(),
+              (p) => _changeSelectOptions(p, delete: false),
             ),
             'manage_select_options.delete':
                 _NativeAction<RepeatedSelectOptionPayload>(
               RepeatedSelectOptionPayload.create,
-              (p) async =>
-                  DatabaseEventDeleteSelectOption(p).send().getOrThrow(),
+              (p) => _changeSelectOptions(p, delete: true),
               confirm: true,
             ),
             'update_field_settings': _NativeAction<FieldSettingsChangesetPB>(
@@ -286,7 +300,7 @@ extension _McpNativeTools on McpTools {
         ),
         _nativeTool(
           'database_cells',
-          '类型化清单、日期范围、关联行和媒体单元格操作。',
+          '类型化清单、日期范围、关联行和媒体单元格操作。update_date_cell 的 timestamp 和 endTimestamp 使用 Unix 秒字符串（不是毫秒）。',
           {
             'update_checklist_cell':
                 _NativeAction<ChecklistCellDataChangesetPB>(
@@ -295,7 +309,7 @@ extension _McpNativeTools on McpTools {
             ),
             'update_date_cell': _NativeAction<DateCellChangesetPB>(
               DateCellChangesetPB.create,
-              (p) async => DatabaseEventUpdateDateCell(p).send().getOrThrow(),
+              _updateDateCell,
             ),
             'update_relation_cell': _NativeAction<RelationCellChangesetPB>(
               RelationCellChangesetPB.create,
@@ -325,7 +339,7 @@ extension _McpNativeTools on McpTools {
         ),
         _nativeTool(
           'database_rows',
-          '读取行内容与元信息、复制、移动以及设置行详情文档。',
+          '读取行内容与元信息、复制、移动。duplicate_database_row 返回新 row_id；database_row_document 打开或创建行详情文档，返回 document_id 与文档信息。',
           {
             'get_database_row': _NativeAction<DatabaseViewRowIdPB>(
               DatabaseViewRowIdPB.create,
@@ -334,7 +348,7 @@ extension _McpNativeTools on McpTools {
             ),
             'duplicate_database_row': _NativeAction<DatabaseViewRowIdPB>(
               DatabaseViewRowIdPB.create,
-              (p) async => DatabaseEventDuplicateRow(p).send().getOrThrow(),
+              _duplicateDatabaseRow,
             ),
             'move_database_row': _NativeAction<MoveRowPayloadPB>(
               MoveRowPayloadPB.create,
@@ -349,9 +363,9 @@ extension _McpNativeTools on McpTools {
               UpdateRowMetaChangesetPB.create,
               (p) async => DatabaseEventUpdateRowMeta(p).send().getOrThrow(),
             ),
-            'database_row_document': _NativeAction<DatabaseViewRowIdPB>(
+            'database_row_document': _NativeAction<DatabaseViewRowIdPB>.scoped(
               DatabaseViewRowIdPB.create,
-              (p) async => DatabaseEventInitRow(p).send().getOrThrow(),
+              _databaseRowDocument,
             ),
           },
           database: true,
@@ -396,7 +410,9 @@ extension _McpNativeTools on McpTools {
               ),
               'manage_database_filters.list': _NativeAction<DatabaseViewIdPB>(
                 DatabaseViewIdPB.create,
-                (p) async => DatabaseEventGetAllFilters(p).send().getOrThrow(),
+                (p) async => _databaseItems(
+                  (await DatabaseEventGetAllFilters(p).send().getOrThrow()).items,
+                ),
                 readOnly: true,
               ),
               'manage_database_filters.update':
@@ -407,7 +423,9 @@ extension _McpNativeTools on McpTools {
               ),
               'manage_database_sorts.list': _NativeAction<DatabaseViewIdPB>(
                 DatabaseViewIdPB.create,
-                (p) async => DatabaseEventGetAllSorts(p).send().getOrThrow(),
+                (p) async => _databaseItems(
+                  (await DatabaseEventGetAllSorts(p).send().getOrThrow()).items,
+                ),
                 readOnly: true,
               ),
               'manage_database_sorts.update':

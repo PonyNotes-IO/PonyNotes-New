@@ -125,14 +125,22 @@ extension _McpCloudTools on McpTools {
         throw _McpRejection(_error('context_changed', '账号或后端已切换，请先调用 get_context 核对当前账号。'));
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw StateError('业务请求失败（HTTP ${response.statusCode}）');
+        final code = switch (response.statusCode) {
+          400 || 422 => 'invalid_params',
+          401 || 403 => 'permission_denied',
+          404 => 'not_found',
+          409 => 'conflict',
+          429 => 'rate_limited',
+          _ => 'service_unavailable',
+        };
+        throw _McpRejection(_error(code, '业务请求失败（HTTP ${response.statusCode}）'));
       }
       if (response.bodyBytes.isEmpty) return {};
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (data is! Map) throw const FormatException('业务服务返回无效数据');
       if (data['success'] == false ||
           (data['code'] != null && data['code'] != 0)) {
-        throw StateError('业务服务拒绝操作');
+        throw _McpRejection(_error('request_rejected', '业务服务拒绝操作。'));
       }
       return Map<String, dynamic>.from(data);
     } finally {
@@ -148,6 +156,34 @@ extension _McpCloudTools on McpTools {
     final workspace = _requiredString(args, 'workspace_id');
     final check = await _validateWorkspace(workspace);
     if (check != null) return check;
+    final faq = action == 'faq_read' || action == 'faq_write';
+    if (faq) {
+      final baseId = _requiredString(args, 'base_id');
+      expectedAccount ??= await cloudAccount();
+      final response = await _cloudRequest(
+        'POST',
+        '/api/knowledge/bases',
+        body: {'workspace_id': workspace},
+        expectedAccount: expectedAccount,
+      );
+      final bases = response['data']?['bases'] as List;
+      final base = bases
+          .cast<Map<String, dynamic>>()
+          .map(KnowledgeBase.fromJson)
+          .where((item) => item.workspaceId == workspace && item.id == baseId)
+          .firstOrNull;
+      if (base == null || action == 'faq_write' && !base.canWrite) {
+        return _error('permission_denied', '目标知识库不可用或无权操作。');
+      }
+      if (!base.isFaq) {
+        return _error('invalid_params', '该知识库不是 FAQ 类型，请选择 FAQ 知识库。');
+      }
+      if (!base.ready) {
+        return _error('precondition_failed', '该 FAQ 知识库尚未就绪。');
+      }
+      final current = await _validateWorkspace(workspace);
+      if (current != null) return current;
+    }
     final payload = Map<String, dynamic>.from(args)..remove('action');
     final response = await _cloudRequest(
       'POST',
@@ -157,9 +193,7 @@ extension _McpCloudTools on McpTools {
     );
     final after = await _validateWorkspace(workspace);
     if (after != null) return after;
-    if (action == 'faq_read' || action == 'faq_write') {
-      return _faqResult(response, args['operation'] as String);
-    }
+    if (faq) return _faqResult(response, args['operation'] as String);
     if (action == 'search' && args['limit'] is int) {
       final data = response['data'];
       if (data is Map && data['sources'] is List) {

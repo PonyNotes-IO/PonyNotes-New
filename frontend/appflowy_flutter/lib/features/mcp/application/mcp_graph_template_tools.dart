@@ -6,7 +6,7 @@ extension _McpGraphTemplateTools on McpTools {
   List<McpToolSpec> get _graphTemplateSpecs => [
         _actionTool(
           'templates',
-          '浏览/搜索/预览模板，应用模板，管理收藏及同步。',
+          '浏览/搜索/预览模板，应用模板，管理收藏及同步。内置预览为应用资源路径，应用模板请用 apply_template；收藏传 saved=true，取消传 false。',
           {
             'template_id': const JsonString(),
             'parent_id': const JsonString(),
@@ -24,6 +24,11 @@ extension _McpGraphTemplateTools on McpTools {
             'sync_templates',
           ],
           _templates,
+          requiredByAction: const {
+            'get_template': ['template_id'],
+            'apply_template': ['template_id', 'parent_id'],
+            'set_template_favorite': ['template_id', 'saved'],
+          },
         ),
         _actionTool(
           'knowledge_graph',
@@ -45,6 +50,15 @@ extension _McpGraphTemplateTools on McpTools {
           _knowledgeGraph,
         ),
       ];
+
+  Map<String, dynamic> _templateDetails(TemplateItem template) {
+    final details = template.toJson()..remove('downloadUrl');
+    // Website entries link to the source page, not a downloadable document.
+    if (template.downloadUrl.isNotEmpty) {
+      details['sourceUrl'] = template.downloadUrl;
+    }
+    return details;
+  }
 
   Future<CallToolResult> _templates(Map<String, dynamic> args) async {
     final workspace = _requiredString(args, 'workspace_id');
@@ -73,14 +87,14 @@ extension _McpGraphTemplateTools on McpTools {
                   (category == null || t.category == category) &&
                   (t.title.contains(query) || t.description.contains(query)),
             )
-            .map((t) => t.toJson())
+            .map(_templateDetails)
             .toList(),
       });
     }
     final template =
         items.where((t) => t.id == args['template_id']).firstOrNull;
     if (template == null) return _error('not_found', '模板不存在。');
-    if (action == 'get_template') return _ok(template.toJson());
+    if (action == 'get_template') return _ok(_templateDetails(template));
     if (action == 'set_template_favorite') {
       if (args['saved'] is! bool) throw const FormatException('需要saved');
       final success = args['saved'] == true

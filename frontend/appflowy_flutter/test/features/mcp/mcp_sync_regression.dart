@@ -38,10 +38,52 @@ void _syncRegression(
       'workspace_id': workspace(),
       ...args,
     });
-    expect(closed.isError, isTrue);
+    expect(closed.isError, isFalse);
     final body = jsonDecode((closed.content.single as TextContent).text);
-    expect(body['error']['code'], 'not_ready');
-    expect(body['error']['details']['page_id'], page);
+    expect(body['page_id'], page);
+    expect(body['state']['value'], isNot('SyncFinished'));
+    expect(body['observed'], body['state']['value'] != 'Unknown');
+
+    final retry = await call('document_sync', {...args, 'operation': 'retry'});
+    expect(retry['retry_requested'], isTrue);
+    RustStreamReceiver.shared.observable.add(SubscribeObject(
+      id: page,
+      source: 'Document',
+      ty: syncPb.DocumentNotification.DidUpdateDocumentSyncState.value,
+      payload: syncPb.DocumentSyncStatePB(
+        value: syncPb.DocumentSyncState.SyncDelayed,
+      ).writeToBuffer(),
+    ));
+    await Future<void>.delayed(Duration.zero);
+    final polled = await call('document_sync', args);
+    expect(polled['state'], {'value': 'SyncDelayed'});
+    expect(polled['observed'], isTrue);
+    expect(polled['retry_requested'], isFalse);
+  });
+
+  test('undo and redo report the live history flags without a raw snapshot', () async {
+    final page = await document('撤销重做');
+    await call('insert_block', {
+      'page_id': page,
+      'block_type': 'paragraph',
+      'text': '可撤销段落',
+    });
+    Future<Map<String, dynamic>> history(String operation) =>
+        call('document_versions', {
+          'action': 'document_history_action',
+          'page_id': page,
+          'operation': operation,
+        });
+    final undo = await history('undo');
+    expect(undo['completed'], isTrue);
+    expect(undo['can_redo'], isTrue);
+    expect(undo, isNot(contains('document')));
+    final redo = await history('redo');
+    expect(redo['completed'], isTrue);
+    expect(redo['can_undo'], isTrue);
+    expect((await history('redo'))['completed'], isFalse);
+    final blocks = await call('list_blocks', {'page_id': page});
+    expect((blocks['blocks'] as List).map((b) => b['text']), contains('可撤销段落'));
   });
 
   test('unsupported device status is data, not an authorization failure', () async {

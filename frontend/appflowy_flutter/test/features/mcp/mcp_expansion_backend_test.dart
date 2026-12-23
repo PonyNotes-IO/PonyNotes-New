@@ -43,6 +43,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 part 'mcp_sync_regression.dart';
 part 'mcp_database_regression.dart';
 part 'mcp_chat_settings_regression.dart';
+part 'mcp_block_regression.dart';
+part 'mcp_billing_backend_regression.dart';
 
 class _Storage extends ApplicationDataStorage {
   _Storage(this.path);
@@ -132,13 +134,24 @@ void main() {
     UserBackendService.clearCurrentUserProfileCache();
     await sdk.dispose();
     await getIt.unregister<ApplicationDataStorage>();
-    try {
-      await data.delete(recursive: true);
-    } on FileSystemException catch (error) {
-      if (!Platform.isWindows || error.osError?.errorCode != 32) rethrow;
-      // The native SDK can retain process-lifetime handles on Windows.
-      debugPrint(
-          'Windows retained the synthetic MCP test directory: ${data.path}');
+    // A final Tantivy merge can rename segments during recursive deletion.
+    for (var attempt = 0; ; attempt++) {
+      try {
+        await data.delete(recursive: true);
+        break;
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows) rethrow;
+        final code = error.osError?.errorCode;
+        if (code == 2 && !await data.exists()) break;
+        if (attempt < 3 && (code == 2 || code == 145)) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          continue;
+        }
+        if (code != 32) rethrow;
+        // The native SDK can retain process-lifetime handles on Windows.
+        debugPrint('Windows retained the synthetic MCP test directory: ${data.path}');
+        break;
+      }
     }
   });
 
@@ -167,6 +180,80 @@ void main() {
   _syncRegression(tools, () => workspace, call, document);
   _databaseRegressionTests(tools, () => workspace, call, document);
   registerChatSettingsRegression(tools, () => workspace, document);
+  _blockRegression(tools, () => workspace, call, document);
+  _billingBackendRegression(() => workspace);
+
+  test('move_page supports empty, nonempty and omitted anchors without losing siblings', () async {
+    final parent = await document('排序目标');
+    final first = await document('第一篇');
+    final second = await document('第二篇');
+    Future<void> move(String id, String? after, List<String> expected) async {
+      await call('move_page', {
+        'page_id': id, 'new_parent_id': parent,
+        if (after != null) 'after_page_id': after,
+      });
+      final children = await ViewBackendService.getChildViews(viewId: parent).getOrThrow();
+      expect(children.map((view) => view.id), expected);
+    }
+    await move(first, null, [first]);
+    await move(second, '', [second, first]);
+    await move(second, first, [first, second]);
+    await move(second, '', [second, first]);
+    await move(second, '', [second, first]);
+    await move(first, null, [first, second]);
+  });
+
+  test('date and reminder use a new paragraph, preserving callout text and icon', () async {
+    final page = await document('独立日期段落');
+    final callout = await call('insert_block', {
+      'page_id': page, 'block_type': 'callout', 'text': '提示框内容', 'icon': '📌',
+    });
+    final id = callout['block_id'];
+    Future<Map<String, dynamic>> readBlock(String block) => call('document_text', {
+      'action': 'get_block', 'page_id': page, 'block_id': block,
+    });
+    expect((await readBlock(id))['attributes']['icon'], '📌');
+    final inserted = await call('insert_block', {
+      'page_id': page, 'block_type': 'date', 'after_block_id': id,
+      'date': '2099-12-30', 'reminder': 'one_day_before',
+    });
+    final dateId = inserted['block_id'];
+    expect(dateId, isNot(id));
+    expect((await readBlock(id))['text'], '提示框内容');
+    final reminder = await call('personal_organizer', {
+      'reminders': {'action': 'get_reminder', 'reminder_id': inserted['reminder_id']},
+    });
+    expect(reminder['data']['meta']['block_id'], dateId);
+    await call('update_block', {'page_id': page, 'block_id': id, 'icon': '⭐'});
+    await call('update_block', {'page_id': page, 'block_id': id, 'text': '已修改'});
+    final saved = await readBlock(id);
+    expect(saved['text'], '已修改');
+    expect(saved['attributes']['icon'], '⭐');
+    expect(jsonEncode((await readBlock(dateId))['delta']), contains(inserted['reminder_id']));
+    final last = await call('insert_block', {'page_id': page, 'block_type': 'date'});
+    final blocks = (await call('list_blocks', {'page_id': page}))['blocks'] as List;
+    expect(blocks.map((b) => b['block_id']), containsAllInOrder([id, dateId, last['block_id']]));
+    expect(last['block_id'], isNot(dateId));
+  });
+
+  test('keyword search verifies fuzzy candidates and returns title and body snippets', () async {
+    final page = await document('欢迎来到小马笔记 MCP 测试');
+    await document('无关页面');
+    await call('append_content', {'page_id': page, 'markdown': '水果有苹果还有 pearsample'});
+    for (final query in ['欢迎', '测试', 'mcp', '苹果', 'pearsample', 'unmatchedxqz']) {
+      final result = await call('search_notes', {'query': query});
+      final rows = result['results'] as List;
+      expect(result['complete'], isTrue, reason: '$result');
+      for (final row in rows) {
+        expect((row['snippet'] as String).toLowerCase(), contains(query));
+      }
+      if (query == 'unmatchedxqz') {
+        expect(rows, isEmpty);
+      } else {
+        expect(rows.map((r) => r['page_id']), contains(page), reason: '$result');
+      }
+    }
+  });
 
   test('closed whiteboard and conversation explain how to open them', () async {
     final page = (await call('create_view', {
@@ -787,9 +874,19 @@ void main() {
         'bases' => {
             'bases': [
               {
+                'id': 'docs',
+                'workspace_id': workspace,
+                'name': 'Documents',
+                'type': 'document',
+                'visibility': 'private',
+                'ready': true,
+                'can_write': true,
+              },
+              {
                 'id': 'base',
                 'workspace_id': workspace,
                 'name': 'Test',
+                'type': 'faq',
                 'visibility': 'private',
                 'ready': true,
                 'can_write': true,
@@ -841,6 +938,14 @@ void main() {
 
     expect(await invoke(read, 'bases', {},), contains('Test'));
     expect(jsonDecode(bodies.single), {'workspace_id': workspace});
+    final wrongType = await client.executeTool('knowledge_queries', {
+      'workspace_id': workspace,
+      'knowledge_faq_read': {'action': 'list', 'base_id': 'docs'},
+    });
+    final failure = jsonDecode((wrongType.content.single as TextContent).text);
+    expect(failure['error']['code'], 'invalid_params');
+    expect(failure['error']['message'], contains('不是 FAQ'));
+    expect(sent, isNot(contains('/api/knowledge/faq_read')));
     final grouped = await client.executeTool('knowledge_queries', {
       'workspace_id': workspace,
       'knowledge_faq_read': {'action': 'list', 'base_id': 'base', 'keyword': 'faq'},
@@ -1158,6 +1263,13 @@ void main() {
       'destination_handle': destination['destination_handle'],
       'name': 'mcp-pdf-export.pdf',
     };
+    final invalid = await tools.executeTool('file_operations', {
+      'workspace_id': workspace,
+      'document_transfer': {...args, 'destination_handle': 'missing'},
+    });
+    final error = jsonDecode((invalid.content.single as TextContent).text)['error'];
+    expect(error['code'], 'permission_denied');
+    expect(error['message'], contains('授权句柄'));
     final rejected = await McpTools(
       endpoint: 'test',
       version: 'test',
@@ -1520,6 +1632,8 @@ void main() {
       'source_handle': grant,
     });
     expect(denied.isError, isTrue);
+    expect(jsonDecode((denied.content.single as TextContent).text)['error']['code'],
+        'permission_denied');
   });
 
   test(

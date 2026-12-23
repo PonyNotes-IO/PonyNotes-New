@@ -132,9 +132,17 @@ extension _McpCanvasTools on McpTools {
       write: const ['edit_whiteboard', 'import_whiteboard', 'save_whiteboard']
           .contains(args['action']),
     );
+    Future<Map<String, dynamic>> execute(Map<String, dynamic> request) async {
+      try {
+        return await WhiteboardToolBridge.execute(view, request);
+      } on WhiteboardToolException catch (error) {
+        throw _McpRejection(_error(error.code, error.message));
+      }
+    }
+
     if (args['action'] == 'whiteboard_capabilities') {
       final live = WhiteboardToolBridge.isOpen(view)
-          ? await WhiteboardToolBridge.execute(view, {'action': 'capabilities'})
+          ? await execute({'action': 'capabilities'})
           : <String, dynamic>{};
       return _ok({
         'requires_open_editor': true,
@@ -167,11 +175,11 @@ extension _McpCanvasTools on McpTools {
       final file = File(
         await _resolveGrant(_requiredString(args, 'source_handle'), 'file'),
       );
-      scene = Map<String, dynamic>.from(
-        jsonDecode(await file.readAsString()) as Map,
-      );
+      final data = jsonDecode(await file.readAsString());
+      if (data is! Map<String, dynamic>) throw const FormatException('场景格式无效');
+      scene = data;
     }
-    final result = await WhiteboardToolBridge.execute(view, {
+    final result = await execute({
       'action': action,
       'format': args['format'] ?? 'ponynotes',
       if (scene != null) 'scene': scene,

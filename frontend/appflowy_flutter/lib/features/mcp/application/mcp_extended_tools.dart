@@ -51,6 +51,7 @@ extension _McpExtendedTools on McpTools {
     Future<CallToolResult> Function(Map<String, dynamic>) handler, {
     List<String> required = const ['workspace_id', 'action'],
     Map<String, List<String>> requiredByAction = const {},
+    Map<String, Map<String, dynamic>> constraintsByAction = const {},
     bool readOnly = false,
   }) =>
       McpToolSpec(
@@ -64,7 +65,7 @@ extension _McpExtendedTools on McpTools {
           },
           required: required,
           additionalProperties: false,
-          extra: requiredByAction.isEmpty
+          extra: requiredByAction.isEmpty && constraintsByAction.isEmpty
               ? null
               : {
                   'oneOf': [
@@ -75,6 +76,8 @@ extension _McpExtendedTools on McpTools {
                         },
                         if (requiredByAction.containsKey(action))
                           'required': requiredByAction[action],
+                        if (constraintsByAction[action] case final constraints?)
+                          'allOf': [constraints],
                       },
                   ],
                 },

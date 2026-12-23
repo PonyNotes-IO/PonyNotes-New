@@ -1,5 +1,15 @@
 part of 'mcp_tools.dart';
 
+const _planCodeNote = 'plan_code 是服务端标识，profersor 表示专业版（Pro），请原样传回。';
+const _subscriptionQuotaNote = '当前账号的订阅额度：每月 AI 对话、图片生成次数及云存储容量；'
+    '与 get_ai_usage 默认返回的旧网关美元积分相互独立，不能换算或相加。';
+
+void _labelPlan(Map<String, dynamic> plan) {
+  if (plan['plan_code'] == 'profersor') {
+    plan['plan_display_name'] = '专业版（Pro）';
+  }
+}
+
 extension _McpAccountTools on McpTools {
   List<McpToolSpec> get _accountSpecs => [
         _actionTool(
@@ -51,7 +61,8 @@ extension _McpAccountTools on McpTools {
         ),
         _actionTool(
           'billing_records',
-          '读取套餐/订阅、用量、充值记录和订单支付状态。',
+          '读取本人套餐、订阅、充值记录和订单支付状态。$_planCodeNote'
+          'get_billing_records 的 kind=usage 返回$_subscriptionQuotaNote',
           {
             'operation': const JsonString(enumValues: ['current', 'plans']),
             'kind':
@@ -288,6 +299,21 @@ extension _McpAccountTools on McpTools {
     return _openHumanSettings(SettingsPage.cloud, '选择并验证自托管服务，切换后端后重新建立MCP授权');
   }
 
+  Future<CallToolResult> _currentSubscription() async {
+    final response = await _cloudRequest('GET', '/api/subscription/current');
+    final data = response['data'];
+    final subscription = data is Map ? data['subscription'] : null;
+    if (subscription is! Map<String, dynamic> ||
+        subscription['plan_code'] is! String ||
+        (subscription['plan_code'] as String).trim().isEmpty) {
+      return _error('read_failed', '云端未返回当前套餐，无法判断订阅状态。');
+    }
+    _labelPlan(subscription);
+    final details = data['plan_details'];
+    if (details is Map<String, dynamic>) _labelPlan(details);
+    return _ok(response);
+  }
+
   Future<CallToolResult> _billingRecords(Map<String, dynamic> args) async {
     final workspace = _requiredString(args, 'workspace_id');
     final check = await _validateWorkspace(workspace);
@@ -301,15 +327,20 @@ extension _McpAccountTools on McpTools {
     }
     if (args['action'] == 'get_subscription') {
       if (args['operation'] == 'plans') {
-        return _ok(await _cloudRequest('GET', '/api/subscription/plans'));
+        final response = await _cloudRequest('GET', '/api/subscription/plans');
+        final plans = response['data'];
+        if (plans is List) {
+          plans.whereType<Map<String, dynamic>>().forEach(_labelPlan);
+        }
+        return _ok(response);
       }
-      return _message(
-        await UserBackendService.getWorkspaceSubscriptionInfo(workspace)
-            .getOrThrow(),
-      );
+      return _currentSubscription();
     }
     if (args['kind'] == 'usage') {
-      return _ok(await _cloudRequest('GET', '/api/subscription/usage'));
+      final response = await _cloudRequest('GET', '/api/subscription/usage');
+      response['quota_source'] = 'account_subscription';
+      response['quota_description'] = _subscriptionQuotaNote;
+      return _ok(response);
     }
     final PaymentRecordPage records;
     try {
@@ -318,8 +349,14 @@ extension _McpAccountTools on McpTools {
         pageSize: _intArg(args, 'page_size', 20, 1, 100),
       ).getOrThrow();
     } on FlowyError catch (error) {
+      if (error.code == backend.ErrorCode.InvalidAuthConfig) {
+        return _error(
+          'billing_auth_unavailable',
+          '支付服务无法验证云端账号，请联系管理员检查支付网关及其云端地址。',
+        );
+      }
       return error.code == backend.ErrorCode.UserUnauthorized
-          ? _error('permission_denied', '账单身份验证失败，请重新登录或联系管理员检查支付服务。')
+          ? _error('permission_denied', '支付服务未接受当前账号的登录凭据，请重新登录。')
           : _error('read_failed', '暂时无法读取账单，请稍后重试。');
     }
     return _ok({
@@ -391,10 +428,7 @@ extension _McpAccountTools on McpTools {
             .updateSubscriptionPeriod(workspace, plan, interval)
             .getOrThrow();
       }
-      return _message(
-        await UserBackendService.getWorkspaceSubscriptionInfo(workspace)
-            .getOrThrow(),
-      );
+      return _currentSubscription();
     }
     return _openHumanSettings(
       SettingsPage.accountManagement,

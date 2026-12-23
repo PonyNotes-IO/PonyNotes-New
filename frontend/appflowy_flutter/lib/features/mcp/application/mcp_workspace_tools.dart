@@ -26,7 +26,7 @@ extension _McpWorkspaceTools on McpTools {
             'email': const JsonString(),
             'user_id': const JsonString(),
             'role': const JsonString(enumValues: ['owner', 'member', 'guest']),
-            'team_id': const JsonString(),
+            'team_id': const JsonString(minLength: 1),
             'acl': const JsonObject(),
           },
           [
@@ -38,6 +38,10 @@ extension _McpWorkspaceTools on McpTools {
             'update_team_permissions',
           ],
           _workspaceMembers,
+          requiredByAction: const {
+            'get_team_permissions': ['team_id'],
+            'update_team_permissions': ['team_id', 'acl'],
+          },
         ),
         _actionTool(
           'workspace_invitations',
@@ -269,7 +273,7 @@ extension _McpWorkspaceTools on McpTools {
     if (check != null) return check;
     final action = _requiredString(args, 'action');
     if (action == 'list_workspace_invitations') {
-      return _message(
+      return invitationsResult(
         await UserEventListWorkspaceInvitations().send().getOrThrow(),
       );
     }

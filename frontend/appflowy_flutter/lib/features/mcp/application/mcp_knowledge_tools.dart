@@ -386,8 +386,6 @@ extension _McpKnowledgeTools on McpTools {
       return _error('invalid_folder', '无法打包所选文件夹（${error.name}）。');
     } on FileSystemException {
       return _error('file_unavailable', '所选文件或目录无法读取。');
-    } on StateError {
-      return _error('permission_denied', '选择授权已失效，请重新选择文件或目录。');
     } finally {
       service.close();
       await archive?.dispose();

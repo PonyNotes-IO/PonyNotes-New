@@ -1,21 +1,86 @@
 part of 'mcp_tools.dart';
 
+extension McpProductResults on McpTools {
+  CallToolResult localAIStatusResult(LocalAIPB state) => _ok({
+        'data': {
+          'enabled': state.enabled,
+          'isReady': state.isReady,
+          if (state.hasLackOfResource())
+            'lackOfResource': state.lackOfResource.toProto3Json(),
+        },
+      });
+
+  CallToolResult localAISettingsResult(LocalAISettingPB settings) => _ok({
+        'data': {
+          'configured': settings.serverUrl.trim().isNotEmpty &&
+              (settings.globalChatModel.trim().isNotEmpty ||
+                  settings.embeddingModelName.trim().isNotEmpty),
+          'serverUrl': settings.serverUrl,
+          'globalChatModel': settings.globalChatModel,
+          'embeddingModelName': settings.embeddingModelName,
+          'hasApiKey': settings.apiKey.isNotEmpty,
+        },
+      });
+
+  CallToolResult chatHistoryResult(ChatMessageListPB page) => _ok({
+        'data': {
+          'messages': [for (final item in page.messages) item.toProto3Json()],
+          'hasMore': page.hasMore,
+          // The native cache uses zero for an unknown total.
+          if (page.total > Int64.ZERO) 'total': page.total.toString(),
+        },
+      });
+
+  CallToolResult chatSettingsResult(ChatSettingsPB settings) => _ok({
+        'data': {'ragIds': settings.ragIds},
+      });
+
+  CallToolResult pageAccessResult(RepeatedSharedUserPB users) => _ok({
+        'data': {
+          'items': [
+            for (final user in users.items)
+              {
+                'userId': user.userId,
+                'name': user.name,
+                'email': user.email,
+                'role': user.role.name,
+                'accessLevel': user.accessLevel.name,
+                'avatarUrl': user.avatarUrl,
+              },
+          ],
+        },
+      });
+
+  CallToolResult invitationsResult(RepeatedWorkspaceInvitationPB invitations) =>
+      _ok({
+        'data': {
+          'items': [for (final item in invitations.items) item.toProto3Json()],
+        },
+      });
+}
+
 extension _McpNativeProductTools on McpTools {
   List<McpToolSpec> get _nativeProductSpecs => [
         _nativeTool('local_ai_control', '查询本地AI运行状态/配置并启停、重启或修改配置。', {
           'status': _NativeAction<UserWorkspaceIdPB>(
             UserWorkspaceIdPB.create,
-            (p) async => AIEventGetLocalAIState().send().getOrThrow(),
+            (p) async => localAIStatusResult(
+              await AIEventGetLocalAIState().send().getOrThrow(),
+            ),
             readOnly: true,
           ),
           'settings': _NativeAction<UserWorkspaceIdPB>(
             UserWorkspaceIdPB.create,
-            (p) async => AIEventGetLocalAISetting().send().getOrThrow(),
+            (p) async => localAISettingsResult(
+              await AIEventGetLocalAISetting().send().getOrThrow(),
+            ),
             readOnly: true,
           ),
           'toggle': _NativeAction<UserWorkspaceIdPB>(
             UserWorkspaceIdPB.create,
-            (p) async => AIEventToggleLocalAI().send().getOrThrow(),
+            (p) async => localAIStatusResult(
+              await AIEventToggleLocalAI().send().getOrThrow(),
+            ),
             confirm: true,
           ),
           'restart': _NativeAction<UserWorkspaceIdPB>(
@@ -30,15 +95,25 @@ extension _McpNativeProductTools on McpTools {
           ),
         }),
         _withActions(
-          _nativeTool('ai_chat_action', '读取聊天历史、生成回答、停止生成、读取相关问题或修改聊天设置。get_settings 请用 request.value 或 chat_id 指定聊天页面。', {
+          _nativeTool('ai_chat_action', '读取本地聊天历史（request.chatId，limit 默认 50，云端消息异步同步）、生成回答、停止生成、读取相关问题或修改聊天设置。get_settings 请用 request.value 或 chat_id 指定聊天页面。', {
             'previous_messages': _NativeAction<LoadPrevChatMessagePB>(
               LoadPrevChatMessagePB.create,
-              (p) async => AIEventLoadPrevMessage(p).send().getOrThrow(),
+              (p) async {
+                p.limit = _chatHistoryLimit(p.limit);
+                return chatHistoryResult(
+                  await AIEventLoadPrevMessage(p).send().getOrThrow(),
+                );
+              },
               readOnly: true,
             ),
             'next_messages': _NativeAction<LoadNextChatMessagePB>(
               LoadNextChatMessagePB.create,
-              (p) async => AIEventLoadNextMessage(p).send().getOrThrow(),
+              (p) async {
+                p.limit = _chatHistoryLimit(p.limit);
+                return chatHistoryResult(
+                  await AIEventLoadNextMessage(p).send().getOrThrow(),
+                );
+              },
               readOnly: true,
             ),
             'stop': _NativeAction<StopStreamPB>(
@@ -52,7 +127,9 @@ extension _McpNativeProductTools on McpTools {
             ),
             'get_settings': _NativeAction<ChatId>(
               ChatId.create,
-              (p) async => AIEventGetChatSettings(p).send().getOrThrow(),
+              (p) async => chatSettingsResult(
+                await AIEventGetChatSettings(p).send().getOrThrow(),
+              ),
               readOnly: true,
             ),
             'update_settings': _NativeAction<UpdateChatSettingsPB>(
@@ -73,7 +150,9 @@ extension _McpNativeProductTools on McpTools {
           _nativeTool('page_sharing', '读取、修改页面成员与权限、管理分享链接及访问申请。', {
             'get_page_access': _NativeAction<GetSharedUsersPayloadPB>(
               GetSharedUsersPayloadPB.create,
-              (p) async => FolderEventGetSharedUsers(p).send().getOrThrow(),
+              (p) async => pageAccessResult(
+                await FolderEventGetSharedUsers(p).send().getOrThrow(),
+              ),
               readOnly: true,
             ),
             'invite_page_member': _NativeAction<SharePageWithUserPayloadPB>(

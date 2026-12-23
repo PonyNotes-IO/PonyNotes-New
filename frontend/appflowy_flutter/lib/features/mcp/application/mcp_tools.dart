@@ -37,7 +37,6 @@ import 'package:appflowy/user/application/reminder/reminder_extension.dart';
 import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/util/int64_extension.dart';
 import 'package:appflowy/util/time.dart';
-import 'package:appflowy/workspace/application/command_palette/search_service.dart';
 import 'package:appflowy/workspace/application/permission/workspace_permission_service.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
@@ -51,7 +50,7 @@ import 'package:appflowy_backend/protobuf/flowy-error/code.pbenum.dart' as backe
 import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/protobuf.dart'
     hide AFRolePB;
-import 'package:appflowy_backend/protobuf/flowy-search/result.pb.dart';
+import 'package:appflowy_backend/document_sessions.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:appflowy_editor_plugins/appflowy_editor_plugins.dart';
@@ -602,7 +601,7 @@ class McpTools {
       'workspace_id': JsonString(description: '工作区 ID，必须是客户端当前工作区'),
       'page_id': JsonString(description: '要移动的页面 ID'),
       'new_parent_id': JsonString(description: '新的父空间或父页面 ID'),
-      'after_page_id': JsonString(description: '放到该同级页面之后；空字符串放到最前面'),
+      'after_page_id': JsonString(description: '放到该同级页面之后；省略或空字符串放到最前面'),
     },
     required: ['workspace_id', 'page_id', 'new_parent_id'],
     additionalProperties: false,
@@ -686,7 +685,7 @@ class McpTools {
         description: 'database_id 可以是数据库 ID 或数据库视图 ID；传入视图 ID 会自动解析',
       ),
       'date': JsonString(
-        description: 'date 的日期（ISO 8601）；省略时使用当前时间',
+        description: 'date 在独立段落中插入日期（ISO 8601），省略时使用当前时间；提醒绑定新段落。',
       ),
       'include_time': JsonBoolean(description: 'date 是否带时间，默认 false'),
       'reminder': JsonString(
@@ -875,8 +874,8 @@ class McpTools {
     ),
     McpToolSpec(
       name: 'search_notes',
-      description: '检索笔记，返回页面 ID、标题、命中摘要和工作区。'
-          '结果有数量上限和超时；complete=false 表示检索未在超时前结束。',
+      description: '按关键词检索当前工作区标题和已索引正文，忽略大小写。'
+          '返回页面 ID、标题、命中摘要和工作区；complete=false 时查看 warning。',
       inputSchema: _searchSchema,
       readOnly: true,
       handler: _searchNotes,
@@ -1138,7 +1137,7 @@ class McpTools {
         '[MCP] tool=$name target=[$target] error=$e ms=${stopwatch.elapsedMilliseconds}\n$st',
       );
       _recordAudit(name, target, true, stopwatch);
-      return _error('internal', '工具执行异常：$e');
+      return _error('internal', '工具执行异常，请检查客户端日志。');
     }
   }
 
@@ -1517,10 +1516,11 @@ class McpTools {
         if (cell == null) {
           return _error('read_failed', '读取单元格失败：${row.id}/${field.id}');
         }
-        cells[field.name] = formatCellValue(cell.fieldType, cell.data);
+        final text = formatCellValue(field.fieldType, cell.data);
+        cells[field.name] = text;
         cellsById[field.id] = {
-          'type': cell.fieldType.name,
-          'text': formatCellValue(cell.fieldType, cell.data),
+          'type': field.fieldType.name,
+          'text': text,
           'raw_base64': base64Encode(cell.data),
         };
       }
@@ -2018,11 +2018,12 @@ class McpTools {
               : 'false';
         case FieldType.DateTime:
           final date = DateCellDataPB.fromBuffer(data);
+          if (!date.hasTimestamp()) return '';
           final start = _formatTimestamp(
             date.timestamp,
             includeTime: date.includeTime,
           );
-          if (!date.isRange) return start;
+          if (!date.isRange || !date.hasEndTimestamp()) return start;
           final end = _formatTimestamp(
             date.endTimestamp,
             includeTime: date.includeTime,
@@ -2032,6 +2033,7 @@ class McpTools {
         case FieldType.LastEditedTime:
           final stamp = TimestampCellDataPB.fromBuffer(data);
           if (stamp.dateTime.isNotEmpty) return stamp.dateTime;
+          if (!stamp.hasTimestamp()) return '';
           return _formatTimestamp(stamp.timestamp, includeTime: true);
         case FieldType.SingleSelect:
         case FieldType.MultiSelect:
@@ -2067,9 +2069,9 @@ class McpTools {
   }
 
   static String _formatTimestamp(Int64 seconds, {required bool includeTime}) {
-    if (seconds <= 0) return '';
     final date = DateTime.fromMillisecondsSinceEpoch(seconds.toInt() * 1000);
-    final day = '${date.year}-${_two(date.month)}-${_two(date.day)}';
+    final year = date.year.toString().padLeft(4, '0');
+    final day = '$year-${_two(date.month)}-${_two(date.day)}';
     if (!includeTime) return day;
     return '$day ${_two(date.hour)}:${_two(date.minute)}';
   }
@@ -2081,7 +2083,8 @@ class McpTools {
     if (query == null || query.isEmpty) {
       return _error('invalid_params', '缺少 query。');
     }
-    if (await _currentProfile() == null) {
+    final profile = await _currentProfile();
+    if (profile == null) {
       return _error('not_logged_in', '客户端未登录，请先在小马笔记中登录账号。');
     }
     final workspaceId = _stringArg(args, 'workspace_id')?.trim() ?? '';
@@ -2091,79 +2094,108 @@ class McpTools {
     }
     final limit = _intArg(args, 'limit', 20, 1, 50);
 
-    final searchResult =
-        await SearchBackendService.performSearch(query, limit: limit * 3);
-    final stream = searchResult.fold((stream) => stream, (error) {
-      Log.error('[MCP] search_notes failed: $error');
-      return null;
-    });
-    if (stream == null) {
-      return _error('internal', '启动检索失败。');
-    }
-
-    final items = <String, Map<String, dynamic>>{};
-    final finished = Completer<void>();
-    stream.listen(
-      onServerItems: (serverItems, _, __, ___) {
-        for (final item in serverItems) {
-          if (item.id.isEmpty) continue;
-          items[item.id] = _serverSearchItem(item);
-        }
-      },
-      onSummaries: null,
-      onLocalItems: (localItems, _) {
-        for (final item in localItems) {
-          if (item.id.isEmpty) continue;
-          items.putIfAbsent(item.id, () => _localSearchItem(item));
-        }
-      },
-      onFinished: (_) {
-        if (!finished.isCompleted) finished.complete();
-      },
-    );
-
-    var complete = true;
-    try {
-      await finished.future.timeout(_searchTimeout);
-    } on TimeoutException {
-      complete = false;
-    } finally {
-      await stream.dispose();
-    }
-
     final current =
         workspaceId.isEmpty ? (await _currentWorkspace())?.id : workspaceId;
     if (current == null || current.isEmpty) {
       return _error('not_logged_in', '客户端尚未打开任何工作区。');
     }
     final scope = await _noteViews(current);
-    final results = items.values
-        .where(
-          (item) =>
-              scope.containsKey(item['page_id']) &&
-              (item['workspace_id'] == '' || item['workspace_id'] == current),
-        )
-        .take(limit)
-        .toList();
-    return _ok({'query': query, 'complete': complete, 'results': results});
-  }
+    final pattern = RegExp(RegExp.escape(query), caseSensitive: false);
+    final hits = <String, Map<String, dynamic>>{};
+    void match(ViewPB view, String text) {
+      if (hits.length >= limit || hits.containsKey(view.id)) return;
+      final found = pattern.firstMatch(text);
+      if (found == null) return;
+      final start = _textBoundary(text, max(0, found.start - 60));
+      final end = _textBoundary(text, min(text.length, found.end + 100));
+      hits[view.id] = {
+        'page_id': view.id,
+        'title': view.name,
+        'snippet': text.substring(start, end),
+        'workspace_id': current,
+      };
+    }
 
-  Map<String, dynamic> _serverSearchItem(SearchResponseItemPB item) {
-    return {
-      'page_id': item.id,
-      'title': item.displayName,
-      'snippet': item.content,
-      'workspace_id': item.workspaceId,
-    };
-  }
-
-  Map<String, dynamic> _localSearchItem(LocalSearchResponseItemPB item) {
-    return {
-      'page_id': item.id,
-      'title': item.displayName,
-      'snippet': null,
-      'workspace_id': item.workspaceId,
-    };
+    for (final view in scope.values) {
+      if (!view.isSpace) match(view, view.name);
+      if (hits.length == limit) break;
+    }
+    // The command palette cancels previous searches and emits a finish event
+    // per provider. Query the indexes independently, without generating AI summaries.
+    final clock = Stopwatch()..start();
+    final warnings = <String>[];
+    try {
+      if (hits.length < limit) {
+        final candidates = await NoteLinkService.findLocalCandidates(query)
+            .timeout(_searchTimeout);
+        for (final id in candidates) {
+          if (hits.length == limit) break;
+          final view = scope[id];
+          if (view == null || view.isSpace || hits.containsKey(id) ||
+              view.layout != ViewLayoutPB.Document || isHandwritingNote(view)) {
+            continue;
+          }
+          final remaining = _searchTimeout - clock.elapsed;
+          if (remaining <= Duration.zero) throw TimeoutException('local');
+          final result = await DocumentEventGetDocumentText(
+            OpenDocumentPayloadPB(documentId: id),
+          ).send().timeout(remaining);
+          if (result.isSuccess) {
+            match(view, result.getOrThrow().text);
+          } else if (warnings.isEmpty) {
+            warnings.add('部分本地正文无法读取');
+          }
+        }
+      }
+    } on TimeoutException {
+      warnings.add('本地检索超时');
+    } on StateError {
+      warnings.add('本地索引不可用');
+    }
+    if (hits.length < limit && profile.workspaceType == WorkspaceTypePB.ServerW) {
+      final check = await _validateWorkspace(current);
+      if (check != null) return check;
+      try {
+        final remaining = _searchTimeout - clock.elapsed;
+        if (remaining <= Duration.zero) throw TimeoutException('cloud');
+        final path = Uri(path: '/api/search/$current', queryParameters: {
+          'query': query, 'limit': '$limit', 'preview_size': '200',
+        });
+        final account = await cloudAccount().timeout(remaining);
+        if (account.userId != profile.id.toString()) {
+          return _error('context_changed', '账号已切换，请重新检索。');
+        }
+        final response = await _cloudRequest(
+          'GET', path.toString(), expectedAccount: account,
+        ).timeout(_searchTimeout - clock.elapsed);
+        final rows = response['data'];
+        if (rows is! List) throw const FormatException('无效的搜索结果');
+        for (final row in rows.whereType<Map>()) {
+          if (hits.length == limit) break;
+          final view = scope[row['object_id']];
+          if (view == null || view.isSpace || row['workspace_id'] != current) continue;
+          if (row['content'] case final String text) match(view, text);
+          if (row['preview'] case final String preview) match(view, preview);
+        }
+      } on TimeoutException {
+        warnings.add('云端检索超时');
+      } on Exception {
+        warnings.add('云端检索不可用');
+      } on StateError {
+        warnings.add('云端检索不可用');
+      }
+    }
+    final check = await _validateWorkspace(current);
+    if (check != null) return check;
+    if ((await _currentProfile())?.id != profile.id) {
+      return _error('context_changed', '账号已切换，请重新检索。');
+    }
+    return _ok({
+      'query': query,
+      'complete': warnings.isEmpty,
+      if (warnings.isNotEmpty) 'warning': warnings.join('；'),
+      'results': hits.values.toList(),
+    });
   }
 
   Future<CallToolResult> _createWorkspace(Map<String, dynamic> args) async {
@@ -2417,6 +2449,25 @@ class McpTools {
     return _ok({'page': _viewToJson(confirmed)});
   }
 
+  @visibleForTesting
+  static bool movePagePositionMatches(
+    ViewPB parent,
+    String pageId,
+    String? afterId,
+  ) {
+    String? previous;
+    var found = false;
+    for (final child in parent.childViews) {
+      if (child.parentViewId != parent.id) continue;
+      if (child.id == pageId) {
+        if (found || previous != afterId) return false;
+        found = true;
+      }
+      previous = child.id;
+    }
+    return found;
+  }
+
   Future<CallToolResult> _movePage(Map<String, dynamic> args) async {
     final workspaceId = _stringArg(args, 'workspace_id')?.trim() ?? '';
     final pageId = _stringArg(args, 'page_id')?.trim() ?? '';
@@ -2454,24 +2505,34 @@ class McpTools {
     }
     final ancestors = await ViewBackendService.getViewAncestors(target.id);
     final ancestorsList = ancestors.fold((items) => items, (_) => null);
-    if (ancestorsList != null &&
-        ancestorsList.items.any((view) => view.id == pageId)) {
+    if (ancestorsList == null || ancestorsList.items.isEmpty) {
+      return _error('not_found', '无法确认目标父级的层级。');
+    }
+    if (ancestorsList.items.any((view) => view.id == pageId)) {
       return _error('invalid_params', '不能把页面移动到它自己的子页面下。');
     }
 
-    final afterId = _stringArg(args, 'after_page_id');
-    if (afterId != null && afterId.isNotEmpty) {
+    final rawAfter = _stringArg(args, 'after_page_id');
+    if (args.containsKey('after_page_id') && rawAfter == null) {
+      return _error('invalid_params', 'after_page_id 必须为字符串。');
+    }
+    final afterId = rawAfter == '' ? null : rawAfter;
+    if (afterId != null) {
       final sibling = await _view(workspaceId, afterId);
       if (sibling == null ||
           sibling.parentViewId != newParentId ||
           sibling.id == pageId) {
-        return _error('invalid_params', 'after_page_id必须是目标父级下的其他页面。');
+        return _error('invalid_params', 'after_page_id 必须是目标父级下的其他页面。');
       }
+    }
+    if (page.parentViewId == newParentId &&
+        movePagePositionMatches(target, pageId, afterId)) {
+      return _ok({'page': _viewToJson(page), 'new_parent_id': newParentId});
     }
     final result = await ViewBackendService.moveViewV2(
       viewId: pageId,
       newParentId: newParentId,
-      prevViewId: afterId?.isEmpty == true ? null : afterId,
+      prevViewId: afterId,
     );
     FlowyError? failure;
     final moved = result.fold((_) => true, (error) {
@@ -2482,10 +2543,14 @@ class McpTools {
       return _error('internal', '移动失败：${failure?.msg ?? '未知错误'}');
     }
     final after = await _view(workspaceId, pageId);
-    if (after?.parentViewId != newParentId) {
-      return _error('write_unconfirmed', '移动已提交但未能确认；请用 list_pages 查询。');
+    final parent = await _view(workspaceId, newParentId);
+    if (after == null ||
+        after.parentViewId != newParentId ||
+        parent == null ||
+        !movePagePositionMatches(parent, pageId, afterId)) {
+      return _error('write_unconfirmed', '移动已提交但未能确认位置；请用 list_pages 查询。');
     }
-    return _ok({'page': _viewToJson(after!), 'new_parent_id': newParentId});
+    return _ok({'page': _viewToJson(after), 'new_parent_id': newParentId});
   }
 
   Future<CallToolResult> _deletePage(Map<String, dynamic> args) async {
@@ -2910,31 +2975,30 @@ class McpTools {
       return _error('invalid_params', 'date 不是合法的 ISO 8601 时间。');
     }
 
-    // 日期是行内元素：优先写到 after_block_id 指定的文本块，
-    // 否则写到父块最后一个可编辑的文本块，都没有时新建一个段落承载。
-    Node? host = after;
-    if (host == null) {
-      for (final child in parent.children.reversed) {
-        if (child.delta != null) {
-          host = child;
-          break;
-        }
-      }
+    const service = ReminderService();
+    if (reminderOption != null && await service.fetchRemindersWhenReady() == null) {
+      return _error('not_ready', '提醒服务尚未就绪，未插入日期。');
     }
-    final transaction = state.transaction;
-    if (host == null || host.delta == null) {
-      final path = after != null
-          ? after.path.next
-          : parent.path.child(parent.children.length);
-      transaction.insertNode(path, paragraphNode());
-      host =
-          transaction.operations.whereType<InsertOperation>().first.nodes.first;
-    }
+    final reminderId = reminderOption == null ? null : nanoid();
+    final node = _mentionDateNode({
+      ...args,
+      'date': date.toIso8601String(),
+      if (reminderId != null) 'reminder_id': reminderId,
+      if (reminderOption != null) 'reminder_option': reminderOption.name,
+    });
+    final path = after?.path.next ?? parent.path.child(parent.children.length);
+    final transaction = state.transaction..insertNode(path, node);
+    final host = transaction.operations.whereType<InsertOperation>().single.nodes.single;
     final hostId = host.id;
-
-    String? reminderId;
-    if (reminderOption != null) {
-      reminderId = nanoid();
+    final error = await persistDocument(
+      pageId: pageId,
+      workspaceId: workspaceId,
+      state: state,
+      transaction: transaction,
+      verify: (data) => _verifiedBlock(data, host, host.delta!),
+    );
+    if (error != null) return error;
+    if (reminderOption != null && reminderId != null) {
       final minutes = _intArg(
         args,
         'reminder_minutes',
@@ -2945,75 +3009,34 @@ class McpTools {
       final scheduledAt = reminderOption == ReminderOption.custom
           ? date.subtract(Duration(minutes: minutes))
           : reminderOption.getNotificationDateTime(date);
-      // 与编辑器写入日期提醒时的字段保持一致
-      getIt<ReminderBloc>().add(
-        ReminderEvent.addById(
-          reminderId: reminderId,
-          objectId: pageId,
-          scheduledAt: Int64(
-            scheduledAt.millisecondsSinceEpoch ~/ 1000,
-          ),
-          meta: {
-            ReminderMetaKeys.includeTime:
-                (args['include_time'] == true).toString(),
-            ReminderMetaKeys.blockId: hostId,
-            ReminderMetaKeys.notificationType: 'reminder',
-          },
-        ),
+      final reminder = ReminderPB(
+        id: reminderId,
+        objectId: pageId,
+        title: '日期提醒',
+        message: date.toIso8601String(),
+        scheduledAt: Int64(scheduledAt.millisecondsSinceEpoch ~/ 1000),
+        isAck: scheduledAt.isBefore(DateTime.now()),
+        meta: {
+          ReminderMetaKeys.createdAt: DateTime.now().millisecondsSinceEpoch.toString(),
+          ReminderMetaKeys.includeTime: (args['include_time'] == true).toString(),
+          ReminderMetaKeys.blockId: hostId,
+          ReminderMetaKeys.notificationType: 'reminder',
+        },
       );
-    }
-
-    final node = _mentionDateNode({
-      ...args,
-      'date': date.toIso8601String(),
-      'host_block_id': hostId,
-      'host_delta': host.delta!.toJson(),
-      if (reminderId != null) 'reminder_id': reminderId,
-      if (reminderOption != null) 'reminder_option': reminderOption.name,
-    });
-    if (node == null) {
-      if (reminderId != null) {
-        getIt<ReminderBloc>().add(
-          ReminderEvent.removeReminder(reminderId: reminderId),
-        );
+      if (await _validateWorkspace(workspaceId) != null ||
+          (await service.addReminder(reminder: reminder)).isFailure) {
+        return _error('reminder_unconfirmed', '日期已插入，提醒未确认，请查询提醒列表，不要重复插入。',
+            details: {'block_id': hostId, 'reminder_id': reminderId});
       }
-      return _error('invalid_params', '无法构造日期元素。');
-    }
-    transaction.updateNode(host, {
-      blockComponentDelta: node.attributes[blockComponentDelta],
-    });
-    final error = await persistDocument(
-      pageId: pageId,
-      workspaceId: workspaceId,
-      state: state,
-      transaction: transaction,
-      verify: (document) {
-        final parsed = document.toDocument();
-        final updated = parsed == null ? null : _findNode(parsed, hostId);
-        final delta = updated?.delta;
-        return delta != null &&
-            delta.toJson().any(
-                  (op) =>
-                      op is Map &&
-                      op['attributes'] is Map &&
-                      (op['attributes'] as Map)[MentionBlockKeys.mention]
-                          is Map,
-                );
-      },
-    );
-    if (error != null) {
-      // 文档写入未确认时撤销刚创建的提醒，避免留下孤立提醒
-      if (reminderId != null) {
-        getIt<ReminderBloc>().add(
-          ReminderEvent.removeReminder(reminderId: reminderId),
-        );
+      if (getIt.isRegistered<ReminderBloc>()) {
+        getIt<ReminderBloc>().add(const ReminderEvent.refresh());
       }
-      return error;
     }
     return _ok({
       'block_id': hostId,
+      'parent_id': parent.id,
       'type': 'date',
-      'text': '',
+      'text': deltaText(host.delta!),
       if (reminderId != null) 'reminder_id': reminderId,
       if (reminderOption != null) 'reminder_option': reminderOption.name,
     });
@@ -3616,7 +3639,7 @@ class McpTools {
       }
       final emoji = EmojiIconData.emoji(args['icon'] as String);
       attributes[CalloutBlockKeys.icon] = emoji.emoji;
-      attributes[CalloutBlockKeys.iconType] = emoji.type;
+      attributes[CalloutBlockKeys.iconType] = emoji.type.name;
     }
     if (args['header_row'] is bool || args['header_column'] is bool) {
       if (node.type != SimpleTableBlockKeys.type) {
@@ -3805,12 +3828,9 @@ class McpTools {
     return null;
   }
 
-  /// 日期是行内元素：在承载块 delta 末尾追加一个带 mention 属性的零宽字符。
-  static Node? _mentionDateNode(Map<String, dynamic> args) {
-    final hostBlockId = args['host_block_id'];
-    if (hostBlockId is! String || hostBlockId.isEmpty) return null;
-    final hostDelta = args['host_delta'];
-    final delta = Delta.fromJson(hostDelta is List ? hostDelta : const []);
+  /// 日期是行内元素，每次插入都由独立段落承载。
+  static Node _mentionDateNode(Map<String, dynamic> args) {
+    final delta = Delta();
     final dateText = args['date'];
     final date = dateText is String && dateText.isNotEmpty
         ? dateText
@@ -3837,11 +3857,7 @@ class McpTools {
         includeTime: args['include_time'] == true,
       ),
     );
-    return Node(
-      id: hostBlockId,
-      type: ParagraphBlockKeys.type,
-      attributes: {blockComponentDelta: delta.toJson()},
-    );
+    return paragraphNode(delta: delta);
   }
 
   /// 把 Markdown 文档的随机根块 ID 重映射为页面 ID。

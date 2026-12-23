@@ -1,5 +1,36 @@
 part of 'mcp_tools.dart';
 
+extension McpAutomationResults on McpTools {
+  CallToolResult automationResult(Map<String, dynamic> response) {
+    // Only traverse API envelopes, never user-supplied trigger or config data.
+    void normalize(Object? value) {
+      if (value is List) {
+        for (final item in value) {
+          normalize(item);
+        }
+      } else if (value is Map<String, dynamic>) {
+        for (final key in value.keys) {
+          final field = value[key];
+          if (field is String && key.endsWith('_at')) {
+            value[key] = _automationTimestamp(field);
+          } else if (key == 'next_runs' && field is List) {
+            for (var i = 0; i < field.length; i++) {
+              final date = field[i];
+              if (date is String) field[i] = _automationTimestamp(date);
+            }
+          } else if (const {'automation', 'automations', 'data', 'run', 'runs'}
+              .contains(key)) {
+            normalize(field);
+          }
+        }
+      }
+    }
+
+    normalize(response);
+    return _ok(response);
+  }
+}
+
 extension _McpCloudProductTools on McpTools {
   List<McpToolSpec> get _cloudProductSpecs => [
         _actionTool(
@@ -60,7 +91,7 @@ extension _McpCloudProductTools on McpTools {
         ),
         _actionTool(
           'ai_models',
-          '查询内置/自定义模型，配置自定义模型，选择模型及知识库绑定。',
+          '查询内置/自定义模型，配置自定义模型，选择模型及知识库绑定。$_planCodeNote',
           {
             'base_id': const JsonString(),
             'model_id': const JsonString(),
@@ -83,19 +114,35 @@ extension _McpCloudProductTools on McpTools {
         ),
         _actionTool(
           'get_ai_usage',
-          '读取当前工作区AI调用次数、积分及使用上限。',
-          {},
+          '默认读取当前账号的旧网关积分（美元余额折算），与 billing_records 的 kind=usage '
+          '订阅次数和存储额度独立。传 model_id 查询工作区资源所有者的内置模型剩余调用次数。',
+          {
+            'model_id': const JsonString(description: '内置模型 ID', minLength: 1),
+          },
           [],
           (args) async {
             final workspace = _requiredString(args, 'workspace_id');
             final check = await _validateWorkspace(workspace);
             if (check != null) return check;
-            return _ok(
-              await _cloudRequest(
-                'GET',
-                '/api/ai/agent/usage?workspace_id=${Uri.encodeComponent(workspace)}',
-              ),
+            final builtin = args.containsKey('model_id');
+            final path = Uri(
+              path: '/api/ai/agent/usage',
+              queryParameters: {
+                'workspace_id': workspace,
+                if (builtin) 'model': _requiredString(args, 'model_id'),
+              },
             );
+            final response = await _cloudRequest('GET', path.toString());
+            if (response['unit'] != (builtin ? 'AI_CALLS' : 'USD')) {
+              return _error('read_failed', '服务端未返回所请求的 AI 额度单位。');
+            }
+            response['quota_source'] =
+                builtin ? 'workspace_owner_ai_calls' : 'legacy_gateway';
+            response['quota_description'] = builtin
+                ? '工作区资源所有者的内置模型剩余调用次数，不是旧网关积分。'
+                : '当前账号的旧网关余额：remaining 以美元计，credits 按 credits_per_usd '
+                    '折算取整。与 billing_records 的 kind=usage 订阅次数和存储额度独立。';
+            return _ok(response);
           },
           required: const ['workspace_id'],
           readOnly: true,
@@ -126,7 +173,7 @@ extension _McpCloudProductTools on McpTools {
         ),
         _actionTool(
           'agent_automations',
-          '读取、创建、编辑、暂停/恢复/立即运行自动化，查看或取消运行。',
+          '读取、创建、编辑、暂停/恢复/立即运行自动化，查看或取消运行。时间戳统一返回 UTC 毫秒，触发器时区不变。',
           {
             'automation_id': const JsonString(),
             'run_id': const JsonString(),
@@ -242,13 +289,14 @@ extension _McpCloudProductTools on McpTools {
         action = _requiredString(args, 'action');
     final check = await _validateWorkspace(workspace);
     if (check != null) return check;
-    final service = AgentInternalService();
+    final service = AgentInternalService(account: cloudAccount);
     if (action == 'list_ai_models') {
       if (args['source'] == 'knowledge') return _knowledge('models', args);
       final builtin = await service.models();
       final custom = args['source'] == 'builtin'
           ? <Map<String, dynamic>>[]
           : await service.customModels(workspace, personal: true);
+      custom.forEach(_labelPlan);
       return _ok({
         'builtin': builtin
             .map(
@@ -391,9 +439,19 @@ extension _McpCloudProductTools on McpTools {
       'automation_id': created.id,
       'name': created.name,
       'enabled': created.enabled,
-      'next_run_at': created.nextRunAt,
+      'next_run_at': _automationTimestamp(created.nextRunAt),
       'timezone': created.timezone,
     });
+  }
+
+  String? _automationTimestamp(String? value) {
+    if (value == null) return null;
+    final date = DateTime.tryParse(value);
+    if (date == null || !date.isUtc) return value;
+    return DateTime.fromMillisecondsSinceEpoch(
+      date.millisecondsSinceEpoch,
+      isUtc: true,
+    ).toIso8601String();
   }
 
   Future<CallToolResult> _agentAutomations(Map<String, dynamic> args) async {
@@ -403,10 +461,10 @@ extension _McpCloudProductTools on McpTools {
     if (check != null) return check;
     final base = '/api/ai/agent/automations/${Uri.encodeComponent(workspace)}';
     if (action == 'list_agent_automations') {
-      return _ok(await _cloudRequest('GET', base));
+      return automationResult(await _cloudRequest('GET', base));
     }
     if (action == 'validate_agent_trigger') {
-      return _ok(
+      return automationResult(
         await _cloudRequest(
           'POST',
           '$base/validate-trigger',
@@ -415,7 +473,7 @@ extension _McpCloudProductTools on McpTools {
       );
     }
     if (action == 'cancel_agent_automation_run') {
-      return _ok(
+      return automationResult(
         await _cloudRequest(
           'POST',
           '$base/runs/${Uri.encodeComponent(_requiredString(args, 'run_id'))}/cancel',
@@ -429,14 +487,15 @@ extension _McpCloudProductTools on McpTools {
       final created =
           await _cloudRequest('POST', base, body: _object(args, 'config'));
       AgentAutomationService.notifyCreated(workspace);
-      return _ok(created);
+      return automationResult(created);
     }
-    final id = Uri.encodeComponent(_requiredString(args, 'automation_id'));
+    final automationId = _requiredString(args, 'automation_id');
+    final id = Uri.encodeComponent(automationId);
     if (action == 'get_agent_automation') {
-      return _ok(await _cloudRequest('GET', '$base/$id'));
+      return automationResult(await _cloudRequest('GET', '$base/$id'));
     }
     if (action == 'list_agent_automation_runs') {
-      return _ok(
+      return automationResult(
         await _cloudRequest(
           'GET',
           '$base/$id/runs?page=${args['page'] ?? 1}&page_size=${args['page_size'] ?? 20}',
@@ -450,7 +509,7 @@ extension _McpCloudProductTools on McpTools {
     final current = await _validateWorkspace(workspace);
     if (current != null) return current;
     if (action == 'update_agent_automation') {
-      return _ok(
+      return automationResult(
         await _cloudRequest(
           'PUT',
           '$base/$id',
@@ -460,13 +519,16 @@ extension _McpCloudProductTools on McpTools {
       );
     }
     if (action == 'delete_agent_automation') {
-      return _ok(await _cloudRequest('DELETE', '$base/$id', expectedAccount: account));
+      await _cloudRequest('DELETE', '$base/$id', expectedAccount: account);
+      return _ok({'automation_id': automationId, 'deleted': true});
     }
     final operation = _requiredString(args, 'operation');
     if (!const ['pause', 'resume', 'run'].contains(operation)) {
       throw const FormatException('未知自动化控制操作');
     }
-    return _ok(await _cloudRequest('POST', '$base/$id/$operation', expectedAccount: account));
+    return automationResult(
+      await _cloudRequest('POST', '$base/$id/$operation', expectedAccount: account),
+    );
   }
 
   Future<CallToolResult> _agentConversations(Map<String, dynamic> args) async {

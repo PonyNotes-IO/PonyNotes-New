@@ -103,7 +103,8 @@ extension _McpAppTools on McpTools {
         ),
         _actionTool(
           'document_sync',
-          '观察文档同步状态，或重新打开文档触发已有同步流程。未知状态不会被当作同步完成。',
+          '查询文档同步状态（未打开时临时打开），或用 retry 重新请求同步。'
+          '只有 observed=true 且 state.value=SyncFinished 表示观察到同步完成。',
           {
             'page_id': const JsonString(),
             'operation': const JsonString(enumValues: ['status', 'retry']),
@@ -474,44 +475,80 @@ extension _McpAppTools on McpTools {
     return _ok({'requested': true});
   }
 
+  Future<CallToolResult> _withDocumentSession(
+    String workspace,
+    String page,
+    Future<CallToolResult> Function() run, {
+    bool retrySync = false,
+  }) async {
+    await DocumentSessions.retain(page);
+    try {
+      if (retrySync) {
+        await DocumentEventOpenDocument(
+          OpenDocumentPayloadPB(
+            documentId: page,
+            workspaceId: workspace,
+            retrySync: true,
+          ),
+        ).send().getOrThrow();
+      } else {
+        await _documentService
+            .openDocument(documentId: page, workspaceId: workspace)
+            .getOrThrow();
+      }
+      return await run();
+    } finally {
+      if (await DocumentSessions.release(page)) {
+        await _closeEditorState(page, null);
+      }
+    }
+  }
+
   Future<CallToolResult> _documentSync(Map<String, dynamic> args) async {
     final workspace = _requiredString(args, 'workspace_id'),
         page = _requiredString(args, 'page_id');
     await _scopedView(workspace, page);
     final retry = args['operation'] == 'retry';
-    CallToolResult observed(DocumentSyncState value) => _ok({
+    CallToolResult status(DocumentSyncState? value) => _ok({
           'page_id': page,
-          'state': {'value': value.name},
-          'observed': true,
+          'state': {'value': value?.name ?? 'Unknown'},
+          'observed': value != null,
           'retry_requested': retry,
         });
 
     final current = DocumentSyncStateListener.latest(page);
-    if (!retry && current != null) return observed(current);
-    final state = Completer<DocumentSyncState>();
+    if (!retry && current != null) return status(current);
+    final settled = Completer<void>();
+    DocumentSyncState? latest;
     final listener = DocumentSyncStateListener(id: page)
       ..start(
-        didReceiveSyncState: (value) {
-          if (!state.isCompleted) state.complete(value.value);
+        newAttempt: retry,
+        didReceiveSyncState: (state) {
+          latest = state.value;
+          if (!settled.isCompleted &&
+              (latest == DocumentSyncState.SyncFinished ||
+                  latest == DocumentSyncState.SyncDelayed ||
+                  latest == DocumentSyncState.WriteDenied)) {
+            settled.complete();
+          }
         },
       );
     try {
-      if (retry) {
-        await _documentService
-            .openDocument(documentId: page, workspaceId: workspace)
-            .getOrThrow();
+      if (retry && DocumentBloc.findOpen(page) != null) {
+        await DocumentBloc.flushDocumentChanges(page);
       }
-      try {
-        return observed(await state.future.timeout(const Duration(seconds: 2)));
-      } on TimeoutException {
-        return _error(
-          'not_ready',
-          '尚未收到文档同步状态，请打开文档后再查询或使用 operation: retry。',
-          details: {'page_id': page, 'retry_requested': retry},
-        );
-      }
+      return await _withDocumentSession(workspace, page, () async {
+        await settled.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+        return status(latest);
+      }, retrySync: retry);
     } finally {
-      await listener.stop();
+      // Rust continues syncing recently closed documents. Observe late ACKs
+      // across polls without keeping an editor session open.
+      if (latest != null || retry) {
+        await listener.stopAfter(const Duration(seconds: 30));
+      } else {
+        await listener.stop();
+      }
     }
   }
 }
