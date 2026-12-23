@@ -6,7 +6,6 @@ import 'package:calendar_view/calendar_view.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra/size.dart';
 import 'package:flowy_infra/theme_extension.dart';
-import 'package:flowy_infra/time/duration.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +15,7 @@ import 'package:flowy_infra/platform_extension.dart';
 
 import '../../grid/presentation/layout/sizes.dart';
 import '../application/calendar_bloc.dart';
+import 'calendar_day_content.dart';
 import 'calendar_event_card.dart';
 
 class CalendarDayCard extends StatelessWidget {
@@ -52,31 +52,24 @@ class CalendarDayCard extends StatelessWidget {
         return ChangeNotifierProvider(
           create: (_) => _CardEnterNotifier(),
           builder: (context, child) {
-            final child = Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                _Header(
-                  date: date,
-                  isInMonth: isInMonth,
-                  isToday: isToday,
-                ),
-
-                // Add a separator between the header and the content.
-                const VSpace(6.0),
-
-                // List of cards or empty space
-                if (events.isNotEmpty && !PlatformInfo.isMobile) ...[
-                  _EventList(
-                    events: events,
-                    viewId: viewId,
-                    rowCache: rowCache,
-                    constraints: constraints,
-                  ),
-                ] else if (events.isNotEmpty && PlatformInfo.isMobile) ...[
-                  const _EventIndicator(),
-                ],
-              ],
+            final child = CalendarDayContent(
+              date: date,
+              isToday: isToday,
+              isInMonth: isInMonth,
+              mobile: PlatformInfo.isMobile,
+              monthLabel: date.day == 1 && !PlatformInfo.isMobile
+                  ? DateFormat('MMM ', context.locale.toLanguageTag()).format(date)
+                  : '',
+              child: events.isEmpty
+                  ? null
+                  : PlatformInfo.isMobile
+                      ? const _EventIndicator()
+                      : _EventList(
+                          events: events,
+                          viewId: viewId,
+                          rowCache: rowCache,
+                          constraints: constraints,
+                        ),
             );
 
             return Stack(
@@ -87,11 +80,19 @@ class CalendarDayCard extends StatelessWidget {
                       ? () => _mobileOnTap(context)
                       : null,
                   child: Container(
-                    decoration: BoxDecoration(
-                      color: date.isWeekend
-                          ? AFThemeExtension.of(context).calendarWeekendBGColor
-                          : Colors.transparent,
-                      border: _borderFromPosition(context, position),
+                    decoration: CalendarDayContent.decoration(
+                      context,
+                      date,
+                      lastColumn: const {
+                        CellPosition.topRight,
+                        CellPosition.bottomRight,
+                        CellPosition.right,
+                      }.contains(position),
+                      lastRow: const {
+                        CellPosition.bottom,
+                        CellPosition.bottomLeft,
+                        CellPosition.bottomRight,
+                      }.contains(position),
                     ),
                   ),
                 ),
@@ -104,7 +105,6 @@ class CalendarDayCard extends StatelessWidget {
                           height: double.infinity,
                           color:
                               candidate.isEmpty ? null : hoverBackgroundColor,
-                          padding: const EdgeInsets.only(top: 5.0),
                           child: child,
                         ),
                         if (candidate.isEmpty && !PlatformInfo.isMobile)
@@ -153,30 +153,6 @@ class CalendarDayCard extends StatelessWidget {
 
   bool notifyEnter(BuildContext context, bool isEnter) =>
       Provider.of<_CardEnterNotifier>(context, listen: false).onEnter = isEnter;
-
-  Border _borderFromPosition(BuildContext context, CellPosition position) {
-    final BorderSide borderSide =
-        BorderSide(color: Theme.of(context).dividerColor);
-
-    return Border(
-      top: borderSide,
-      left: borderSide,
-      bottom: [
-        CellPosition.bottom,
-        CellPosition.bottomLeft,
-        CellPosition.bottomRight,
-      ].contains(position)
-          ? borderSide
-          : BorderSide.none,
-      right: [
-        CellPosition.topRight,
-        CellPosition.bottomRight,
-        CellPosition.right,
-      ].contains(position)
-          ? borderSide
-          : BorderSide.none,
-    );
-  }
 }
 
 class _EventIndicator extends StatelessWidget {
@@ -196,26 +172,6 @@ class _EventIndicator extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  const _Header({
-    required this.isToday,
-    required this.isInMonth,
-    required this.date,
-  });
-
-  final bool isToday;
-  final bool isInMonth;
-  final DateTime date;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6.0),
-      child: _DayBadge(isToday: isToday, isInMonth: isInMonth, date: date),
     );
   }
 }
@@ -274,69 +230,6 @@ class NewEventButton extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _DayBadge extends StatelessWidget {
-  const _DayBadge({
-    required this.isToday,
-    required this.isInMonth,
-    required this.date,
-  });
-
-  final bool isToday;
-  final bool isInMonth;
-  final DateTime date;
-
-  @override
-  Widget build(BuildContext context) {
-    Color dayTextColor = AFThemeExtension.of(context).onBackground;
-    Color monthTextColor = AFThemeExtension.of(context).onBackground;
-    final String monthString =
-        DateFormat("MMM ", context.locale.toLanguageTag()).format(date);
-    final String dayString = date.day.toString();
-
-    if (!isInMonth) {
-      dayTextColor = Theme.of(context).disabledColor;
-      monthTextColor = Theme.of(context).disabledColor;
-    }
-    if (isToday) {
-      dayTextColor = Theme.of(context).colorScheme.onPrimary;
-    }
-
-    final double size = PlatformInfo.isMobile ? 20 : 18;
-
-    return SizedBox(
-      height: size,
-      child: Row(
-        mainAxisAlignment: PlatformInfo.isMobile
-            ? MainAxisAlignment.center
-            : MainAxisAlignment.end,
-        children: [
-          if (date.day == 1 && !PlatformInfo.isMobile)
-            FlowyText.medium(
-              monthString,
-              fontSize: 11,
-              color: monthTextColor,
-            ),
-          Container(
-            decoration: BoxDecoration(
-              color: isToday ? Theme.of(context).colorScheme.primary : null,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            width: isToday ? size : null,
-            height: isToday ? size : null,
-            child: Center(
-              child: FlowyText(
-                dayString,
-                fontSize: PlatformInfo.isMobile ? 12 : 11,
-                color: dayTextColor,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

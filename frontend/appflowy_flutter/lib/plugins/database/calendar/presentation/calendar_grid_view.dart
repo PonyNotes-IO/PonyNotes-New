@@ -538,30 +538,26 @@ class CalendarGridViewState extends State<CalendarGridView> {
 
   Widget _buildMonthView() {
     // Build events map for the grid
-    final eventsMap = <DateTime, List<CalendarEventItem>>{};
-    final start = DateTime(_currentDate.year, _currentDate.month, 1);
-    final end = DateTime(_currentDate.year, _currentDate.month + 1, 1);
-    for (var d = start; d.isBefore(end); d = d.add(const Duration(days: 1))) {
-      final schedules = widget.scheduleModel.getSchedulesForDate(d);
+    final eventsMap = <DateTime, List<CalendarEventItem<ScheduleItem>>>{};
+    final days = DateUtils.getDaysInMonth(_currentDate.year, _currentDate.month);
+    for (var day = 1; day <= days; day++) {
+      final date = DateTime(_currentDate.year, _currentDate.month, day);
+      final schedules = widget.scheduleModel.getSchedulesForDate(date);
       if (schedules.isNotEmpty) {
-        eventsMap[DateTime(d.year, d.month, d.day)] = schedules.map(
-          (s) => CalendarEventItem(id: s.id, title: s.title, schedule: s),
-        ).toList();
+        eventsMap[date] = [
+          for (final s in schedules) CalendarEventItem(title: s.title, data: s),
+        ];
       }
     }
 
-    return CustomMonthGrid(
+    return CustomMonthGrid<ScheduleItem>(
       key: ValueKey('month_${_currentDate.year}_${_currentDate.month}'),
       year: _currentDate.year,
       month: _currentDate.month,
       events: eventsMap,
       selectedDate: _currentDate,
       onDateTap: _onDateTap,
-      onEventTap: (ev) {
-        if (ev.schedule != null) {
-          widget.onEventTap?.call(ev.schedule!);
-        }
-      },
+      onEventTap: widget.onEventTap,
     );
   }
 

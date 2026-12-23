@@ -3,6 +3,7 @@ import 'package:appflowy/plugins/database/calendar/presentation/calendar_page.da
 import 'package:appflowy/plugins/database/grid/presentation/grid_page.dart';
 import 'package:appflowy/plugins/database/grid/presentation/widgets/footer/grid_footer.dart';
 import 'package:appflowy/plugins/database/grid/presentation/widgets/row/row.dart';
+import 'package:appflowy/plugins/database/widgets/card/card.dart';
 import 'package:appflowy/plugins/database/widgets/cell/editable_cell_skeleton/text.dart';
 import 'package:appflowy/plugins/inline_actions/widgets/inline_actions_handler.dart';
 import 'package:appflowy/workspace/presentation/home/menu/view/view_item.dart';
@@ -152,14 +153,19 @@ void main() {
 
       await createInlineDatabase(tester, ViewLayoutPB.Board);
 
-      // validate the inline board is created
-      expect(
-        find.descendant(
-          of: find.byType(AppFlowyEditor),
-          matching: find.byType(DesktopBoardPage),
-        ),
-        findsOneWidget,
+      final board = find.descendant(
+        of: find.byType(AppFlowyEditor),
+        matching: find.byType(DesktopBoardPage),
       );
+      expect(board, findsOneWidget);
+      final cards = find.descendant(of: board, matching: find.byType(RowCard));
+      expect(cards, findsNWidgets(3));
+      for (final title in ['Card 1', 'Card 2', 'Card 3']) {
+        expect(
+          find.descendant(of: cards, matching: find.text(title)),
+          findsOneWidget,
+        );
+      }
     });
 
     testWidgets('create a calendar inside a document', (tester) async {

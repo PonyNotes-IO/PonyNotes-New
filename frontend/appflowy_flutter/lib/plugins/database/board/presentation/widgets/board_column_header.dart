@@ -15,6 +15,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'board_checkbox_column_header.dart';
 import 'board_editable_column_header.dart';
+import 'board_group_title.dart';
 
 class BoardColumnHeader extends StatefulWidget {
   const BoardColumnHeader({
@@ -70,7 +71,7 @@ class _BoardColumnHeaderState extends State<BoardColumnHeader> {
 
     return Container(
       padding: widget.margin,
-      height: 50,
+      height: BoardLayout.headerHeight,
       child: child,
     );
   }
@@ -211,10 +212,7 @@ class _DefaultColumnHeaderContent extends StatelessWidget {
             alignment: AlignmentDirectional.centerStart,
             child: FlowyTooltip(
               message: groupName,
-              child: FlowyText.medium(
-                groupName,
-                overflow: TextOverflow.ellipsis,
-              ),
+              child: BoardGroupTitle(groupName),
             ),
           ),
         ),

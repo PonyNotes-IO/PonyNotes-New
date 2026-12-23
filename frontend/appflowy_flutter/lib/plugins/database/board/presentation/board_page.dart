@@ -28,7 +28,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra/theme_extension.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flowy_infra_ui/style_widget/hover.dart';
-import 'package:flutter/material.dart' hide Card;
+import 'package:appflowy/plugins/database/widgets/database_card_presentation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:universal_platform/universal_platform.dart';
@@ -38,6 +39,7 @@ import '../../widgets/cell/card_cell_builder.dart';
 import '../application/board_bloc.dart';
 import 'toolbar/board_setting_bar.dart';
 import 'widgets/board_focus_scope.dart';
+import 'widgets/board_group_title.dart';
 import 'widgets/board_hidden_groups.dart';
 import 'widgets/board_shortcut_container.dart';
 
@@ -265,11 +267,11 @@ class _BoardContentState extends State<_BoardContent> {
       AppFlowyBoardScrollController();
 
   final config = const AppFlowyBoardConfig(
-    groupMargin: EdgeInsets.symmetric(horizontal: 4),
-    groupBodyPadding: EdgeInsets.symmetric(horizontal: 4),
+    groupMargin: BoardLayout.columnMargin,
+    groupBodyPadding: BoardLayout.bodyPadding,
     groupFooterPadding: EdgeInsets.fromLTRB(8, 14, 8, 4),
-    groupHeaderPadding: EdgeInsets.symmetric(horizontal: 8),
-    cardMargin: EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+    groupHeaderPadding: BoardLayout.headerPadding,
+    cardMargin: BoardLayout.cardMargin,
     stretchGroupHeight: false,
   );
 
@@ -342,7 +344,7 @@ class _BoardContentState extends State<_BoardContent> {
         child: BoardShortcutContainer(
           focusScope: widget.focusScope,
           child: Padding(
-            padding: const EdgeInsets.only(top: 8.0),
+            padding: BoardLayout.topPadding,
             child: ValueListenableBuilder(
               valueListenable: databaseController.compactModeNotifier,
               builder: (context, compactMode, _) {
@@ -351,8 +353,9 @@ class _BoardContentState extends State<_BoardContent> {
                   scrollController: scrollController,
                   shrinkWrap: widget.shrinkWrap,
                   controller: context.read<BoardBloc>().boardController,
-                  groupConstraints:
-                      BoxConstraints.tightFor(width: compactMode ? 196 : 256),
+                  groupConstraints: BoxConstraints.tightFor(
+                    width: compactMode ? 196 : BoardLayout.columnWidth,
+                  ),
                   config: config,
                   leading: HiddenGroupsColumn(
                     shrinkWrap: widget.shrinkWrap,
@@ -682,10 +685,14 @@ class _BoardCardState extends State<_BoardCard> {
                 : cardMargin;
             return Container(
               margin: margin,
-              decoration: _makeBoxDecoration(
+              decoration: boardCardDecoration(
                 context,
-                groupData.group.groupId,
-                widget.groupItem.id,
+                focused: widget.notifier.isFocused(
+                  GroupedRowId(
+                    rowId: widget.groupItem.id,
+                    groupId: groupData.group.groupId,
+                  ),
+                ),
               ),
               child: child,
             );
@@ -737,38 +744,6 @@ class _BoardCardState extends State<_BoardCard> {
           ),
         ),
       ),
-    );
-  }
-
-  BoxDecoration _makeBoxDecoration(
-    BuildContext context,
-    String groupId,
-    String rowId,
-  ) {
-    return BoxDecoration(
-      color: Theme.of(context).colorScheme.surface,
-      borderRadius: const BorderRadius.all(Radius.circular(6)),
-      border: Border.fromBorderSide(
-        BorderSide(
-          color: widget.notifier
-                  .isFocused(GroupedRowId(rowId: rowId, groupId: groupId))
-              ? Theme.of(context).colorScheme.primary
-              : Theme.of(context).brightness == Brightness.light
-                  ? const Color(0xFF1F2329).withValues(alpha: 0.12)
-                  : const Color(0xFF59647A),
-        ),
-      ),
-      boxShadow: [
-        BoxShadow(
-          blurRadius: 4,
-          color: const Color(0xFF1F2329).withValues(alpha: 0.02),
-        ),
-        BoxShadow(
-          blurRadius: 4,
-          spreadRadius: -2,
-          color: const Color(0xFF1F2329).withValues(alpha: 0.02),
-        ),
-      ],
     );
   }
 }

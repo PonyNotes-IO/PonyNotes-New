@@ -1,4 +1,3 @@
-import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/database/application/database_controller.dart';
 import 'package:appflowy/plugins/database/board/application/board_bloc.dart';
 import 'package:appflowy/plugins/database/board/group_ext.dart';
@@ -7,6 +6,7 @@ import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flutter/material.dart';
 
 import 'board_column_header.dart';
+import 'board_group_title.dart';
 
 class CheckboxColumnHeader extends StatelessWidget {
   const CheckboxColumnHeader({
@@ -24,22 +24,14 @@ class CheckboxColumnHeader extends StatelessWidget {
     final groupName = customData.group.generateGroupName(databaseController);
     return Row(
       children: [
-        FlowySvg(
-          customData.asCheckboxGroup()!.isCheck
-              ? FlowySvgs.check_filled_s
-              : FlowySvgs.uncheck_s,
-          blendMode: BlendMode.dst,
-          size: const Size.square(18),
-        ),
-        const HSpace(6),
         Expanded(
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             child: FlowyTooltip(
               message: groupName,
-              child: FlowyText.medium(
+              child: BoardGroupTitle(
                 groupName,
-                overflow: TextOverflow.ellipsis,
+                checked: customData.asCheckboxGroup()!.isCheck,
               ),
             ),
           ),

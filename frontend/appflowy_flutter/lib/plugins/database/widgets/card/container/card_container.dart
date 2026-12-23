@@ -76,27 +76,23 @@ class _CardEnterRegion extends StatelessWidget {
       builder: (context, onEnter, _) {
         final shouldShowAccessory = PlatformInfo.isTablet || onEnter;
         final content = accessories.isEmpty
-            // Calendar event cards have no accessories. Let their text fields
-            // determine the height directly instead of relying on an intrinsic
-            // Stack measurement, which can be shorter on macOS font metrics.
             ? child
-            : IntrinsicHeight(
-                child: Stack(
-                  alignment: AlignmentDirectional.topEnd,
-                  fit: StackFit.expand,
-                  children: [
-                    child,
-                    if (shouldShowAccessory && shouldBuildAccessory)
-                      Positioned(
-                        top: 7.0,
-                        right: 7.0,
-                        child: CardAccessoryContainer(
-                          accessories: accessories,
-                          onTapAccessory: onTapAccessory,
-                        ),
+            : Stack(
+                alignment: AlignmentDirectional.topEnd,
+                // Intrinsic text field heights can be shorter than layout.
+                fit: StackFit.passthrough,
+                children: [
+                  child,
+                  if (shouldShowAccessory && shouldBuildAccessory)
+                    Positioned(
+                      top: 7.0,
+                      right: 7.0,
+                      child: CardAccessoryContainer(
+                        accessories: accessories,
+                        onTapAccessory: onTapAccessory,
                       ),
-                  ],
-                ),
+                    ),
+                ],
               );
 
         return MouseRegion(

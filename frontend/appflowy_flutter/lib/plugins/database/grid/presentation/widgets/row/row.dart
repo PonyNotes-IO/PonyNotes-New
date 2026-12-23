@@ -20,6 +20,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../widgets/row/accessory/cell_accessory.dart';
 import '../../../../widgets/row/cells/cell_container.dart';
+import '../../layout/grid_cell_presentation.dart';
 import '../../layout/sizes.dart';
 import 'action.dart';
 
@@ -254,14 +255,11 @@ class RowContent extends StatelessWidget {
       buildWhen: (previous, current) =>
           previous.cellContexts != current.cellContexts,
       builder: (context, state) {
-        return IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ..._makeCells(context, state.cellContexts),
-              _finalCellDecoration(context),
-            ],
-          ),
+        return GridRowLayout(
+          children: [
+            ..._makeCells(context, state.cellContexts),
+            _finalCellDecoration(context),
+          ],
         );
       },
     );
