@@ -2,18 +2,39 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:appflowy/plugins/document/application/document_data_pb_extension.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/file/file_block.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/file/file_util.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/image/common.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/image/custom_image_block_component/custom_image_block_component.dart';
 import 'package:appflowy/shared/markdown_to_document.dart';
+import 'package:appflowy/user/application/user_service.dart';
+import 'package:appflowy/util/default_extensions.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
+import 'package:appflowy_backend/dispatch/dispatch.dart';
+import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/protobuf.dart';
+import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart'
+    show UserWorkspacePB, WorkspaceTypePB;
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:path/path.dart' as p;
+import 'package:uuid/uuid.dart';
 
-typedef ObsidianPageCreator = Future<String> Function(
+part 'obsidian_media.dart';
+
+typedef ObsidianPageCreator = Future<void> Function(
   String parentId,
+  String pageId,
   String name,
-  String? markdown,
+  DocumentDataPB? content,
   String sourceId,
+);
+
+typedef ObsidianAttachmentWriter = Future<({String url, bool local})> Function(
+  String pageId,
+  File file,
 );
 
 typedef ObsidianImportProgress = ({
@@ -26,6 +47,7 @@ typedef ObsidianImportSummary = ({
   int imported,
   int skipped,
   int failed,
+  int attachments,
   String? error,
 });
 
@@ -39,6 +61,7 @@ Future<ObsidianImportSummary> importObsidianVault(
   ValueChanged<ObsidianImportProgress>? onProgress,
   ObsidianPageCreator? createPage,
   Future<ViewPB> Function(String)? readPage,
+  ObsidianAttachmentWriter? storeAttachment,
 }) async {
   if (vault.path.trim().isEmpty) throw ArgumentError('请选择 Vault 文件夹');
   final rootPath = await vault.resolveSymbolicLinks();
@@ -51,9 +74,16 @@ Future<ObsidianImportSummary> importObsidianVault(
       parentViewId,
       onProgress,
       createPage ??
-          (parent, name, markdown, sourceId) =>
-              _createPage(parentViewId, parent, name, markdown, sourceId),
+          (parent, pageId, name, content, sourceId) => _createPage(
+                parentViewId,
+                parent,
+                pageId,
+                name,
+                content,
+                sourceId,
+              ),
       readPage ?? _readView,
+      storeAttachment ?? _attachmentWriter(parentViewId),
     );
   } finally {
     _runningVaults.remove(job);
@@ -67,18 +97,23 @@ Future<ObsidianImportSummary> _importVault(
   ValueChanged<ObsidianImportProgress>? onProgress,
   ObsidianPageCreator create,
   Future<ViewPB> Function(String) readPage,
+  ObsidianAttachmentWriter storeAttachment,
 ) async {
   final files = <String, File>{};
+  final assets = _VaultAssets();
   final directories = <String>{};
   Future<void> scan(Directory directory) async {
     await for (final entry in directory.list(followLinks: false)) {
       if (p.basename(entry.path).startsWith('.')) continue;
       if (entry is Directory) {
         await scan(entry);
-      } else if (entry is File &&
-          {'.md', '.markdown'}
-              .contains(p.extension(entry.path).toLowerCase())) {
+      } else if (entry is File) {
         final relativePath = p.relative(entry.path, from: vault.path);
+        if (!const {'.md', '.markdown'}
+            .contains(p.extension(relativePath).toLowerCase())) {
+          assets.add(relativePath);
+          continue;
+        }
         files[relativePath] = entry;
         var parent = p.dirname(relativePath);
         while (parent != '.') {
@@ -121,6 +156,7 @@ Future<ObsidianImportSummary> _importVault(
   var currentPath = vaultName;
   var imported = 0;
   var skipped = 0;
+  var attachments = 0;
   String? lastNote;
   void reportProgress() => onProgress?.call(
         (
@@ -132,8 +168,12 @@ Future<ObsidianImportSummary> _importVault(
   reportProgress();
   try {
     final rootKey = sourceId('.');
-    ids['.'] = (await importedChildren(parentViewId))[rootKey] ??
-        await create(parentViewId, vaultName, null, rootKey);
+    final existingRoot = (await importedChildren(parentViewId))[rootKey];
+    final rootId = existingRoot ?? const Uuid().v4();
+    if (existingRoot == null) {
+      await create(parentViewId, rootId, vaultName, null, rootKey);
+    }
+    ids['.'] = rootId;
     for (final path in paths) {
       currentPath = path;
       final file = files[path];
@@ -144,14 +184,26 @@ Future<ObsidianImportSummary> _importVault(
         ids[path] = existing;
         if (file != null) skipped++;
       } else {
-        final markdown = file == null ? null : await file.readAsString();
-        ids[path] = await create(
+        final pageId = const Uuid().v4();
+        final note = file == null
+            ? null
+            : await _prepareNote(
+                vault,
+                path,
+                await file.readAsString(),
+                assets,
+                (file) => storeAttachment(pageId, file),
+              );
+        await create(
           parent,
+          pageId,
           file == null ? p.basename(path) : p.basenameWithoutExtension(path),
-          markdown,
+          note?.content,
           key,
         );
+        ids[path] = pageId;
         if (file != null) {
+          attachments += note!.attachments;
           imported++;
           lastNote = path;
         }
@@ -163,11 +215,18 @@ Future<ObsidianImportSummary> _importVault(
       imported: imported,
       skipped: skipped,
       failed: files.length - imported - skipped,
+      attachments: attachments,
       error: '导入在「$currentPath」中断。失败数包含剩余未处理的笔记。'
           '已导入的内容仍保留在「外部导入」。原因：$error',
     );
   }
-  return (imported: imported, skipped: skipped, failed: 0, error: null);
+  return (
+    imported: imported,
+    skipped: skipped,
+    failed: 0,
+    attachments: attachments,
+    error: null,
+  );
 }
 
 Future<ViewPB> _readView(String id) async {
@@ -175,16 +234,14 @@ Future<ViewPB> _readView(String id) async {
   return result.fold((view) => view, (error) => throw StateError(error.msg));
 }
 
-Future<String> _createPage(
+Future<void> _createPage(
   String importSpaceId,
   String parentId,
+  String pageId,
   String name,
-  String? markdown,
+  DocumentDataPB? content,
   String sourceId,
 ) async {
-  final data = markdown == null || markdown.trim().isEmpty
-      ? null
-      : await compute(_markdownBytes, markdown);
   // A background import must stop if its private destination leaves the active workspace.
   await _readView(importSpaceId);
   if (parentId != importSpaceId) await _readView(parentId);
@@ -192,16 +249,41 @@ Future<String> _createPage(
     layoutType: ViewLayoutPB.Document,
     parentViewId: parentId,
     name: name,
+    viewId: pageId,
     openAfterCreate: false,
-    initialDataBytes: data,
+    initialDataBytes: content?.writeToBuffer(),
     extra: jsonEncode({_sourceKey: sourceId}),
   );
-  return result.fold((view) => view.id, (error) => throw StateError(error.msg));
+  result.fold<void>((_) {}, (error) => throw StateError(error.msg));
 }
 
-List<int> _markdownBytes(String markdown) {
-  final document = customMarkdownToDocument(markdown);
-  final data = DocumentDataPBFromTo.fromDocument(document);
-  if (data == null) throw StateError('无法转换 Markdown 内容');
-  return data.writeToBuffer();
+ObsidianAttachmentWriter _attachmentWriter(String importSpaceId) {
+  Future<UserWorkspacePB>? workspace;
+  return (pageId, file) async {
+    final space = await _readView(importSpaceId);
+    final current = await (workspace ??=
+        UserBackendService.getWorkspaceById(space.parentViewId).then(
+      (result) => result.fold(
+        (value) => value,
+        (error) => throw StateError(error.msg),
+      ),
+    ));
+    if (current.workspaceType == WorkspaceTypePB.LocalW) {
+      final path = await saveFileToLocalStorage(file.path);
+      if (path == null) throw StateError('无法复制附件 ${p.basename(file.path)}');
+      return (url: path, local: true);
+    }
+
+    final result = await DocumentEventUploadFile(
+      UploadFileParamsPB(
+        workspaceId: current.workspaceId,
+        documentId: pageId,
+        localFilePath: file.path,
+      ),
+    ).send();
+    return result.fold(
+      (upload) => (url: upload.url, local: false),
+      (error) => throw StateError('${p.basename(file.path)}：${error.msg}'),
+    );
+  };
 }

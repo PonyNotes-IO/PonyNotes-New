@@ -16,14 +16,17 @@ import 'markdown_details.dart';
 Document customMarkdownToDocument(
   String markdown, {
   double? tableWidth,
+  List<md.InlineSyntax> inlineSyntaxes = const [],
 }) {
   final normalizedMarkdown = _normalizeMathDelimiters(markdown);
-  if (normalizedMarkdown.toLowerCase().contains('<details')) {
+  if (inlineSyntaxes.isNotEmpty ||
+      normalizedMarkdown.toLowerCase().contains('<details')) {
     final elements = md.Document(
       extensionSet: md.ExtensionSet.gitHubFlavored,
       encodeHtml: false,
       blockSyntaxes: const [MarkdownDetailsSyntax()],
       inlineSyntaxes: [
+        ...inlineSyntaxes,
         MarkdownInlineMathSyntax(),
         MarkdownInlineMarkSyntax(),
       ],
