@@ -29,10 +29,13 @@ class DocumentSyncStateListener {
 
   void start({
     DocumentSyncStateCallback? didReceiveSyncState,
+    bool newAttempt = false,
   }) {
     this.didReceiveSyncState = didReceiveSyncState;
     if (_subscription != null) return;
-    (_observations[id] ??= _SyncObservation()).listeners++;
+    final observation = _observations[id] ??= _SyncObservation();
+    observation.listeners++;
+    if (newAttempt) observation.value = null;
 
     _parser = DocumentNotificationParser(
       id: id,
@@ -62,6 +65,21 @@ class DocumentSyncStateListener {
     }
   }
 
+  // Keep at most one background subscription per page for late notifications.
+  Future<void> stopAfter(Duration grace) async {
+    final observation = _observations[id]!;
+    didReceiveSyncState = null;
+    final previous = observation.background;
+    observation.background = this;
+    observation.expiry?.cancel();
+    observation.expiry = Timer(grace, () {
+      observation.background = null;
+      observation.expiry = null;
+      unawaited(stop());
+    });
+    if (previous != null && previous != this) await previous.stop();
+  }
+
   Future<void> stop() async {
     final subscription = _subscription;
     if (subscription == null) return;
@@ -73,5 +91,7 @@ class DocumentSyncStateListener {
 
 class _SyncObservation {
   int listeners = 0;
+  Timer? expiry;
+  DocumentSyncStateListener? background;
   DocumentSyncState? value;
 }
