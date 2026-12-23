@@ -4,6 +4,7 @@ import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/mobile/application/base/mobile_view_page_bloc.dart';
 import 'package:appflowy/mobile/presentation/bottom_sheet/bottom_sheet.dart';
 import 'package:appflowy/mobile/presentation/widgets/flowy_mobile_quick_action_button.dart';
+import 'package:appflowy/plugins/shared/share/publication_activity.dart';
 import 'package:appflowy/plugins/shared/share/share_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
@@ -191,7 +192,13 @@ class MobileViewBottomSheetBody extends StatelessWidget {
           ),
         ),
         _divider(),
-        ..._buildPublishActions(context),
+        ListenableBuilder(
+          listenable: PublicationActivity.instance,
+          builder: (context, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _buildPublishActions(context),
+          ),
+        ),
 
         MobileQuickActionButton(
           text: LocaleKeys.button_delete.tr(),
@@ -218,8 +225,22 @@ class MobileViewBottomSheetBody extends StatelessWidget {
     }
 
     final share = context.watch<ShareBloc>().state;
-    if (share.isPublished) {
-      return [
+    final activity = PublicationActivity.instance;
+    final reviewing = activity.reviewing(share.workspaceId, view.id);
+    final failure = activity.reviewFailure(share.workspaceId, view.id);
+    return [
+      if (failure != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              failure,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ),
+      if (share.isPublished && !reviewing) ...[
         MobileQuickActionButton(
           text: LocaleKeys.shareAction_updatePathName.tr(),
           icon: FlowySvgs.view_item_rename_s,
@@ -248,20 +269,19 @@ class MobileViewBottomSheetBody extends StatelessWidget {
             MobileViewBottomSheetBodyAction.unpublish,
           ),
         ),
-        _divider(),
-      ];
-    } else {
-      return [
+      ] else
         MobileQuickActionButton(
-          text: LocaleKeys.shareAction_publish.tr(),
+          text: reviewing
+              ? 'publish.reviewing'.tr()
+              : LocaleKeys.shareAction_publish.tr(),
+          enable: !reviewing,
           icon: FlowySvgs.m_publish_s,
           onTap: () => onAction(
             MobileViewBottomSheetBodyAction.publish,
           ),
         ),
-        _divider(),
-      ];
-    }
+      _divider(),
+    ];
   }
 
   Widget _divider() => const MobileQuickActionDivider();

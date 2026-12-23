@@ -7,6 +7,7 @@ import 'package:appflowy/core/config/kv.dart';
 import 'package:appflowy/env/backend_env.dart';
 import 'package:appflowy/env/cloud_env.dart';
 import 'package:appflowy/plugins/shared/share/publication_activity.dart';
+import 'package:appflowy/plugins/shared/share/share_bloc.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/workspace/application/view/view_publish_service.dart';
@@ -290,13 +291,33 @@ void main() {
     expect(launcher.url, url);
     expect(open, findsNothing);
 
-    const imageReason = '图片未通过安全审核，请更换后重试';
-    const textReason = '正文可能包含广告推广内容，请修改后重试';
+    const videoReason = '视频：会议.mp4 未通过安全审核，请更换后重试';
+    const audioReason = '音频：访谈.wav 可能包含广告推广内容，请修改后重试';
     const rejected =
-        'Invalid request:发布审核未通过：$imageReason\n$textReason. request_id: test';
+        'Invalid request:发布审核未通过：$videoReason\n$audioReason. request_id: test';
     final failed = find.text('审核失败');
-    final reasons = find.text('审核原因：$imageReason\n$textReason');
-    await failReview('published-note', '已更新的标题', rejected);
+    final reasons = find.text('审核原因：$videoReason\n$audioReason');
+    final dialog = ShareBloc(
+      view: ViewPB(id: 'published-note', name: '已更新的标题'),
+    )..add(const ShareEvent.publish('', 'original-name', []));
+    await tester.pumpAndSettle();
+    expect(find.text('审核中'), findsOneWidget);
+    final closed = dialog.close();
+    // Stream subscriptions can finish cancellation outside the widget test clock.
+    for (var i = 0; i < 5 && !dialog.isClosed; i++) {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    }
+    await tester.pump();
+    expect(dialog.isClosed, isTrue);
+    await closed;
+    review.complete(
+      FFIResponse(
+        code: FFIStatusCode.Err,
+        payload: FlowyError(msg: rejected).writeToBuffer(),
+      ),
+    );
+    await tester.pumpAndSettle();
     expect(failed, findsOneWidget);
     expect(reasons, findsOneWidget);
     final link = find.widgetWithText(TextButton, url);

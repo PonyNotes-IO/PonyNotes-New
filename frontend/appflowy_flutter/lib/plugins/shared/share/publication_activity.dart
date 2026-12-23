@@ -25,14 +25,11 @@ FlowyError publicationError(Object error) {
   );
 }
 
-List<String> publicationRisks(FlowyResult<void, FlowyError>? result) {
-  if (result == null || result.isSuccess) return const [];
-  final message = result.getFailure().msg;
-  return message.startsWith(_rejection) ? _rejectionReasons(message) : const [];
-}
-
-List<String> _rejectionReasons(String message) {
-  final details = message.split('：').skip(1).join('：').trim();
+List<String> publicationRisks(String? message) {
+  if (message == null || !message.startsWith(_rejection)) return const [];
+  final details = message
+      .substring(_rejection.length)
+      .replaceFirst(RegExp(r'^\s*[：:]?\s*'), '');
   if (details.isEmpty) return const ['内容未通过平台审核，请检查后重试'];
   return const LineSplitter()
       .convert(details)
@@ -57,6 +54,11 @@ class PublicationRecord {
   final int timestamp;
   final bool reviewing;
   final String? reviewFailure;
+
+  String? get reviewDetails {
+    final reasons = publicationRisks(reviewFailure);
+    return reasons.isEmpty ? reviewFailure : reasons.join('\n');
+  }
 }
 
 /// Cloud returns only live pages. Keep withdrawals and failed reviews per
@@ -84,6 +86,9 @@ class PublicationActivity extends ChangeNotifier {
       _pending.containsKey((workspaceId, id));
   bool revoking(String workspaceId, String id) =>
       _revoking.contains((workspaceId, id));
+
+  String? reviewFailure(String workspaceId, String id) =>
+      reviewing(workspaceId, id) ? null : _history[workspaceId]?[id]?.reviewFailure;
 
   Future<void> restore(String workspaceId) async {
     if (workspaceId.isEmpty || !getIt.isRegistered<KeyValueStorage>()) return;
@@ -128,14 +133,13 @@ class PublicationActivity extends ChangeNotifier {
     }
   }
 
-  Future<void> _save(String workspaceId) async {
-    final key = _keys[workspaceId];
+  Future<void> _save(String? key, Map<String, PublicationRecord> records) async {
     if (key == null) return;
     try {
       await getIt<KeyValueStorage>().set(
         key,
         jsonEncode([
-          for (final row in _history[workspaceId]!.values)
+          for (final row in records.values)
             [
               row.viewId,
               row.title,
@@ -172,32 +176,35 @@ class PublicationActivity extends ChangeNotifier {
     notifyListeners();
     try {
       await restore(workspaceId);
-      await ViewBackendService.publish(
+      // A review can outlive the dialog and even an account switch.
+      final owner = _keys[workspaceId];
+      final records = _history[workspaceId] ??= {};
+      final result = await ViewBackendService.publish(
         view,
         name: publishName,
         selectedViewIds: selectedViewIds,
-      ).getOrThrow();
-      if (_history[workspaceId]?.remove(view.id) != null) {
-        await _save(workspaceId);
+      );
+      if (result.isFailure) {
+        final error = result.getFailure();
+        final message = publicationError(error).msg;
+        if (message.isNotEmpty) {
+          records[view.id] = PublicationRecord(
+            viewId: view.id,
+            title: view.name,
+            publishName: publishName,
+            timestamp: timestamp,
+            reviewing: false,
+            reviewFailure: message,
+          );
+          await _save(owner, records);
+        }
+        throw error;
       }
-      ViewPublishService().markViewAsPublished(view.id);
-      PublishRefresh.ping();
-    } catch (error) {
-      final message = publicationError(error).msg;
-      if (message.isNotEmpty) {
-        (_history[workspaceId] ??= {})[view.id] = PublicationRecord(
-          viewId: view.id,
-          title: view.name,
-          publishName: publishName,
-          timestamp: timestamp,
-          reviewing: false,
-          reviewFailure: message.startsWith(_rejection)
-              ? _rejectionReasons(message).join('\n')
-              : message,
-        );
-        await _save(workspaceId);
+      if (records.remove(view.id) != null) await _save(owner, records);
+      if (_keys[workspaceId] == owner) {
+        ViewPublishService().markViewAsPublished(view.id);
+        PublishRefresh.ping();
       }
-      rethrow;
     } finally {
       _pending.remove(key);
       notifyListeners();
@@ -217,17 +224,21 @@ class PublicationActivity extends ChangeNotifier {
     notifyListeners();
     try {
       await restore(workspaceId);
+      final owner = _keys[workspaceId];
+      final records = _history[workspaceId] ??= {};
       await ViewBackendService.unpublish(view).getOrThrow();
-      (_history[workspaceId] ??= {})[view.id] = PublicationRecord(
+      records[view.id] = PublicationRecord(
         viewId: view.id,
         title: view.name,
         publishName: publishName,
         timestamp: timestamp,
         reviewing: false,
       );
-      await _save(workspaceId);
-      ViewPublishService().markViewAsUnpublished(view.id);
-      PublishRefresh.ping();
+      await _save(owner, records);
+      if (_keys[workspaceId] == owner) {
+        ViewPublishService().markViewAsUnpublished(view.id);
+        PublishRefresh.ping();
+      }
     } finally {
       _revoking.remove(key);
       notifyListeners();

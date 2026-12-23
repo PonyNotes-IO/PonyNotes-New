@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:appflowy/user/application/user_service.dart';
@@ -90,6 +91,7 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
 
   final ViewPB view;
   bool _publishing = false;
+  final _closing = Completer<void>();
   int _revision = 0;
   int _publishedAt = 0;
   ViewListener? viewListener;
@@ -107,6 +109,7 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
   @override
   Future<void> close() async {
     PublishRefresh.notifier.removeListener(_refresh);
+    if (!_closing.isCompleted) _closing.complete();
     await viewListener?.stop();
     return super.close();
   }
@@ -160,12 +163,17 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
       if (state.workspaceId != workspaceId) {
         emit(state.copyWith(workspaceId: workspaceId, viewId: view.id));
       }
-      await PublicationActivity.instance.publish(
-        workspaceId: workspaceId,
-        view: view,
-        publishName: publishName,
-        selectedViewIds: selectedViewIds,
-      );
+      // The activity owns the job; closing this dialog only detaches its listener.
+      await Future.any<void>([
+        PublicationActivity.instance.publish(
+          workspaceId: workspaceId,
+          view: view,
+          publishName: publishName,
+          selectedViewIds: selectedViewIds,
+        ),
+        _closing.future,
+      ]);
+      if (_closing.isCompleted || emit.isDone) return;
       _publishedAt = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       emit(
         state.copyWith(
@@ -183,6 +191,7 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
         ),
       );
     } catch (error) {
+      if (_closing.isCompleted || emit.isDone) return;
       // Failed updates must not erase the link to the last approved snapshot.
       Log.error('Publish failed: ${error.runtimeType}');
       emit(
@@ -265,6 +274,7 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
       );
     }
 
+    await PublicationActivity.instance.restore(workspaceId);
     if (revision != _revision || emit.isDone) return;
     if (publishInfo.isFailure &&
         publishInfo.getFailure().code != ErrorCode.RecordNotFound &&

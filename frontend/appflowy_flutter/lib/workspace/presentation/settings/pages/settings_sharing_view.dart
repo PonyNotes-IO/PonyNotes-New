@@ -483,7 +483,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
         status: record.reviewing
             ? _PublicationStatus.reviewing
             : live?.status ?? _PublicationStatus.revoked,
-        reviewFailure: record.reviewFailure,
+        reviewFailure: record.reviewDetails,
       );
     }
     return rows.values.toList()

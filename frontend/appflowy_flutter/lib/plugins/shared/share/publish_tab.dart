@@ -31,16 +31,21 @@ class PublishTab extends StatefulWidget {
 }
 
 class _PublishTabState extends State<PublishTab> {
-  List<ViewPB> _selectedViews = [];
+  final Set<String> _excludedViews = {};
 
   Future<void> _submit() async {
     final bloc = context.read<ShareBloc>();
-    if (bloc.view.layout.isDatabaseView && _selectedViews.isEmpty) {
-      showToastNotification(
-        message: LocaleKeys.publish_noDatabaseSelected.tr(),
-      );
-      return;
-    }
+    final selectedIds = bloc.view.layout.isDatabaseView
+        ? {
+            bloc.view.id,
+            ...?context
+                .read<DatabaseTabBarBloc?>()
+                ?.state
+                .tabBars
+                .where((tab) => !_excludedViews.contains(tab.viewId))
+                .map((tab) => tab.viewId),
+          }.toList()
+        : <String>[];
     final state = bloc.state;
     final name = state.pathName.isNotEmpty
         ? state.pathName
@@ -53,7 +58,7 @@ class _PublishTabState extends State<PublishTab> {
       ShareEvent.publish(
         state.namespace,
         name,
-        _selectedViews.map((view) => view.id).toList(),
+        selectedIds,
       ),
     );
   }
@@ -94,12 +99,9 @@ class _PublishTabState extends State<PublishTab> {
             type: ToastificationType.error,
           );
         } else if (state.publishResult?.isFailure == true &&
-            publicationRisks(state.publishResult).isEmpty) {
+            state.publishResult!.getFailure().msg.isEmpty) {
           showToastNotification(
-            message: state.publishResult!
-                .getFailure()
-                .msg
-                .orDefault(LocaleKeys.publish_publishFailed.tr()),
+            message: LocaleKeys.publish_publishFailed.tr(),
             type: ToastificationType.error,
           );
         }
@@ -111,8 +113,9 @@ class _PublishTabState extends State<PublishTab> {
           final disabled = readOnly ||
               !state.enablePublish ||
               activity.revoking(state.workspaceId, view.id);
-          final reasons = publicationRisks(state.publishResult);
-          final failed = reasons.isNotEmpty && !reviewing;
+          final failure = activity.reviewFailure(state.workspaceId, view.id);
+          final reasons = publicationRisks(failure);
+          final failed = failure != null;
           final preview = reviewing || (!state.isPublished && !failed);
           final title =
               state.viewName.orDefault(widget.viewName).orDefault('无标题');
@@ -120,8 +123,21 @@ class _PublishTabState extends State<PublishTab> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (failed)
+              if (reasons.isNotEmpty)
                 _RiskReport(reasons: reasons, updating: state.isPublished)
+              else if (failure != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      failure,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                )
               else ...[
                 _Heading(success: !preview),
                 if (preview) _PagePreview(title: title, view: view),
@@ -129,7 +145,10 @@ class _PublishTabState extends State<PublishTab> {
               if (view.layout.isDatabaseView && !reviewing) ...[
                 _PublishDatabaseSelector(
                   view: view,
-                  onSelected: (views) => _selectedViews = views,
+                  excludedViews: _excludedViews,
+                  onToggle: (id) => setState(() {
+                    if (!_excludedViews.remove(id)) _excludedViews.add(id);
+                  }),
                 ),
                 const SizedBox(height: 12),
               ],
@@ -495,142 +514,69 @@ class PublishButton extends StatelessWidget {
       );
 }
 
-class _PublishDatabaseSelector extends StatefulWidget {
+class _PublishDatabaseSelector extends StatelessWidget {
   const _PublishDatabaseSelector({
     required this.view,
-    required this.onSelected,
+    required this.excludedViews,
+    required this.onToggle,
   });
 
   final ViewPB view;
-  final void Function(List<ViewPB> selectedDatabases) onSelected;
-
-  @override
-  State<_PublishDatabaseSelector> createState() =>
-      _PublishDatabaseSelectorState();
-}
-
-class _PublishDatabaseSelectorState extends State<_PublishDatabaseSelector> {
-  final PropertyValueNotifier<List<(ViewPB, bool)>> _databaseStatus =
-      PropertyValueNotifier<List<(ViewPB, bool)>>([]);
-  late final _borderColor = Theme.of(context).hintColor.withValues(alpha: 0.3);
-
-  @override
-  void initState() {
-    super.initState();
-
-    _databaseStatus.addListener(_onDatabaseStatusChanged);
-    _databaseStatus.value = context
-        .read<DatabaseTabBarBloc>()
-        .state
-        .tabBars
-        .map((e) => (e.view, true))
-        .toList();
-  }
-
-  void _onDatabaseStatusChanged() {
-    final selectedDatabases =
-        _databaseStatus.value.where((e) => e.$2).map((e) => e.$1).toList();
-    widget.onSelected(selectedDatabases);
-  }
-
-  @override
-  void dispose() {
-    _databaseStatus.removeListener(_onDatabaseStatusChanged);
-    _databaseStatus.dispose();
-    super.dispose();
-  }
+  final Set<String> excludedViews;
+  final ValueChanged<String> onToggle;
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<DatabaseTabBarBloc, DatabaseTabBarState>(
-      builder: (context, state) {
-        return Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: ShapeDecoration(
-            shape: RoundedRectangleBorder(
-              side: BorderSide(color: _borderColor),
-              borderRadius: BorderRadius.circular(8),
+    final tabs = context.watch<DatabaseTabBarBloc?>()?.state.tabBars ??
+        [DatabaseTabBar(view: view)];
+    final borderColor = Theme.of(context).hintColor.withValues(alpha: 0.3);
+    final count =
+        tabs.where((tab) => !excludedViews.contains(tab.viewId)).length;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: ShapeDecoration(
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: borderColor),
+          borderRadius: BorderRadius.circular(8),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const VSpace(10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: FlowyText(
+              LocaleKeys.publish_database.plural(count).tr(),
+              color: Theme.of(context).hintColor,
+              fontSize: 13,
             ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const VSpace(10),
-              _buildSelectedDatabaseCount(context),
-              const VSpace(10),
-              _buildDivider(context),
-              const VSpace(10),
-              ...state.tabBars.map(
-                (e) => _buildDatabaseSelector(context, e),
-              ),
-            ],
+          const VSpace(10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Divider(color: borderColor, thickness: 1, height: 1),
           ),
-        );
-      },
-    );
-  }
-
-  Widget _buildDivider(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Divider(
-        color: _borderColor,
-        thickness: 1,
-        height: 1,
+          const VSpace(10),
+          for (final tab in tabs)
+            _DatabaseSelectorItem(
+              tabBar: tab,
+              isSelected: !excludedViews.contains(tab.viewId),
+              isPrimaryDatabase: tab.viewId == view.id,
+              onTap: () {
+                if (tab.viewId == view.id) {
+                  showToastNotification(
+                    message:
+                        LocaleKeys.publish_unableToDeselectPrimaryDatabase.tr(),
+                  );
+                } else {
+                  onToggle(tab.viewId);
+                }
+              },
+            ),
+        ],
       ),
-    );
-  }
-
-  Widget _buildSelectedDatabaseCount(BuildContext context) {
-    return ValueListenableBuilder(
-      valueListenable: _databaseStatus,
-      builder: (context, selectedDatabases, child) {
-        final count = selectedDatabases.where((e) => e.$2).length;
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: FlowyText(
-            LocaleKeys.publish_database.plural(count).tr(),
-            color: Theme.of(context).hintColor,
-            fontSize: 13,
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildDatabaseSelector(BuildContext context, DatabaseTabBar tabBar) {
-    final isPrimaryDatabase = tabBar.view.id == widget.view.id;
-    return ValueListenableBuilder(
-      valueListenable: _databaseStatus,
-      builder: (context, selectedDatabases, child) {
-        final isSelected = selectedDatabases.any(
-          (e) => e.$1.id == tabBar.view.id && e.$2,
-        );
-        return _DatabaseSelectorItem(
-          tabBar: tabBar,
-          isSelected: isSelected,
-          isPrimaryDatabase: isPrimaryDatabase,
-          onTap: () {
-            // unable to deselect the primary database
-            if (isPrimaryDatabase) {
-              showToastNotification(
-                message:
-                    LocaleKeys.publish_unableToDeselectPrimaryDatabase.tr(),
-              );
-              return;
-            }
-
-            // toggle the selection status
-            _databaseStatus.value = _databaseStatus.value
-                .map(
-                  (e) =>
-                      e.$1.id == tabBar.view.id ? (e.$1, !e.$2) : (e.$1, e.$2),
-                )
-                .toList();
-          },
-        );
-      },
     );
   }
 }

@@ -197,7 +197,8 @@ class _PublicationBadge extends StatelessWidget {
     return ListenableBuilder(
       listenable: activity,
       builder: (context, _) {
-        final failed = publicationRisks(state.publishResult).isNotEmpty;
+        final failure = activity.reviewFailure(state.workspaceId, state.viewId);
+        final failed = publicationRisks(failure).isNotEmpty;
         if (activity.reviewing(state.workspaceId, state.viewId) ||
             (!failed && !state.isPublished)) {
           return const SizedBox.shrink();

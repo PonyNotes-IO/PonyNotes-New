@@ -2117,32 +2117,17 @@ impl FolderManager {
       ));
     }
 
-    // Retrieve the view payload and its child views recursively
-    let payload = self
-      .get_batch_publish_payload(view_id, publish_name, false)
+    let mut payload = self
+      .get_publish_payload(&Uuid::from_str(view_id)?, publish_name, view.layout.clone())
       .await?;
-
-    // set the selected view ids to the payload
-    let payload = if let Some(selected_view_ids) = selected_view_ids {
-      payload
-        .into_iter()
-        .map(|mut p| {
-          if let PublishPayload::Database(p) = &mut p {
-            p.data
-              .visible_database_view_ids
-              .clone_from(&selected_view_ids);
-          }
-          p
-        })
-        .collect::<Vec<_>>()
-    } else {
-      payload
-    };
+    if let (PublishPayload::Database(database), Some(selected)) = (&mut payload, selected_view_ids) {
+      database.data.visible_database_view_ids = selected;
+    }
 
     let workspace_id = self.user.workspace_id()?;
     self
       .cloud_service()?
-      .publish_view(&workspace_id, payload)
+      .publish_view(&workspace_id, vec![payload])
       .await?;
     Ok(())
   }
@@ -2247,57 +2232,6 @@ impl FolderManager {
       .remove_default_published_view(&workspace_id)
       .await?;
     Ok(())
-  }
-
-  /// Retrieves the publishing payload for a specified view and optionally its child views.
-  ///
-  /// # Arguments
-  /// * `view_id` - The ID of the view to publish.
-  /// * `publish_name` - Optional name for the published view.
-  /// * `include_children` - Flag to include child views in the payload.
-  pub async fn get_batch_publish_payload(
-    &self,
-    view_id: &str,
-    publish_name: Option<String>,
-    include_children: bool,
-  ) -> FlowyResult<Vec<PublishPayload>> {
-    let mut stack = vec![view_id.to_string()];
-    let mut payloads = Vec::new();
-
-    while let Some(current_view_id) = stack.pop() {
-      let view = match self.get_view_pb(&current_view_id).await {
-        Ok(view) => view,
-        Err(_) => continue,
-      };
-
-      // Skip the chat view
-      if view.layout == ViewLayoutPB::Chat {
-        continue;
-      }
-
-      let layout: ViewLayout = view.layout.into();
-
-      // Only support set the publish_name for the current view, not for the child views
-      let publish_name = if current_view_id == view_id {
-        publish_name.clone()
-      } else {
-        None
-      };
-
-      if let Ok(payload) = self
-        .get_publish_payload(&Uuid::from_str(&current_view_id)?, publish_name, layout)
-        .await
-      {
-        payloads.push(payload);
-      }
-
-      if include_children {
-        // Add the child views to the stack
-        stack.extend(view.child_views.iter().map(|child| child.id.clone()));
-      }
-    }
-
-    Ok(payloads)
   }
 
   async fn build_publish_views(&self, view_id: &str) -> Option<PublishViewInfo> {

@@ -49,6 +49,18 @@ pub(crate) fn plugin_map_or_crash(plugins: Vec<AFPlugin>) -> AFPluginMap {
 #[derive(PartialEq, Eq, Hash, Debug, Clone)]
 pub struct AFPluginEvent(String);
 
+#[cfg(feature = "local_set")]
+impl AFPluginEvent {
+  pub(crate) fn handler_timeout(&self) -> std::time::Duration {
+    // PublishView includes payload preparation, upload and up to 35 minutes of review polling.
+    let seconds = match self.0.as_str() {
+      "PublishView" => 40 * 60,
+      _ => 60,
+    };
+    std::time::Duration::from_secs(seconds)
+  }
+}
+
 impl<T: Display + Eq + Hash + Debug + Clone> std::convert::From<T> for AFPluginEvent {
   fn from(t: T) -> Self {
     AFPluginEvent(format!("{}", t))
