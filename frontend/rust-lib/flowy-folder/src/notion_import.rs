@@ -2,19 +2,22 @@ use crate::entities::{ImportNotionArchivePB, ImportSummaryPB, NotionImportProgre
 use crate::manager::FolderManager;
 use crate::manager_observer::notify_did_update_workspace;
 use crate::notification::{FolderNotification, folder_notification_builder};
+use collab_document::blocks::DocumentData;
 use collab_document::document::Document;
 use collab_document::document_data::default_document_data;
 use collab_entity::CollabType;
 use collab_folder::hierarchy_builder::{NestedChildViewBuilder, ParentChildViews};
 use collab_folder::{Folder, SpacePermission, View, ViewLayout};
 use collab_importer::imported_collab::{ImportType, ImportedCollab};
-use collab_importer::notion::{ImportedInfo, NotionImporter, page::NotionPage};
+use collab_importer::notion::{ImportedInfo, NotionImporter, file::NotionFile, page::NotionPage};
 use collab_integrate::CollabKVAction;
 use collab_plugins::local_storage::kv::KVTransactionDB;
 use flowy_error::{ErrorCode, FlowyError, FlowyResult, internal_error};
 use flowy_user_pub::entities::Role;
-use serde_json::json;
-use std::collections::{HashMap, HashSet};
+use futures::future::Either;
+use percent_encoding::percent_decode_str;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
@@ -48,13 +51,15 @@ impl FolderManager {
       .file_stem()
       .and_then(|name| name.to_str())
       .unwrap_or("Notion");
+    let application_root = self.user.application_root_dir()?;
     let staging = tempfile::Builder::new()
       .prefix("notion-import-")
-      .tempdir_in(self.user.application_root_dir()?)
+      .tempdir_in(&application_root)
       .map_err(internal_error)?;
     let source = extract_notion_archive(path, staging.path()).map_err(internal_error)?;
     let cloud = self.cloud_service()?;
     let host = cloud.attachment_host();
+    let is_cloud = !host.is_empty();
     let parsed = NotionImporter::new(uid, &source, &workspace, host.clone())
       .map_err(internal_error)?
       .import()
@@ -96,6 +101,8 @@ impl FolderManager {
     let mut kept = HashSet::new();
     let mut notion_ids = HashMap::new();
     let mut objects = Vec::<ImportedCollab>::new();
+    let extracted = source.canonicalize().map_err(internal_error)?;
+    let mut local_files = None;
     let mut database_views = HashMap::new();
     let mut row_documents = HashSet::new();
     let mut resources = HashSet::new();
@@ -112,31 +119,80 @@ impl FolderManager {
       if id.as_ref().is_some_and(|id| matched.contains(id)) {
         summary.skipped += u32::from(is_source);
       } else {
-        let mut page = page.clone();
-        retarget_links(&mut page, &existing);
-        match page.build_imported_collab().await {
-          Ok(Some(info)) => {
+        let mut converted_page = page.clone();
+        retarget_links(&mut converted_page, &existing);
+        let converted =
+          if let NotionFile::Markdown { resources, .. } = &mut converted_page.notion_file {
+            // Keep the original asset targets; our storage layer supplies the final URLs.
+            resources.clear();
+            converted_page
+              .as_document()
+              .await
+              .map(|(doc, _)| Some(Either::Left(doc)))
+          } else {
+            converted_page
+              .build_imported_collab()
+              .await
+              .map(|info| info.map(Either::Right))
+          };
+        match converted {
+          Ok(Some(converted)) => {
             kept.insert(page.view_id.clone());
             if let Some(id) = id {
               matched.insert(id.clone());
               notion_ids.insert(page.view_id.clone(), id);
             }
             summary.imported += u32::from(is_source);
-            objects.extend(info.imported_collabs);
-            for resource in info.resources {
-              for file in resource.files {
-                resources.insert((resource.object_id.clone(), file));
-              }
-            }
-            if let ImportType::Database {
-              database_id,
-              view_ids,
-              row_document_ids,
-            } = info.import_type
-            {
-              kept.extend(view_ids.iter().cloned());
-              database_views.insert(database_id, view_ids);
-              row_documents.extend(row_document_ids);
+            match converted {
+              Either::Left(document) => {
+                let mut data = document.get_document_data().map_err(internal_error)?;
+                drop(document);
+                let parent = page.notion_file.file_path().unwrap().parent().unwrap();
+                let parent = parent.canonicalize().map_err(internal_error)?;
+                remove_exported_title(&mut data, &page.notion_name);
+                summary.attachments +=
+                  rewrite_assets(&mut data, &extracted, &parent, is_cloud, async |file| {
+                    ensure_workspace(self, uid, workspace_id)?;
+                    if is_cloud {
+                      let handler = self
+                        .operation_handlers
+                        .get(&ViewLayout::Document)
+                        .map(|handler| handler.clone())
+                        .ok_or_else(FlowyError::not_support)?;
+                      let path = file.to_str().ok_or_else(FlowyError::invalid_data)?;
+                      handler
+                        .queue_import_attachment(&workspace, &page.view_id, path)
+                        .await
+                    } else {
+                      store_local_attachment(&application_root, &mut local_files, file).await
+                    }
+                  })
+                  .await?;
+                let document = Document::create(&page.view_id, data).map_err(internal_error)?;
+                objects.push(ImportedCollab {
+                  object_id: page.view_id.clone(),
+                  collab_type: CollabType::Document,
+                  encoded_collab: document.encode_collab().map_err(internal_error)?,
+                });
+              },
+              Either::Right(info) => {
+                objects.extend(info.imported_collabs);
+                for resource in info.resources {
+                  for file in resource.files {
+                    resources.insert((resource.object_id.clone(), file));
+                  }
+                }
+                if let ImportType::Database {
+                  database_id,
+                  view_ids,
+                  row_document_ids,
+                } = info.import_type
+                {
+                  kept.extend(view_ids.iter().cloned());
+                  database_views.insert(database_id, view_ids);
+                  row_documents.extend(row_document_ids);
+                }
+              },
             }
           },
           Ok(None) => summary.failed += u32::from(is_source),
@@ -276,9 +332,190 @@ impl FolderManager {
       }
       notify_did_update_workspace(&workspace_id, &folder);
     }
+    if let Some(files) = local_files {
+      let _ = files.keep();
+    }
     self.publish_private_views().await;
     Ok(summary)
   }
+}
+
+fn remove_exported_title(data: &mut DocumentData, title: &str) {
+  let root_children = &data.blocks[&data.page_id].children;
+  let Some(id) = data
+    .meta
+    .children_map
+    .get(root_children)
+    .and_then(|children| children.first())
+  else {
+    return;
+  };
+  let heading = &data.blocks[id];
+  if heading.ty != "heading"
+    || heading.data.get("level").and_then(Value::as_u64) != Some(1)
+    || data
+      .meta
+      .children_map
+      .get(&heading.children)
+      .is_some_and(|children| !children.is_empty())
+  {
+    return;
+  }
+  let Some((text_map, text_id)) = data
+    .meta
+    .text_map
+    .as_mut()
+    .zip(heading.external_id.as_ref())
+  else {
+    return;
+  };
+  let Some(delta) = text_map
+    .get(text_id)
+    .and_then(|text| serde_json::from_str::<Vec<Value>>(text).ok())
+  else {
+    return;
+  };
+  let text: String = delta
+    .iter()
+    .filter_map(|op| op.get("insert")?.as_str())
+    .collect();
+  if text.trim() == title {
+    text_map.remove(text_id);
+    let id = data
+      .meta
+      .children_map
+      .get_mut(root_children)
+      .unwrap()
+      .remove(0);
+    data.blocks.remove(&id);
+  }
+}
+
+async fn rewrite_assets(
+  data: &mut DocumentData,
+  root: &Path,
+  parent: &Path,
+  is_cloud: bool,
+  mut store: impl AsyncFnMut(&Path) -> FlowyResult<String>,
+) -> FlowyResult<u32> {
+  let mut stored = HashMap::new();
+  let text_map = &mut data.meta.text_map;
+  for block in data.blocks.values_mut() {
+    let image = block.ty == "image";
+    let file = if image {
+      block
+        .data
+        .get("url")
+        .and_then(Value::as_str)
+        .and_then(|url| archive_asset(root, parent, url))
+    } else if block.ty == "paragraph"
+      && data
+        .meta
+        .children_map
+        .get(&block.children)
+        .is_none_or(Vec::is_empty)
+    {
+      block.external_id.as_ref()
+        .and_then(|id| text_map.as_ref()?.get(id))
+        .and_then(|text| archive_asset(root, parent, &standalone_link(text)?))
+        // A local page link is not an attachment, even if the importer did not recognise it.
+        .filter(|path| !matches!(path.extension().and_then(|ext| ext.to_str()), Some("md" | "csv")))
+    } else {
+      None
+    };
+    let Some(file) = file else { continue };
+    let name = file.file_name().unwrap().to_string_lossy().into_owned();
+    let url = match stored.entry(file) {
+      Entry::Occupied(entry) => entry.into_mut(),
+      Entry::Vacant(entry) => {
+        let url = store(entry.key()).await?;
+        entry.insert(url)
+      },
+    };
+    if image {
+      block.data.insert("url".into(), json!(url));
+      block.data.insert("name".into(), json!(name));
+      // The editor uses 0 for a local image, 1 for an authenticated cloud image.
+      block
+        .data
+        .insert("image_type".into(), json!(i32::from(is_cloud)));
+    } else {
+      if let Some((text_map, id)) = text_map.as_mut().zip(block.external_id.take()) {
+        text_map.remove(&id);
+      }
+      block.external_type = None;
+      block.ty = "file".into();
+      block.data = HashMap::from([
+        ("url".into(), json!(url)),
+        ("name".into(), json!(name)),
+        ("url_type".into(), json!(if is_cloud { 2 } else { 0 })),
+      ]);
+    }
+  }
+  Ok(stored.len() as u32)
+}
+
+fn standalone_link(text: &str) -> Option<String> {
+  if !text.contains("\"href\"") {
+    return None;
+  }
+  let delta: Vec<Value> = serde_json::from_str(text).ok()?;
+  let href = "/attributes/href";
+  let first = delta.first()?.pointer(href)?;
+  if delta.iter().all(|op| op.pointer(href) == Some(first)) {
+    return first.as_str().map(str::to_owned);
+  }
+  None
+}
+
+fn archive_asset(root: &Path, parent: &Path, target: &str) -> Option<PathBuf> {
+  if target.contains(['#', '?']) {
+    return None;
+  }
+  let decoded = percent_decode_str(target).decode_utf8().ok()?;
+  if decoded.contains([':', '\\']) || !parent.starts_with(root) {
+    return None;
+  }
+  let mut path = parent.to_path_buf();
+  for component in Path::new(decoded.as_ref()).components() {
+    match component {
+      Component::Normal(name) => path.push(name),
+      Component::CurDir => {},
+      Component::ParentDir if path != root => {
+        path.pop();
+      },
+      _ => return None,
+    }
+  }
+  path.is_file().then_some(path)
+}
+
+async fn store_local_attachment(
+  application_root: &Path,
+  files: &mut Option<tempfile::TempDir>,
+  source: &Path,
+) -> FlowyResult<String> {
+  let folder = match files {
+    Some(folder) => folder,
+    None => {
+      let directory = application_root.join("files");
+      fs::create_dir_all(&directory).map_err(internal_error)?;
+      files.insert(
+        tempfile::Builder::new()
+          .prefix("notion-")
+          .tempdir_in(directory)
+          .map_err(internal_error)?,
+      )
+    },
+  };
+  let mut path = folder.path().join(Uuid::new_v4().to_string());
+  if let Some(ext) = source.extension() {
+    path.set_extension(ext);
+  }
+  tokio::fs::copy(source, &path)
+    .await
+    .map_err(internal_error)?;
+  Ok(path.to_string_lossy().into_owned())
 }
 
 fn ensure_workspace(manager: &FolderManager, uid: i64, id: Uuid) -> FlowyResult<()> {
@@ -545,64 +782,89 @@ mod tests {
   use zip::write::SimpleFileOptions;
 
   #[tokio::test]
-  async fn extracted_image_is_preserved_as_a_document_attachment() {
+  async fn notion_archive_rewrites_cloud_media_but_keeps_other_links_and_headings() {
     let temp = tempfile::tempdir().unwrap();
     let archive = temp.path().join("Notion.zip");
     let mut zip = zip::ZipWriter::new(File::create(&archive).unwrap());
-    zip
-      .start_file(
+    for (name, body) in [
+      (
         "Page 11111111111111111111111111111111.md",
-        SimpleFileOptions::default(),
-      )
-      .unwrap();
-    zip
-      .write_all(
-        b"# Page
-
-![Screenshot](screenshot.png)",
-      )
-      .unwrap();
-    zip
-      .start_file("screenshot.png", SimpleFileOptions::default())
-      .unwrap();
-    let image = &[137u8, 80, 78, 71, 13, 10, 26, 10];
-    zip.write_all(image).unwrap();
+        "# Page\n\n# Section\n\n![Screenshot](media/%E5%9B%BE%20%E7%89%87.png)\n\n[Download](media/archive.zip)\n\n[Download again](./media/archive.zip)\n\nKeep [this inline](media/archive.zip).\n\n[Missing](missing.zip)\n\n[Remote](https://example.com/archive.zip)\n\n[Outside](%2e%2e/Notion.zip)",
+      ),
+      ("media/图 片.png", "image bytes"),
+      ("media/archive.zip", "attachment bytes"),
+    ] {
+      zip.start_file(name, SimpleFileOptions::default()).unwrap();
+      zip.write_all(body.as_bytes()).unwrap();
+    }
     zip.finish().unwrap();
     let root = extract_notion_archive(&archive, temp.path()).unwrap();
     let workspace_id = Uuid::new_v4().to_string();
-    let export = NotionImporter::new(1, &root, &workspace_id, "https://cloud.example".to_string())
+    let host = "https://cloud.example";
+    let export = NotionImporter::new(1, &root, &workspace_id, host.to_string())
       .unwrap()
       .import()
       .await
       .unwrap();
-    let page = &export.views()[0];
-    let info = page.build_imported_collab().await.unwrap().unwrap();
-    let resource = &info.resources[0];
-    assert_eq!(resource.object_id, page.view_id);
-    assert_eq!(resource.files.len(), 1);
-    assert_eq!(fs::read(&resource.files[0]).unwrap(), image);
-    let document = Document::open_with_options(
-      collab::core::origin::CollabOrigin::Empty,
-      info.imported_collabs[0].encoded_collab.clone().into(),
-      &page.view_id,
-      vec![],
-    )
-    .unwrap();
+    let page = source_pages(export.views())
+      .find(|page| page.notion_file.is_markdown())
+      .unwrap();
+    let (document, _) = page.as_document().await.unwrap();
+    let mut data = document.get_document_data().unwrap();
+    remove_exported_title(&mut data, &page.notion_name);
+    let root = root.canonicalize().unwrap();
     let prefix = format!(
-      "https://cloud.example/api/file_storage/{workspace_id}/v1/blob/{}/",
+      "{host}/api/file_storage/{workspace_id}/v1/blob/{}/",
       page.view_id
     );
-    assert!(
-      document
-        .get_document_data()
-        .unwrap()
-        .blocks
-        .values()
-        .any(|block| block
-          .data
-          .get("url")
-          .and_then(|url| url.as_str())
-          .is_some_and(|url| url.starts_with(&prefix)))
+    let count = rewrite_assets(&mut data, &root, &root, true, async |path| {
+      let contents = fs::read_to_string(path).unwrap();
+      Ok(format!(
+        "{prefix}{}",
+        if contents == "image bytes" {
+          "image.png"
+        } else {
+          assert_eq!(contents, "attachment bytes");
+          "archive.zip"
+        }
+      ))
+    })
+    .await
+    .unwrap();
+    assert_eq!(count, 2);
+    let root_children = &data.meta.children_map[&data.blocks[&data.page_id].children];
+    let blocks: Vec<_> = root_children.iter().map(|id| &data.blocks[id]).collect();
+    assert_eq!(
+      blocks
+        .iter()
+        .map(|block| block.ty.as_str())
+        .collect::<Vec<_>>(),
+      [
+        "heading",
+        "image",
+        "file",
+        "file",
+        "paragraph",
+        "paragraph",
+        "paragraph",
+        "paragraph"
+      ]
     );
+    assert_eq!(blocks[1].data["image_type"], 1);
+    assert_eq!(blocks[1].data["name"], "图 片.png");
+    assert_eq!(blocks[1].data["url"], format!("{prefix}image.png"));
+    for block in &blocks[2..4] {
+      assert_eq!(block.data["url_type"], 2);
+      assert_eq!(block.data["name"], "archive.zip");
+      assert_eq!(block.data["url"], format!("{prefix}archive.zip"));
+    }
+    let text = |index: usize| {
+      &data.meta.text_map.as_ref().unwrap()[blocks[index].external_id.as_ref().unwrap()]
+    };
+    assert!(text(0).contains("Section"));
+    assert!(text(4).contains("this inline"));
+    assert!(text(5).contains("missing.zip"));
+    assert!(text(6).contains("https://example.com/archive.zip"));
+    assert!(text(7).contains("%2e%2e/Notion.zip"));
   }
 }

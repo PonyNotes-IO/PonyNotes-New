@@ -3150,6 +3150,7 @@ dependencies = [
  "lib-infra",
  "num_enum",
  "parking_lot 0.12.5",
+ "percent-encoding",
  "protobuf",
  "regex",
  "serde",

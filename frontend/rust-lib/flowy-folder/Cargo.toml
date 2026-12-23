@@ -42,6 +42,7 @@ validator.workspace = true
 async-trait.workspace = true
 client-api = { workspace = true }
 regex = "1.9.5"
+percent-encoding = "2"
 futures = "0.3.31"
 dashmap.workspace = true
 num_enum.workspace = true
