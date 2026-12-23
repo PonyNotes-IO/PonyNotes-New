@@ -4,7 +4,7 @@ extension _McpWorkspaceTools on McpTools {
   List<McpToolSpec> get _workspaceSpecs => [
         _actionTool(
           'manage_workspace',
-          '读取/修改工作区设置、名称与图标，退出或删除工作区。危险操作由客户端确认。',
+          '读取/修改工作区设置、名称与图标，退出或删除工作区。',
           {
             'name': const JsonString(),
             'icon': const JsonString(),
@@ -21,7 +21,7 @@ extension _McpWorkspaceTools on McpTools {
         ),
         _actionTool(
           'workspace_members',
-          '读取成员、邀请、修改角色、移除成员和团队ACL。管理操作需要所有者权限及客户端确认。',
+          '读取成员、邀请、修改角色、移除成员和团队ACL。管理操作需要所有者权限。',
           {
             'email': const JsonString(),
             'user_id': const JsonString(),
@@ -126,7 +126,7 @@ extension _McpWorkspaceTools on McpTools {
         ),
         _actionTool(
           'trash_actions',
-          '恢复全部/指定回收站项目或永久删除，永久删除由客户端确认。',
+          '恢复全部或指定回收站项目，或永久删除。永久删除不可撤销。',
           {
             'page_ids': const JsonArray(items: JsonString()),
             'all': const JsonBoolean(),

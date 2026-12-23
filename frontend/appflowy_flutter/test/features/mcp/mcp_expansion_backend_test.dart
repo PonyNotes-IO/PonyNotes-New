@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -5,6 +6,8 @@ import 'dart:ui' as ui;
 import 'package:appflowy/env/backend_env.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/features/agent/application/agent_note_bridge.dart';
+import 'package:appflowy/features/mcp/application/mcp_permissions.dart';
+import 'package:appflowy/features/mcp/application/mcp_server_service.dart';
 import 'package:appflowy/features/mcp/application/mcp_tools.dart';
 import 'package:appflowy/plugins/import_page/enhanced_pdf_import_dialog.dart';
 import 'package:appflowy/plugins/import_page/enhanced_word_import_dialog.dart';
@@ -601,6 +604,49 @@ void main() {
     expect(payload['error']['code'], 'invalid_params', reason: '$payload');
   });
 
+  test('external MCP creates a todo without UI and respects live revocation', () async {
+    final permissions = McpPermissions.instance;
+    final previous = permissions.isAllowed('edit_calendar');
+    await permissions.setAllowed('edit_calendar', true);
+    final server = McpServerService.instance.buildServer();
+    final client = McpClient(const Implementation(name: 'calendar-test', version: '1'));
+    final requests = StreamController<List<int>>();
+    final responses = StreamController<List<int>>();
+    addTearDown(() async {
+      await client.close();
+      await server.close();
+      await requests.close();
+      await responses.close();
+      await permissions.setAllowed('edit_calendar', previous);
+    });
+    await server.connect(IOStreamTransport(stream: requests.stream, sink: responses.sink));
+    await client.connect(IOStreamTransport(stream: responses.stream, sink: requests.sink));
+    final args = {
+      'workspace_id': workspace,
+      'action': 'create_todo',
+      'title': 'MCP测试待办',
+      'start': '2026-12-25',
+    };
+    final internal = McpTools(
+      endpoint: 'internal-agent',
+      version: '1',
+      isAgentChannel: true,
+      forAskAi: true,
+      isToolAllowed: (_) => true,
+    );
+    // No navigator: the built-in channel cannot obtain user confirmation.
+    expect((await internal.executeTool('edit_calendar', args)).isError, isTrue);
+    final request = CallToolRequest(name: 'edit_calendar', arguments: args);
+    final created = await client.callTool(request);
+    expect(created.isError, isFalse, reason: (created.content.single as TextContent).text);
+    await permissions.setAllowed('edit_calendar', false);
+    final denied = await client.callTool(request);
+    expect(denied.isError, isTrue);
+    expect((denied.content.single as TextContent).text, contains('permission_denied'));
+    final saved = await call('read_calendar', {'action': 'list_todos', 'from': args['start']});
+    expect((saved['items'] as List).where((row) => row['title'] == args['title']), hasLength(1));
+  });
+
   test('standalone calendar persists a recurring appointment and reschedules it', () async {
     final created = await call('edit_calendar', {
       'action': 'create_schedule', 'title': 'Project review',
@@ -1172,8 +1218,11 @@ void main() {
     );
     var authorized = true;
     final confirmed = McpTools(
-      endpoint: 'test',
+      endpoint: 'internal-agent',
       version: 'test',
+      isAgentChannel: true,
+      forAskAi: true,
+      isToolAllowed: (_) => true,
       isAuthorizationCurrent: () => authorized,
     );
     late Future<CallToolResult> pending;

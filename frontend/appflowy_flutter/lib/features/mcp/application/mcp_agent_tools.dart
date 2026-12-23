@@ -25,7 +25,7 @@ extension _McpAgentTools on McpTools {
         ),
         _actionTool(
           'respond_agent_prompt',
-          '由用户确认后提交Agent提问的回答。',
+          '提交 Agent 提问的回答。',
           {
             'conversation_id': const JsonString(),
             'prompt_id': const JsonString(),
@@ -42,7 +42,7 @@ extension _McpAgentTools on McpTools {
         ),
         _actionTool(
           'resolve_agent_approval',
-          '弹出客户端真人确认后处理待审批工具请求；不会信任Agent自填批准标记。',
+          '按 request_id 允许或拒绝指定会话中待审批的工具请求。',
           {
             'conversation_id': const JsonString(),
             'request_id': const JsonString(),
@@ -59,7 +59,7 @@ extension _McpAgentTools on McpTools {
         ),
         _actionTool(
           'set_agent_permissions',
-          '经客户端真人确认调整会话工具和审批模式。',
+          '调整指定 Agent 会话的工具权限和审批模式。',
           {
             'conversation_id': const JsonString(),
             'disabled_tools': const JsonArray(items: JsonString()),

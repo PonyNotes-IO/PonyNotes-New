@@ -24,7 +24,7 @@ extension _McpDocumentTools on McpTools {
         ),
         _actionTool(
           'document_versions',
-          '列出/读取/比较/保存/恢复历史版本，执行撤销或重做。恢复需要客户端确认。',
+          '列出/读取/比较/保存/恢复历史版本，执行撤销或重做。',
           {
             'page_id': const JsonString(),
             'snapshot_id': const JsonString(),

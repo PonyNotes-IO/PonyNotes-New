@@ -95,6 +95,13 @@ extension _McpExtendedTools on McpTools {
     if (confirmOperation != null) {
       return await confirmOperation!(tool, args) && _executionIsActive();
     }
+    // External MCP grants authorize execution, not just discovery. Ask AI
+    // keeps its own approval flow. Recheck the original grant after awaits.
+    if (isAgentChannel && !forAskAi) {
+      final workspace = args['workspace_id'] as String?;
+      return (workspace == null || await _validateWorkspace(workspace) == null) &&
+          _executionIsActive();
+    }
     final context = AppGlobals.rootNavKey.currentContext;
     if (context == null || !context.mounted) return false;
     final profile = await _currentProfile();

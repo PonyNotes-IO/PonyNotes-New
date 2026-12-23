@@ -65,7 +65,7 @@ extension _McpAccountTools on McpTools {
         ),
         _actionTool(
           'billing_actions',
-          '创建服务端订阅结账链接、打开计费门户、取消订阅或修改周期。操作须所有者和真人确认，支付仍由用户在支付平台完成。',
+          '创建服务端订阅结账链接、打开计费门户、取消订阅或修改周期。操作须所有者权限，支付仍由用户在支付平台完成。',
           {
             'operation':
                 const JsonString(enumValues: ['cancel', 'change_period']),

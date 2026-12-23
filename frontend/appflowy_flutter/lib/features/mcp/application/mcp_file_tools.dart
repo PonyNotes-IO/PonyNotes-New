@@ -103,7 +103,7 @@ extension _McpFileTools on McpTools {
   List<McpToolSpec> get _fileSpecs => [
         _actionTool(
           'system_action',
-          '由用户选择文件/输出目录或输入凭据，返回15分钟有效的不透明句柄；也可经确认打开HTTP(S)网址。',
+          '由用户选择文件/输出目录或输入凭据，返回15分钟有效的不透明句柄；也可打开HTTP(S)网址。',
           {
             'operation': const JsonString(
               enumValues: [
@@ -122,7 +122,7 @@ extension _McpFileTools on McpTools {
         ),
         _actionTool(
           'clipboard_action',
-          '读写文本剪贴板、复制/剪切/粘贴文档选区或打开系统分享。访问剪贴板前均由客户端确认；选区操作须提供expected_text。',
+          '读写文本剪贴板、复制/剪切/粘贴文档选区或打开系统分享。选区操作须提供expected_text。',
           {
             'operation': const JsonString(
               enumValues: [

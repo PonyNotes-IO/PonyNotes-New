@@ -30,7 +30,7 @@ extension _McpLibraryTools on McpTools {
         ),
         _actionTool(
           'download_cloud_library_file',
-          '经用户确认，将本人拥有的当前云工作区文件下载到 system_action 选择的目录，不覆盖已有文件。',
+          '将本人拥有的当前云工作区文件下载到 system_action 选择的目录，不覆盖已有文件。',
           {
             'file_id': const JsonString(),
             'destination_handle': const JsonString(),

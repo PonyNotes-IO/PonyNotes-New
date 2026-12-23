@@ -32,7 +32,7 @@ extension _McpArtifactTools on McpTools {
       ),
       _actionTool(
         'manage_agent_artifacts',
-        '经用户确认打开产物来源、在客户端预览、另存到 destination_handle 授权目录，或将自己的本地产物同步到云端。',
+        '打开产物来源、在客户端预览、另存到 destination_handle 授权目录，或将自己的本地产物同步到云端。',
         {
           ...selector,
           'destination_handle': const JsonString(),

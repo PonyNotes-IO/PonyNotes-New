@@ -22,7 +22,7 @@ extension _McpWritingTools on McpTools {
   List<McpToolSpec> get _writingSpecs => [
         _actionTool(
           'editor_ai_action',
-          '启动AI文本写作、查询结果，确认后接受到指定文本块或拒绝。生成与正文写入分开执行。',
+          '启动AI文本写作、查询结果，将结果写入指定文本块或拒绝。生成与正文写入分开执行。',
           {
             'page_id': const JsonString(),
             'block_id': const JsonString(),

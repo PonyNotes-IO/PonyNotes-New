@@ -101,7 +101,7 @@ extension _McpCloudProductTools on McpTools {
         ),
         _actionTool(
           McpTools.createAutomationTool,
-          '按用户明确要求为当前工作区创建定时任务，创建前由用户批准。'
+          '按用户明确要求为当前工作区创建定时任务。'
           '先向用户确认缺失的任务内容、时间和时区；不要猜测。'
           '任务必须能无人值守运行。创建成功后回报名称和下次运行时间，不要重复调用。',
           {

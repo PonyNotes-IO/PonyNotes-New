@@ -4,7 +4,7 @@ extension _McpAppTools on McpTools {
   List<McpToolSpec> get _appSpecs => [
         _actionTool(
           'manage_spaces',
-          '创建/修改空间，调整根级顺序或移到回收站；可见性和删除由客户端确认。',
+          '创建或修改空间，调整可见性、根级顺序或移到回收站。',
           {
             'space_id': const JsonString(),
             'name': const JsonString(),

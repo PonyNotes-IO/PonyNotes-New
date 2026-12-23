@@ -860,7 +860,7 @@ class McpTools {
     ),
     McpToolSpec(
       name: 'update_database_field',
-      description: '重命名、转换类型或修改现有字段选项。类型转换由客户端确认。',
+      description: '重命名、转换类型或修改现有字段选项。',
       inputSchema: _updateDatabaseFieldSchema,
       handler: _updateDatabaseField,
     ),

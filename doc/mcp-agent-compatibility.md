@@ -94,9 +94,11 @@ curl -s http://127.0.0.1:27861/mcp \
 
 ### 工具发现与业务授权
 
+外部 MCP 已启用的工具可直接执行，小马笔记不再逐次弹出授权确认。完全控制下的永久删除、修改会话权限等操作同样直接执行，请仅向可信客户端开放。关闭工具会立即阻止后续调用。系统文件选择、凭据输入、支付验证和内置「问 AI」的独立审批不受影响。
+
 外部 MCP 与「问 AI」的工具开关独立。新业务需要单独授权，修改后重新连接并调用 `tools/list`，不要缓存固定数量或按名称猜测参数。云端资料库用 `cloud_library`，本机文件库只查列表可选 `library_files_read`。跨会话产物用 `read_agent_artifacts`。知识库问答、同步、日历分别有只读和修改权限。文件导出需要用户通过 `system_action` 选择目录，不能传本机路径。
 
-同时允许一个业务的查询和管理时，共用能执行这些查询的管理工具，不重复声明只读入口。若仍超过 100 个工具，部分工具会按业务合并。合并后只在顶层传 `workspace_id`，再传一个子工具对象。例如查询 FAQ 列表，单独声明 `knowledge_faq_read` 时传 `{"workspace_id":"w","base_id":"b","action":"list"}`；发现的是 `knowledge_queries` 时传 `{"workspace_id":"w","knowledge_faq_read":{"base_id":"b","action":"list"}}`。权限和审批仍针对子工具。
+同时允许一个业务的查询和管理时，共用能执行这些查询的管理工具，不重复声明只读入口。若仍超过 100 个工具，部分工具会按业务合并。合并后只在顶层传 `workspace_id`，再传一个子工具对象。例如查询 FAQ 列表，单独声明 `knowledge_faq_read` 时传 `{"workspace_id":"w","base_id":"b","action":"list"}`；发现的是 `knowledge_queries` 时传 `{"workspace_id":"w","knowledge_faq_read":{"base_id":"b","action":"list"}}`。权限仍按子工具校验。
 
 ## 5. 目标 Agent 实测清单
 
