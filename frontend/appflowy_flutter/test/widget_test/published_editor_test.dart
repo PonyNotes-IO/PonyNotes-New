@@ -40,7 +40,8 @@ Future<EditorState> _show(
       home: Material(
         child: PublishedEditor(
           document: {'type': 'page', 'children': children},
-          onOpenAsset: onOpenAsset ?? (url, image) => fail('Unexpected asset: $url'),
+          onOpenAsset:
+              onOpenAsset ?? (url, image) => fail('Unexpected asset: $url'),
           mediaPreview: mediaPreview,
         ),
       ),
@@ -53,11 +54,62 @@ Future<EditorState> _show(
 void main() {
   setUpAll(() => initializeDateFormatting('zh_CN'));
 
-  testWidgets('published databases and photo navigation share one document', (tester) async {
+  testWidgets('nested toggles keep reader state without editing the note',
+      (tester) async {
+    final editor = await _show(tester, [
+      {
+        'type': 'toggle_list',
+        'data': {
+          'delta': [
+            {'insert': '列表'}
+          ],
+          'collapsed': true
+        },
+        'children': [
+          for (var level = 1; level <= 6; level++)
+            {
+              'type': 'toggle_list',
+              'data': {
+                'delta': [
+                  {'insert': '标题$level'}
+                ],
+                'level': level
+              },
+              'children': [_paragraph('正文$level')],
+            },
+        ],
+      },
+    ]);
+    final before = editor.document.toJson();
+    Future<void> tap(String label) async {
+      await tester.tap(find.byTooltip(label).first);
+      await tester.pumpAndSettle();
+    }
+
+    final body = find.textContaining('正文1', findRichText: true);
+    expect(body, findsNothing);
+    await tap('展开');
+    expect(body, findsWidgets);
+    await tester.tap(find.byTooltip('收起').at(1));
+    await tester.pumpAndSettle();
+    expect(body, findsNothing);
+    await tap('收起');
+    await tap('展开');
+    expect(body, findsNothing);
+    await tap('展开');
+    expect(body, findsWidgets);
+    expect(editor.editable, isFalse);
+    expect(editor.document.toJson(), before);
+  });
+
+  testWidgets('published databases and photo navigation share one document',
+      (tester) async {
     await tester.binding.setSurfaceSize(const Size(920, 2600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     const rows = [
-      {'cells': ['发布记录']},
+      {
+        'cells': ['发布记录']
+      },
     ];
     final editor = await _show(tester, [
       _paragraph('正文'),
@@ -68,7 +120,12 @@ void main() {
           {'name': '湖泊'},
         ],
       }),
-      _embed({'layout': 1, 'name': '任务清单', 'fields': ['任务'], 'rows': rows}),
+      _embed({
+        'layout': 1,
+        'name': '任务清单',
+        'fields': ['任务'],
+        'rows': rows
+      }),
       _embed({'layout': 2, 'rows': rows}),
       _embed({'layout': 1, 'gallery': true, 'rows': rows}),
       _embed({'layout': 3, 'rows': rows}),
@@ -87,33 +144,40 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('table and standalone attachments open only on explicit taps', (tester) async {
+  testWidgets('table and standalone attachments open only on explicit taps',
+      (tester) async {
     final opened = <(String, bool)>[];
-    await _show(tester, [
-      _embed({
-        'layout': 'simple_table',
-        'rows': [
-          [
-            {
-              'runs': [{'text': '表格内容'}],
-              'assets': [{'name': '表格附件', 'url': '/s/a', 'kind': 'file'}],
-            },
+    await _show(
+      tester,
+      [
+        _embed({
+          'layout': 'simple_table',
+          'rows': [
+            [
+              {
+                'runs': [
+                  {'text': '表格内容'}
+                ],
+                'assets': [
+                  {'name': '表格附件', 'url': '/s/a', 'kind': 'file'}
+                ],
+              },
+            ],
           ],
-        ],
-      }),
-      _embed({
-        'layout': 'attachment',
-        'asset': {'name': '文档附件', 'url': '/s/b', 'kind': 'other'},
-      }),
-      _embed({
-        'layout': 'attachment',
-        'asset': {'name': '录音.flac', 'url': '/s/c', 'kind': 'audio'},
-      }),
-      _embed({
-        'layout': 'attachment',
-        'asset': {'name': '视频.mp4', 'url': '/s/d', 'kind': 'video'},
-      }),
-    ],
+        }),
+        _embed({
+          'layout': 'attachment',
+          'asset': {'name': '文档附件', 'url': '/s/b', 'kind': 'other'},
+        }),
+        _embed({
+          'layout': 'attachment',
+          'asset': {'name': '录音.flac', 'url': '/s/c', 'kind': 'audio'},
+        }),
+        _embed({
+          'layout': 'attachment',
+          'asset': {'name': '视频.mp4', 'url': '/s/d', 'kind': 'video'},
+        }),
+      ],
       onOpenAsset: (url, image) => opened.add((url, image)),
       mediaPreview: (url, video) => Text('${video ? '视频' : '音频'}: $url'),
     );
@@ -126,27 +190,35 @@ void main() {
     await tester.tap(find.text('下载 文档附件'));
     await tester.tap(find.text('下载 录音.flac'));
     await tester.tap(find.text('下载 视频.mp4'));
-    expect(opened, [('/s/a', false), ('/s/b', false), ('/s/c', false), ('/s/d', false)]);
+    expect(opened,
+        [('/s/a', false), ('/s/b', false), ('/s/c', false), ('/s/d', false)]);
   });
 
-  testWidgets('selection copies text embeds without allowing edits', (tester) async {
+  testWidgets('selection copies text embeds without allowing edits',
+      (tester) async {
     final editor = await _show(tester, [
       {
         'type': 'todo_list',
         'data': {
           'checked': true,
-          'delta': [{'insert': '已完成'}],
+          'delta': [
+            {'insert': '已完成'}
+          ],
         },
       },
       _embed({
         'layout': 'callout',
         'icon': '!',
-        'delta': [{'insert': '提示内容'}],
+        'delta': [
+          {'insert': '提示内容'}
+        ],
       }),
       _embed({
         'layout': 'code',
         'language': 'Dart',
-        'delta': [{'insert': 'print(1);'}],
+        'delta': [
+          {'insert': 'print(1);'}
+        ],
       }),
     ]);
     expect(find.textContaining('提示内容', findRichText: true), findsWidgets);
@@ -155,14 +227,17 @@ void main() {
     await tester.tapAt(tester.getCenter(find.byType(TodoListIcon)));
     await tester.pumpAndSettle();
     final updated = editor.updateSelectionWithReason(
-      Selection(start: Position(path: [0]), end: Position(path: [2], offset: 9)),
+      Selection(
+          start: Position(path: [0]), end: Position(path: [2], offset: 9)),
       reason: SelectionUpdateReason.uiEvent,
     );
     await tester.pumpAndSettle();
     await updated;
     String? copied;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData')
+        copied = (call.arguments as Map)['text'] as String;
       return null;
     });
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -175,12 +250,21 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('empty views leave room for the next block on a phone', (tester) async {
+  testWidgets('empty views leave room for the next block on a phone',
+      (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await _show(tester, [
-      _embed({'layout': 1, 'fields': ['任务'], 'rows': []}),
-      _embed({'layout': 2, 'groups': ['未开始'], 'rows': []}),
+      _embed({
+        'layout': 1,
+        'fields': ['任务'],
+        'rows': []
+      }),
+      _embed({
+        'layout': 2,
+        'groups': ['未开始'],
+        'rows': []
+      }),
       _paragraph('下面是日历'),
       _embed({'layout': 3, 'rows': []}),
     ]);
@@ -191,14 +275,21 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('only approved links are interactive in rich text', (tester) async {
+  testWidgets('only approved links are interactive in rich text',
+      (tester) async {
     await _show(tester, [
       {
         'type': 'paragraph',
         'data': {
           'delta': [
-            {'insert': '公开链接', 'attributes': {'href': 'https://example.com'}},
-            {'insert': '无效链接', 'attributes': {'href': 'javascript:alert(1)'}},
+            {
+              'insert': '公开链接',
+              'attributes': {'href': 'https://example.com'}
+            },
+            {
+              'insert': '无效链接',
+              'attributes': {'href': 'javascript:alert(1)'}
+            },
           ],
         },
       },
@@ -214,13 +305,15 @@ void main() {
     expect(links, isNot(contains('无效链接')));
   });
 
-  testWidgets('a long article scrolls inside the editor viewport', (tester) async {
+  testWidgets('a long article scrolls inside the editor viewport',
+      (tester) async {
     await _show(tester, [for (var i = 0; i < 80; i++) _paragraph('段落 $i。')]);
     final first = find.textContaining('段落 0。', findRichText: true);
     final last = find.textContaining('段落 79。', findRichText: true);
     expect(first, findsWidgets);
     expect(last, findsNothing);
-    await tester.dragUntilVisible(last, find.byType(AppFlowyEditor), const Offset(0, -360));
+    await tester.dragUntilVisible(
+        last, find.byType(AppFlowyEditor), const Offset(0, -360));
     await tester.pumpAndSettle();
     expect(last, findsWidgets);
     expect(first, findsNothing);

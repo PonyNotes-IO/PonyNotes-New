@@ -37,6 +37,7 @@ class PublishedEditor extends StatefulWidget {
 class _PublishedEditorState extends State<PublishedEditor> {
   final _links = <Uri, TapGestureRecognizer>{};
   final _focus = FocusNode();
+  final _collapsed = <Node, bool>{};
   late EditorState _editor = _createEditor();
 
   EditorState _createEditor() {
@@ -60,6 +61,7 @@ class _PublishedEditorState extends State<PublishedEditor> {
       }
       node.children.forEach(prepare);
     }
+
     prepare(document.root);
     final editor = EditorState(document: document);
     editor.selectionNotifier.addListener(() {
@@ -79,6 +81,7 @@ class _PublishedEditorState extends State<PublishedEditor> {
 
   void _disposeEditor() {
     _editor.dispose();
+    _collapsed.clear();
     for (final recognizer in _links.values) {
       recognizer.dispose();
     }
@@ -166,12 +169,11 @@ class _PublishedEditorState extends State<PublishedEditor> {
           configuration: configuration.copyWith(
             padding: (_) => const EdgeInsets.only(top: 12, bottom: 4),
           ),
-          textStyleBuilder: (level) => TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: const <double>[32, 28, 24, 20, 18, 16]
-                    .elementAtOrNull(level - 1) ??
-                16,
-          ),
+          textStyleBuilder: _headingStyle,
+        ),
+        'toggle_list': _ToggleBuilder(
+          configuration: configuration,
+          collapsed: _collapsed,
         ),
         BulletedListBlockKeys.type: BulletedListBlockComponentBuilder(
           configuration: configuration,
@@ -250,6 +252,124 @@ class _PublishedEditorState extends State<PublishedEditor> {
   }
 }
 
+TextStyle _headingStyle(int level) => TextStyle(
+      fontWeight: FontWeight.w600,
+      fontSize:
+          const <double>[32, 28, 24, 20, 18, 16].elementAtOrNull(level - 1) ??
+              16,
+    );
+
+class _ToggleBuilder extends BlockComponentBuilder {
+  _ToggleBuilder({required super.configuration, required this.collapsed});
+
+  final Map<Node, bool> collapsed;
+
+  @override
+  BlockComponentValidate get validate => (node) => node.delta != null;
+
+  @override
+  BlockComponentWidget build(BlockComponentContext context) => _Toggle(
+        key: context.node.key,
+        node: context.node,
+        configuration: configuration,
+        collapsed: collapsed,
+      );
+}
+
+class _Toggle extends BlockComponentStatefulWidget {
+  const _Toggle({
+    super.key,
+    required super.node,
+    required super.configuration,
+    required this.collapsed,
+  });
+
+  final Map<Node, bool> collapsed;
+
+  @override
+  State<_Toggle> createState() => _ToggleState();
+}
+
+class _ToggleState extends State<_Toggle>
+    with
+        SelectableMixin,
+        DefaultSelectableMixin,
+        BlockComponentConfigurable,
+        BlockComponentBackgroundColorMixin,
+        NestedBlockComponentStatefulWidgetMixin,
+        BlockComponentTextDirectionMixin,
+        BlockComponentAlignMixin {
+  @override
+  final forwardKey = GlobalKey();
+  @override
+  GlobalKey get containerKey => node.key;
+  @override
+  GlobalKey blockComponentKey = GlobalKey();
+  @override
+  Node get node => widget.node;
+  @override
+  BlockComponentConfiguration get configuration => widget.configuration;
+
+  bool get collapsed =>
+      widget.collapsed[node] ?? (node.attributes['collapsed'] == true);
+
+  @override
+  Widget build(BuildContext context) =>
+      collapsed ? buildComponent(context) : buildComponentWithChildren(context);
+
+  @override
+  Widget buildComponent(BuildContext context,
+      {bool withBackgroundColor = false}) {
+    final level = node.attributes['level'];
+    final style = level is int ? _headingStyle(level) : null;
+    final direction =
+        calculateTextDirection(layoutDirection: Directionality.of(context));
+    return Padding(
+      key: blockComponentKey,
+      padding: padding,
+      child: Row(
+        textDirection: direction,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 26,
+            height: (style?.fontSize ?? 16) * 1.5,
+            child: node.children.isEmpty
+                ? null
+                : Semantics(
+                    expanded: !collapsed,
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      tooltip: collapsed ? '展开' : '收起',
+                      icon: Icon(
+                          collapsed ? Icons.arrow_right : Icons.arrow_drop_down,
+                          size: 20),
+                      onPressed: () =>
+                          setState(() => widget.collapsed[node] = !collapsed),
+                    ),
+                  ),
+          ),
+          Expanded(
+            child: AppFlowyRichText(
+              key: forwardKey,
+              delegate: this,
+              node: node,
+              editorState: editorState,
+              textDirection: direction,
+              textAlign: alignment?.toTextAlign ?? textAlign,
+              textSpanDecorator: (span) => span.updateTextStyle(
+                textStyleWithTextSpan(textSpan: span).merge(style),
+              ),
+              cursorColor: editorState.editorStyle.cursorColor,
+              selectionColor: editorState.editorStyle.selectionColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _EmbedBuilder extends BlockComponentBuilder {
   _EmbedBuilder({
     required this.onOpenAsset,
@@ -274,7 +394,8 @@ class _EmbedBuilder extends BlockComponentBuilder {
     );
   }
 
-  Widget _content(BuildContext context, Node node, Map<String, dynamic> snapshot) {
+  Widget _content(
+      BuildContext context, Node node, Map<String, dynamic> snapshot) {
     final layout = snapshot['layout'];
     switch (layout) {
       case 'callout':
@@ -334,9 +455,12 @@ class _EmbedBuilder extends BlockComponentBuilder {
     } else if (layout == 1) {
       final rows = snapshot['rows'] as List;
       final media = rows.whereType<Map>().any(
-            (row) => (row['media'] as Map?)?.values
-                .whereType<List>()
-                .any((list) => list.isNotEmpty) ?? false,
+            (row) =>
+                (row['media'] as Map?)
+                    ?.values
+                    .whereType<List>()
+                    .any((list) => list.isNotEmpty) ??
+                false,
           );
       final height = 38 + 34 * rows.length + (media ? 168 : 0);
       database = SizedBox(
@@ -371,7 +495,8 @@ class _EmbedBuilder extends BlockComponentBuilder {
             url,
             fit: BoxFit.cover,
             excludeFromSemantics: true,
-            errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined),
+            errorBuilder: (_, __, ___) =>
+                const Icon(Icons.broken_image_outlined),
           ),
         _ => null,
       };
@@ -423,8 +548,7 @@ class _EmbedBuilder extends BlockComponentBuilder {
             ),
           ),
           if (kind == 'other')
-            Text('文件风险未知，请谨慎下载。',
-                style: const TextStyle(fontSize: 12)),
+            Text('文件风险未知，请谨慎下载。', style: const TextStyle(fontSize: 12)),
         ],
       );
     }
