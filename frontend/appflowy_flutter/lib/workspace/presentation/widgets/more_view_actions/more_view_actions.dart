@@ -272,10 +272,12 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
 
     final isHandwriting = isHandwritingNote(view);
     final isWhiteboard = isWhiteboardView(view);
+    final showDocumentActions =
+        view.isDocument || view.layout == ViewLayoutPB.Folder;
 
     return [
       ...customActions,
-      if (view.isDocument && !isHandwriting) ...[
+      if (showDocumentActions && !isHandwriting) ...[
         const FontSizeAction(),
         ViewAction(
           type: ViewMoreActionType.divider,
@@ -284,7 +286,7 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
         ),
       ],
       if (state.workspaceType == WorkspaceTypePB.ServerW &&
-          (view.isDocument || view.isDatabase) &&
+          (showDocumentActions || view.isDatabase) &&
           !pageAccessLevelState.isReadOnly &&
           !isHandwriting) ...[
         LockPageAction(view: viewFromState),
@@ -310,7 +312,7 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
           view: viewFromState,
           mutex: popoverMutex,
         ),
-      ] else if (view.isDocument) ...[
+      ] else if (showDocumentActions) ...[
         ExportAction(view: viewFromState),
         ViewAction(
           type: ViewMoreActionType.divider,
