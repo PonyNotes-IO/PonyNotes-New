@@ -91,6 +91,9 @@ pub struct OpenDocumentPayloadPB {
 
   #[pb(index = 2)]
   pub workspace_id: String,
+
+  #[pb(index = 3)]
+  pub retry_sync: bool,
 }
 
 pub struct OpenDocumentParams {
