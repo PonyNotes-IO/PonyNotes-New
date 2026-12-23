@@ -235,7 +235,7 @@ pub enum DatabaseEvent {
   #[event(input = "RepeatedRowIdPB")]
   DeleteRows = 52,
 
-  #[event(input = "DatabaseViewRowIdPB")]
+  #[event(input = "DatabaseViewRowIdPB", output = "RowMetaPB")]
   DuplicateRow = 53,
 
   #[event(input = "MoveRowPayloadPB")]

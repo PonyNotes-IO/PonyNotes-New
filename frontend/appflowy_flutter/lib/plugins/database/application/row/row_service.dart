@@ -123,7 +123,7 @@ class RowBackendService {
     return DatabaseEventDeleteRows(payload).send();
   }
 
-  static Future<FlowyResult<void, FlowyError>> duplicateRow(
+  static Future<FlowyResult<RowMetaPB, FlowyError>> duplicateRow(
     String viewId,
     RowId rowId,
   ) {
