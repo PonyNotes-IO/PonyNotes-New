@@ -342,7 +342,7 @@ class ScheduleModel extends ChangeNotifier {
     
     try {
       // 使用当前视图ID，如果没有设置则使用默认的新建日程视图ID
-      final viewId = _currentViewId ?? _newScheduleViewId;
+      final viewId = _currentViewId ?? standaloneViewId;
       // 调试输出已移除
       
       // 获取所有日历事件
@@ -420,25 +420,25 @@ class ScheduleModel extends ChangeNotifier {
 
   // 固定的日历视图ID，专门用于独立的新建日程功能
   // 使用fixedUuid确保每次运行都生成相同的UUID，避免与随机生成的UUID冲突
-  static final String _newScheduleViewId =
+  static final String standaloneViewId =
       fixedUuid(12345, UuidType.privateSpace);
   
   // 初始化独立的日历视图
   Future<bool> initializeCalendarView() async {
     try {
       // 先检查视图是否已存在
-      final result = await ViewBackendService.getView(_newScheduleViewId);
+      final result = await ViewBackendService.getView(standaloneViewId);
       
       return result.fold(
         (view) async {
           if (_isDisposed) return false;
           // 视图已存在，设置视图ID并初始化数据库监听器
-          _currentViewId = _newScheduleViewId;
+          _currentViewId = standaloneViewId;
           if (!_isDisposed) notifyListeners();
           
           // 初始化数据库监听器（确保 _databaseController 被创建）
           try {
-            await _initializeDatabaseListener(_newScheduleViewId);
+            await _initializeDatabaseListener(standaloneViewId);
             return !_isDisposed;
           } catch (e) {
             print('⚠️ [ScheduleModel] initializeCalendarView 初始化数据库监听器失败: $e');
@@ -449,7 +449,7 @@ class ScheduleModel extends ChangeNotifier {
           if (_isDisposed) return false;
           // 视图不存在，需要创建新视图
           final createResult = await ViewBackendService.createOrphanView(
-            viewId: _newScheduleViewId,
+            viewId: standaloneViewId,
             name: '新建日程日历',
             layoutType: ViewLayoutPB.Calendar,
           );
@@ -458,12 +458,12 @@ class ScheduleModel extends ChangeNotifier {
           return createResult.fold(
             (view) async {
               if (_isDisposed) return false;
-              _currentViewId = _newScheduleViewId;
+              _currentViewId = standaloneViewId;
               if (!_isDisposed) notifyListeners();
               
               // 初始化数据库监听器（确保 _databaseController 被创建）
               try {
-                await _initializeDatabaseListener(_newScheduleViewId);
+                await _initializeDatabaseListener(standaloneViewId);
                 return !_isDisposed;
               } catch (e) {
                 print('⚠️ [ScheduleModel] initializeCalendarView 初始化数据库监听器失败: $e');
@@ -498,7 +498,7 @@ class ScheduleModel extends ChangeNotifier {
     String? repeatRuleJson,
   }) async {
     // 使用当前视图ID，如果没有设置则使用默认的新建日程视图ID
-    final viewId = _currentViewId ?? _newScheduleViewId;
+    final viewId = _currentViewId ?? standaloneViewId;
     
     print('📅 开始创建日程:');
     print('  - 标题: $title');
@@ -1015,7 +1015,7 @@ class ScheduleModel extends ChangeNotifier {
     
     try {
       // 使用当前视图ID，如果没有设置则使用默认的新建日程视图ID
-      final viewId = _currentViewId ?? _newScheduleViewId;
+      final viewId = _currentViewId ?? standaloneViewId;
       
       // 确保数据库控制器已初始化
       if (_databaseController == null) {
@@ -1182,7 +1182,7 @@ class ScheduleModel extends ChangeNotifier {
   Future<bool> deleteSchedule(String scheduleId) async {
     try {
       // 使用当前视图ID，如果没有设置则使用默认的新建日程视图ID
-      final viewId = _currentViewId ?? _newScheduleViewId;
+      final viewId = _currentViewId ?? standaloneViewId;
       
       // 先查找要删除的日程（用于处理提醒）
       final scheduleToDelete =
@@ -1844,7 +1844,7 @@ class ScheduleModel extends ChangeNotifier {
           // 再次回退：使用固定的新建视图ID创建
           if (!recovered) {
             try {
-              final fallbackId = _newScheduleViewId;
+              final fallbackId = standaloneViewId;
               final createFallback = await ViewBackendService.createOrphanView(
                 viewId: fallbackId,
                 name: '新建日程日历',

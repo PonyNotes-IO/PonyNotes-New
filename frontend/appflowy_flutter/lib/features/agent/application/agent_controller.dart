@@ -1985,7 +1985,7 @@ class AgentController extends ChangeNotifier {
     final toolEpoch = _toolEpoch;
     await service.request('POST', _workspaceId!, chatId, '/tools', {
       'client_id': _clientId,
-      'tools': noteTools.toolSpecs
+      'tools': noteTools.exposedTools
           .where((spec) => !permissions.disabledTools.contains(spec.name))
           .map(
             (spec) => {
@@ -2121,6 +2121,7 @@ class AgentController extends ChangeNotifier {
     final workspace = _workspaceId!;
     final clientId = _clientId;
     final tools = noteTools;
+    String? snapshotPage;
     String? before;
     String? after;
     final activity = AgentActivity(
@@ -2167,6 +2168,7 @@ class AgentController extends ChangeNotifier {
           before = jsonEncode(proposed.before);
         } else if (args['page_id'] is String &&
             !permissions.disabledTools.contains('get_page')) {
+          snapshotPage = args['page_id'] as String;
           final snapshot = await tools.executeTool(
             'get_page',
             {'workspace_id': workspace, 'page_id': args['page_id']},
@@ -2180,6 +2182,8 @@ class AgentController extends ChangeNotifier {
         final confirmation = Completer<bool>();
         final approval = <String, dynamic>{
           ...call,
+          'name': spec.name,
+          'arguments': args,
           'title': proposed != null
               ? '批量编辑 · ${(args['edits'] as List).length} 项'
               : spec.name,
@@ -2223,7 +2227,7 @@ class AgentController extends ChangeNotifier {
       } else {
         final snapshot = await tools.executeTool(
           'get_page',
-          {'workspace_id': workspace, 'page_id': call['arguments']['page_id']},
+          {'workspace_id': workspace, 'page_id': snapshotPage},
         );
         if (!snapshot.isError) after = _resultText(snapshot);
       }

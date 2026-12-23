@@ -437,8 +437,7 @@
         "get_template",
         "apply_template",
         "set_template_favorite",
-        "sync_templates",
-        "save_template"
+        "sync_templates"
       ]
     },
     {
@@ -494,8 +493,7 @@
         "update_publish_settings",
         "update_site_settings",
         "published_page_interaction",
-        "import_published_page",
-        "manage_site_domain"
+        "import_published_page"
       ]
     },
     {
@@ -510,7 +508,6 @@
         "bind_contact",
         "change_account_password",
         "delete_account",
-        "manage_login_sessions",
         "unbind_contact"
       ]
     },

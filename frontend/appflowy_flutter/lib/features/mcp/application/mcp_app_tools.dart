@@ -63,7 +63,11 @@ extension _McpAppTools on McpTools {
           'app_navigation',
           '导航到页面或设置页，读取/切换/关闭标签。',
           {
-            'destination': const JsonString(),
+            'destination': const JsonString(
+              description: '设置页名称或 cloud_library、file_library、artifacts、member_artifacts、agents、automations、knowledge、calendar、inbox、templates。knowledge 可传 base_id，automations 可传 automation_id。',
+            ),
+            'base_id': const JsonString(minLength: 1),
+            'automation_id': const JsonString(minLength: 1),
             'view_id': const JsonString(),
             'tab_id': const JsonString(),
             'operation': const JsonString(
@@ -361,6 +365,66 @@ extension _McpAppTools on McpTools {
       return _ok({'selection_set': true});
     }
     if (args['action'] == 'navigate_app' && args['destination'] != null) {
+      final destination = args['destination'];
+      final type = switch (destination) {
+        'cloud_library' || 'file_library' => PluginType.fileLibrary,
+        'artifacts' || 'member_artifacts' => PluginType.agentArtifacts,
+        'agents' => PluginType.workspaceAgents,
+        'automations' => PluginType.agentAutomations,
+        'knowledge' => PluginType.knowledgeBase,
+        'calendar' => PluginType.calendar,
+        'inbox' => PluginType.inbox,
+        'templates' => PluginType.template,
+        _ => null,
+      };
+      if (type != null) {
+        if (!getIt.isRegistered<TabsBloc>() || getIt<TabsBloc>().isClosed) {
+          return _error('ui_unavailable', '当前没有可用的标签页界面。');
+        }
+        final identity = await _grantIdentity();
+        final tabs = getIt<TabsBloc>();
+        Object? data;
+        if (type == PluginType.knowledgeBase && args['base_id'] != null) {
+          final service = await _knowledgeService();
+          try {
+            final bases = await service.bases(workspaceId: workspace);
+            data = bases.where((base) => base.id == args['base_id']).firstOrNull;
+            if (data == null) return _error('not_found', '知识库不存在或无权访问。');
+          } finally {
+            service.close();
+          }
+        }
+        if (!context.mounted ||
+            !await CalendarUnsavedGuard.instance.maybeConfirmLeaveAsync(context)) {
+          return _error('cancelled', '已取消切换标签页。');
+        }
+        final profile = await _currentProfile();
+        if (profile == null || identity != await _grantIdentity() ||
+            !_executionIsActive() || tabs.isClosed || !context.mounted) {
+          return _error('permission_denied', '账号、工作区或授权已变化。');
+        }
+        if (type == PluginType.agentAutomations) {
+          final id = args['automation_id'] as String?;
+          AgentAutomationPlugin.open(tabs, target: id == null ? null :
+              AgentAutomationTarget(workspaceId: workspace, automationId: id));
+        } else {
+          if (type == PluginType.workspaceAgents) {
+            final scope = (workspace: workspace, user: profile.id.toString());
+            data = tabs.state.pageManagers.map((m) => m.plugin)
+                .whereType<WorkspaceAgentsPlugin>()
+                .where((p) => p.catalog.scope == scope).firstOrNull?.catalog ??
+                WorkspaceAgentCatalog(scope, AgentService());
+          } else if (type == PluginType.fileLibrary) {
+            data = destination == 'cloud_library' ? FileLibrarySource.cloud : FileLibrarySource.local;
+          } else if (type == PluginType.agentArtifacts) {
+            data = destination == 'member_artifacts';
+          }
+          final plugin = makePlugin(pluginType: type, data: data);
+          if (plugin.pluginType != type) return _error('ui_unavailable', '当前平台未注册此页面。');
+          tabs.add(TabsEvent.openPlugin(plugin: plugin, setLatest: false));
+        }
+        return _ok({'requested': true, 'destination': destination});
+      }
       final page = SettingsPage.values
           .where((p) => p.name == args['destination'])
           .firstOrNull;

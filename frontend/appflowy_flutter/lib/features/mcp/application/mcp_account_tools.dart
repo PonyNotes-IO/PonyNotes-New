@@ -34,7 +34,6 @@ extension _McpAccountTools on McpTools {
             'bind_contact',
             'change_account_password',
             'delete_account',
-            'manage_login_sessions',
             'unbind_contact',
           ],
           _accountAuthentication,
@@ -117,12 +116,6 @@ extension _McpAccountTools on McpTools {
     if (check != null) return check;
     final profile = (await _currentProfile())!,
         action = _requiredString(args, 'action');
-    if (action == 'manage_login_sessions') {
-      return _error(
-        'unsupported_capability',
-        '当前产品没有其他登录设备/会话列表或撤销接口；get_context仅返回当前账号上下文。',
-      );
-    }
     if (!await _confirm('account_authentication', args)) {
       return _error('permission_denied', '用户未批准账号操作。');
     }

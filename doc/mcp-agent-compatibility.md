@@ -90,7 +90,13 @@ curl -s http://127.0.0.1:27861/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
-不带 Token 时应返回 403；带正确 Token 时应返回 27 个工具。也可以在设置页点击「服务自检」，它会验证端点可达且鉴权生效。
+不带 Token 时应返回 403；带正确 Token 时应返回当前已授权的工具。也可以在设置页点击「服务自检」，它会验证端点可达且鉴权生效。
+
+### 工具发现与业务授权
+
+外部 MCP 与「问 AI」的工具开关独立。新业务需要单独授权，修改后重新连接并调用 `tools/list`，不要缓存固定数量或按名称猜测参数。云端资料库用 `cloud_library`，本机文件库只查列表可选 `library_files_read`。跨会话产物用 `read_agent_artifacts`。知识库问答、同步、日历分别有只读和修改权限。文件导出需要用户通过 `system_action` 选择目录，不能传本机路径。
+
+同时允许一个业务的查询和管理时，共用能执行这些查询的管理工具，不重复声明只读入口。若仍超过 100 个工具，部分工具会按业务合并。合并后只在顶层传 `workspace_id`，再传一个子工具对象。例如查询 FAQ 列表，单独声明 `knowledge_faq_read` 时传 `{"workspace_id":"w","base_id":"b","action":"list"}`；发现的是 `knowledge_queries` 时传 `{"workspace_id":"w","knowledge_faq_read":{"base_id":"b","action":"list"}}`。权限和审批仍针对子工具。
 
 ## 5. 目标 Agent 实测清单
 

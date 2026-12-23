@@ -92,14 +92,6 @@ extension _McpSharingTools on McpTools {
         action = _requiredString(args, 'action');
     final check = await _validateWorkspace(workspace);
     if (check != null) return check;
-    if (action == 'manage_site_domain') {
-      // The current Sites UI edits a publish namespace; DNS domain binding is
-      // not implemented by the product's server.
-      return _error(
-        'unsupported_capability',
-        '当前站点功能提供发布命名空间，未提供DNS自定义域名绑定；请使用update_site_settings.namespace。',
-      );
-    }
     final publish = Uri.encodeComponent(_requiredString(args, 'publish_id'));
     if (action == 'import_published_page') {
       final parent = _requiredString(args, 'parent_id');

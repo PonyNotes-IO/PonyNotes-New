@@ -168,7 +168,6 @@ extension _McpNativeProductTools on McpTools {
           [
             'published_page_interaction',
             'import_published_page',
-            'manage_site_domain',
           ],
           _publishingCloud,
         ),

@@ -47,6 +47,7 @@ import 'package:appflowy_backend/log.dart';
 import 'package:collection/collection.dart';
 import 'package:appflowy_backend/protobuf/flowy-database2/protobuf.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/entities.pb.dart';
+import 'package:appflowy_backend/protobuf/flowy-error/code.pbenum.dart' as backend;
 import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/protobuf.dart'
     hide AFRolePB;
@@ -139,6 +140,31 @@ import 'package:appflowy/workspace/application/home/home_setting_bloc.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:appflowy/plugins/ai_chat/application/chat_stream_manager.dart';
 
+import 'package:appflowy/startup/plugin/plugin.dart' show makePlugin, PluginType;
+import 'package:appflowy/features/agent/application/agent_definition.dart' show AgentDefinition;
+import 'package:appflowy/features/agent/application/workspace_agent_catalog.dart';
+import 'package:appflowy/features/agent/presentation/workspace_agents_plugin.dart';
+import 'package:appflowy/features/agent/presentation/agent_automation_plugin.dart';
+import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
+import 'package:appflowy/plugins/database/calendar/models/schedule_model.dart' show ScheduleModel, ScheduleItem, RecurrenceRule;
+import 'package:appflowy/plugins/file_library/file_library_plugin.dart' show FileLibrarySource;
+import 'package:appflowy/plugins/file_library/application/cloud_library_service.dart';
+import 'package:appflowy/plugins/file_library/presentation/library_file.dart' show LibraryFileKind, libraryFileKind;
+import 'package:mime/mime.dart' show lookupMimeType;
+import 'package:appflowy/features/agent/application/agent_artifacts.dart';
+import 'package:appflowy/features/agent/application/agent_artifact_preview.dart';
+import 'package:appflowy/features/agent/application/agent_error.dart' show AgentRequestError, isTransientAgentError;
+import 'package:appflowy/features/agent/presentation/agent_artifact_panel.dart' show AgentArtifactPreview;
+import 'package:appflowy/features/agent/presentation/ai_mode_button.dart' show openIndependentAiConversation, openCreatedAiDocument;
+import 'package:flowy_infra/platform_extension.dart' show PlatformInfo;
+
+part 'mcp_exposure.dart';
+part 'mcp_knowledge_extra.dart';
+part 'mcp_knowledge_sync_tools.dart';
+part 'mcp_calendar_tools.dart';
+part 'mcp_library_tools.dart';
+part 'mcp_artifact_tools.dart';
+part 'mcp_workspace_agent_tools.dart';
 part 'mcp_note_links.dart';
 part 'mcp_database_tools.dart';
 part 'mcp_workspace_tools.dart';
@@ -761,7 +787,7 @@ class McpTools {
   List<McpToolSpec> get toolSpecs => _toolSpecs;
 
   /// MCP 与内部 AI 共用同一工具目录。
-  late final List<McpToolSpec> _toolSpecs = [
+  late final List<McpToolSpec> _toolSpecs = _withQueries([
     McpToolSpec(
       name: 'get_context',
       description: '返回当前登录账号标识、当前工作区和客户端状态，不返回登录凭据。',
@@ -979,6 +1005,12 @@ class McpTools {
     ..._workspaceSpecs,
     ..._cloudSpecs,
     ..._knowledgeSpecs,
+    ..._knowledgeExtraSpecs,
+    ..._knowledgeSyncSpecs,
+    ..._librarySpecs,
+    ..._artifactSpecs,
+    ..._workspaceAgentSpecs,
+    ..._calendarSpecs,
     ..._documentSpecs,
     ..._nativeSpecs,
     ..._personalSpecs,
@@ -992,7 +1024,7 @@ class McpTools {
     ..._storageSpecs,
     ..._accountSpecs,
     ..._writingSpecs,
-  ];
+  ]);
 
   /// 按名称执行工具，内部 AI 使用。未知工具名返回带 isError 的结果，不抛异常。
   Future<CallToolResult> executeTool(
@@ -1000,6 +1032,11 @@ class McpTools {
     Map<String, dynamic> args, {
     DocumentEditPreview? approvedBatch,
   }) async {
+    try {
+      (name, args) = resolveCall(name, args);
+    } on FormatException catch (error) {
+      return _error('invalid_params', error.message);
+    }
     final spec = toolSpecs.where((s) => s.name == name).firstOrNull;
     if (spec == null) {
       return _error('unknown_tool', '未知工具：$name');
@@ -1018,16 +1055,13 @@ class McpTools {
   ///
   /// Agent 通道会跳过被用户关掉的工具：不对外声明，Agent 也就看不到。
   void registerAll(McpServer server) {
-    for (final spec in toolSpecs) {
-      if (isAgentChannel && !_allowed(spec.name)) {
-        continue;
-      }
+    for (final spec in exposedTools) {
       server.registerTool(
         spec.name,
         description: spec.description,
         inputSchema: spec.inputSchema,
         annotations: spec.annotations,
-        callback: (args, extra) => _instrument(spec.name, args, spec.handler),
+        callback: (args, extra) => executeTool(spec.name, args),
       );
     }
   }

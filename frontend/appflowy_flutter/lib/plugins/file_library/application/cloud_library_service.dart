@@ -11,6 +11,7 @@ import 'package:appflowy/plugins/document/application/document_service.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/file/file_block_component.dart'
     show FileBlockKeys;
 import 'package:appflowy_backend/protobuf/flowy-document/entities.pb.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:mime/mime.dart';
@@ -30,6 +31,7 @@ class CloudFile {
     this.modified,
     this._path, {
     required this.workspaceId,
+    this.pageId,
     this.user,
     DateTime? createdAt,
     Map? task,
@@ -39,6 +41,10 @@ class CloudFile {
   final Map? _task;
   final bool locked;
   bool get isArtifact => _task != null;
+  final String? pageId;
+  String? get conversationId => pageId != null ? null : _task?['document'] as String?;
+  String? get messageId => _task?['message_id'] as String?;
+  int? get artifactIndex => _task?['index'] as int?;
   final String name;
   final String workspaceId;
   final String location;
@@ -48,6 +54,9 @@ class CloudFile {
   final DateTime? _createdAt;
   DateTime? get createdAt => _createdAt ?? modified;
   final String _path;
+
+  // Distinguish same-named attachments without exposing storage URLs.
+  String get opaqueId => sha256.convert(utf8.encode(_path)).toString();
 }
 
 class CloudLibrary {
@@ -158,7 +167,7 @@ class CloudLibraryService {
     }
   }
 
-  Future<CloudLibrary> load() async {
+  Future<CloudLibrary> load({String? workspaceId}) async {
     final account = await _current();
     final info = await _data<Map>(account, '/api/user/workspace');
     final user = info['user_profile'] as Map;
@@ -169,6 +178,7 @@ class CloudLibraryService {
       for (final row in (info['workspaces'] as List).whereType<Map>())
         if (row['owner_uid'] == user['uid'] &&
             row['deleted_at'] == null &&
+            (workspaceId == null || row['workspace_id'] == workspaceId) &&
             row['workspace_id'] is String)
           row['workspace_id'] as String:
               _label(row['workspace_name']) ?? '我的工作区',
@@ -572,6 +582,7 @@ class CloudLibraryService {
       stamp,
       path,
       workspaceId: space.key,
+      pageId: view == null ? null : parent,
       user: noteAuthor(view),
       createdAt: createdAt,
       locked: view?['is_locked'] == true,
@@ -607,6 +618,7 @@ class CloudLibraryService {
       DateTime.tryParse('${item['created_at'] ?? item['modified_at']}'),
       path,
       workspaceId: workspaceId,
+      pageId: noteId,
       user: user,
       task: noteId == null
           ? item

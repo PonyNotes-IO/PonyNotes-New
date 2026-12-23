@@ -22,7 +22,6 @@ extension _McpGraphTemplateTools on McpTools {
             'apply_template',
             'set_template_favorite',
             'sync_templates',
-            'save_template',
           ],
           _templates,
         ),
@@ -52,12 +51,6 @@ extension _McpGraphTemplateTools on McpTools {
     final check = await _validateWorkspace(workspace);
     if (check != null) return check;
     final action = args['action'];
-    if (action == 'save_template') {
-      return _error(
-        'unsupported_capability',
-        '当前模板产品入口支持浏览、收藏和应用，未提供创建/编辑/发布模板内容的协议。',
-      );
-    }
     if (action == 'sync_templates') {
       if (args['operation'] == 'status') {
         return _ok({'status': await TemplateService.getSyncStatus()});

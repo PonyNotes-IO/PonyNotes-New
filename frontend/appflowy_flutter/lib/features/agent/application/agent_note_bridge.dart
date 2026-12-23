@@ -6,7 +6,7 @@ enum AgentNoteAccess { read, edit, destructive }
 /// A mixed tool must not advertise itself as read-only. Narrow its policy only
 /// for validated actions; unknown operations retain the stricter tool policy.
 AgentNoteAccess noteAccess(McpToolSpec spec, Map<String, dynamic> args) {
-  if (spec.readOnly) return AgentNoteAccess.read;
+  if (spec.isQuery(args)) return AgentNoteAccess.read;
   switch ((spec.name, args['action'])) {
     case ('document_text', 'get_block'):
     case (
@@ -95,6 +95,7 @@ class AgentNoteBridge {
   ) async {
     try {
       if (!await isCurrent()) throw StateError('账号、工作区或任务授权已失效');
+      (name, arguments) = tools.resolveCall(name, arguments);
       if (arguments['workspace_id'] != null &&
           arguments['workspace_id'] != workspaceId) {
         throw StateError('工具不属于当前工作区');

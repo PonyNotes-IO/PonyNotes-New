@@ -101,7 +101,8 @@ void main() {
   });
 
   test('registered contracts are unique and fit cloud relay limits', () {
-    final specs = McpTools(endpoint: 'test', version: 'test').toolSpecs;
+    final tools = McpTools(endpoint: 'test', version: 'test');
+    final specs = tools.toolSpecs;
     final approved = jsonDecode(
       File('test/fixtures/mcp-approved-tools.json').readAsStringSync(),
     ) as Map;
@@ -117,6 +118,25 @@ void main() {
       'knowledge_manage',
       'knowledge_upload',
       'knowledge_wiki',
+      'knowledge_faq_read',
+      'knowledge_faq_manage',
+      'knowledge_download',
+      'knowledge_sync_read',
+      'knowledge_sync_manage',
+      'cloud_library',
+      'download_cloud_library_file',
+      'read_agent_artifacts',
+      'manage_agent_artifacts',
+      'read_calendar',
+      'edit_calendar',
+      'workspace_agents',
+      'manage_workspace_agents',
+      'agent_conversations_read',
+      'agent_automations_read',
+      'library_files_read',
+      'reminders_read',
+      'notifications_read',
+      'templates_read',
     });
     for (final entry in selected) {
       final spec = specs.firstWhere((s) => s.name == entry['name']);
@@ -131,12 +151,22 @@ void main() {
       }
     }
     expect(specs.map((s) => s.name).toSet().length, specs.length);
-    expect(specs.length, lessThanOrEqualTo(100));
-    for (final spec in specs) {
+    final exposed = tools.exposedTools;
+    expect(exposed.length, lessThanOrEqualTo(100));
+    expect(exposed.map((s) => s.name).toSet().length, exposed.length);
+    for (final spec in {...specs, ...exposed}) {
       expect(
-        jsonEncode(
-          {'name': spec.name, 'inputSchema': spec.inputSchema.toJson()},
-        ).length,
+        utf8
+            .encode(jsonEncode({
+              'name': spec.name,
+              'description': spec.description,
+              'inputSchema': spec.inputSchema.toJson(),
+              'annotations': {
+                'readOnlyHint': spec.readOnly,
+                'destructiveHint': spec.destructive,
+              },
+            }))
+            .length,
         lessThanOrEqualTo(32000),
         reason: spec.name,
       );
@@ -145,7 +175,7 @@ void main() {
     if (output != null) {
       File(output).writeAsStringSync(
         const JsonEncoder.withIndent('  ').convert(
-          specs
+          exposed
               .map(
                 (s) => {
                   'name': s.name,
@@ -158,6 +188,76 @@ void main() {
               .toList(),
         ),
       );
+    }
+  });
+
+  test('group dispatch validates one workspace and rechecks the leaf grant',
+      () async {
+    final denied = <String>{'knowledge_upload'};
+    final tools = McpTools(
+      endpoint: 'test',
+      version: 'test',
+      isAgentChannel: true,
+      isToolAllowed: (name) => !denied.contains(name),
+    );
+    final exposed = tools.exposedTools;
+    expect(exposed.map((s) => s.name), contains('knowledge_download'));
+    expect(jsonEncode(exposed.map((s) => s.inputSchema.toJson()).toList()),
+        isNot(contains('"knowledge_upload"')));
+    final group = exposed.firstWhere((s) => s.name == 'knowledge_queries');
+    expect(group.readOnly, isTrue);
+    const args = {
+      'workspace_id': 'w',
+      'knowledge_read': {'action': 'bases'}
+    };
+    group.inputSchema.validate(args);
+    final (leaf, input) = tools.resolveCall(group.name, args);
+    expect(leaf, 'knowledge_read');
+    expect(input, {'workspace_id': 'w', 'action': 'bases'});
+    for (final invalid in [
+      {
+        ...args,
+        'knowledge_faq_read': {'action': 'list'}
+      },
+      {
+        ...args,
+        'knowledge_read': {'workspace_id': 'another', 'action': 'bases'}
+      },
+      {
+        'workspace_id': 'w',
+        'knowledge_manage': {'action': 'save_manual'}
+      },
+    ]) {
+      expect(
+          () => tools.resolveCall(group.name, invalid), throwsFormatException);
+    }
+    denied.add(leaf);
+    final response = await group.handler(args);
+    expect(response.isError, isTrue);
+    expect((response.content.single as TextContent).text,
+        contains('permission_denied'));
+  });
+
+  test('read grants never include writes or file access handles', () {
+    final tools = McpTools(
+        endpoint: 'test',
+        version: 'test',
+        isAgentChannel: true,
+        isToolAllowed: (name) => name.endsWith('_read'));
+    final exposed = {for (final spec in tools.exposedTools) spec.name: spec};
+    expect(exposed.values.every((s) => s.readOnly), isTrue);
+    for (final entry in const {
+      'agent_automations_read': 'delete_agent_automation',
+      'agent_conversations_read': 'create_agent_conversation',
+      'library_files_read': 'get_library_file',
+      'reminders_read': 'delete_reminder',
+      'templates_read': 'apply_template',
+      'notifications_read': 'update_notification',
+    }.entries) {
+      final schema = exposed[entry.key]!.inputSchema;
+      expect(
+          () => schema.validate({'workspace_id': 'w', 'action': entry.value}),
+          throwsA(anything));
     }
   });
 

@@ -255,7 +255,7 @@ class InternalAiService {
         // 写操作在未确认时暂停执行：先告诉用户将要做什么。
         if (writeConfirmationRequired &&
             !confirmedWrite &&
-            !_isReadOnly(name)) {
+            !_isReadOnly(name, parsedArgs)) {
           final pending = AiToolCallRecord(
             name: name,
             arguments: parsedArgs,
@@ -306,14 +306,19 @@ class InternalAiService {
   }
 
   /// 工具名到只读属性的判断，复用 [McpTools] 的注册表。
-  bool _isReadOnly(String name) {
-    final spec = _tools.toolSpecs.where((s) => s.name == name).firstOrNull;
-    return spec?.readOnly ?? false;
+  bool _isReadOnly(String name, Map<String, dynamic> args) {
+    try {
+      final (leaf, input) = _tools.resolveCall(name, args);
+      final spec = _tools.toolSpecs.where((s) => s.name == leaf).firstOrNull;
+      return spec?.isQuery(input) ?? false;
+    } on FormatException {
+      return false;
+    }
   }
 
   /// 把 OpenAI 的 tools 声明由 [McpTools] 注册表生成。
   List<Map<String, dynamic>> _toolsPayload() {
-    return _tools.toolSpecs.map((spec) {
+    return _tools.exposedTools.map((spec) {
       return {
         'type': 'function',
         'function': {

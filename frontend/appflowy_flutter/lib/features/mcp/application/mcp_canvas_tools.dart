@@ -123,26 +123,6 @@ extension _McpCanvasTools on McpTools {
         ),
       ];
 
-  Future<File> _outputFile(
-    Map<String, dynamic> args,
-    String defaultName,
-  ) async {
-    final directory = await _resolveGrant(
-      _requiredString(args, 'destination_handle'),
-      'directory',
-    );
-    final name = args['name'] as String? ?? defaultName;
-    if (paths.basename(name) != name || name == '.' || name == '..') {
-      throw const FormatException('文件名无效');
-    }
-    final file = File(paths.join(directory, name));
-    if (await FileSystemEntity.type(file.path, followLinks: false) !=
-        FileSystemEntityType.notFound) {
-      throw StateError('输出路径已存在，请指定新名称');
-    }
-    return file;
-  }
-
   Future<CallToolResult> _whiteboards(Map<String, dynamic> args) async {
     final workspace = _requiredString(args, 'workspace_id'),
         view = _requiredString(args, 'view_id');

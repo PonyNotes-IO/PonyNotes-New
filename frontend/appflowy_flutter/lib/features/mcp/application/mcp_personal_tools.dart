@@ -36,6 +36,8 @@ extension _McpPersonalTools on McpTools {
             ),
             'all': const JsonBoolean(),
             'unread_only': const JsonBoolean(),
+            'archived': const JsonBoolean(),
+            'notification_type': const JsonString(minLength: 1),
           },
           ['list_notifications', 'update_notification'],
           _notifications,
@@ -167,8 +169,13 @@ extension _McpPersonalTools on McpTools {
     if (args['action'] == 'list_notifications') {
       final response = await _cloudRequest('GET', '/api/user/notifications');
       final items = (response['notifications'] as List? ?? [])
+          .whereType<Map>()
           .where(
-            (r) => args['unread_only'] != true || (r as Map)['is_read'] != true,
+            (r) => r['workspace_id'] == args['workspace_id'] &&
+                (args['notification_id'] == null || r['id'] == args['notification_id']) &&
+                (args['notification_type'] == null || r['notification_type'] == args['notification_type']) &&
+                (args['archived'] == null || r['is_archived'] == args['archived']) &&
+                (args['unread_only'] != true || r['is_read'] != true),
           )
           .toList();
       return _ok({'notifications': items});

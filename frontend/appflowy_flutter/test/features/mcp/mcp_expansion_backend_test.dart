@@ -601,6 +601,27 @@ void main() {
     expect(payload['error']['code'], 'invalid_params', reason: '$payload');
   });
 
+  test('standalone calendar persists a recurring appointment and reschedules it', () async {
+    final created = await call('edit_calendar', {
+      'action': 'create_schedule', 'title': 'Project review',
+      'start': '2030-06-03', 'repeat': 'weekly', 'until': '2030-06-17',
+    });
+    final id = created['schedule_id'];
+    final listed = await call('read_calendar', {
+      'action': 'list_schedules', 'from': '2030-06-10', 'to': '2030-06-24',
+    });
+    final row = (listed['items'] as List).singleWhere((e) => e['schedule_id'] == id);
+    expect(row['matching_dates'], ['2030-06-10', '2030-06-17']);
+    await call('edit_calendar', {
+      'action': 'update_schedule', 'schedule_id': id,
+      'start': '2030-06-04', 'repeat': 'none',
+    });
+    final saved = await call('read_calendar', {'action': 'get_schedule', 'schedule_id': id});
+    expect(saved['title'], 'Project review');
+    expect(saved['start'], '2030-06-04');
+    expect(saved['repeat'], 'none');
+  });
+
   test('knowledge MCP enforces read scope, approval and upload handles', () async {
     final overrides = HttpOverrides.current;
     HttpOverrides.global = null;
@@ -686,6 +707,18 @@ void main() {
 
     expect(await invoke(read, 'bases', {},), contains('Test'));
     expect(jsonDecode(bodies.single), {'workspace_id': workspace});
+    final grouped = await client.executeTool('knowledge_queries', {
+      'workspace_id': workspace,
+      'knowledge_faq_read': {'action': 'list', 'base_id': 'base', 'keyword': 'faq'},
+    });
+    expect(grouped.isError, isFalse);
+    expect(sent.last, '/api/knowledge/faq_read');
+    expect(jsonDecode(bodies.last), {
+      'workspace_id': workspace, 'base_id': 'base', 'keyword': 'faq', 'operation': 'list',
+    });
+    final beforeDenied = sent.length;
+    await invoke('knowledge_faq_manage', 'disable', {'ids': [1]}, fail: true);
+    expect(sent.length, beforeDenied);
     final search = await invoke('search_knowledge', '', {'query': 'a', 'limit': 1});
     expect(search, contains('first'));
     expect(search, isNot(contains('second')));
@@ -694,6 +727,9 @@ void main() {
     await invoke(read, 'wiki_graph', {'center': 'manual/a'});
     expect(jsonDecode(bodies.last)['center'], 'manual/a');
     approved = true;
+    await invoke('knowledge_faq_manage', 'enable', {'ids': [1]});
+    expect(sent.last, '/api/knowledge/faq_write');
+    expect(jsonDecode(bodies.last)['operation'], 'enable');
     await invoke(manage, 'save_base_settings', {
       'changes': {'chunking_config.chunk_size': 400},
       'original': {'chunking_config.chunk_size': 200},

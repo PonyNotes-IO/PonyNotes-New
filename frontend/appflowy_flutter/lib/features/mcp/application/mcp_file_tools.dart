@@ -40,6 +40,26 @@ extension _McpFileTools on McpTools {
     return grant.value;
   }
 
+  Future<File> _outputFile(Map<String, dynamic> args, String defaultName) async {
+    final name = args['name'] as String? ?? defaultName;
+    if (name.isEmpty || name.length > 255 ||
+        RegExp(r'[<>:"/\\|?*\x00-\x1f]|[. ]$').hasMatch(name) ||
+        RegExp(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)', caseSensitive: false)
+            .hasMatch(name)) {
+      throw const FormatException('文件名无效');
+    }
+    final directory = await _resolveGrant(
+      _requiredString(args, 'destination_handle'),
+      'directory',
+    );
+    final file = File(paths.join(directory, name));
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw StateError('输出路径已存在，请指定新名称');
+    }
+    return file;
+  }
+
   Future<String?> _askSecret(String label) async {
     final context = AppGlobals.rootNavKey.currentContext;
     if (context == null || !context.mounted) return null;

@@ -151,7 +151,7 @@ extension _McpCloudProductTools on McpTools {
         ),
         _actionTool(
           'agent_conversations',
-          '列出、创建、读取Agent会话，查询智能体与引用目录。',
+          '列出、创建、读取Agent会话或查询资源。update_agent_conversation 切换已打开会话的 web_search；fork_agent_conversation 从已打开私有会话的 message_id 创建分支。',
           {
             'conversation_id': const JsonString(),
             'title': const JsonString(),
@@ -165,6 +165,8 @@ extension _McpCloudProductTools on McpTools {
             'thinking': const JsonString(),
             'agent_id': const JsonString(),
             'cloud_sync': const JsonBoolean(),
+            'web_search': const JsonBoolean(),
+            'message_id': const JsonString(),
           },
           [
             'list_agent_conversations',
@@ -173,6 +175,7 @@ extension _McpCloudProductTools on McpTools {
             'list_agent_resources',
             'configure_agent_conversation',
             'update_agent_conversation',
+            'fork_agent_conversation',
           ],
           _agentConversations,
         ),
@@ -465,10 +468,44 @@ extension _McpCloudProductTools on McpTools {
     final workspace = _requiredString(args, 'workspace_id');
     final check = await _validateWorkspace(workspace);
     if (check != null) return check;
-    final service = AgentService();
+    final service = AgentService(account: cloudAccount);
+    final identity = await service.identity(workspace);
+    final account = await service.accountFor(workspace, identity);
+    final profile = await _currentProfile();
+    if (profile == null || account.userId != profile.id.toString()) {
+      return _error('permission_denied', '登录账号不匹配。');
+    }
+    if (const {
+      'create_agent_conversation',
+      'configure_agent_conversation',
+      'update_agent_conversation',
+      'fork_agent_conversation',
+    }.contains(args['action'])) {
+      if (!await _confirm('agent_conversations', args) ||
+          await _validateWorkspace(workspace) != null ||
+          await service.identity(workspace) != identity) {
+        return _error('permission_denied', '未批准操作或账号已切换。');
+      }
+    }
+    if (args['action'] == 'fork_agent_conversation') {
+      final controller = await _liveAgent(args);
+      final message = _requiredString(args, 'message_id');
+      if (!controller.messages.any((m) => m['id'] == message && m['role'] == 'assistant')) {
+        return _error('not_found', '未找到指定的回答。');
+      }
+      final branch = await controller.forkReply(message, const Uuid().v4());
+      return _ok({'conversation_id': branch.id, 'degraded': branch.degraded});
+    }
     if (args['action'] == 'update_agent_conversation') {
-      return _error(
-          'unsupported_capability', '此工具暂不支持更新对话。创建者可以在问 AI 的对话菜单中删除对话。');
+      final enabled = args['web_search'];
+      if (enabled is! bool) throw const FormatException('需要 web_search');
+      final controller = await _liveAgent(args);
+      if (controller.running || controller.connecting) {
+        return _error('busy', '请等待当前回答结束后调整联网设置。');
+      }
+      controller.webSearch = enabled;
+      controller.changed();
+      return _ok({'web_search': controller.webSearch});
     }
     if (args['action'] == 'configure_agent_conversation') {
       final controller = await _liveAgent(args);
@@ -514,14 +551,10 @@ extension _McpCloudProductTools on McpTools {
     }
     switch (args['action']) {
       case 'list_agent_conversations':
-        return _ok(
-          await service.request(
-            'GET',
-            workspace,
-            '',
-            '?offset=${args['offset'] ?? 0}',
-          ),
+        final page = await service.readHistory(
+          workspace, identity, offset: args['offset'] as int? ?? 0,
         );
+        return _ok({'conversations': (page['conversations'] as List).take(100).toList()});
       case 'create_agent_conversation':
         return _ok(
           await service.request('POST', workspace, '', '', {
@@ -531,23 +564,41 @@ extension _McpCloudProductTools on McpTools {
           }),
         );
       case 'get_agent_conversation':
-        return _ok(
-          await service.request(
-            'GET',
-            workspace,
-            _requiredString(args, 'conversation_id'),
-            '',
-          ),
+        final history = await service.readHistory(
+          workspace, identity, document: _requiredString(args, 'conversation_id'),
         );
+        final messages = history['messages'] as List;
+        final live = AgentController.forWorkspaceConversation(
+          workspace, _requiredString(args, 'conversation_id'),
+        );
+        return _ok({
+          if (live != null && live.independent && !live.collaborative)
+            'assistant_message_ids': [
+              for (final m in live.messages.where((m) => m['role'] == 'assistant')
+                  .skip(args['offset'] as int? ?? 0).take(50))
+                if (m['id'] is String) m['id'],
+            ],
+          'scope_changed': history['scope_changed'],
+          if (live != null) 'busy': live.running || live.connecting,
+          'messages': [
+            for (final m in messages.skip(args['offset'] as int? ?? 0).take(50))
+              {'role': m['role'], 'content': String.fromCharCodes((m['content'] as String).runes.take(4000))},
+          ],
+        });
       case 'list_agent_resources':
-        return _ok(
-          await service.request(
-            'GET',
-            workspace,
-            '',
-            args['kind'] == 'agents' ? '/agents' : '/references',
-          ),
-        );
+        final offset = args['offset'] as int? ?? 0;
+        if (args['kind'] == 'agents') {
+          final agents = await service.agents(workspace, expectedIdentity: identity);
+          return _ok({'items': agents.skip(offset).take(100).map(_agentSummary).toList()});
+        }
+        final references = await service.references(workspace);
+        await service.accountFor(workspace, identity);
+        return _ok({
+          'items': [
+            for (final r in references.skip(offset).take(100))
+              {'id': r.id, 'kind': r.kind, 'name': r.name, 'available': r.available},
+          ],
+        });
       default:
         throw const FormatException('未知会话操作');
     }
