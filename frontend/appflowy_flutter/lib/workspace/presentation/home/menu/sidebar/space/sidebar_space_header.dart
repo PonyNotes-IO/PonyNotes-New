@@ -14,6 +14,7 @@ import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/shared_w
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_action_type.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_more_popup.dart';
 import 'package:appflowy/workspace/presentation/home/menu/view/view_add_button.dart';
+import 'package:appflowy/workspace/presentation/widgets/collection_export.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy/workspace/application/settings/shortcuts/shortcut_registry.dart';
@@ -266,6 +267,9 @@ class _SidebarSpaceHeaderState extends State<SidebarSpaceHeader> {
         break;
       case SpaceMoreActionType.duplicate:
         context.read<SpaceBloc>().add(const SpaceEvent.duplicate());
+        break;
+      case SpaceMoreActionType.export:
+        await showCollectionExport(context, widget.space);
         break;
       case SpaceMoreActionType.divider:
         break;

@@ -83,7 +83,7 @@ class SidebarSpace extends StatelessWidget {
             const SidebarFavoriteButton(),
 
             BlocBuilder<SpaceBloc, SpaceState>(
-              builder: (context, state) {
+              builder: (context, _) {
                 // 是否协作工作区
                 final isCollaborativeWorkspace =
                     context.read<UserWorkspaceBloc>().state.isCollabWorkspaceOn;

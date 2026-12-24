@@ -79,18 +79,14 @@ class SpaceMenuMoreOptions extends StatelessWidget {
           ),
         );
       case SpaceMoreActionType.duplicate:
+      case SpaceMoreActionType.export:
         return FlowyOptionTile.text(
-          text: SpaceMoreActionType.duplicate.name,
+          text: action.name,
           height: SpaceUIConstants.itemHeight,
-          leftIcon: const FlowySvg(
-            FlowySvgs.duplicate_s,
-            size: Size.square(18),
-          ),
+          leftIcon: FlowySvg(action.leftIconSvg, size: const Size.square(18)),
           showTopBorder: false,
           showBottomBorder: false,
-          onTap: () => onAction(
-            SpaceMoreActionType.duplicate,
-          ),
+          onTap: () => onAction(action),
         );
       default:
         return const SizedBox.shrink();

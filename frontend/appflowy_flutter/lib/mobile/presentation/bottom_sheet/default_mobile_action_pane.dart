@@ -189,6 +189,8 @@ enum MobilePaneActionType {
       MobileViewItemBottomSheetBodyAction.rename,
       if (view.layout != ViewLayoutPB.Chat)
         MobileViewItemBottomSheetBodyAction.duplicate,
+      if (view.layout == ViewLayoutPB.Folder && !view.isSpace)
+        MobileViewItemBottomSheetBodyAction.export,
       MobileViewItemBottomSheetBodyAction.divider,
       MobileViewItemBottomSheetBodyAction.delete,
     ];

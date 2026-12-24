@@ -15,6 +15,7 @@ import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_action_type.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_icon.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_icon_popup.dart';
+import 'package:appflowy/workspace/presentation/widgets/collection_export.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/protobuf.dart';
@@ -346,6 +347,8 @@ class _SpaceMenuItemTrailingState extends State<SpaceMenuItemTrailing> {
     final actions = [
       SpaceMoreActionType.rename,
       SpaceMoreActionType.duplicate,
+      if (widget.space.spacePermission == SpacePermission.private)
+        SpaceMoreActionType.export,
       SpaceMoreActionType.manage,
       SpaceMoreActionType.delete,
     ];
@@ -382,6 +385,10 @@ class _SpaceMenuItemTrailingState extends State<SpaceMenuItemTrailing> {
         break;
       case SpaceMoreActionType.duplicate:
         _duplicateSpace(context, bottomSheetContext);
+        break;
+      case SpaceMoreActionType.export:
+        Navigator.of(bottomSheetContext).pop();
+        showCollectionExport(context, widget.space);
         break;
       case SpaceMoreActionType.manage:
         _showManageSpaceBottomSheet(context);

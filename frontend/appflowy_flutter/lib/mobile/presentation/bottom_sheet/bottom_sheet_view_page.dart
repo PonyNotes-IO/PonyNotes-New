@@ -19,6 +19,7 @@ enum MobileViewBottomSheetBodyAction {
   redo,
   rename,
   duplicate,
+  export,
   delete,
   addToFavorites,
   removeFromFavorites,
@@ -172,6 +173,15 @@ class MobileViewBottomSheetBody extends StatelessWidget {
             MobileViewBottomSheetBodyAction.duplicate,
           ),
         ),
+        if (view.layout == ViewLayoutPB.Folder && !view.isSpace) ...[
+          _divider(),
+          MobileQuickActionButton(
+            text: LocaleKeys.settings_files_export.tr(),
+            icon: FlowySvgs.download_s,
+            iconSize: const Size.square(18),
+            onTap: () => onAction(MobileViewBottomSheetBodyAction.export),
+          ),
+        ],
         // copy link
         _divider(),
         MobileQuickActionButton(

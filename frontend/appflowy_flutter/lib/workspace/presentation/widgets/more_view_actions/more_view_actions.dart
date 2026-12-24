@@ -293,10 +293,12 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
     final isWhiteboard = isWhiteboardView(view);
     final historyAvailable =
         canViewHistory(view, state.workspaceType, pageAccessLevelState);
+    final showDocumentActions =
+        view.isDocument || view.layout == ViewLayoutPB.Folder;
 
     return [
       ...customActions,
-      if (view.isDocument && !isHandwriting) ...[
+      if (showDocumentActions && !isHandwriting) ...[
         const FontSizeAction(),
         ViewAction(
           type: ViewMoreActionType.divider,
@@ -305,7 +307,7 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
         ),
       ],
       if (state.workspaceType == WorkspaceTypePB.ServerW &&
-          (view.isDocument || view.isDatabase) &&
+          (showDocumentActions || view.isDatabase) &&
           !pageAccessLevelState.isReadOnly &&
           !isHandwriting) ...[
         LockPageAction(view: viewFromState),
@@ -395,8 +397,15 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
           view: viewFromState,
           mutex: popoverMutex,
         ),
-      ] else if (view.isDocument) ...[
-        ExportAction(view: viewFromState),
+      ] else if (showDocumentActions) ...[
+        if (view.layout == ViewLayoutPB.Folder && !view.isSpace)
+          ViewAction(
+            type: ViewMoreActionType.export,
+            view: viewFromState,
+            mutex: popoverMutex,
+          )
+        else
+          ExportAction(view: viewFromState),
         ViewAction(
           type: ViewMoreActionType.divider,
           view: viewFromState,

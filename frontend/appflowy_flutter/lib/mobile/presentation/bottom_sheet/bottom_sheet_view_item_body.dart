@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 enum MobileViewItemBottomSheetBodyAction {
   rename,
   duplicate,
+  export,
   share,
   delete,
   addToFavorites,
@@ -75,6 +76,18 @@ class MobileViewItemBottomSheetBody extends StatelessWidget {
           ),
         );
 
+      case MobileViewItemBottomSheetBodyAction.export:
+        return FlowyOptionTile.text(
+          text: LocaleKeys.settings_files_export.tr(),
+          height: 52.0,
+          leftIcon: const FlowySvg(
+            FlowySvgs.download_s,
+            size: Size.square(18),
+          ),
+          showTopBorder: false,
+          showBottomBorder: false,
+          onTap: () => onAction(action),
+        );
       case MobileViewItemBottomSheetBodyAction.share:
         return FlowyOptionTile.text(
           text: LocaleKeys.button_share.tr(),

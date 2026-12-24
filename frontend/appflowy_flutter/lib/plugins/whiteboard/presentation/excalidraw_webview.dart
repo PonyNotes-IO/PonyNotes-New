@@ -13,12 +13,12 @@ import 'package:appflowy/plugins/document/presentation/editor_plugins/copy_and_p
 import 'package:appflowy/plugins/whiteboard/application/local_asset_server.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/startup/tasks/webview2_task.dart';
-import 'package:http/http.dart' as http;
+
 
 import '../application/whiteboard_data_service.dart';
 import '../application/whiteboard_image_cache_service.dart';
 import '../application/whiteboard_collab_adapter.dart';
-import 'package:appflowy/plugins/import_page/file_upload_service.dart';
+
 import 'package:appflowy_backend/log.dart';
 import 'webview_async_eval.dart';
 import 'whiteboard_clipboard_bridge.dart';
@@ -1109,7 +1109,8 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
                       '[WBCollab][ExcalidrawWebView] 📸 Cache miss, downloading cloud image: $fileId from $url');
 
                   // 使用 HTTP 下载图片（带认证）
-                  final imageBytes = await _downloadCloudImage(url);
+                  final imageBytes =
+                      await WhiteboardDataService.downloadCloudImage(url);
                   if (imageBytes != null && imageBytes.isNotEmpty) {
                     // ⚡ 下载成功后写入本地缓存，下次加载直接命中。
                     await WhiteboardImageCacheService()
@@ -2216,46 +2217,7 @@ class ExcalidrawWebViewState extends State<ExcalidrawWebView> {
     return sanitized;
   }
 
-  Future<Uint8List?> _downloadCloudImage(String url) async {
-    try {
-      final token = await FileUploadService.getValidAccessToken();
 
-      final response = await http.get(
-        Uri.parse(url),
-        headers: token.isNotEmpty ? {'Authorization': 'Bearer $token'} : {},
-      );
-
-      if (response.statusCode == 200) {
-        return response.bodyBytes;
-      }
-
-      if (response.statusCode == 401 || response.statusCode == 403) {
-        Log.warn(
-            '[ExcalidrawWebView] ⚠️ Token expired (${response.statusCode}), refreshing and retrying...');
-        final freshToken = await FileUploadService.forceRefreshAccessToken();
-        if (freshToken != null && freshToken.isNotEmpty) {
-          final retryResponse = await http.get(
-            Uri.parse(url),
-            headers: {'Authorization': 'Bearer $freshToken'},
-          );
-          if (retryResponse.statusCode == 200) {
-            Log.info(
-                '[ExcalidrawWebView] ✅ Cloud image downloaded after token refresh');
-            return retryResponse.bodyBytes;
-          }
-          Log.error(
-              '[ExcalidrawWebView] ❌ Retry failed: ${retryResponse.statusCode}');
-        }
-      }
-
-      Log.error(
-          '[ExcalidrawWebView] ❌ Cloud image download failed: ${response.statusCode} for $url');
-      return null;
-    } catch (e) {
-      Log.error('[ExcalidrawWebView] ❌ Cloud image download error: $e');
-      return null;
-    }
-  }
 
   @override
   void dispose() {

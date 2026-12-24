@@ -1,3 +1,4 @@
+import 'package:appflowy/env/cloud_env.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:uuid/uuid.dart';
@@ -186,178 +187,8 @@ class HandwritingExportAction extends StatelessWidget {
       await beforeExport?.call();
       if (!context.mounted) return;
 
-      final dataService = HandwritingSaberDataService();
-      final snapshot = await dataService.captureSnapshotForDuplicate(view.id);
-      final sbnData = snapshot.collabData;
-
-      if (sbnData.isEmpty) {
-        Log.error('[HandwritingExport] 手写笔记数据为空');
-        if (context.mounted) {
-          _showError(context, '导出失败：手写笔记内容为空');
-        }
-        return;
-      }
-
-      if (context.mounted) {
-        showToastNotification(
-          message: '正在准备导出，可能需要下载PDF资源...',
-        );
-      }
-
-      // 解析 JSON 获取所有 PDF 路径
-      final jsonString = utf8.decode(sbnData);
-      final jsonMap = jsonDecode(jsonString) as Map<String, dynamic>;
-      final pages = jsonMap['pages'] as List<dynamic>? ?? [];
-      final localMap = snapshot.localData.isEmpty
-          ? <String, dynamic>{}
-          : jsonDecode(utf8.decode(HandwritingSaberDataService.normalizeLegacy(
-              view.id, snapshot.localData))) as Map<String, dynamic>;
-      final localPages = {
-        for (final page in localMap['pages'] as List? ?? []) page['id']: page
-      };
-      final localImages = {
-        for (final page in localPages.values)
-          for (final image in page['images'] as List? ?? []) image['id']: image
-      };
-      for (final page in pages) {
-        for (final image in page['images'] as List? ?? []) {
-          if (image['type'] == 'svg' || image.containsKey('svgString'))
-            continue;
-          final local = localImages[image['id']];
-          if ((image['imageBase64'] as String? ?? '').isEmpty &&
-              (image['imageBytes'] as List? ?? []).isEmpty) {
-            if (local != null &&
-                (local['imageBase64'] as String? ?? '').isNotEmpty) {
-              image['imageBase64'] = local['imageBase64'];
-            } else if (local != null &&
-                (local['imageBytes'] as List? ?? []).isNotEmpty) {
-              image['imageBytes'] = local['imageBytes'];
-            } else {
-              final url = image['imageUrl'] as String?;
-              final bytes = url == null ? null : await _downloadPdfFromUrl(url);
-              if (bytes == null || bytes.isEmpty)
-                throw StateError(
-                    LocaleKeys.handwritingStorage_exportMissingImage.tr());
-              image['imageBase64'] = base64Encode(bytes);
-            }
-          }
-        }
-        final bg = page['backgroundImage'] as Map<String, dynamic>?;
-        final localBg =
-            localPages[page['id']]?['backgroundImage'] as Map<String, dynamic>?;
-        final localPath = localBg?['pdfFilePath'] as String?;
-        if (bg != null &&
-            localPath != null &&
-            await File(localPath).exists() &&
-            bg['pdfPageIndex'] == localBg?['pdfPageIndex']) {
-          bg['pdfFilePath'] = localPath;
-        }
-      }
-
-      // 收集所有唯一的 PDF 路径（可能是URL或本地路径）
-      final pdfPathSet = <String>{};
-      for (final page in pages) {
-        if (page is Map<String, dynamic> &&
-            page.containsKey('backgroundImage')) {
-          final bg = page['backgroundImage'] as Map<String, dynamic>?;
-          if (bg != null) {
-            final path = bg['pdfFilePath'] as String?;
-            final url = bg['pdfUrl'] as String?;
-            if (path != null && path.isNotEmpty) pdfPathSet.add(path);
-            if (url != null && url.isNotEmpty) pdfPathSet.add(url);
-          }
-        }
-      }
-
-      Log.info('[HandwritingExport] 找到 ${pdfPathSet.length} 个唯一PDF路径');
-
-      // 下载/读取所有 PDF 并按内容去重
-      final Map<String, List<int>> downloadedBytes = {};
-      for (final path in pdfPathSet) {
-        try {
-          List<int>? bytes;
-          if (path.startsWith('http')) {
-            final cached =
-                await HandwritingPdfCacheService().cachedPathIfExists(path);
-            bytes = cached != null
-                ? await File(cached).readAsBytes()
-                : await _downloadPdfFromUrl(path);
-          } else {
-            final file = File(path);
-            if (await file.exists()) bytes = await file.readAsBytes();
-          }
-          if (bytes != null && bytes.isNotEmpty) {
-            downloadedBytes[path] = bytes;
-          } else {
-            Log.warn('[HandwritingExport] PDF 获取失败: $path');
-          }
-        } catch (e) {
-          Log.error('[HandwritingExport] PDF 获取异常: $path, $e');
-        }
-      }
-
-      // 按内容去重：相同内容的PDF只保留一份
-      final Map<String, String> pathToArchiveName = {};
-      final Map<String, List<int>> archiveFiles = {};
-      int pdfCounter = 0;
-
-      for (final entry in downloadedBytes.entries) {
-        String? existingName;
-        for (final archiveEntry in archiveFiles.entries) {
-          if (archiveEntry.value.length == entry.value.length &&
-              _bytesEqual(archiveEntry.value, entry.value)) {
-            existingName = archiveEntry.key;
-            break;
-          }
-        }
-
-        if (existingName != null) {
-          pathToArchiveName[entry.key] = existingName;
-        } else {
-          final archiveName = 'pdf_$pdfCounter.pdf';
-          pdfCounter++;
-          archiveFiles[archiveName] = entry.value;
-          pathToArchiveName[entry.key] = archiveName;
-          Log.info(
-              '[HandwritingExport] 添加PDF资源: $archiveName (${entry.value.length} bytes)');
-        }
-      }
-
-      Log.info('[HandwritingExport] 去重后共 ${archiveFiles.length} 个PDF文件');
-
-      // 更新 JSON 中的 PDF 路径为归档文件名
-      for (final page in pages) {
-        if (page is Map<String, dynamic> &&
-            page.containsKey('backgroundImage')) {
-          final bg = page['backgroundImage'] as Map<String, dynamic>?;
-          if (bg != null) {
-            final path = bg['pdfFilePath'] as String?;
-            final url = bg['pdfUrl'] as String?;
-            final archiveName =
-                pathToArchiveName[path] ?? pathToArchiveName[url];
-            if (archiveName != null) {
-              bg['pdfFilePath'] = archiveName;
-              bg['pdfUrl'] = null;
-            } else {
-              throw StateError(
-                  LocaleKeys.handwritingStorage_exportMissingPdf.tr());
-            }
-          }
-        }
-      }
-
-      final modifiedSbnData = utf8.encode(jsonEncode(jsonMap));
-
-      // 创建 .ponynhw 压缩包
-      final ponynhwBytes = _createPonynhwArchive(modifiedSbnData, archiveFiles);
-
-      if (ponynhwBytes.isEmpty) {
-        Log.error('[HandwritingExport] 创建压缩包失败');
-        if (context.mounted) {
-          _showError(context, '导出失败：无法创建压缩包');
-        }
-        return;
-      }
+      showToastNotification(message: '正在准备导出，可能需要下载PDF资源...');
+      final ponynhwBytes = await exportPonynhw(view);
 
       // 保存文件
       final fileName =
@@ -418,16 +249,181 @@ class HandwritingExportAction extends StatelessWidget {
     }
   }
 
+  static Future<List<int>> exportPonynhw(ViewPB view) async {
+    final snapshot = await HandwritingSaberDataService()
+        .captureSnapshotForDuplicate(view.id);
+    final sbnData = snapshot.collabData;
+    if (sbnData.isEmpty) {
+      throw StateError('手写笔记内容为空');
+    }
+
+    // 解析 JSON 获取所有 PDF 路径
+    final jsonString = utf8.decode(sbnData);
+    final jsonMap = jsonDecode(jsonString) as Map<String, dynamic>;
+    final pages = jsonMap['pages'] as List<dynamic>;
+    final localMap = snapshot.localData.isEmpty
+        ? <String, dynamic>{}
+        : jsonDecode(utf8.decode(HandwritingSaberDataService.normalizeLegacy(
+            view.id, snapshot.localData))) as Map<String, dynamic>;
+    final localPages = {
+      for (final page in localMap['pages'] as List? ?? []) page['id']: page
+    };
+    final localImages = {
+      for (final page in localPages.values)
+        for (final image in page['images'] as List? ?? []) image['id']: image
+    };
+    for (final page in pages) {
+      for (final image in page['images'] as List? ?? []) {
+        if (image['type'] == 'svg' || image.containsKey('svgString'))
+          continue;
+        final local = localImages[image['id']];
+        if ((image['imageBase64'] as String? ?? '').isEmpty &&
+            (image['imageBytes'] as List? ?? []).isEmpty) {
+          if (local != null &&
+              (local['imageBase64'] as String? ?? '').isNotEmpty) {
+            image['imageBase64'] = local['imageBase64'];
+          } else if (local != null &&
+              (local['imageBytes'] as List? ?? []).isNotEmpty) {
+            image['imageBytes'] = local['imageBytes'];
+          } else {
+            final url = image['imageUrl'] as String?;
+            final bytes = url == null ? null : await _downloadPdfFromUrl(url);
+            if (bytes == null || bytes.isEmpty)
+              throw StateError(
+                  LocaleKeys.handwritingStorage_exportMissingImage.tr());
+            image['imageBase64'] = base64Encode(bytes);
+          }
+        }
+      }
+      final bg = page['backgroundImage'] as Map<String, dynamic>?;
+      final localBg =
+          localPages[page['id']]?['backgroundImage'] as Map<String, dynamic>?;
+      final localPath = localBg?['pdfFilePath'] as String?;
+      if (bg != null &&
+          localPath != null &&
+          await File(localPath).exists() &&
+          bg['pdfPageIndex'] == localBg?['pdfPageIndex']) {
+        bg['pdfFilePath'] = localPath;
+      }
+    }
+
+    // 收集所有唯一的 PDF 路径（可能是URL或本地路径）
+    final pdfPathSet = <String>{};
+    for (final page in pages) {
+      if (page is Map<String, dynamic> &&
+          page.containsKey('backgroundImage')) {
+        final bg = page['backgroundImage'] as Map<String, dynamic>?;
+        if (bg != null) {
+          final path = bg['pdfFilePath'] as String?;
+          final url = bg['pdfUrl'] as String?;
+          if (path != null && path.isNotEmpty) pdfPathSet.add(path);
+          if (url != null && url.isNotEmpty) pdfPathSet.add(url);
+        }
+      }
+    }
+
+    Log.info('[HandwritingExport] 找到 ${pdfPathSet.length} 个唯一PDF路径');
+
+    // 下载/读取所有 PDF 并按内容去重
+    final Map<String, List<int>> downloadedBytes = {};
+    for (final path in pdfPathSet) {
+      try {
+        List<int>? bytes;
+        if (path.startsWith('http')) {
+          final cached =
+              await HandwritingPdfCacheService().cachedPathIfExists(path);
+          bytes = cached != null
+              ? await File(cached).readAsBytes()
+              : await _downloadPdfFromUrl(path);
+        } else {
+          final file = File(path);
+          if (await file.exists()) bytes = await file.readAsBytes();
+        }
+        if (bytes != null && bytes.isNotEmpty) {
+          downloadedBytes[path] = bytes;
+        } else {
+          Log.warn('[HandwritingExport] PDF 获取失败: $path');
+        }
+      } catch (e) {
+        Log.error('[HandwritingExport] PDF 获取异常: $path, $e');
+      }
+    }
+
+    // 按内容去重：相同内容的PDF只保留一份
+    final Map<String, String> pathToArchiveName = {};
+    final Map<String, List<int>> archiveFiles = {};
+    int pdfCounter = 0;
+
+    for (final entry in downloadedBytes.entries) {
+      String? existingName;
+      for (final archiveEntry in archiveFiles.entries) {
+        if (archiveEntry.value.length == entry.value.length &&
+            _bytesEqual(archiveEntry.value, entry.value)) {
+          existingName = archiveEntry.key;
+          break;
+        }
+      }
+
+      if (existingName != null) {
+        pathToArchiveName[entry.key] = existingName;
+      } else {
+        final archiveName = 'pdf_$pdfCounter.pdf';
+        pdfCounter++;
+        archiveFiles[archiveName] = entry.value;
+        pathToArchiveName[entry.key] = archiveName;
+        Log.info(
+            '[HandwritingExport] 添加PDF资源: $archiveName (${entry.value.length} bytes)');
+      }
+    }
+
+    Log.info('[HandwritingExport] 去重后共 ${archiveFiles.length} 个PDF文件');
+
+    // 更新 JSON 中的 PDF 路径为归档文件名
+    for (final page in pages) {
+      if (page is Map<String, dynamic> &&
+          page.containsKey('backgroundImage')) {
+        final bg = page['backgroundImage'] as Map<String, dynamic>?;
+        if (bg != null) {
+          final path = bg['pdfFilePath'] as String?;
+          final url = bg['pdfUrl'] as String?;
+          final archiveName =
+              pathToArchiveName[path] ?? pathToArchiveName[url];
+          if (archiveName != null) {
+            bg['pdfFilePath'] = archiveName;
+            bg['pdfUrl'] = null;
+          } else {
+            throw StateError(
+                LocaleKeys.handwritingStorage_exportMissingPdf.tr());
+          }
+        }
+      }
+    }
+
+    final modifiedSbnData = utf8.encode(jsonEncode(jsonMap));
+
+    // 创建 .ponynhw 压缩包
+    final ponynhwBytes =
+        _createPonynhwArchive(view, modifiedSbnData, archiveFiles);
+    if (ponynhwBytes.isEmpty) {
+      throw StateError('无法创建压缩包');
+    }
+    return ponynhwBytes;
+  }
+
   /// 从云端URL下载PDF
-  Future<List<int>?> _downloadPdfFromUrl(String url) async {
+  static Future<List<int>?> _downloadPdfFromUrl(String url) async {
     try {
-      Log.info('[HandwritingExport] 下载PDF: $url');
+      final uri = Uri.parse(url);
+      final cloud = Uri.parse(await getAppFlowyCloudUrl());
+      if (uri.origin != cloud.origin) {
+        return await http.readBytes(uri);
+      }
       final userResult = await UserBackendService.getCurrentUserProfile();
       final rawToken = userResult.fold((u) => u.token, (_) => '');
       final token = _normalizeExportToken(rawToken);
 
       final response = await http.get(
-        Uri.parse(url),
+        uri,
         headers: token.isNotEmpty ? {'Authorization': 'Bearer $token'} : {},
       );
 
@@ -467,8 +463,11 @@ class HandwritingExportAction extends StatelessWidget {
   }
 
   /// 创建 .ponynhw 压缩包
-  List<int> _createPonynhwArchive(
-      List<int> sbnData, Map<String, List<int>> pdfFiles) {
+  static List<int> _createPonynhwArchive(
+    ViewPB view,
+    List<int> sbnData,
+    Map<String, List<int>> pdfFiles,
+  ) {
     final archive = Archive();
 
     archive.addFile(ArchiveFile('main.sbn2', sbnData.length, sbnData));
@@ -490,8 +489,7 @@ class HandwritingExportAction extends StatelessWidget {
     final metaBytes = utf8.encode(metaJson);
     archive.addFile(ArchiveFile('meta.json', metaBytes.length, metaBytes));
 
-    final encoded = ZipEncoder().encode(archive);
-    return encoded ?? [];
+    return ZipEncoder().encode(archive);
   }
 
   /// 导出为 PDF
