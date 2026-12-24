@@ -1,7 +1,8 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:appflowy_backend/log.dart';
+import 'package:flutter/foundation.dart' show FlutterError;
+import 'package:flutter/services.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' show parse;
 import 'package:http/http.dart' as http;
@@ -9,17 +10,75 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:pdf/pdf.dart' as pdf;
 import 'package:pdf/widgets.dart' as pw;
 
+Future<Uint8List> renderDocumentPdf(
+  String title,
+  String markdown, {
+  Map<String, File>? images,
+  Set<String> links = const {},
+  void Function(String)? warn,
+}) async {
+  pw.Font? chinese;
+  pw.Font? latin;
+  for (final path in [
+    if (Platform.isMacOS) ...[
+      '/System/Library/Fonts/Supplemental/Arial Unicode.ttf',
+      '/Library/Fonts/Arial Unicode.ttf',
+      '/Library/Fonts/Microsoft/SimHei.ttf',
+    ],
+    if (Platform.isWindows) ...[
+      r'C:\Windows\Fonts\simhei.ttf',
+      r'C:\Windows\Fonts\msyh.ttf',
+    ],
+  ]) {
+    try {
+      final file = File(path);
+      if (await file.exists()) {
+        chinese = pw.Font.ttf(ByteData.sublistView(await file.readAsBytes()));
+        break;
+      }
+    } on FileSystemException catch (error) {
+      Log.warn('读取字体失败: $error');
+    }
+  }
+  if (chinese == null) {
+    try {
+      chinese = pw.Font.ttf(await rootBundle.load('assets/fonts/chinese.ttf'));
+      latin = pw.Font.ttf(
+        await rootBundle.load('assets/google_fonts/Poppins/Poppins-Regular.ttf'),
+      );
+    } on FlutterError catch (error) {
+      Log.warn('读取内置字体失败: $error');
+      warn?.call('读取内置字体失败');
+    }
+  }
+  final encoder = PdfHTMLEncoderWrapper(
+    font: latin ?? chinese,
+    fontFallback: [if (chinese != null) chinese],
+    images: images,
+    links: links,
+    warn: warn,
+  );
+  final document = await encoder.convert('# $title\n\n$markdown');
+  return document.save();
+}
+
 /// 包装类，将 Markdown 转换为 HTML 再解析为 PDF。
 /// 始终手动解析 HTML DOM，确保图片、代码块、列表等元素被正确处理。
 class PdfHTMLEncoderWrapper {
-  final pw.Font? font;
-  final List<pw.Font> fontFallback;
-  int _checkboxCounter = 0;
 
   PdfHTMLEncoderWrapper({
     this.font,
     required this.fontFallback,
+    this.images,
+    this.links = const {},
+    this.warn,
   });
+  final pw.Font? font;
+  final List<pw.Font> fontFallback;
+  final Map<String, File>? images;
+  final Set<String> links;
+  final void Function(String)? warn;
+  int _checkboxCounter = 0;
 
   Future<pw.Document> convert(String input) async {
     Log.info('🔍 PdfHTMLEncoderWrapper.convert: 开始转换，输入长度: ${input.length}');
@@ -146,6 +205,21 @@ class PdfHTMLEncoderWrapper {
       if (imageWidget != null) {
         nodes.add(imageWidget);
       }
+    } else if (element.localName == 'a' && links.contains(element.attributes['href'])) {
+      nodes.add(
+        pw.UrlLink(
+          destination: element.attributes['href']!,
+          child: pw.Text(
+            element.text,
+            style: pw.TextStyle(
+              font: font,
+              fontFallback: fontFallback,
+              fontSize: 12,
+              color: pdf.PdfColors.blue800,
+            ),
+          ),
+        ),
+      );
     } else if (element.localName == 'input') {
       // 处理 checkbox（markdown 任务列表生成的 <input type="checkbox">）
       final type = element.attributes['type'];
@@ -155,8 +229,6 @@ class PdfHTMLEncoderWrapper {
           pw.Checkbox(
             name: 'cb_${_checkboxCounter++}',
             value: isChecked,
-            width: 13,
-            height: 13,
           ),
         );
       }
@@ -198,7 +270,15 @@ class PdfHTMLEncoderWrapper {
       final decodedSrc = Uri.decodeComponent(src);
       Uint8List imageBytes;
 
-      if (decodedSrc.startsWith('http://') || decodedSrc.startsWith('https://')) {
+      // Collection Markdown may contain raw HTML: only resolve staged images.
+      if (images != null) {
+        final file = images![src];
+        if (file == null) {
+          warn?.call('图片未收录');
+          return null;
+        }
+        imageBytes = await file.readAsBytes();
+      } else if (decodedSrc.startsWith('http://') || decodedSrc.startsWith('https://')) {
         // 网络图片
         Log.info('🔍 PdfHTMLEncoderWrapper: 加载网络图片: $decodedSrc');
         final response = await http.get(Uri.parse(decodedSrc));
@@ -225,11 +305,15 @@ class PdfHTMLEncoderWrapper {
         padding: const pw.EdgeInsets.only(bottom: 8),
         child: pw.Image(
           pw.MemoryImage(imageBytes),
-          fit: pw.BoxFit.contain,
+          height: images == null ? null : 360,
         ),
       );
     } catch (e) {
       Log.error('❌ PdfHTMLEncoderWrapper: 图片处理失败: $e');
+      if (images != null) {
+        warn?.call('图片无法嵌入 PDF');
+        return null;
+      }
       return pw.Text('[图片处理失败: $e]');
     }
   }
@@ -415,8 +499,6 @@ class PdfHTMLEncoderWrapper {
                     child: pw.Checkbox(
                       name: 'cb_${_checkboxCounter++}',
                       value: isChecked,
-                      width: 13,
-                      height: 13,
                     ),
                   )
                 else

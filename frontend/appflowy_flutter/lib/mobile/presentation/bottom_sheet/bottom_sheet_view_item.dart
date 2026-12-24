@@ -5,6 +5,7 @@ import 'package:appflowy/startup/tasks/app_widget.dart';
 import 'package:appflowy/workspace/application/favorite/favorite_bloc.dart';
 import 'package:appflowy/workspace/application/recent/recent_views_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_bloc.dart';
+import 'package:appflowy/workspace/presentation/widgets/collection_export.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/protobuf.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -77,6 +78,11 @@ class _MobileViewItemBottomSheetState extends State<MobileViewItemBottomSheet> {
                 showToastNotification(
                   message: LocaleKeys.button_duplicateSuccessfully.tr(),
                 );
+                break;
+              case MobileViewItemBottomSheetBodyAction.export:
+                final navigator = Navigator.of(context);
+                navigator.pop();
+                showCollectionExport(navigator.context, widget.view);
                 break;
               case MobileViewItemBottomSheetBodyAction.share:
                 // unimplemented

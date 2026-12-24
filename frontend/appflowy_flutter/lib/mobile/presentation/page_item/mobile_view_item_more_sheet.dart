@@ -2,6 +2,7 @@ import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/workspace/application/favorite/favorite_bloc.dart';
 import 'package:appflowy/workspace/application/sidebar/folder/folder_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_bloc.dart';
+import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -53,6 +54,8 @@ class MobileViewItemMoreSheet extends StatelessWidget {
       MobileViewItemBottomSheetBodyAction.rename,
       if (view.layout != ViewLayoutPB.Chat)
         MobileViewItemBottomSheetBodyAction.duplicate,
+      if (view.layout == ViewLayoutPB.Folder && !view.isSpace)
+        MobileViewItemBottomSheetBodyAction.export,
       MobileViewItemBottomSheetBodyAction.divider,
       MobileViewItemBottomSheetBodyAction.delete,
     ];

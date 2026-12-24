@@ -1,5 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:appflowy/env/cloud_env.dart';
+import 'package:appflowy/plugins/import_page/file_upload_service.dart';
 
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/user/application/user_service.dart';
@@ -11,7 +15,10 @@ import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-whiteboard/entities.pb.dart';
 import 'package:appflowy_result/appflowy_result.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
+
+import 'whiteboard_image_cache_service.dart';
 
 import 'whiteboard_image_upload_service.dart';
 
@@ -336,6 +343,101 @@ class WhiteboardDataService {
     }
   }
 
+  static Uint8List encodePonyNotes(Map<String, dynamic> data) {
+    // 确保数据符合Excalidraw标准格式（保持兼容性）
+    final ponyNotesData = <String, dynamic>{
+      'type': 'excalidraw',
+      'version': 2,
+      'source': 'https://ponynotes.io',
+      'elements': data['elements'] ?? [],
+      'appState': data['appState'] ?? {},
+      'files': data['files'] ?? {},
+    };
+    return utf8.encode(const JsonEncoder.withIndent('  ').convert(ponyNotesData));
+  }
+
+  Future<Uint8List> exportPonyNotes(String viewId) async {
+    final opened = await openWhiteboard(viewId: viewId);
+    final error = opened.fold<String?>((_) => null, (e) => e.msg);
+    final result = await _loadFromCollab(viewId);
+    // Never substitute the editor's blank recovery scene for an unreadable board.
+    final data = result.data ?? await _loadFromFile(
+      viewId,
+      strict: true,
+      loadError: result.errorMessage ?? error,
+    );
+    final elements = data['elements'] as List?;
+    if (elements == null) {
+      throw StateError('白板场景不可用: $viewId');
+    }
+    final files = data['files'] as Map? ?? const {};
+    for (final element in elements) {
+      if (element['type'] != 'image' || element['isDeleted'] == true) continue;
+      final id = element['fileId'] as String?;
+      if (id == null) throw StateError('白板图片缺少文件 ID');
+      final file = files[id] as Map?;
+      if (file == null) throw StateError('白板图片缺失: $id');
+      final source = (file['dataURL'] ?? file['data'] ?? file['url']) as String?;
+      if (source != null && source.startsWith('data:')) {
+        file['dataURL'] = source;
+        continue;
+      }
+      final url = file['url'] as String? ?? source;
+      final bytes = await WhiteboardImageCacheService().read(id) ??
+          (url == null ? null : await downloadCloudImage(url));
+      if (bytes == null || bytes.isEmpty) throw StateError('白板图片缺失: $id');
+      final mime = file['mimeType'] ?? 'image/png';
+      file['dataURL'] = 'data:$mime;base64,${base64Encode(bytes)}';
+    }
+    return encodePonyNotes(data);
+  }
+
+  static Future<Uint8List?> downloadCloudImage(String url) async {
+    try {
+      final uri = Uri.parse(url);
+      final cloud = Uri.parse(await getAppFlowyCloudUrl());
+      if (uri.origin != cloud.origin) {
+        return await http.readBytes(uri);
+      }
+      final token = await FileUploadService.getValidAccessToken();
+
+      final response = await http.get(
+        uri,
+        headers: token.isNotEmpty ? {'Authorization': 'Bearer $token'} : {},
+      );
+
+      if (response.statusCode == 200) {
+        return response.bodyBytes;
+      }
+
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        Log.warn(
+            '[ExcalidrawWebView] ⚠️ Token expired (${response.statusCode}), refreshing and retrying...');
+        final freshToken = await FileUploadService.forceRefreshAccessToken();
+        if (freshToken != null && freshToken.isNotEmpty) {
+          final retryResponse = await http.get(
+            uri,
+            headers: {'Authorization': 'Bearer $freshToken'},
+          );
+          if (retryResponse.statusCode == 200) {
+            Log.info(
+                '[ExcalidrawWebView] ✅ Cloud image downloaded after token refresh');
+            return retryResponse.bodyBytes;
+          }
+          Log.error(
+              '[ExcalidrawWebView] ❌ Retry failed: ${retryResponse.statusCode}');
+        }
+      }
+
+      Log.error(
+          '[ExcalidrawWebView] ❌ Cloud image download failed: ${response.statusCode} for $url');
+      return null;
+    } catch (e) {
+      Log.error('[ExcalidrawWebView] ❌ Cloud image download error: $e');
+      return null;
+    }
+  }
+
   Future<Map<String, dynamic>> loadWhiteboardData(
     String viewId, {
     String? traceId,
@@ -500,12 +602,17 @@ class WhiteboardDataService {
     }
   }
 
-  Future<Map<String, dynamic>> _loadFromFile(String viewId) async {
+  Future<Map<String, dynamic>> _loadFromFile(
+    String viewId, {
+    bool strict = false,
+    String? loadError,
+  }) async {
     try {
       final filePath = await _getWhiteboardFilePath(viewId);
       final file = File(filePath);
 
       if (!file.existsSync()) {
+        if (loadError != null) throw StateError(loadError);
         Log.info(
             '[WBCollab][WhiteboardDataService] File not found, returning empty: $viewId');
         return _createEmptyWhiteboardData();
@@ -519,6 +626,7 @@ class WhiteboardDataService {
     } catch (e) {
       Log.error(
           '[WBCollab][WhiteboardDataService] Failed to load from file: $e');
+      if (strict) rethrow;
       return _createEmptyWhiteboardData();
     }
   }

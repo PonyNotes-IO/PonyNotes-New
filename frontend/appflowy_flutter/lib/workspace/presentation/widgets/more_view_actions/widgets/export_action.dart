@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:appflowy/generated/flowy_svgs.g.dart';
-import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/application/document_data_pb_extension.dart';
 import 'package:appflowy/plugins/document/application/prelude.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/image/common.dart';
@@ -13,27 +12,20 @@ import 'package:appflowy/plugins/document/presentation/editor_plugins/image/mult
 import 'package:appflowy/plugins/document/presentation/editor_plugins/parsers/simple_table_node_parser.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/simple_table/simple_table_block_component.dart';
 import 'package:appflowy/shared/markdown_to_document.dart';
-import 'package:markdown/markdown.dart' as md;
 import 'package:appflowy/workspace/application/export/document_exporter.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/workspace/presentation/home/menu/view/view_action_type.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
-import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
 import 'package:path/path.dart' as p;
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'package:http/http.dart' as http;
-import 'package:appflowy_editor/src/plugins/pdf/html_to_pdf_encoder.dart';
 import 'pdf_html_encoder_wrapper.dart';
-import 'package:appflowy_popover/appflowy_popover.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 
 class ExportAction extends StatefulWidget {
@@ -192,7 +184,7 @@ class _ExportActionState extends State<ExportAction> {
             }
             Log.info('Markdown 文件已保存到: $savePath');
             if (context.mounted) {
-              showToastNotification(message: 'Markdown 文件已保存', type: ToastificationType.success);
+              showToastNotification(message: 'Markdown 文件已保存');
             }
           }
         },
@@ -293,129 +285,11 @@ class _ExportActionState extends State<ExportAction> {
             return;
           }
 
-          // 加载支持中文的字体
-          Log.info('开始加载中文字体...');
-          pw.Font? chineseFont;
-          pw.Font? mobileLatinFont;
-          List<pw.Font> fontFallbackList = [];
           try {
-            // 尝试从系统字体路径加载中文字体
-            if (Platform.isMacOS) {
-              // macOS 系统字体路径（只使用 TTF 格式，避免 TTC 格式的问题）
-              final fontPaths = [
-                '/System/Library/Fonts/Supplemental/Arial Unicode.ttf', // Arial Unicode 支持中文
-                '/Library/Fonts/Arial Unicode.ttf', // 符号链接到上面的路径
-                '/Library/Fonts/Microsoft/SimHei.ttf', // 如果安装了 Microsoft 字体
-              ];
-              
-              for (final fontPath in fontPaths) {
-                try {
-                  final fontFile = File(fontPath);
-                  if (fontFile.existsSync()) {
-                    Log.info('尝试加载字体: $fontPath');
-                    final fontData = await fontFile.readAsBytes();
-                    try {
-                      if (fontPath.endsWith('.ttf')) {
-                        chineseFont = pw.Font.ttf(ByteData.view(fontData.buffer));
-                        Log.info('✅ 成功加载中文字体 (TTF): $fontPath');
-                        break;
-                      }
-                    } catch (e) {
-                      Log.warn('⚠️ 加载字体失败 $fontPath: $e');
-                      continue;
-                    }
-                  } else {
-                    Log.debug('字体文件不存在: $fontPath');
-                  }
-                } catch (e) {
-                  Log.warn('⚠️ 读取字体文件失败 $fontPath: $e');
-                  continue;
-                }
-              }
-            } else if (Platform.isWindows) {
-              // Windows 系统字体路径（只使用 TTF 格式）
-              final fontPaths = [
-                'C:\\Windows\\Fonts\\simhei.ttf', // 黑体
-                'C:\\Windows\\Fonts\\msyh.ttf', // 微软雅黑
-              ];
-              
-              for (final fontPath in fontPaths) {
-                try {
-                  final fontFile = File(fontPath);
-                  if (fontFile.existsSync()) {
-                    Log.info('尝试加载字体: $fontPath');
-                    final fontData = await fontFile.readAsBytes();
-                    try {
-                      if (fontPath.endsWith('.ttf')) {
-                        chineseFont = pw.Font.ttf(ByteData.view(fontData.buffer));
-                        Log.info('✅ 成功加载中文字体 (TTF): $fontPath');
-                        break;
-                      }
-                    } catch (e) {
-                      Log.warn('⚠️ 加载字体失败 $fontPath: $e');
-                      continue;
-                    }
-                  }
-                } catch (e) {
-                  Log.warn('⚠️ 读取字体文件失败 $fontPath: $e');
-                  continue;
-                }
-              }
-            }
-          } catch (e) {
-            Log.error('❌ 加载系统字体失败: $e');
-          }
-          
-          // 移动端使用应用内字体，避免依赖 Android/iOS 不同的系统字体格式。
-          if (chineseFont == null && (Platform.isAndroid || Platform.isIOS)) {
-            try {
-              final fontData = await rootBundle.load('assets/fonts/chinese.ttf');
-              chineseFont = pw.Font.ttf(fontData);
-              final latinFontData = await rootBundle.load(
-                'assets/google_fonts/Poppins/Poppins-Regular.ttf',
-              );
-              mobileLatinFont = pw.Font.ttf(latinFontData);
-              Log.info('✅ 成功加载移动端 PDF 字体');
-            } catch (e) {
-              Log.warn('⚠️ 加载移动端 PDF 字体失败: $e');
-            }
-          }
-          
-          // 如果仍然没有字体，记录警告但继续执行
-          if (chineseFont == null) {
-            Log.error('❌ 无法加载中文字体，PDF 中的中文可能显示为占位符（如 X）');
-            Log.error('建议：添加支持中文的 TTF 字体文件到 assets/fonts/ 目录');
-            Log.error('或者确保系统中有 Arial Unicode.ttf 字体');
-          } else {
-            Log.info('✅ 中文字体加载成功，PDF 中文显示应该正常');
-            // 将中文字体添加到fontFallback
-            fontFallbackList.add(chineseFont);
-          }
-
-          // 使用 PdfHTMLEncoder 生成 PDF
-          Log.info('开始生成 PDF...');
-          
-          try {
-            // 创建 PdfHTMLEncoderWrapper 实例
-            final pdfEncoder = PdfHTMLEncoderWrapper(
-              font: mobileLatinFont ?? chineseFont,
-              fontFallback: fontFallbackList.isNotEmpty ? fontFallbackList : (chineseFont != null ? [chineseFont] : []),
+            final pdfBytes = await renderDocumentPdf(
+              widget.view.nameOrDefault,
+              markdown,
             );
-            
-            // 添加文档标题到 Markdown 开头
-            final markdownWithTitle = '# ${widget.view.nameOrDefault}\n\n$markdown';
-            
-            // 使用 PdfHTMLEncoder 转换 Markdown 为 PDF
-            Log.info('🔍 开始调用 PdfHTMLEncoder.convert...');
-            
-            final pdf = await pdfEncoder.convert(markdownWithTitle);
-            Log.info('✅ PdfHTMLEncoder.convert 完成');
-            
-            Log.info('PDF 生成成功');
-
-            Log.info('开始保存 PDF 字节...');
-            final pdfBytes = await pdf.save();
-            Log.info('PDF 保存完成，大小: ${pdfBytes.length} 字节');
 
             // 关闭加载指示器
             hideLoading();
@@ -439,7 +313,7 @@ class _ExportActionState extends State<ExportAction> {
               Log.info('PDF 文件已保存到: $savePath');
 
               if (context.mounted) {
-                showToastNotification(message: 'PDF 文件已保存', type: ToastificationType.success);
+                showToastNotification(message: 'PDF 文件已保存');
               }
             } catch (e) {
               Log.error('写入 PDF 文件失败: $e');
@@ -563,7 +437,7 @@ class _ExportActionState extends State<ExportAction> {
             await file.writeAsBytes(bytes);
             Log.info('CSV 文件已保存到: $savePath');
             if (context.mounted) {
-              showToastNotification(message: 'CSV 文件已保存', type: ToastificationType.success);
+              showToastNotification(message: 'CSV 文件已保存');
             }
           }
         },
@@ -684,79 +558,6 @@ class _ExportActionState extends State<ExportAction> {
       return '"$escaped"';
     }
     return field;
-  }
-
-  /// 加载图片用于PDF导出
-  /// 支持网络URL和本地文件路径
-  Future<pw.Widget?> _loadImageForPdf(String imageUrl) async {
-    try {
-      Uint8List imageBytes;
-      
-      // 判断是网络URL还是本地路径
-      if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
-        // 网络图片：下载
-        Log.info('下载网络图片: $imageUrl');
-        try {
-          final response = await http.get(Uri.parse(imageUrl));
-          if (response.statusCode == 200) {
-            imageBytes = response.bodyBytes;
-            Log.info('图片下载成功，大小: ${imageBytes.length} 字节');
-          } else {
-            Log.warn('图片下载失败，状态码: ${response.statusCode}');
-            return null;
-          }
-        } catch (e) {
-          Log.warn('下载图片时出错: $e');
-          return null;
-        }
-      } else {
-        // 本地图片：读取文件
-        Log.info('读取本地图片: $imageUrl');
-        try {
-          final file = File(imageUrl);
-          if (await file.exists()) {
-            imageBytes = await file.readAsBytes();
-            Log.info('本地图片读取成功，大小: ${imageBytes.length} 字节');
-          } else {
-            Log.warn('本地图片文件不存在: $imageUrl');
-            return null;
-          }
-        } catch (e) {
-          Log.warn('读取本地图片时出错: $e');
-          return null;
-        }
-      }
-      
-      // 将图片转换为PDF格式
-      // 限制图片大小，避免PDF过大
-      final maxWidth = 500.0; // PDF页面宽度减去边距后的最大宽度
-      final maxHeight = 600.0; // 最大高度
-      
-      try {
-        // 使用 MemoryImage 创建图片widget
-        final pdfImage = pw.MemoryImage(imageBytes);
-        
-        // 创建图片widget，限制大小
-        return pw.Center(
-          child: pw.Container(
-            constraints: pw.BoxConstraints(
-              maxWidth: maxWidth,
-              maxHeight: maxHeight,
-            ),
-            child: pw.Image(
-              pdfImage,
-              fit: pw.BoxFit.contain,
-            ),
-          ),
-        );
-      } catch (e) {
-        Log.warn('创建PDF图片widget失败: $e');
-        return null;
-      }
-    } catch (e) {
-      Log.error('加载图片失败: $imageUrl, 错误: $e');
-      return null;
-    }
   }
 
   /// 预处理文档中的图片，下载网络图片到本地临时目录
@@ -901,56 +702,4 @@ class _ExportActionState extends State<ExportAction> {
     }
   }
 
-  /// 保存文件（支持 bytes 参数）
-  /// 在 macOS/Windows 上，saveFile 返回路径后需要手动写入文件
-  Future<String?> _saveFileWithBytes(
-    FilePickerService filePicker, {
-    required String dialogTitle,
-    required String fileName,
-    required Uint8List bytes,
-  }) async {
-    try {
-      // 在桌面平台上，saveFile 返回路径，需要手动写入
-      // 在移动平台上，saveFile 可能支持 bytes 参数自动保存
-      final savePath = await filePicker.saveFile(
-        dialogTitle: dialogTitle,
-        fileName: fileName,
-        type: FileType.custom,
-        allowedExtensions: ['pdf'],
-      );
-      
-      if (savePath != null) {
-        Log.info('获取到保存路径: $savePath');
-        try {
-          final file = File(savePath);
-          await file.writeAsBytes(bytes);
-          Log.info('文件写入成功: $savePath, 大小: ${bytes.length} 字节');
-          return savePath;
-        } catch (e) {
-          Log.error('文件写入失败: $e');
-          rethrow;
-        }
-      } else {
-        Log.warn('用户取消了文件保存或保存路径为空');
-        return null;
-      }
-    } catch (e) {
-      Log.error('保存文件时发生错误: $e');
-      // 尝试使用动态调用（如果实现支持 bytes 参数）
-      try {
-        final result = await (filePicker as dynamic).saveFile(
-          dialogTitle: dialogTitle,
-          fileName: fileName,
-          type: FileType.custom,
-          allowedExtensions: ['pdf'],
-          bytes: bytes,
-        );
-        Log.info('使用 bytes 参数保存成功: $result');
-        return result as String?;
-      } catch (e2) {
-        Log.error('使用 bytes 参数保存也失败: $e2');
-        return null;
-      }
-    }
-  }
 }

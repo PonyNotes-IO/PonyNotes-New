@@ -16,6 +16,7 @@ import 'package:appflowy/util/string_extension.dart';
 import 'package:appflowy/workspace/application/favorite/favorite_bloc.dart';
 import 'package:appflowy/workspace/application/view/prelude.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
+import 'package:appflowy/workspace/presentation/widgets/collection_export.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:appflowy_backend/log.dart';
@@ -73,6 +74,11 @@ class MobileViewPageMoreBottomSheet extends StatelessWidget {
     switch (action) {
       case MobileViewBottomSheetBodyAction.duplicate:
         _duplicate(context);
+        break;
+      case MobileViewBottomSheetBodyAction.export:
+        final navigator = Navigator.of(context);
+        navigator.pop();
+        await showCollectionExport(navigator.context, view);
         break;
       case MobileViewBottomSheetBodyAction.delete:
         context.read<ViewBloc>().add(const ViewEvent.delete());

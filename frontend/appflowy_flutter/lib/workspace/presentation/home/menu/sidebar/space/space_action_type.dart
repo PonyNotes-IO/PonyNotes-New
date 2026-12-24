@@ -11,6 +11,7 @@ enum SpaceMoreActionType {
   addNewSpace,
   manage,
   duplicate,
+  export,
 }
 
 extension ViewMoreActionTypeExtension on SpaceMoreActionType {
@@ -28,6 +29,8 @@ extension ViewMoreActionTypeExtension on SpaceMoreActionType {
         return LocaleKeys.space_manage.tr();
       case SpaceMoreActionType.duplicate:
         return LocaleKeys.space_duplicate.tr();
+      case SpaceMoreActionType.export:
+        return LocaleKeys.settings_files_export.tr();
       case SpaceMoreActionType.divider:
         return '';
     }
@@ -47,6 +50,8 @@ extension ViewMoreActionTypeExtension on SpaceMoreActionType {
         return FlowySvgs.space_manage_s;
       case SpaceMoreActionType.duplicate:
         return FlowySvgs.duplicate_s;
+      case SpaceMoreActionType.export:
+        return FlowySvgs.download_s;
       case SpaceMoreActionType.divider:
         throw UnsupportedError('Divider does not have an icon');
     }
@@ -61,6 +66,7 @@ extension ViewMoreActionTypeExtension on SpaceMoreActionType {
       case SpaceMoreActionType.addNewSpace:
       case SpaceMoreActionType.manage:
       case SpaceMoreActionType.duplicate:
+      case SpaceMoreActionType.export:
         return const SizedBox.shrink();
     }
   }

@@ -313,7 +313,14 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
           mutex: popoverMutex,
         ),
       ] else if (showDocumentActions) ...[
-        ExportAction(view: viewFromState),
+        if (view.layout == ViewLayoutPB.Folder && !view.isSpace)
+          ViewAction(
+            type: ViewMoreActionType.export,
+            view: viewFromState,
+            mutex: popoverMutex,
+          )
+        else
+          ExportAction(view: viewFromState),
         ViewAction(
           type: ViewMoreActionType.divider,
           view: viewFromState,
