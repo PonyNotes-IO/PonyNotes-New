@@ -280,6 +280,7 @@ where
       images,
       None,                           // 文件附件：文档内 AI 暂不支持
       Some(workspace_id.to_string()), // workspace_id用于协作区资源归属
+      false, // Document completion does not augment prompts with knowledge search.
     )
     .await?;
 
@@ -288,6 +289,14 @@ where
       result.map(|value| match value {
         flowy_ai::ai_session_client::AISessionStreamValue::Answer { value } => {
           CompletionStreamValue::Answer { value }
+        },
+        flowy_ai::ai_session_client::AISessionStreamValue::Metadata { value }
+          if value.get("pilot_billing").is_some() =>
+        {
+          // Use the auxiliary channel. Billing must never enter the edited document.
+          CompletionStreamValue::Comment {
+            value: format!("pilot_billing:{}", value["pilot_billing"]),
+          }
         },
         flowy_ai::ai_session_client::AISessionStreamValue::Metadata { value: _ } => {
           // 忽略metadata，只返回答案

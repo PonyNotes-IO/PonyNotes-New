@@ -652,6 +652,9 @@ class AgentService {
       question,
       identity,
     );
+    if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+      request.headers['X-Pony-AI-Pilot'] = '1';
+    }
     await _sendJson(request);
     await accountFor(workspace, identity);
   }

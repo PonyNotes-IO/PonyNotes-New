@@ -1,4 +1,6 @@
 import 'package:appflowy_backend/log.dart';
+import 'package:appflowy/ai/service/pilot_receipt.dart';
+import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/user_profile.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/workspace.pb.dart';
 import 'package:appflowy/user/application/user_service.dart';
@@ -432,15 +434,36 @@ class MembershipCheckerService {
   /// 
   /// 返回 true 表示可以使用AI对话，false 表示次数已用完并已处理（跳转到升级页面或显示提示）
   Future<bool> checkAndHandleAIChatLimit({
+    String? pilotModel,
     required BuildContext context,
     required UserProfilePB userProfile,
     String? workspaceId,
     bool showToast = true,
   }) async {
     try {
-      // 检查AI对话次数是否已用完
+      // Check only desktop text requests, using the same model as the indicator.
+      if (pilotModel != null && context.mounted) {
+        try {
+          final workspace = workspaceId ??
+              context.read<UserWorkspaceBloc?>()?.state.currentWorkspace?.workspaceId;
+          final data = await AgentInternalService().pilotBalance(workspace: workspace);
+          if (!context.mounted) return false;
+          if (pilotCovers(data, pilotModel)) {
+            // The server still calculates the full hold from the assembled prompt.
+            if ((num.tryParse('${data['available']}') ?? 0) > 0) return true;
+            showToastNotification(
+              message: '测试积分不足，请查看积分明细',
+              type: ToastificationType.error,
+            );
+            return false;
+          }
+        } catch (_) {
+          // Older Cloud versions keep the existing subscription flow.
+        }
+      }
       final canUseAI = await checkAIChatLimit(userProfile: userProfile);
       if (!canUseAI) {
+        if (!context.mounted) return false;
         // 显示提示并跳转到升级页面
         if (showToast) {
           showToastNotification(
@@ -563,6 +586,7 @@ extension MembershipCheckerExtension on BuildContext {
 
   /// 检查并处理AI对话限制
   Future<bool> checkAndHandleAIChatLimit({
+    String? pilotModel,
     String? workspaceId,
     bool showToast = false,
   }) async {
@@ -574,6 +598,7 @@ extension MembershipCheckerExtension on BuildContext {
       );
 
       return await MembershipCheckerService().checkAndHandleAIChatLimit(
+        pilotModel: pilotModel,
         context: this,
         userProfile: userProfile,
         workspaceId: workspaceId,

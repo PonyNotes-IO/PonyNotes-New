@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:isolate';
 
+import 'package:appflowy/ai/service/pilot_receipt.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialogs.dart' show showToastNotification;
+
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/ai/operations/ai_writer_entities.dart';
 import 'package:appflowy/shared/list_extension.dart';
@@ -210,6 +213,11 @@ class AppFlowyCompletionStream extends CompletionStream {
   }
 
   Future<void> _handleEvent(String event) async {
+    if (event.startsWith('billing:')) {
+      final label = acceptPilotReceipt(event.substring('billing:'.length));
+      if (label != null) showToastNotification(message: label);
+      return;
+    }
     // Check simple matches first
     if (event == AIStreamEventPrefix.aiResponseLimit) {
       processError(
