@@ -76,6 +76,20 @@ pub(crate) fn sanitize_ai_error_message(raw: &str) -> String {
     return "AI 服务暂时不可用，请稍后重试。".to_string();
   }
 
+  // Only map stable service codes. Never render arbitrary provider messages.
+  for (code, message) in [
+    ("AI_SAFETY_LIMITED:", "短时间内多次安全拦截，请稍后再试。"),
+    ("AI_SAFETY_BLOCKED:", "这次请求未通过安全检查。可以改为询问风险识别或防范方法。"),
+    ("AI_SAFETY_HELP:", "如果你或身边的人有受伤危险，请立即联系身边可信任的人和当地紧急救助服务。"),
+    ("AI_SAFETY_UNSUPPORTED:", "当前内容过长或格式不支持安全检查，请缩短内容或改用文字。"),
+    ("AI_SAFETY_UNAVAILABLE:", "安全检查暂时不可用，请稍后重试。"),
+    ("AI_RESPONSE_INCOMPLETE:", "模型回复不完整，请稍后重试。"),
+  ] {
+    if trimmed.contains(code) {
+      return message.to_string();
+    }
+  }
+
   let lower = trimmed.to_lowercase();
   let padded = format!(" {lower} ");
   let has_status = |code: &str| {

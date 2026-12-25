@@ -1,5 +1,5 @@
 use flowy_error::{ErrorCode, FlowyError};
-use futures_util::{Stream, StreamExt, TryStreamExt};
+use futures_util::Stream;
 use pin_project::pin_project;
 use serde_json::Value;
 use std::pin::Pin;
@@ -45,7 +45,6 @@ impl Stream for AISessionStream {
         Value::Object(mut value) => {
           // 检查是否有元数据 (key = "0")
           if let Some(metadata) = value.remove(STREAM_METADATA_KEY) {
-            trace!("[AISession] 收到元数据: {:?}", metadata);
             return Poll::Ready(Some(Ok(AISessionStreamValue::Metadata { value: metadata })));
           }
 
@@ -54,7 +53,6 @@ impl Stream for AISessionStream {
             .remove(STREAM_ANSWER_KEY)
             .and_then(|s| s.as_str().map(ToString::to_string))
           {
-            trace!("[AISession] 收到答案片段: {}", answer);
             return Poll::Ready(Some(Ok(AISessionStreamValue::Answer { value: answer })));
           }
 
@@ -63,27 +61,26 @@ impl Stream for AISessionStream {
             .remove(STREAM_THINKING_KEY)
             .and_then(|s| s.as_str().map(ToString::to_string))
           {
-            trace!("[AISession] 收到思考片段: {}", thinking);
             return Poll::Ready(Some(Ok(AISessionStreamValue::Thinking { value: thinking })));
           }
 
           // 无效的流值
-          error!("[AISession] 收到无效的流值: {:?}", value);
+          error!("[AISession] 收到无效的流值");
           Poll::Ready(Some(Err(FlowyError::new(
             ErrorCode::InvalidParams,
-            format!("无效的流值: {:?}", value),
+            "无效的流值".to_string(),
           ))))
         },
         _ => {
-          error!("[AISession] 收到意外的JSON类型: {:?}", value);
+          error!("[AISession] 收到意外的JSON类型");
           Poll::Ready(Some(Err(FlowyError::new(
             ErrorCode::InvalidParams,
-            format!("意外的JSON类型: {:?}", value),
+            "意外的JSON类型".to_string(),
           ))))
         },
       },
       Some(Err(err)) => {
-        error!("[AISession] 流错误: {:?}", err);
+        error!("[AISession] 流错误");
         Poll::Ready(Some(Err(err)))
       },
       None => {
@@ -146,7 +143,6 @@ pub async fn stream_ai_session_with_attachments(
   );
 
   let client = Client::builder()
-    .danger_accept_invalid_certs(true)  // 接受自签名证书
     .user_agent("AppFlowyClient/0.9.9")  // 添加User-Agent
     .connect_timeout(Duration::from_secs(30))  // 仅限制连接建立时间
     // 不设置 timeout()，避免对 SSE 流式传输施加总时限
@@ -199,17 +195,7 @@ pub async fn stream_ai_session_with_attachments(
 
   // 添加 Authorization header（如果提供了 token）
   if let Some(token) = token {
-    let token_preview = if token.len() > 20 {
-      format!("{}...", &token[..20])
-    } else {
-      token.clone()
-    };
     request = request.header("Authorization", format!("Bearer {}", token));
-    info!(
-      "[AISession] 已添加 Authorization header，token长度: {}",
-      token.len()
-    );
-    trace!("[AISession] Token 预览: {}", token_preview);
   } else {
     error!("[AISession] 未提供 token，请求将失败");
   }
@@ -239,7 +225,6 @@ pub async fn stream_ai_session_with_attachments(
   info!("[AISession] 收到响应");
   info!("[AISession]   - 状态码: {}", status);
   info!("[AISession]   - 实际请求URL: {}", response_url);
-  info!("[AISession]   - 响应头: {:?}", resp.headers());
 
   if !resp.status().is_success() {
     let status = resp.status();
@@ -247,7 +232,7 @@ pub async fn stream_ai_session_with_attachments(
       .text()
       .await
       .unwrap_or_else(|_| "无法读取错误信息".to_string());
-    error!("[AISession] 服务器返回错误: {} - {}", status, error_text);
+    error!("[AISession] 服务器返回错误: {}", status);
     error!("[AISession] 请求URL: {}", url);
     error!("[AISession] 实际响应URL: {}", response_url);
 
@@ -311,11 +296,11 @@ pub async fn stream_ai_session_with_attachments(
   }
 
   // 解析 SSE 流 - 使用缓冲区处理跨chunk的JSON行
-  use futures_util::stream::StreamExt as _;
 
   struct StreamState {
     resp: reqwest::Response,
     buffer: String,
+    utf8_tail: Vec<u8>,
     pending_jsons: Vec<Value>,
     enable_thinking: bool,
     /// SSE 流内错误事件（HTTP 200 + 错误体）。检测到后先把本轮已解析的正常分片
@@ -326,6 +311,7 @@ pub async fn stream_ai_session_with_attachments(
   let initial_state = StreamState {
     resp,
     buffer: String::new(),
+    utf8_tail: Vec::new(),
     pending_jsons: Vec::new(),
     enable_thinking,
     pending_error: None,
@@ -348,11 +334,18 @@ pub async fn stream_ai_session_with_attachments(
     loop {
       match state.resp.chunk().await {
         Ok(Some(bytes)) => {
-          let text = String::from_utf8_lossy(&bytes);
-          trace!("[AISession] 收到原始数据: {}", text);
+          // An HTTP chunk may end inside a Chinese character, especially for buffered answers.
+          state.utf8_tail.extend_from_slice(&bytes);
+          let end = match std::str::from_utf8(&state.utf8_tail) {
+            Ok(_) => state.utf8_tail.len(),
+            Err(e) if e.error_len().is_none() => e.valid_up_to(),
+            Err(_) => return Some((Err(FlowyError::new(ErrorCode::Internal, "AI_RESPONSE_INCOMPLETE:".to_string())), state)),
+          };
+          let text = String::from_utf8_lossy(&state.utf8_tail[..end]);
 
           // 将新数据追加到缓冲区
           state.buffer.push_str(&text);
+          state.utf8_tail.drain(..end);
 
           // 尝试从缓冲区提取完整的JSON行
           let mut results = Vec::new();
@@ -370,11 +363,10 @@ pub async fn stream_ai_session_with_attachments(
           // 解析所有完整的行
           for line in lines {
             let line = line.trim();
-            if line.is_empty() {
+            if line.is_empty() || line.starts_with(':') {
               continue;
             }
 
-            trace!("[AISession] 处理行: [{}] (长度: {})", line, line.len());
 
             // 处理SSE格式：检查是否是 "data: " 开头
             // 使用 strip_prefix 更安全，避免索引越界
@@ -384,11 +376,6 @@ pub async fn stream_ai_session_with_attachments(
               line.trim()
             };
 
-            trace!(
-              "[AISession] 提取的JSON字符串: [{}] (长度: {})",
-              json_str,
-              json_str.len()
-            );
 
             // 处理 [DONE] 标记（流结束标记）
             if json_str == "[DONE]" {
@@ -405,7 +392,6 @@ pub async fn stream_ai_session_with_attachments(
             // 解析 JSON
             match serde_json::from_str::<Value>(json_str) {
               Ok(mut json) => {
-                trace!("[AISession] 成功解析JSON: {:?}", json);
 
                 // 【优先处理】检测 SSE 流中的错误事件（如 Bot 无权限、模型不存在等）
                 // 部分 API 以 HTTP 200 + SSE 错误体返回，而非 HTTP 4xx/5xx
@@ -421,8 +407,7 @@ pub async fn stream_ai_session_with_attachments(
                       .and_then(|m| m.as_str())
                       .unwrap_or("AI服务返回未知错误");
                     error!(
-                      "[AISession] SSE流中收到错误事件: code={}, message={}",
-                      code, message
+                      "[AISession] SSE流中收到错误事件: code={}", code
                     );
 
                     // 【修复按钮卡死 2026-07-30】此处原先把错误包装成 STREAM_ANSWER_KEY，
@@ -451,7 +436,7 @@ pub async fn stream_ai_session_with_attachments(
                       if let Some(finish_reason) =
                         first_choice.get("finish_reason").and_then(|f| f.as_str())
                       {
-                        if finish_reason == "stop" {
+                        if finish_reason == "stop" && first_choice.pointer("/delta/content").and_then(Value::as_str).unwrap_or_default().is_empty() {
                           trace!("[AISession] 收到流结束标记 (finish_reason=stop)，跳过");
                           continue; // 跳过这个chunk，不添加到results
                         }
@@ -483,7 +468,6 @@ pub async fn stream_ai_session_with_attachments(
                                 STREAM_THINKING_KEY.to_string(),
                                 Value::String(thinking_text.to_string()),
                               );
-                              trace!("[AISession] 转换思考内容: {:?}", thinking_text);
                               results.push(Value::Object(thinking_obj));
                             } else {
                               trace!(
@@ -499,7 +483,6 @@ pub async fn stream_ai_session_with_attachments(
                               STREAM_ANSWER_KEY.to_string(),
                               Value::String(content_text.to_string()),
                             );
-                            trace!("[AISession] 转换为内部格式: {:?}", content_text);
                             results.push(Value::Object(internal_obj));
                           }
                         }
@@ -621,26 +604,9 @@ pub async fn stream_ai_session_with_attachments(
                 }
 
                 // 其他未知 JSON 格式，静默忽略（不推送到 results，避免触发"无效的流值"错误）
-                trace!("[AISession] 收到未知格式 JSON，忽略: {:?}", json);
               },
               Err(e) => {
-                error!(
-                  "[AISession] JSON解析失败: {} - 原始行: [{}] - 提取的JSON字符串: [{}]",
-                  e, line, json_str
-                );
-                // 尝试调试：打印前几个字符的ASCII码
-                let first_chars: String = json_str
-                  .chars()
-                  .take(20)
-                  .map(|c| {
-                    if c.is_control() {
-                      format!("\\x{:02x}", c as u8)
-                    } else {
-                      c.to_string()
-                    }
-                  })
-                  .collect();
-                error!("[AISession] JSON字符串前20个字符: {}", first_chars);
+                error!("[AISession] JSON解析失败，位置 {}", e.column());
               },
             }
           }
@@ -678,7 +644,6 @@ pub async fn stream_ai_session_with_attachments(
           if !state.buffer.is_empty() {
             let line = state.buffer.trim();
             if !line.is_empty() {
-              trace!("[AISession] 流结束，尝试解析剩余数据: {}", line);
 
               // 处理SSE格式
               let json_str = if line.starts_with("data: ") {
@@ -699,7 +664,7 @@ pub async fn stream_ai_session_with_attachments(
                           if let Some(finish_reason) =
                             first_choice.get("finish_reason").and_then(|f| f.as_str())
                           {
-                            if finish_reason == "stop" {
+                            if finish_reason == "stop" && first_choice.pointer("/delta/content").and_then(Value::as_str).unwrap_or_default().is_empty() {
                               trace!("[AISession] 流结束时收到finish_reason=stop标记，正常结束");
                               state.buffer.clear();
                               return None; // 正常结束流
@@ -736,10 +701,7 @@ pub async fn stream_ai_session_with_attachments(
                     return None;
                   },
                   Err(e) => {
-                    error!(
-                      "[AISession] 流结束时JSON解析失败: {} - 原始数据: {}",
-                      e, json_str
-                    );
+                    error!("[AISession] 流结束时JSON解析失败，位置 {}", e.column());
                   },
                 }
               }
