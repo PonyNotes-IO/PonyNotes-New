@@ -22,7 +22,7 @@ use lib_infra::isolate_stream::IsolateSink;
 use lib_infra::util::timestamp;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI64};
+use std::sync::atomic::AtomicI64;
 use tokio::sync::{Mutex, RwLock};
 use tracing::{error, instrument, trace, warn};
 use uuid::Uuid;
@@ -40,7 +40,7 @@ pub struct Chat {
   chat_service: Arc<ChatServiceMiddleware>,
   prev_message_state: Arc<RwLock<PrevMessageState>>,
   latest_message_id: Arc<AtomicI64>,
-  stop_stream: Arc<AtomicBool>,
+  stop_stream: tokio::sync::watch::Sender<bool>,
   stream_buffer: Arc<Mutex<StringBuffer>>,
 }
 
@@ -58,7 +58,7 @@ impl Chat {
       user_service,
       prev_message_state: Arc::new(RwLock::new(PrevMessageState::HasMore)),
       latest_message_id: Default::default(),
-      stop_stream: Arc::new(AtomicBool::new(false)),
+      stop_stream: tokio::sync::watch::channel(false).0,
       stream_buffer: Arc::new(Mutex::new(StringBuffer::default())),
     }
   }
@@ -66,9 +66,7 @@ impl Chat {
   pub fn close(&self) {}
 
   pub async fn stop_stream_message(&self) {
-    self
-      .stop_stream
-      .store(true, std::sync::atomic::Ordering::SeqCst);
+    self.stop_stream.send_replace(true);
   }
 
   #[instrument(level = "info", skip_all, err)]
@@ -83,9 +81,7 @@ impl Chat {
     );
 
     // clear
-    self
-      .stop_stream
-      .store(false, std::sync::atomic::Ordering::SeqCst);
+    self.stop_stream.send_replace(false);
     self.stream_buffer.lock().await.clear();
 
     let mut question_sink = IsolateSink::new(Isolate::new(params.question_stream_port));
@@ -195,9 +191,7 @@ impl Chat {
     );
 
     // clear
-    self
-      .stop_stream
-      .store(false, std::sync::atomic::Ordering::SeqCst);
+    self.stop_stream.send_replace(false);
     self.stream_buffer.lock().await.clear();
 
     let format = format.map(Into::into).unwrap_or_default();
@@ -233,7 +227,7 @@ impl Chat {
     enable_thinking: bool,
     enable_web_search: bool,
   ) {
-    let stop_stream = self.stop_stream.clone();
+    let mut stop_stream = self.stop_stream.subscribe();
     let chat_id = self.chat_id;
     let cloud_service = self.chat_service.clone();
     tokio::spawn(async move {
@@ -251,13 +245,19 @@ impl Chat {
         .await
       {
         Ok(mut stream) => {
-          while let Some(message) = stream.next().await {
+          // Cancel even if the upstream is silent. Dropping the stream also
+          // notifies Cloud for a confirmed pilot request.
+          while !*stop_stream.borrow() {
+            let message = tokio::select! {
+              biased;
+              _ = stop_stream.changed() => break,
+              item = stream.next() => match item {
+                Some(message) => message,
+                None => break,
+              },
+            };
             match message {
               Ok(message) => {
-                if stop_stream.load(std::sync::atomic::Ordering::Relaxed) {
-                  trace!("[Chat] client stop streaming message");
-                  break;
-                }
                 match message {
                   QuestionStreamValue::Answer { value } => {
                     answer_stream_buffer.lock().await.push_str(&value);
@@ -276,6 +276,10 @@ impl Chat {
                       .await;
                   },
                   QuestionStreamValue::Metadata { value } => {
+                    if let Some(bill) = value.get("pilot_billing") {
+                      let _ = answer_sink.send(format!("billing:{bill}")).await;
+                      continue;
+                    }
                     if let Ok(s) = serde_json::to_string(&value) {
                       answer_stream_buffer.lock().await.set_metadata(value);
                       let _ = answer_sink

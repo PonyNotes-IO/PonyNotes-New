@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:isolate';
 
+import 'package:appflowy/ai/service/pilot_receipt.dart';
+import 'package:appflowy/workspace/presentation/widgets/dialogs.dart' show showToastNotification;
+
 import 'package:appflowy/ai/service/ai_entities.dart';
 import 'package:appflowy/plugins/ai_chat/application/chat_message_service.dart';
 import 'package:appflowy_backend/log.dart';
@@ -92,6 +95,11 @@ class AnswerStream {
 
   /// Handles incoming events from the underlying stream.
   void _handleEvent(String event) {
+    if (event.startsWith('billing:')) {
+      final label = acceptPilotReceipt(event.substring('billing:'.length));
+      if (label != null) showToastNotification(message: label);
+      return;
+    }
     if (event.startsWith(AIStreamEventPrefix.data)) {
       _hasStarted = true;
       final newText = event.substring(AIStreamEventPrefix.data.length);

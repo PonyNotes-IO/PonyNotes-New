@@ -366,6 +366,17 @@ class AgentInternalService {
     );
   }
 
+  Future<Map<String, dynamic>> pilotBalance({String? workspace}) {
+    final uri = Uri(path: '/api/ai/credits/balance', queryParameters: {
+      if (workspace != null && workspace.isNotEmpty) 'workspace_id': workspace,
+    });
+    return _request(uri.toString()).timeout(const Duration(seconds: 5));
+  }
+
+  Future<Map<String, dynamic>> pilotLedger({int? cursor}) => _request(
+    '/api/ai/credits/ledger${cursor == null ? '' : '?cursor=$cursor'}',
+  );
+
   Future<AgentCredits> credits({
     AiProviderConfig? model,
     String? workspace,

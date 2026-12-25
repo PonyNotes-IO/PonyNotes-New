@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:appflowy/ai/widgets/pilot_balance.dart';
 import 'package:appflowy/ai/widgets/prompt_input/knowledge_search_access.dart';
 
 import 'package:appflowy_backend/log.dart';
@@ -312,14 +313,22 @@ class _DesktopPromptInputState extends State<DesktopPromptInput> {
       return;
     }
     // 检查AI对话限制
-    final canUseAI = await context.checkAndHandleAIChatLimit();
-    if (!canUseAI || !mounted) {
-      return;
-    }
     final bloc = context.read<AIPromptInputBloc>();
     final knowledge =
         widget.showKnowledgeSearch && bloc.knowledgeSearchEnabled.value;
     final draft = widget.textController.text;
+    final state = bloc.state;
+    final plain = PlatformInfo.isDesktop && state.modelState.type == AiType.cloud &&
+        !state.enableDeepThinking && !state.enableWebSearch &&
+        state.attachedFiles.isEmpty && !knowledge;
+    final canUseAI = await context.checkAndHandleAIChatLimit(
+      pilotModel: plain
+          ? (bloc.aiModelStateNotifier.getModelSelection().$2?.name ?? 'Auto')
+          : null,
+    );
+    if (!canUseAI || !mounted || draft != widget.textController.text) {
+      return;
+    }
     if (!await canSendWithKnowledgeSearch(context, knowledge)) {
       return;
     }
@@ -748,7 +757,19 @@ class _PromptBottomActions extends StatelessWidget {
               const Spacer(),
 
               // PonyNotes: 添加使用次数显示
-              _buildAIUsageIndicator(context),
+              if (state.modelState.type == AiType.cloud &&
+                  !state.enableDeepThinking &&
+                  !state.enableWebSearch &&
+                  state.attachedFiles.isEmpty &&
+                  !(showKnowledgeSearch &&
+                      context.read<AIPromptInputBloc>().knowledgeSearchEnabled.value))
+                PilotBalance(
+                  model: context.read<AIPromptInputBloc>()
+                      .aiModelStateNotifier.getModelSelection().$2?.name,
+                  fallback: _buildAIUsageIndicator(context),
+                )
+              else
+                _buildAIUsageIndicator(context),
               const SizedBox(width: 10),
               if (extraBottomActionButton != null) extraBottomActionButton!,
               // PonyNotes: 始终显示附件上传按钮（支持图片和文件）

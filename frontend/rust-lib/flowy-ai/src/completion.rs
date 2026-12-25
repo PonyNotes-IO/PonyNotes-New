@@ -191,7 +191,11 @@ impl CompletionTask {
                         CompletionStreamValue::Answer{ value } => {
                           let _ = sink.send(format!("data:{}", value)).await;
                         }
-                         CompletionStreamValue::Comment{ value } => {
+                        CompletionStreamValue::Comment{ value } => {
+                          if let Some(receipt) = value.strip_prefix("pilot_billing:") {
+                            let _ = sink.send(format!("billing:{receipt}")).await;
+                            continue;
+                          }
                           let _ = sink.send(format!("comment:{}", value)).await;
                         }
                       }

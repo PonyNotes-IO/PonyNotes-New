@@ -453,6 +453,7 @@ impl ChatCloudService for ChatServiceMiddleware {
           images,
           files,
           ws_id_str,
+          knowledge_search,
         )
         .await?
       } else {
@@ -465,6 +466,7 @@ impl ChatCloudService for ChatServiceMiddleware {
           enable_thinking,
           enable_web_search,
           ws_id_str,
+          knowledge_search,
         )
         .await?
       };

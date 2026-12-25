@@ -1,4 +1,6 @@
 import 'package:appflowy/features/agent/application/agent_error.dart';
+import 'package:appflowy/ai/service/pilot_receipt.dart';
+import 'package:appflowy/ai/widgets/pilot_balance.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer_input.dart';
 import 'package:flutter/services.dart';
@@ -95,6 +97,7 @@ class _ChatTranscriptState extends State<ChatTranscript> {
       });
       if (!mounted) return;
       _input.clear();
+      pilotBalanceRevision.value++;
       _pendingText = null;
       _dismissAgent = false;
       _dismissKnowledge = false;
@@ -102,6 +105,11 @@ class _ChatTranscriptState extends State<ChatTranscript> {
     } catch (e) {
       if (!mounted) return;
       _error = e is AgentRequestError ? e.message : '发送失败，草稿已保留，请重试';
+      // Network errors keep the idempotency key. A confirmed release is final.
+      if (e is AgentRequestError && e.code == 'AI_REQUEST_RELEASED') {
+        _pendingText = null;
+        pilotBalanceRevision.value++;
+      }
       if (e is AgentRequestError && e.statusCode == 403) {
         _result = widget.load();
       }
@@ -313,13 +321,22 @@ class _ChatTranscriptState extends State<ChatTranscript> {
                                                   BorderRadius.circular(14),
                                             )
                                           : null,
-                                      child: SelectableText(
-                                        message['content'] as String,
-                                        style: TextStyle(
-                                          color: foreground,
-                                          fontSize: 15,
-                                          height: 1.6,
-                                        ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          SelectableText(
+                                            message['content'] as String,
+                                            style: TextStyle(
+                                              color: foreground,
+                                              fontSize: 15,
+                                              height: 1.6,
+                                            ),
+                                          ),
+                                          if (!question && message['billing'] is Map)
+                                            Text(pilotReceiptLabel(message['billing'] as Map) ?? '',
+                                              style: Theme.of(context).textTheme.bodySmall),
+                                        ],
                                       ),
                                     ),
                                   );
@@ -328,6 +345,9 @@ class _ChatTranscriptState extends State<ChatTranscript> {
                             ),
                           ),
                   ),
+                  if (data['visibility'] != 'shared')
+                    PilotBalance(model: _model ??
+                        (data['models'] as List? ?? []).whereType<Map>().firstOrNull?['id'] as String?),
                   _composer(data),
                 ],
               );

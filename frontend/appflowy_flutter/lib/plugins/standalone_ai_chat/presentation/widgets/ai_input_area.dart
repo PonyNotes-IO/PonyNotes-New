@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:appflowy/ai/widgets/pilot_balance.dart';
 import 'package:appflowy/ai/widgets/knowledge_search_button.dart';
 import 'package:appflowy/ai/widgets/prompt_input/knowledge_search_access.dart';
 import 'package:appflowy/features/agent/application/agent_starter_question.dart';
@@ -286,7 +287,12 @@ class _AIInputAreaState extends State<AIInputArea> {
 
     // 检查AI对话限制
     if (!widget.agentMode) {
-      final canUseAI = await context.checkAndHandleAIChatLimit();
+      final canUseAI = await context.checkAndHandleAIChatLimit(
+        pilotModel: !_isDeepThinkingEnabled && !_isWebSearchEnabled &&
+                !_isKnowledgeSearchEnabled && !_hasAttachments
+            ? _selectedModel?.id
+            : null,
+      );
       if (!canUseAI || !mounted) return;
       if (!await canSendWithKnowledgeSearch(context, _isKnowledgeSearchEnabled) ||
           !mounted ||
@@ -544,7 +550,14 @@ class _AIInputAreaState extends State<AIInputArea> {
                             _buildHistoryButton(),
                           ],
                           // 字数与剩余可用次数合并显示（紧凑样式，靠近附件按钮）
-                          if (!widget.agentMode)
+                          if (!widget.agentMode && !_isDeepThinkingEnabled &&
+                              !_isWebSearchEnabled && !_isKnowledgeSearchEnabled &&
+                              !_hasAttachments)
+                            PilotBalance(
+                              model: _selectedModel?.id,
+                              fallback: _buildCountAndRemainingIndicator(),
+                            )
+                          else if (!widget.agentMode)
                             _buildCountAndRemainingIndicator(),
                           const SizedBox(width: 12),
                           // 合并后的附件上传按钮（包含图片和附件上传功能）

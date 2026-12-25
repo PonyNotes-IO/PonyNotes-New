@@ -10,6 +10,20 @@ const STREAM_ANSWER_KEY: &str = "1";
 const STREAM_METADATA_KEY: &str = "0";
 const STREAM_THINKING_KEY: &str = "5";
 
+// Only a server-confirmed pilot response can arm this guard. Dropping an
+// unfinished local stream cancels that request, never a different conversation.
+struct PilotStop(Option<reqwest::RequestBuilder>);
+
+impl Drop for PilotStop {
+  fn drop(&mut self) {
+    if let (Some(request), Ok(runtime)) = (self.0.take(), tokio::runtime::Handle::try_current()) {
+      runtime.spawn(async move {
+        let _ = request.timeout(std::time::Duration::from_secs(5)).send().await;
+      });
+    }
+  }
+}
+
 #[pin_project]
 pub struct AISessionStream {
   #[pin]
@@ -103,6 +117,7 @@ pub async fn stream_ai_session(
   enable_thinking: bool,
   enable_web_search: bool,
   workspace_id: Option<String>,
+  knowledge_search: bool,
 ) -> Result<AISessionStream, FlowyError> {
   stream_ai_session_with_attachments(
     base_url,
@@ -114,6 +129,7 @@ pub async fn stream_ai_session(
     None,
     None,
     workspace_id,
+    knowledge_search,
   )
   .await
 }
@@ -130,6 +146,7 @@ pub async fn stream_ai_session_with_attachments(
   images: Option<Vec<String>>,           // base64编码的图片
   files: Option<Vec<serde_json::Value>>, // 文件数据
   workspace_id: Option<String>,          // 当前工作空间ID（协作区资源归属）
+  knowledge_search: bool,
 ) -> Result<AISessionStream, FlowyError> {
   use reqwest::Client;
   use std::time::Duration;
@@ -195,7 +212,16 @@ pub async fn stream_ai_session_with_attachments(
     info!("[AISession] 已添加 workspace_id 到请求体");
   }
 
+  let request_id = uuid::Uuid::new_v4().to_string();
   let mut request = client.post(&url).json(&body);
+  if !knowledge_search
+    && cfg!(any(target_os = "windows", target_os = "macos", target_os = "linux"))
+  {
+    request = request.header("X-Pony-AI-Request", &request_id);
+  }
+  let stop = token.as_ref().map(|access| {
+    client.post(format!("{base_url}/api/ai/credits/requests/{request_id}/stop")).bearer_auth(access)
+  });
 
   // 添加 Authorization header（如果提供了 token）
   if let Some(token) = token {
@@ -262,6 +288,10 @@ pub async fn stream_ai_session_with_attachments(
       .and_then(|v| v.get("message"))
       .and_then(|v| v.as_str());
 
+    if matches!(code_str, Some("AI_CREDITS_INSUFFICIENT" | "AI_INPUT_LIMIT" | "AI_PRICE_PAUSED"
+      | "AI_REQUEST_RELEASED" | "AI_REQUEST_EXISTS" | "AI_REQUEST_CONFLICT")) {
+      return Err(FlowyError::new(ErrorCode::Internal, message_str.unwrap_or("请查看 AI 积分明细").to_owned()));
+    }
     // 处理 402 Payment Required 错误（AI 使用次数用尽）
     if status == 402 && code_str == Some("AI_LIMIT_EXCEEDED") {
       let message = message_str
@@ -314,7 +344,10 @@ pub async fn stream_ai_session_with_attachments(
   use futures_util::stream::StreamExt as _;
 
   struct StreamState {
+    request_id: String,
+    pilot: PilotStop,
     resp: reqwest::Response,
+    incomplete_utf8: Vec<u8>,
     buffer: String,
     pending_jsons: Vec<Value>,
     enable_thinking: bool,
@@ -324,8 +357,13 @@ pub async fn stream_ai_session_with_attachments(
     pending_error: Option<String>,
   }
 
+  let confirmed = resp.headers().get("X-Pony-AI-Request")
+    .and_then(|v| v.to_str().ok()) == Some(request_id.as_str());
   let initial_state = StreamState {
+    request_id,
+    pilot: PilotStop(stop.filter(|_| confirmed)),
     resp,
+    incomplete_utf8: Vec::new(),
     buffer: String::new(),
     pending_jsons: Vec::new(),
     enable_thinking,
@@ -350,11 +388,18 @@ pub async fn stream_ai_session_with_attachments(
     loop {
       match state.resp.chunk().await {
         Ok(Some(bytes)) => {
-          let text = String::from_utf8_lossy(&bytes);
+          // A network chunk may end inside a Chinese character, even in a receipt.
+          state.incomplete_utf8.extend_from_slice(&bytes);
+          let end = match std::str::from_utf8(&state.incomplete_utf8) {
+            Err(e) if e.error_len().is_none() => e.valid_up_to(),
+            _ => state.incomplete_utf8.len(),
+          };
+          let text = String::from_utf8_lossy(&state.incomplete_utf8[..end]);
           trace!("[AISession] 收到原始数据: {}", text);
 
           // 将新数据追加到缓冲区
           state.buffer.push_str(&text);
+          state.incomplete_utf8.drain(..end);
 
           // 尝试从缓冲区提取完整的JSON行
           let mut results = Vec::new();
@@ -407,6 +452,13 @@ pub async fn stream_ai_session_with_attachments(
             // 解析 JSON
             match serde_json::from_str::<Value>(json_str) {
               Ok(mut json) => {
+                if state.pilot.0.is_some() && json["billing"]["request_id"] == state.request_id {
+                  state.pilot.0 = None;
+                  results.push(serde_json::json!({"0":{"pilot_billing":json["billing"]}}));
+                  if json["error"].is_null() {
+                    continue;
+                  }
+                }
                 trace!("[AISession] 成功解析JSON: {:?}", json);
 
                 // 【优先处理】检测 SSE 流中的错误事件（如 Bot 无权限、模型不存在等）
@@ -465,7 +517,7 @@ pub async fn stream_ai_session_with_attachments(
                       if let Some(finish_reason) =
                         first_choice.get("finish_reason").and_then(|f| f.as_str())
                       {
-                        if finish_reason == "stop" {
+                        if finish_reason == "stop" && first_choice["delta"]["content"].as_str().unwrap_or_default().is_empty() {
                           trace!("[AISession] 收到流结束标记 (finish_reason=stop)，跳过");
                           continue; // 跳过这个chunk，不添加到results
                         }
@@ -682,6 +734,7 @@ pub async fn stream_ai_session_with_attachments(
           continue;
         },
         Ok(None) => {
+          state.pilot.0 = None;
           // 流结束前若仍有未抛出的 SSE 错误，必须在此抛出，
           // 否则下面会直接 return None，错误被吞掉、界面又会卡在「停止」态。
           if let Some(msg) = state.pending_error.take() {
@@ -763,6 +816,7 @@ pub async fn stream_ai_session_with_attachments(
           return None;
         },
         Err(e) => {
+          state.pilot.0 = None;
           error!("[AISession] 读取流失败: {}", e);
           let err = FlowyError::new(ErrorCode::Internal, format!("读取流失败: {}", e));
           return Some((Err(err), state));

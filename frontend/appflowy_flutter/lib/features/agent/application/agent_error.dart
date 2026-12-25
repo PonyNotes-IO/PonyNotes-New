@@ -5,7 +5,9 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 class AgentRequestError extends StateError {
-  AgentRequestError(this.statusCode, super.message);
+  AgentRequestError(this.statusCode, super.message, {this.code});
+
+  final String? code;
 
   final int statusCode;
 }
@@ -20,9 +22,11 @@ void checkAgentResponse(int status, String body) {
   if (status >= 200 && status < 300) return;
   if (status == 401) throw AgentRequestError(status, '登录已过期，请重新登录后重试');
   var message = body.trim();
+  String? code;
   try {
     final data = jsonDecode(message);
     if (data is Map) {
+      if (data['code'] is String) code = data['code'] as String;
       final error = data['error'];
       final value = error is Map
           ? error['message']
@@ -46,5 +50,6 @@ void checkAgentResponse(int status, String body) {
             429 => '请求过于频繁，请稍后重试',
             _ => 'AI 请求失败（$status），请稍后重试',
           },
+    code: code,
   );
 }
