@@ -5,6 +5,7 @@ import 'package:appflowy/shared/af_role_pb_extension.dart';
 import 'package:appflowy/shared/icon_emoji_picker/flowy_icon_emoji_picker.dart';
 import 'package:appflowy/shared/icon_emoji_picker/tab.dart';
 import 'package:appflowy/workspace/application/sidebar/space/space_bloc.dart';
+import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_action_type.dart';
 import 'package:appflowy/workspace/presentation/widgets/pop_up_action.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
@@ -75,6 +76,8 @@ class SpaceMorePopup extends StatelessWidget {
       SpaceMoreActionType.changeIcon,
       SpaceMoreActionType.manage,
       SpaceMoreActionType.duplicate,
+      if (space.spacePermission == SpacePermission.private)
+        SpaceMoreActionType.export,
       SpaceMoreActionType.divider,
       SpaceMoreActionType.addNewSpace,
       SpaceMoreActionType.delete,

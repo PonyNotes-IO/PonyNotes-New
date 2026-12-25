@@ -1,5 +1,36 @@
 part of 'mcp_tools.dart';
 
+extension McpAutomationResults on McpTools {
+  CallToolResult automationResult(Map<String, dynamic> response) {
+    // Only traverse API envelopes, never user-supplied trigger or config data.
+    void normalize(Object? value) {
+      if (value is List) {
+        for (final item in value) {
+          normalize(item);
+        }
+      } else if (value is Map<String, dynamic>) {
+        for (final key in value.keys) {
+          final field = value[key];
+          if (field is String && key.endsWith('_at')) {
+            value[key] = _automationTimestamp(field);
+          } else if (key == 'next_runs' && field is List) {
+            for (var i = 0; i < field.length; i++) {
+              final date = field[i];
+              if (date is String) field[i] = _automationTimestamp(date);
+            }
+          } else if (const {'automation', 'automations', 'data', 'run', 'runs'}
+              .contains(key)) {
+            normalize(field);
+          }
+        }
+      }
+    }
+
+    normalize(response);
+    return _ok(response);
+  }
+}
+
 extension _McpCloudProductTools on McpTools {
   List<McpToolSpec> get _cloudProductSpecs => [
         _actionTool(
@@ -35,6 +66,7 @@ extension _McpCloudProductTools on McpTools {
             'delete_data_source',
           ],
           _dataSources,
+          required: const ['workspace_id', 'action', 'base_id'],
         ),
         _actionTool(
           'set_data_source_credentials',
@@ -59,7 +91,7 @@ extension _McpCloudProductTools on McpTools {
         ),
         _actionTool(
           'ai_models',
-          '查询内置/自定义模型，配置自定义模型，选择模型及知识库绑定。',
+          '查询内置/自定义模型，配置自定义模型，选择模型及知识库绑定。$_planCodeNote',
           {
             'base_id': const JsonString(),
             'model_id': const JsonString(),
@@ -82,26 +114,42 @@ extension _McpCloudProductTools on McpTools {
         ),
         _actionTool(
           'get_ai_usage',
-          '读取当前工作区AI调用次数、积分及使用上限。',
-          {},
+          '默认读取当前账号的旧网关积分（美元余额折算），与 billing_records 的 kind=usage '
+          '订阅次数和存储额度独立。传 model_id 查询工作区资源所有者的内置模型剩余调用次数。',
+          {
+            'model_id': const JsonString(description: '内置模型 ID', minLength: 1),
+          },
           [],
           (args) async {
             final workspace = _requiredString(args, 'workspace_id');
             final check = await _validateWorkspace(workspace);
             if (check != null) return check;
-            return _ok(
-              await _cloudRequest(
-                'GET',
-                '/api/ai/agent/usage?workspace_id=${Uri.encodeComponent(workspace)}',
-              ),
+            final builtin = args.containsKey('model_id');
+            final path = Uri(
+              path: '/api/ai/agent/usage',
+              queryParameters: {
+                'workspace_id': workspace,
+                if (builtin) 'model': _requiredString(args, 'model_id'),
+              },
             );
+            final response = await _cloudRequest('GET', path.toString());
+            if (response['unit'] != (builtin ? 'AI_CALLS' : 'USD')) {
+              return _error('read_failed', '服务端未返回所请求的 AI 额度单位。');
+            }
+            response['quota_source'] =
+                builtin ? 'workspace_owner_ai_calls' : 'legacy_gateway';
+            response['quota_description'] = builtin
+                ? '工作区资源所有者的内置模型剩余调用次数，不是旧网关积分。'
+                : '当前账号的旧网关余额：remaining 以美元计，credits 按 credits_per_usd '
+                    '折算取整。与 billing_records 的 kind=usage 订阅次数和存储额度独立。';
+            return _ok(response);
           },
           required: const ['workspace_id'],
           readOnly: true,
         ),
         _actionTool(
           McpTools.createAutomationTool,
-          '按用户明确要求为当前工作区创建定时任务，创建前由用户批准。'
+          '按用户明确要求为当前工作区创建定时任务。'
           '先向用户确认缺失的任务内容、时间和时区；不要猜测。'
           '任务必须能无人值守运行。创建成功后回报名称和下次运行时间，不要重复调用。',
           {
@@ -125,7 +173,7 @@ extension _McpCloudProductTools on McpTools {
         ),
         _actionTool(
           'agent_automations',
-          '读取、创建、编辑、暂停/恢复/立即运行自动化，查看或取消运行。',
+          '读取、创建、编辑、暂停/恢复/立即运行自动化，查看或取消运行。时间戳统一返回 UTC 毫秒，触发器时区不变。',
           {
             'automation_id': const JsonString(),
             'run_id': const JsonString(),
@@ -151,7 +199,7 @@ extension _McpCloudProductTools on McpTools {
         ),
         _actionTool(
           'agent_conversations',
-          '列出、创建、读取Agent会话，查询智能体与引用目录。',
+          '列出、创建、读取Agent会话或查询资源。update_agent_conversation 切换已打开会话的 web_search；fork_agent_conversation 从已打开私有会话的 message_id 创建分支。',
           {
             'conversation_id': const JsonString(),
             'title': const JsonString(),
@@ -165,6 +213,8 @@ extension _McpCloudProductTools on McpTools {
             'thinking': const JsonString(),
             'agent_id': const JsonString(),
             'cloud_sync': const JsonBoolean(),
+            'web_search': const JsonBoolean(),
+            'message_id': const JsonString(),
           },
           [
             'list_agent_conversations',
@@ -173,6 +223,7 @@ extension _McpCloudProductTools on McpTools {
             'list_agent_resources',
             'configure_agent_conversation',
             'update_agent_conversation',
+            'fork_agent_conversation',
           ],
           _agentConversations,
         ),
@@ -238,13 +289,14 @@ extension _McpCloudProductTools on McpTools {
         action = _requiredString(args, 'action');
     final check = await _validateWorkspace(workspace);
     if (check != null) return check;
-    final service = AgentInternalService();
+    final service = AgentInternalService(account: cloudAccount);
     if (action == 'list_ai_models') {
       if (args['source'] == 'knowledge') return _knowledge('models', args);
       final builtin = await service.models();
       final custom = args['source'] == 'builtin'
           ? <Map<String, dynamic>>[]
           : await service.customModels(workspace, personal: true);
+      custom.forEach(_labelPlan);
       return _ok({
         'builtin': builtin
             .map(
@@ -387,9 +439,19 @@ extension _McpCloudProductTools on McpTools {
       'automation_id': created.id,
       'name': created.name,
       'enabled': created.enabled,
-      'next_run_at': created.nextRunAt,
+      'next_run_at': _automationTimestamp(created.nextRunAt),
       'timezone': created.timezone,
     });
+  }
+
+  String? _automationTimestamp(String? value) {
+    if (value == null) return null;
+    final date = DateTime.tryParse(value);
+    if (date == null || !date.isUtc) return value;
+    return DateTime.fromMillisecondsSinceEpoch(
+      date.millisecondsSinceEpoch,
+      isUtc: true,
+    ).toIso8601String();
   }
 
   Future<CallToolResult> _agentAutomations(Map<String, dynamic> args) async {
@@ -399,10 +461,10 @@ extension _McpCloudProductTools on McpTools {
     if (check != null) return check;
     final base = '/api/ai/agent/automations/${Uri.encodeComponent(workspace)}';
     if (action == 'list_agent_automations') {
-      return _ok(await _cloudRequest('GET', base));
+      return automationResult(await _cloudRequest('GET', base));
     }
     if (action == 'validate_agent_trigger') {
-      return _ok(
+      return automationResult(
         await _cloudRequest(
           'POST',
           '$base/validate-trigger',
@@ -411,7 +473,7 @@ extension _McpCloudProductTools on McpTools {
       );
     }
     if (action == 'cancel_agent_automation_run') {
-      return _ok(
+      return automationResult(
         await _cloudRequest(
           'POST',
           '$base/runs/${Uri.encodeComponent(_requiredString(args, 'run_id'))}/cancel',
@@ -425,50 +487,94 @@ extension _McpCloudProductTools on McpTools {
       final created =
           await _cloudRequest('POST', base, body: _object(args, 'config'));
       AgentAutomationService.notifyCreated(workspace);
-      return _ok(created);
+      return automationResult(created);
     }
-    final id = Uri.encodeComponent(_requiredString(args, 'automation_id'));
+    final automationId = _requiredString(args, 'automation_id');
+    final id = Uri.encodeComponent(automationId);
     if (action == 'get_agent_automation') {
-      return _ok(await _cloudRequest('GET', '$base/$id'));
+      return automationResult(await _cloudRequest('GET', '$base/$id'));
     }
     if (action == 'list_agent_automation_runs') {
-      return _ok(
+      return automationResult(
         await _cloudRequest(
           'GET',
           '$base/$id/runs?page=${args['page'] ?? 1}&page_size=${args['page_size'] ?? 20}',
         ),
       );
     }
+    final account = await cloudAccount();
     if (!await _confirm('agent_automations', args)) {
-      return _error('permission_denied', '未批准修改或执行自动化。');
+      return _error('permission_denied', '自动化操作未获批准，请在客户端确认本次操作。');
     }
+    final current = await _validateWorkspace(workspace);
+    if (current != null) return current;
     if (action == 'update_agent_automation') {
-      return _ok(
+      return automationResult(
         await _cloudRequest(
           'PUT',
           '$base/$id',
           body: _object(args, 'config'),
+          expectedAccount: account,
         ),
       );
     }
     if (action == 'delete_agent_automation') {
-      return _ok(await _cloudRequest('DELETE', '$base/$id'));
+      await _cloudRequest('DELETE', '$base/$id', expectedAccount: account);
+      return _ok({'automation_id': automationId, 'deleted': true});
     }
     final operation = _requiredString(args, 'operation');
     if (!const ['pause', 'resume', 'run'].contains(operation)) {
       throw const FormatException('未知自动化控制操作');
     }
-    return _ok(await _cloudRequest('POST', '$base/$id/$operation'));
+    return automationResult(
+      await _cloudRequest('POST', '$base/$id/$operation', expectedAccount: account),
+    );
   }
 
   Future<CallToolResult> _agentConversations(Map<String, dynamic> args) async {
     final workspace = _requiredString(args, 'workspace_id');
     final check = await _validateWorkspace(workspace);
     if (check != null) return check;
-    final service = AgentService();
+    final service = AgentService(account: cloudAccount);
+    final identity = await service.identity(workspace);
+    final account = await service.accountFor(workspace, identity);
+    final profile = await _currentProfile();
+    if (profile == null || account.userId != profile.id.toString()) {
+      return _error('permission_denied', '登录账号不匹配。');
+    }
+    if (const {
+      'create_agent_conversation',
+      'configure_agent_conversation',
+      'update_agent_conversation',
+      'fork_agent_conversation',
+    }.contains(args['action'])) {
+      if (!await _confirm('agent_conversations', args)) {
+        return _error('permission_denied', '会话操作未获批准，请在客户端确认本次操作。');
+      }
+      if (await _validateWorkspace(workspace) != null ||
+          await service.identity(workspace) != identity) {
+        return _error('context_changed', '账号或工作区已切换，请先调用 get_context 核对当前工作区。');
+      }
+    }
+    if (args['action'] == 'fork_agent_conversation') {
+      final controller = await _liveAgent(args);
+      final message = _requiredString(args, 'message_id');
+      if (!controller.messages.any((m) => m['id'] == message && m['role'] == 'assistant')) {
+        return _error('not_found', '未找到指定的回答。');
+      }
+      final branch = await controller.forkReply(message, const Uuid().v4());
+      return _ok({'conversation_id': branch.id, 'degraded': branch.degraded});
+    }
     if (args['action'] == 'update_agent_conversation') {
-      return _error(
-          'unsupported_capability', '此工具暂不支持更新对话。创建者可以在问 AI 的对话菜单中删除对话。');
+      final enabled = args['web_search'];
+      if (enabled is! bool) throw const FormatException('需要 web_search');
+      final controller = await _liveAgent(args);
+      if (controller.running || controller.connecting) {
+        return _error('busy', '请等待当前回答结束后调整联网设置。');
+      }
+      controller.webSearch = enabled;
+      controller.changed();
+      return _ok({'web_search': controller.webSearch});
     }
     if (args['action'] == 'configure_agent_conversation') {
       final controller = await _liveAgent(args);
@@ -514,14 +620,10 @@ extension _McpCloudProductTools on McpTools {
     }
     switch (args['action']) {
       case 'list_agent_conversations':
-        return _ok(
-          await service.request(
-            'GET',
-            workspace,
-            '',
-            '?offset=${args['offset'] ?? 0}',
-          ),
+        final page = await service.readHistory(
+          workspace, identity, offset: args['offset'] as int? ?? 0,
         );
+        return _ok({'conversations': (page['conversations'] as List).take(100).toList()});
       case 'create_agent_conversation':
         return _ok(
           await service.request('POST', workspace, '', '', {
@@ -531,23 +633,41 @@ extension _McpCloudProductTools on McpTools {
           }),
         );
       case 'get_agent_conversation':
-        return _ok(
-          await service.request(
-            'GET',
-            workspace,
-            _requiredString(args, 'conversation_id'),
-            '',
-          ),
+        final history = await service.readHistory(
+          workspace, identity, document: _requiredString(args, 'conversation_id'),
         );
+        final messages = history['messages'] as List;
+        final live = AgentController.forWorkspaceConversation(
+          workspace, _requiredString(args, 'conversation_id'),
+        );
+        return _ok({
+          if (live != null && live.independent && !live.collaborative)
+            'assistant_message_ids': [
+              for (final m in live.messages.where((m) => m['role'] == 'assistant')
+                  .skip(args['offset'] as int? ?? 0).take(50))
+                if (m['id'] is String) m['id'],
+            ],
+          'scope_changed': history['scope_changed'],
+          if (live != null) 'busy': live.running || live.connecting,
+          'messages': [
+            for (final m in messages.skip(args['offset'] as int? ?? 0).take(50))
+              {'role': m['role'], 'content': String.fromCharCodes((m['content'] as String).runes.take(4000))},
+          ],
+        });
       case 'list_agent_resources':
-        return _ok(
-          await service.request(
-            'GET',
-            workspace,
-            '',
-            args['kind'] == 'agents' ? '/agents' : '/references',
-          ),
-        );
+        final offset = args['offset'] as int? ?? 0;
+        if (args['kind'] == 'agents') {
+          final agents = await service.agents(workspace, expectedIdentity: identity);
+          return _ok({'items': agents.skip(offset).take(100).map(_agentSummary).toList()});
+        }
+        final references = await service.references(workspace);
+        await service.accountFor(workspace, identity);
+        return _ok({
+          'items': [
+            for (final r in references.skip(offset).take(100))
+              {'id': r.id, 'kind': r.kind, 'name': r.name, 'available': r.available},
+          ],
+        });
       default:
         throw const FormatException('未知会话操作');
     }

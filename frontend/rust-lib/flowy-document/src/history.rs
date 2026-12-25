@@ -586,6 +586,24 @@ mod tests {
   }
 
   #[test]
+  fn restore_expected_compares_decoded_block_data_from_the_client() {
+    let mut pb = DocumentDataPB::from(default_document_data("doc"));
+    pb.blocks.get_mut(&pb.page_id).unwrap().data = r#"{"locked":false,"title":"note"}"#.into();
+    let expected = DocumentData::from(pb);
+    let mut current = expected.clone();
+    let root = current.blocks.get_mut(&current.page_id).unwrap();
+    root.data = serde_json::from_str(r#"{"title":"note","locked":false}"#).unwrap();
+    assert!(same_document(&current, &expected));
+    current
+      .blocks
+      .get_mut(&current.page_id)
+      .unwrap()
+      .data
+      .remove("title");
+    assert!(!same_document(&current, &expected));
+  }
+
+  #[test]
   fn changed_document_is_not_overwritten() {
     let id = Uuid::new_v4().to_string();
     let mut document = Document::create(&id, default_document_data(&id)).unwrap();

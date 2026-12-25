@@ -216,9 +216,16 @@ class _WorkspaceAgentSettingsDialogState
       error = null;
     });
     try {
+      final recommendationChanges = _map(changes['question_suggestions']);
       final advancedSettings = {
         if (widget.copy) ...advanced,
         ...changes,
+        if (widget.copy && recommendationChanges.isNotEmpty)
+          'question_suggestions': {
+            ..._map(advanced['question_suggestions']),
+            for (final kind in recommendationChanges.keys)
+              kind: _recommendationValues(kind),
+          },
       };
       await widget.save({
         'name': name.text.trim(),

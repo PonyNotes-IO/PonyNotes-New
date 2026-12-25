@@ -24,6 +24,7 @@ class MainActivity : FlutterActivity() {
     private var weChatPayBridge: WeChatPayBridge? = null
     private var handwritingExportResult: MethodChannel.Result? = null
     private var handwritingExportBytes: ByteArray? = null
+    private var archiveSource: java.io.File? = null
     private var initializedEngine: FlutterEngine? = null
 
     companion object {
@@ -181,7 +182,7 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, HANDWRITING_EXPORT_CHANNEL)
             .setMethodCallHandler { call, result ->
-                if (call.method != "saveFile") {
+                if (call.method != "saveFile" && call.method != "saveArchive") {
                     result.notImplemented()
                     return@setMethodCallHandler
                 }
@@ -191,19 +192,28 @@ class MainActivity : FlutterActivity() {
                 }
 
                 val fileName = call.argument<String>("fileName")
-                val bytes = call.argument<ByteArray>("bytes")
-                if (fileName.isNullOrBlank() || bytes == null) {
-                    result.error("INVALID_ARGUMENT", "fileName and bytes are required", null)
+                val archive = call.method == "saveArchive"
+                val bytes = if (archive) null else call.argument<ByteArray>("bytes")
+                val source = if (archive) call.argument<String>("path")?.let { path ->
+                    java.io.File(path).canonicalFile.takeIf {
+                        it.isFile && it.extension == "zip" &&
+                            it.parentFile?.parentFile == cacheDir.canonicalFile &&
+                            it.parentFile?.name?.startsWith("notes-export-") == true
+                    }
+                } else null
+                if (fileName.isNullOrBlank() || (bytes == null && source == null)) {
+                    result.error("INVALID_ARGUMENT", "Missing file name or invalid export data", null)
                     return@setMethodCallHandler
                 }
 
                 handwritingExportResult = result
                 handwritingExportBytes = bytes
+                archiveSource = source
                 try {
                     startActivityForResult(
                         Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "application/x-ponynhw"
+                            type = if (archive) "application/zip" else "application/x-ponynhw"
                             putExtra(Intent.EXTRA_TITLE, fileName)
                         },
                         HANDWRITING_EXPORT_REQUEST_CODE,
@@ -251,6 +261,7 @@ class MainActivity : FlutterActivity() {
 
         val result = handwritingExportResult
         val bytes = handwritingExportBytes
+        val source = archiveSource
         if (resultCode == Activity.RESULT_CANCELED) {
             clearHandwritingExport()
             result?.success(null)
@@ -258,27 +269,34 @@ class MainActivity : FlutterActivity() {
         }
 
         val uri = data?.data
-        if (resultCode != Activity.RESULT_OK || uri == null || bytes == null) {
+        if (resultCode != Activity.RESULT_OK || uri == null || (bytes == null && source == null)) {
             clearHandwritingExport()
             result?.error("SAVE_FILE_FAILED", "No writable destination was returned", null)
             return
         }
 
-        try {
-            contentResolver.openOutputStream(uri, "wt")?.use { output ->
-                output.write(bytes)
-            } ?: error("Unable to open the selected destination")
-            clearHandwritingExport()
-            result?.success(uri.toString())
-        } catch (e: Throwable) {
-            clearHandwritingExport()
-            result?.error("SAVE_FILE_FAILED", e.message, null)
+        kotlin.concurrent.thread {
+            val saved = runCatching {
+                contentResolver.openOutputStream(uri, "wt")?.use { output ->
+                    if (source != null) source.inputStream().use { it.copyTo(output) }
+                    else output.write(requireNotNull(bytes))
+                } ?: error("Unable to open the selected destination")
+            }
+            runOnUiThread {
+                if (handwritingExportResult !== result) return@runOnUiThread
+                clearHandwritingExport()
+                saved.fold(
+                    onSuccess = { result?.success(uri.toString()) },
+                    onFailure = { result?.error("SAVE_FILE_FAILED", it.message, null) },
+                )
+            }
         }
     }
 
     private fun clearHandwritingExport() {
         handwritingExportResult = null
         handwritingExportBytes = null
+        archiveSource = null
     }
 
     /**

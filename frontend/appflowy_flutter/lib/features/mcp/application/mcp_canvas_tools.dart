@@ -123,26 +123,6 @@ extension _McpCanvasTools on McpTools {
         ),
       ];
 
-  Future<File> _outputFile(
-    Map<String, dynamic> args,
-    String defaultName,
-  ) async {
-    final directory = await _resolveGrant(
-      _requiredString(args, 'destination_handle'),
-      'directory',
-    );
-    final name = args['name'] as String? ?? defaultName;
-    if (paths.basename(name) != name || name == '.' || name == '..') {
-      throw const FormatException('文件名无效');
-    }
-    final file = File(paths.join(directory, name));
-    if (await FileSystemEntity.type(file.path, followLinks: false) !=
-        FileSystemEntityType.notFound) {
-      throw StateError('输出路径已存在，请指定新名称');
-    }
-    return file;
-  }
-
   Future<CallToolResult> _whiteboards(Map<String, dynamic> args) async {
     final workspace = _requiredString(args, 'workspace_id'),
         view = _requiredString(args, 'view_id');
@@ -152,9 +132,17 @@ extension _McpCanvasTools on McpTools {
       write: const ['edit_whiteboard', 'import_whiteboard', 'save_whiteboard']
           .contains(args['action']),
     );
+    Future<Map<String, dynamic>> execute(Map<String, dynamic> request) async {
+      try {
+        return await WhiteboardToolBridge.execute(view, request);
+      } on WhiteboardToolException catch (error) {
+        throw _McpRejection(_error(error.code, error.message));
+      }
+    }
+
     if (args['action'] == 'whiteboard_capabilities') {
       final live = WhiteboardToolBridge.isOpen(view)
-          ? await WhiteboardToolBridge.execute(view, {'action': 'capabilities'})
+          ? await execute({'action': 'capabilities'})
           : <String, dynamic>{};
       return _ok({
         'requires_open_editor': true,
@@ -172,6 +160,9 @@ extension _McpCanvasTools on McpTools {
         'version_required_for_update': true,
       });
     }
+    if (!WhiteboardToolBridge.isOpen(view)) {
+      return _error('precondition_failed', '请先调用 view_navigation 的 open_view 打开该白板，等待编辑器就绪后重试。');
+    }
     final action = switch (args['action']) {
       'get_whiteboard' => 'read',
       'edit_whiteboard' => 'edit',
@@ -184,11 +175,11 @@ extension _McpCanvasTools on McpTools {
       final file = File(
         await _resolveGrant(_requiredString(args, 'source_handle'), 'file'),
       );
-      scene = Map<String, dynamic>.from(
-        jsonDecode(await file.readAsString()) as Map,
-      );
+      final data = jsonDecode(await file.readAsString());
+      if (data is! Map<String, dynamic>) throw const FormatException('场景格式无效');
+      scene = data;
     }
-    final result = await WhiteboardToolBridge.execute(view, {
+    final result = await execute({
       'action': action,
       'format': args['format'] ?? 'ponynotes',
       if (scene != null) 'scene': scene,
@@ -224,9 +215,7 @@ extension _McpCanvasTools on McpTools {
       'export_handwriting',
     ].contains(action);
     final pageView = await _scopedView(workspace, view, write: !read);
-    if (pageView.extra.isEmpty ||
-        (jsonDecode(pageView.extra) as Map)['view_type'] !=
-            'handwriting_saber') {
+    if (!isHandwritingNote(pageView)) {
       throw const FormatException('目标不是手写文档');
     }
     if (action == 'set_handwriting_tool') {

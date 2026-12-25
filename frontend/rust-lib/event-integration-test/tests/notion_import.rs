@@ -70,13 +70,25 @@ async fn notion_zip_imports_local_docs_and_databases_and_reimports_deleted_pages
       "Parent 11111111111111111111111111111111.md",
       "# Parent
 
-Top-level content",
+Top-level content
+
+![图片](Parent/%E5%9B%BE%20%E7%89%87.webp)
+
+[附件](Parent/%E9%99%84%E4%BB%B6.zip)
+
+[Child](Parent/Child%2022222222222222222222222222222222.md)",
     ),
     (
       "Parent/Child 22222222222222222222222222222222.md",
       "# Child
 
 Nested content",
+    ),
+    ("Parent/图 片.webp", "image bytes"),
+    ("Parent/附件.zip", "attachment bytes"),
+    (
+      "Second 44444444444444444444444444444444.md",
+      "# Keep this heading\n\nSecond page",
     ),
     (
       "Tasks 33333333333333333333333333333333_all.csv",
@@ -92,7 +104,15 @@ Two,Todo
   zip.finish().unwrap();
 
   let (root_id, first) = import_notion_zip(&test, &path).await;
-  assert_eq!((first.imported, first.skipped, first.failed), (3, 0, 0));
+  assert_eq!(
+    (
+      first.imported,
+      first.skipped,
+      first.failed,
+      first.attachments
+    ),
+    (4, 0, 0, 2)
+  );
   let root = read_view(&test, &root_id).await;
   let parent = root
     .child_views
@@ -107,6 +127,34 @@ Two,Todo
     .unwrap();
   let document = test.get_document_data(&child.id).await;
   assert!(format!("{document:?}").contains("Nested content"));
+  let document = test.get_document_data(&parent.id).await;
+  let children = &document.meta.children_map[&document.blocks[&document.page_id].children];
+  let blocks: Vec<_> = children.iter().map(|id| &document.blocks[id]).collect();
+  assert_eq!(
+    blocks
+      .iter()
+      .map(|block| block.ty.as_str())
+      .collect::<Vec<_>>(),
+    ["paragraph", "image", "file", "paragraph"]
+  );
+  assert_eq!(blocks[1].data["image_type"], 0);
+  assert_eq!(blocks[1].data["name"], "图 片.webp");
+  assert_eq!(blocks[2].data["url_type"], 0);
+  assert_eq!(blocks[2].data["name"], "附件.zip");
+  for (block, bytes) in [(blocks[1], "image bytes"), (blocks[2], "attachment bytes")] {
+    assert_eq!(
+      std::fs::read_to_string(block.data["url"].as_str().unwrap()).unwrap(),
+      bytes
+    );
+  }
+  assert_eq!(blocks[3].data["view_id"], child.id);
+  let second = root
+    .child_views
+    .iter()
+    .find(|v| v.name == "Second")
+    .unwrap();
+  let document = test.get_document_data(&second.id).await;
+  assert!(document.blocks.values().any(|block| block.ty == "heading"));
   let grid = root
     .child_views
     .iter()
@@ -115,7 +163,15 @@ Two,Todo
   assert_eq!(test.get_database(&grid.id).await.rows.len(), 2);
 
   let (_, second) = import_notion_zip(&test, &path).await;
-  assert_eq!((second.imported, second.skipped, second.failed), (0, 3, 0));
+  assert_eq!(
+    (
+      second.imported,
+      second.skipped,
+      second.failed,
+      second.attachments
+    ),
+    (0, 4, 0, 0)
+  );
   test.delete_view(&root_id).await;
   let (new_root, after_trash) = import_notion_zip(&test, &path).await;
   assert_eq!(
@@ -124,7 +180,7 @@ Two,Todo
       after_trash.skipped,
       after_trash.failed
     ),
-    (3, 0, 0)
+    (4, 0, 0)
   );
   test.delete_view(&new_root).await;
   EventBuilder::new(test.clone())
@@ -138,7 +194,7 @@ Two,Todo
       after_purge.skipped,
       after_purge.failed
     ),
-    (3, 0, 0)
+    (4, 0, 0)
   );
 }
 

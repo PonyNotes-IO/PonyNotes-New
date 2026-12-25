@@ -224,6 +224,7 @@ class AgentController extends ChangeNotifier {
   bool connected = false;
   bool connecting = false;
   bool running = false;
+  bool followUpsEnabled = false;
   int clearanceVersion = 0;
   String? error;
   String? notice;
@@ -527,6 +528,7 @@ class AgentController extends ChangeNotifier {
         (data['knowledge_selected'] == true);
     if (!_sharedKnowledgeSelected) _dismissKnowledge = false;
     canControlRun = data['can_control_run'] != false;
+    followUpsEnabled = data['follow_ups_enabled'] == true;
     if (data['cloud_artifacts'] is Map) {
       if (independent) cloudArtifacts.clear();
       cloudArtifacts
@@ -638,21 +640,41 @@ class AgentController extends ChangeNotifier {
     );
   }
 
-  Future<List<AgentStarterQuestion>> loadStarterQuestions(
+  Future<AgentStarterSet?> loadStarterQuestions(
     AgentDefinition agent,
     List<AgentReference> references,
   ) async {
     final epoch = _epoch;
-    if (_disposed || !connected || !await _isCurrent()) return const [];
-    final items = await service.starterQuestions(
+    if (_disposed || !connected || !await _isCurrent()) return null;
+    final result = await service.starterQuestions(
       workspace: _workspaceId!,
       identity: _identity!,
       agent: agent,
       references: references,
       conversation: chatId,
     );
-    if (_disposed || epoch != _epoch || !await _isCurrent()) return const [];
-    return items;
+    if (_disposed || epoch != _epoch || !await _isCurrent()) return null;
+    return result;
+  }
+
+  Future<AgentFollowUpSet?> loadFollowUpQuestions(
+    String message,
+    bool regenerate,
+  ) async {
+    final epoch = _epoch;
+    final run = _run;
+    if (_disposed || !connected || !await _isCurrent()) return null;
+    final result = await service.followUpQuestions(
+      workspace: _workspaceId!,
+      identity: _identity!,
+      conversation: chatId,
+      message: message,
+      regenerate: regenerate,
+    );
+    if (!await _isCurrent() || _disposed || epoch != _epoch || run != _run) {
+      return null;
+    }
+    return result;
   }
 
   Future<List<AgentReference>> loadReferences() async {
@@ -1220,6 +1242,7 @@ class AgentController extends ChangeNotifier {
         event['assistant_message_id'] as String? ?? activeMessageId;
     switch (event['response_type']) {
       case 'scope':
+        followUpsEnabled = data['follow_ups_enabled'] == true;
         _sources(data['sources']);
         final question = messages.where((m) => m['role'] == 'user').lastOrNull;
         if (question != null && data['library_search'] is Map) {
@@ -1918,6 +1941,7 @@ class AgentController extends ChangeNotifier {
     connected = false;
     connecting = false;
     running = false;
+    followUpsEnabled = false;
     ++clearanceVersion;
     _pendingRetry = null;
     _sharedAgentSelected = false;
@@ -1961,7 +1985,7 @@ class AgentController extends ChangeNotifier {
     final toolEpoch = _toolEpoch;
     await service.request('POST', _workspaceId!, chatId, '/tools', {
       'client_id': _clientId,
-      'tools': noteTools.toolSpecs
+      'tools': noteTools.exposedTools
           .where((spec) => !permissions.disabledTools.contains(spec.name))
           .map(
             (spec) => {
@@ -2097,6 +2121,7 @@ class AgentController extends ChangeNotifier {
     final workspace = _workspaceId!;
     final clientId = _clientId;
     final tools = noteTools;
+    String? snapshotPage;
     String? before;
     String? after;
     final activity = AgentActivity(
@@ -2143,6 +2168,7 @@ class AgentController extends ChangeNotifier {
           before = jsonEncode(proposed.before);
         } else if (args['page_id'] is String &&
             !permissions.disabledTools.contains('get_page')) {
+          snapshotPage = args['page_id'] as String;
           final snapshot = await tools.executeTool(
             'get_page',
             {'workspace_id': workspace, 'page_id': args['page_id']},
@@ -2156,6 +2182,8 @@ class AgentController extends ChangeNotifier {
         final confirmation = Completer<bool>();
         final approval = <String, dynamic>{
           ...call,
+          'name': spec.name,
+          'arguments': args,
           'title': proposed != null
               ? '批量编辑 · ${(args['edits'] as List).length} 项'
               : spec.name,
@@ -2199,7 +2227,7 @@ class AgentController extends ChangeNotifier {
       } else {
         final snapshot = await tools.executeTool(
           'get_page',
-          {'workspace_id': workspace, 'page_id': call['arguments']['page_id']},
+          {'workspace_id': workspace, 'page_id': snapshotPage},
         );
         if (!snapshot.isError) after = _resultText(snapshot);
       }

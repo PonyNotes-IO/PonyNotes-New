@@ -1,7 +1,7 @@
 use crate::server_layer::ServerProvider;
-use client_api::collab_sync::{SinkConfig, SyncObject, SyncPlugin};
-use client_api::entity::import_dto::ImportTaskDetail;
+use client_api::collab_sync::{DocumentSyncIssue, SinkConfig, SyncObject, SyncPlugin};
 use client_api::entity::ai_dto::RepeatedRelatedQuestion;
+use client_api::entity::import_dto::ImportTaskDetail;
 use client_api::entity::workspace_dto::PublishInfoView;
 use client_api::entity::PublishInfo;
 use client_api::entity::UserMessage;
@@ -25,6 +25,8 @@ use flowy_database_pub::cloud::{
   TranslateRowContent, TranslateRowResponse,
 };
 use flowy_document::deps::DocumentData;
+use flowy_document::document::notify_document_sync_state;
+use flowy_document::entities::DocumentSyncState;
 use flowy_document_pub::cloud::{
   DocumentCloudService, DocumentHistoryIndex, DocumentSnapshot, DocumentVersionList,
   DocumentVersionMeta,
@@ -772,11 +774,11 @@ impl CollabCloudPluginProvider for ServerProvider {
           // If the user is local, we don't need to create a sync plugin.
 
           match server.collab_ws_channel(&collab_object.object_id) {
-            Ok(Some((channel, ws_connect_state, _is_connected))) => {
+            Ok(Some((channel, ws_connect_state, is_connected))) => {
               tracing::info!(
                 "[云同步] collab_ws_channel 获取成功, object_id: {}, is_connected: {}",
                 collab_object.object_id,
-                _is_connected
+                is_connected
               );
               let origin = CollabOrigin::Client(CollabClient::new(
                 collab_object.uid,
@@ -807,7 +809,8 @@ impl CollabCloudPluginProvider for ServerProvider {
                 let (sink, stream) = (channel.sink(), channel.stream());
                 // Batch adjacent local CRDT transactions before handing them to the
                 // workspace-level WebSocket aggregator. Init/reconnect sync is still immediate.
-                let mut sink_config = SinkConfig::new()
+                let sink_config = SinkConfig::new()
+                  .start_paused(!is_connected && sync_object.collab_type == CollabType::Document)
                   .send_delay(Duration::from_millis(750))
                   .send_timeout(8);
 
@@ -831,6 +834,7 @@ impl CollabCloudPluginProvider for ServerProvider {
                 // SinkConfig::idle_flush 与 PrivateViewRegistry 的基础设施予以保留，
                 // 补齐 A/B/C 后只需在此重新启用。
                 let _ = &self.private_views;
+                let weak_server = Arc::downgrade(&server);
                 let sync_plugin = SyncPlugin::new(
                   origin,
                   sync_object,
@@ -841,6 +845,24 @@ impl CollabCloudPluginProvider for ServerProvider {
                   Some(channel),
                   ws_connect_state,
                   Some(Duration::from_secs(60)),
+                )
+                .with_document_recovery(
+                  move || {
+                    let server = weak_server.upgrade()?;
+                    if !server.get_ws_state().is_connected() {
+                      return None;
+                    }
+                    let (channel, _, connected) =
+                      server.collab_ws_channel(&object_id.to_string()).ok()??;
+                    connected.then(|| (channel.clone(), channel.sink(), channel.stream()))
+                  },
+                  move |issue| {
+                    let value = match issue {
+                      DocumentSyncIssue::Delayed => DocumentSyncState::SyncDelayed,
+                      DocumentSyncIssue::WriteDenied => DocumentSyncState::WriteDenied,
+                    };
+                    notify_document_sync_state(&object_id.to_string(), value);
+                  },
                 );
                 self.register_sync_trigger(object_id, sync_plugin.sync_trigger());
                 plugins.push(Box::new(sync_plugin));

@@ -99,7 +99,8 @@ void main() {
         pageName: pageName,
       );
 
-      // open the publish menu
+      await tester.editor.tapLineOfEditorAt(0);
+      await tester.ime.insertText('Document to publish');
       await tester.openPublishMenu();
 
       // publish the document
@@ -240,7 +241,8 @@ More actions for published page:
         pageName: pageName,
       );
 
-      // open the publish menu
+      await tester.editor.tapLineOfEditorAt(0);
+      await tester.ime.insertText('Document to publish');
       await tester.openPublishMenu();
 
       // publish the document
@@ -285,10 +287,7 @@ More actions for published page:
 
         final clipboardContent = await getIt<ClipboardService>().getData();
         final plainText = clipboardContent.plainText;
-        expect(
-          plainText,
-          contains(pageName),
-        );
+        expect(Uri.parse(plainText!).path, matches(r'^/s/[^/]+/[^/]+$'));
       }
 
       // custom url

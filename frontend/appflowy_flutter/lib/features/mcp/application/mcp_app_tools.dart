@@ -4,7 +4,7 @@ extension _McpAppTools on McpTools {
   List<McpToolSpec> get _appSpecs => [
         _actionTool(
           'manage_spaces',
-          '创建/修改空间，调整根级顺序或移到回收站；可见性和删除由客户端确认。',
+          '创建或修改空间，调整可见性、根级顺序或移到回收站。',
           {
             'space_id': const JsonString(),
             'name': const JsonString(),
@@ -63,7 +63,11 @@ extension _McpAppTools on McpTools {
           'app_navigation',
           '导航到页面或设置页，读取/切换/关闭标签。',
           {
-            'destination': const JsonString(),
+            'destination': const JsonString(
+              description: '设置页名称或 cloud_library、file_library、artifacts、member_artifacts、agents、automations、knowledge、calendar、inbox、templates。knowledge 可传 base_id，automations 可传 automation_id。',
+            ),
+            'base_id': const JsonString(minLength: 1),
+            'automation_id': const JsonString(minLength: 1),
             'view_id': const JsonString(),
             'tab_id': const JsonString(),
             'operation': const JsonString(
@@ -99,7 +103,8 @@ extension _McpAppTools on McpTools {
         ),
         _actionTool(
           'document_sync',
-          '观察文档同步状态，或重新打开文档触发已有同步流程。未知状态不会被当作同步完成。',
+          '查询文档同步状态（未打开时临时打开），或用 retry 重新请求同步。'
+          '只有 observed=true 且 state.value=SyncFinished 表示观察到同步完成。',
           {
             'page_id': const JsonString(),
             'operation': const JsonString(enumValues: ['status', 'retry']),
@@ -262,6 +267,13 @@ extension _McpAppTools on McpTools {
         await _validateWorkspace(_requiredString(args, 'workspace_id'));
     if (error != null) return error;
     if (!Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) {
+      if (args['operation'] == 'status') {
+        return _ok({
+          'capability': args['capability'],
+          'supported': false,
+          'status': 'unsupported',
+        });
+      }
       return _error('unsupported_platform', '当前平台不通过此接口管理设备授权。');
     }
     final permission = switch (args['capability']) {
@@ -277,7 +289,11 @@ extension _McpAppTools on McpTools {
         : await permission.status;
     return status == null
         ? _error('permission_denied', '用户未批准系统权限请求。')
-        : _ok({'capability': args['capability'], 'status': status.name});
+        : _ok({
+            'capability': args['capability'],
+            'supported': true,
+            'status': status.name,
+          });
   }
 
   Future<CallToolResult> _appNavigation(Map<String, dynamic> args) async {
@@ -361,6 +377,66 @@ extension _McpAppTools on McpTools {
       return _ok({'selection_set': true});
     }
     if (args['action'] == 'navigate_app' && args['destination'] != null) {
+      final destination = args['destination'];
+      final type = switch (destination) {
+        'cloud_library' || 'file_library' => PluginType.fileLibrary,
+        'artifacts' || 'member_artifacts' => PluginType.agentArtifacts,
+        'agents' => PluginType.workspaceAgents,
+        'automations' => PluginType.agentAutomations,
+        'knowledge' => PluginType.knowledgeBase,
+        'calendar' => PluginType.calendar,
+        'inbox' => PluginType.inbox,
+        'templates' => PluginType.template,
+        _ => null,
+      };
+      if (type != null) {
+        if (!getIt.isRegistered<TabsBloc>() || getIt<TabsBloc>().isClosed) {
+          return _error('ui_unavailable', '当前没有可用的标签页界面。');
+        }
+        final identity = await _grantIdentity();
+        final tabs = getIt<TabsBloc>();
+        Object? data;
+        if (type == PluginType.knowledgeBase && args['base_id'] != null) {
+          final service = await _knowledgeService();
+          try {
+            final bases = await service.bases(workspaceId: workspace);
+            data = bases.where((base) => base.id == args['base_id']).firstOrNull;
+            if (data == null) return _error('not_found', '知识库不存在或无权访问。');
+          } finally {
+            service.close();
+          }
+        }
+        if (!context.mounted ||
+            !await CalendarUnsavedGuard.instance.maybeConfirmLeaveAsync(context)) {
+          return _error('cancelled', '已取消切换标签页。');
+        }
+        final profile = await _currentProfile();
+        if (profile == null || identity != await _grantIdentity() ||
+            !_executionIsActive() || tabs.isClosed || !context.mounted) {
+          return _error('permission_denied', '账号、工作区或授权已变化。');
+        }
+        if (type == PluginType.agentAutomations) {
+          final id = args['automation_id'] as String?;
+          AgentAutomationPlugin.open(tabs, target: id == null ? null :
+              AgentAutomationTarget(workspaceId: workspace, automationId: id));
+        } else {
+          if (type == PluginType.workspaceAgents) {
+            final scope = (workspace: workspace, user: profile.id.toString());
+            data = tabs.state.pageManagers.map((m) => m.plugin)
+                .whereType<WorkspaceAgentsPlugin>()
+                .where((p) => p.catalog.scope == scope).firstOrNull?.catalog ??
+                WorkspaceAgentCatalog(scope, AgentService());
+          } else if (type == PluginType.fileLibrary) {
+            data = destination == 'cloud_library' ? FileLibrarySource.cloud : FileLibrarySource.local;
+          } else if (type == PluginType.agentArtifacts) {
+            data = destination == 'member_artifacts';
+          }
+          final plugin = makePlugin(pluginType: type, data: data);
+          if (plugin.pluginType != type) return _error('ui_unavailable', '当前平台未注册此页面。');
+          tabs.add(TabsEvent.openPlugin(plugin: plugin, setLatest: false));
+        }
+        return _ok({'requested': true, 'destination': destination});
+      }
       final page = SettingsPage.values
           .where((p) => p.name == args['destination'])
           .firstOrNull;
@@ -399,35 +475,80 @@ extension _McpAppTools on McpTools {
     return _ok({'requested': true});
   }
 
-  Future<CallToolResult> _documentSync(Map<String, dynamic> args) async {
-    final workspace = _requiredString(args, 'workspace_id'),
-        page = _requiredString(args, 'page_id');
-    await _scopedView(workspace, page);
-    final state = Completer<DocumentSyncStatePB>();
-    final listener = DocumentSyncStateListener(id: page)
-      ..start(
-        didReceiveSyncState: (value) {
-          if (!state.isCompleted) state.complete(value);
-        },
-      );
+  Future<CallToolResult> _withDocumentSession(
+    String workspace,
+    String page,
+    Future<CallToolResult> Function() run, {
+    bool retrySync = false,
+  }) async {
+    await DocumentSessions.retain(page);
     try {
-      if (args['operation'] == 'retry') {
+      if (retrySync) {
+        await DocumentEventOpenDocument(
+          OpenDocumentPayloadPB(
+            documentId: page,
+            workspaceId: workspace,
+            retrySync: true,
+          ),
+        ).send().getOrThrow();
+      } else {
         await _documentService
             .openDocument(documentId: page, workspaceId: workspace)
             .getOrThrow();
       }
-      final result = await state.future.timeout(
-        const Duration(seconds: 2),
-        onTimeout: () => DocumentSyncStatePB(),
-      );
-      return _ok({
-        'page_id': page,
-        'state': state.isCompleted ? result.toProto3Json() : null,
-        'observed': state.isCompleted,
-        'retry_requested': args['operation'] == 'retry',
-      });
+      return await run();
     } finally {
-      await listener.stop();
+      if (await DocumentSessions.release(page)) {
+        await _closeEditorState(page, null);
+      }
+    }
+  }
+
+  Future<CallToolResult> _documentSync(Map<String, dynamic> args) async {
+    final workspace = _requiredString(args, 'workspace_id'),
+        page = _requiredString(args, 'page_id');
+    await _scopedView(workspace, page);
+    final retry = args['operation'] == 'retry';
+    CallToolResult status(DocumentSyncState? value) => _ok({
+          'page_id': page,
+          'state': {'value': value?.name ?? 'Unknown'},
+          'observed': value != null,
+          'retry_requested': retry,
+        });
+
+    final current = DocumentSyncStateListener.latest(page);
+    if (!retry && current != null) return status(current);
+    final settled = Completer<void>();
+    DocumentSyncState? latest;
+    final listener = DocumentSyncStateListener(id: page)
+      ..start(
+        newAttempt: retry,
+        didReceiveSyncState: (state) {
+          latest = state.value;
+          if (!settled.isCompleted &&
+              (latest == DocumentSyncState.SyncFinished ||
+                  latest == DocumentSyncState.SyncDelayed ||
+                  latest == DocumentSyncState.WriteDenied)) {
+            settled.complete();
+          }
+        },
+      );
+    try {
+      if (retry && DocumentBloc.findOpen(page) != null) {
+        await DocumentBloc.flushDocumentChanges(page);
+      }
+      return await _withDocumentSession(workspace, page, () async {
+        await settled.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+        return status(latest);
+      }, retrySync: retry);
+    } finally {
+      // Rust continues syncing recently closed documents. Observe late ACKs
+      // across polls without keeping an editor session open.
+      if (latest != null || retry) {
+        await listener.stopAfter(const Duration(seconds: 30));
+      } else {
+        await listener.stop();
+      }
     }
   }
 }

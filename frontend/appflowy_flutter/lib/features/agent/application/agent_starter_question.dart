@@ -1,5 +1,7 @@
 import 'agent_reference.dart';
 
+typedef AgentStarterSet = ({bool enabled, List<AgentStarterQuestion> items});
+
 class AgentStarterQuestion {
   const AgentStarterQuestion(this.question,
       {this.isFaq = false, this.reference});

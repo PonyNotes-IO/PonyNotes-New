@@ -508,11 +508,11 @@ class PaymentApi {
       if (accessToken == null || accessToken.isEmpty) {
         return FlowyResult.failure(
           FlowyError()
-            ..code = ErrorCode.Internal
-            ..msg = '缺少客户端 token',
+            ..code = ErrorCode.UserUnauthorized
+            ..msg = '请先登录再查询充值记录',
         );
       }
-      final token = _normalizeToken(accessToken);
+      final token = _normalizeToken(accessToken).trim();
       final uri = paymentApiUri(
         baseUrl,
         '/api/payment/myPaymentList',
@@ -523,39 +523,56 @@ class PaymentApi {
         },
       );
 
-      final response = await http.get(
-        uri,
-        headers: <String, String>{
-          'X-Client-Authorization': token,
-          'Content-Type': 'application/json',
-        },
+      // 不允许网关重定向携带自定义凭据到其他主机。
+      final request = http.Request('GET', uri)
+        ..followRedirects = false
+        ..headers['X-Client-Authorization'] = token;
+      final response = await http.Response.fromStream(await request.send());
+      return parsePaymentRecordResponse(response, pageNum, pageSize);
+    } on FlowyError catch (error) {
+      return FlowyResult.failure(error);
+    } on http.ClientException {
+      return _recordFailure();
+    } on FormatException {
+      return _recordFailure();
+    }
+  }
+
+  static FlowyResult<PaymentRecordPage, FlowyError> _recordFailure({
+    bool unauthorized = false,
+  }) =>
+      FlowyResult.failure(
+        FlowyError()
+          ..code = unauthorized ? ErrorCode.UserUnauthorized : ErrorCode.Internal
+          ..msg = unauthorized ? '充值记录身份验证失败，请重新登录' : '查询充值记录失败，请稍后重试',
       );
 
-      if (response.statusCode != 200) {
-        return FlowyResult.failure(
-          FlowyError()
-            ..code = ErrorCode.Internal
-            ..msg = '查询充值记录失败: HTTP ${response.statusCode}',
-        );
-      }
-
-      if (response.body.isEmpty) {
-        return FlowyResult.failure(
-          FlowyError()
-            ..code = ErrorCode.Internal
-            ..msg = '充值记录响应为空',
-        );
-      }
-
-      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-      final code = decoded['code'] as int? ?? -1;
+  static FlowyResult<PaymentRecordPage, FlowyError> parsePaymentRecordResponse(
+    http.Response response,
+    int pageNum,
+    int pageSize,
+  ) {
+    final status = response.statusCode;
+    if (status != 200) {
+      return _recordFailure(unauthorized: status == 401 || status == 403);
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! Map<String, dynamic>) return _recordFailure();
+      final code = decoded['code'];
       if (code != 200 && code != 0) {
-        final msg = decoded['msg']?.toString() ?? decoded['message']?.toString() ?? '查询充值记录失败';
-        return FlowyResult.failure(
-          FlowyError()
-            ..code = ErrorCode.Internal
-            ..msg = msg,
-        );
+        final message = decoded['msg'] ?? decoded['message'];
+        // 旧网关用 500 包装本地验签失败，新网关用 502 表示无法向 Cloud 验证账号。
+        if (code == 502 ||
+            (code == 500 && message is String &&
+                message.contains('JWT signature does not match'))) {
+          return FlowyResult.failure(
+            FlowyError()
+              ..code = ErrorCode.InvalidAuthConfig
+              ..msg = '支付服务无法验证云端账号，请联系管理员检查支付网关及其云端地址。',
+          );
+        }
+        return _recordFailure(unauthorized: code == 401 || code == 403);
       }
 
       final rawData = decoded['data'];
@@ -570,13 +587,10 @@ class PaymentApi {
           'pageSize': pageSize,
         };
       } else {
-        // 兼容某些后端把分页字段直接放在顶层
-        pageData = <String, dynamic>{
-          'rows': decoded['rows'] ?? decoded['list'] ?? const [],
-          'total': decoded['total'] ?? 0,
-          'pageNum': decoded['pageNum'] ?? decoded['page_num'] ?? pageNum,
-          'pageSize': decoded['pageSize'] ?? decoded['page_size'] ?? pageSize,
-        };
+        pageData = decoded;
+      }
+      if ((pageData['list'] ?? pageData['rows']) is! List) {
+        return _recordFailure();
       }
 
       final page = PaymentRecordPage.fromJson(
@@ -585,13 +599,8 @@ class PaymentApi {
         fallbackPageSize: pageSize,
       );
       return FlowyResult.success(page);
-    } catch (e, s) {
-      Log.error('[PaymentApi] 查询充值记录异常: $e\n$s');
-      return FlowyResult.failure(
-        FlowyError()
-          ..code = ErrorCode.Internal
-          ..msg = '查询充值记录异常: $e',
-      );
+    } on FormatException {
+      return _recordFailure();
     }
   }
 

@@ -35,7 +35,11 @@ class _FakeMcpTools extends McpTools {
         McpToolSpec(
           name: 'delete_page',
           description: '删除页面',
-          inputSchema: _noArgs,
+          inputSchema: const JsonObject(
+            properties: {'page_id': JsonString(minLength: 1)},
+            required: ['page_id'],
+            additionalProperties: false,
+          ),
           handler: (_) async {
             executed.add('delete_page');
             return CallToolResult(

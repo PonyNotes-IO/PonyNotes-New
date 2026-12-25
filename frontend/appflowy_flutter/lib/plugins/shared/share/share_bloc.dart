@@ -1,11 +1,13 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/workspace/application/export/document_exporter.dart';
 import 'package:appflowy/workspace/application/settings/share/export_service.dart';
 import 'package:appflowy/workspace/application/view/view_listener.dart';
-import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy/workspace/application/view/view_publish_service.dart';
+import 'package:appflowy/workspace/application/view/view_service.dart';
+import 'package:appflowy/workspace/presentation/panels/publish_notifier.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-error/code.pbenum.dart';
@@ -17,7 +19,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'constants.dart';
-import 'package:appflowy/workspace/presentation/panels/publish_notifier.dart';
+import 'publication_activity.dart';
 
 part 'share_bloc.freezed.dart';
 
@@ -25,6 +27,7 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
   ShareBloc({
     required this.view,
   }) : super(ShareState.initial()) {
+    PublishRefresh.notifier.addListener(_refresh);
     on<ShareEvent>((event, emit) async {
       await event.when(
         initial: () async {
@@ -59,7 +62,6 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
               viewName: viewName,
               viewId: viewId,
               updatePathNameResult: null,
-              publishResult: null,
               unpublishResult: null,
             ),
           );
@@ -88,13 +90,27 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
   }
 
   final ViewPB view;
-  late final ViewListener viewListener;
+  bool _publishing = false;
+  final _closing = Completer<void>();
+  int _revision = 0;
+  int _publishedAt = 0;
+  ViewListener? viewListener;
+
+  void _refresh() {
+    if (!isClosed &&
+        !_publishing &&
+        state.isPublished != ViewPublishService().isViewPublished(view.id)) {
+      add(const ShareEvent.updatePublishStatus());
+    }
+  }
 
   late final documentExporter = DocumentExporter(view);
 
   @override
   Future<void> close() async {
-    await viewListener.stop();
+    PublishRefresh.notifier.removeListener(_refresh);
+    if (!_closing.isCompleted) _closing.complete();
+    await viewListener?.stop();
     return super.close();
   }
 
@@ -126,7 +142,10 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
     List<String> selectedViewIds,
     Emitter<ShareState> emit,
   ) async {
-    // set space name
+    if (_publishing) return;
+    _publishing = true;
+    _revision++;
+    emit(state.copyWith(publishResult: null, unpublishResult: null));
     try {
       // 获取当前工作区ID
       String workspaceId = state.workspaceId;
@@ -137,54 +156,31 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
         );
       }
 
-      // 直接发布原笔记，不创建副本
-      await ViewBackendService.publish(
-        view,
-        name: publishName,
-        selectedViewIds: selectedViewIds,
-      ).getOrThrow();
+      if (workspaceId.trim().isEmpty || view.id.trim().isEmpty) {
+        throw StateError('Missing publication context');
+      }
 
-      // 发布成功后，立即从cloud服务获取最新的发布信息（包含URL）
-      // 这样可以确保使用cloud服务返回的准确信息
-      final publishInfo = await ViewBackendService.getPublishInfo(view);
-      
-      await publishInfo.fold(
-        (info) async {
-          // 使用cloud服务返回的发布信息
-          final namespace = info.namespace.isNotEmpty ? info.namespace : '';
-          final actualPublishName = info.publishName;
-          
-          emit(
-            state.copyWith(
-              isPublished: true,
-              publishResult: FlowySuccess(null),
-              unpublishResult: null,
-              namespace: namespace,
-              pathName: actualPublishName,
-              workspaceId: workspaceId,
-              viewId: view.id,
-              // 使用cloud服务返回的信息构建URL，确保与服务器端一致
-              url: ShareConstants.buildPublishUrl(
-                workspaceId: workspaceId,
-                viewId: view.id,
-              ),
-            ),
-          );
-
-          Log.info('publish success: $namespace/$actualPublishName');
-        },
-        (error) async {
-          // 如果获取发布信息失败，使用之前的信息作为fallback
-          Log.warn('Failed to get publish info after publish, using fallback: $error');
-          final result =
-              await ViewBackendService.getPublishNameSpace().getOrThrow();
-
+      if (state.workspaceId != workspaceId) {
+        emit(state.copyWith(workspaceId: workspaceId, viewId: view.id));
+      }
+      // The activity owns the job; closing this dialog only detaches its listener.
+      await Future.any<void>([
+        PublicationActivity.instance.publish(
+          workspaceId: workspaceId,
+          view: view,
+          publishName: publishName,
+          selectedViewIds: selectedViewIds,
+        ),
+        _closing.future,
+      ]);
+      if (_closing.isCompleted || emit.isDone) return;
+      _publishedAt = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       emit(
         state.copyWith(
           isPublished: true,
           publishResult: FlowySuccess(null),
           unpublishResult: null,
-          namespace: result.namespace,
+          namespace: nameSpace,
           pathName: publishName,
           workspaceId: workspaceId,
           viewId: view.id,
@@ -194,63 +190,57 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
           ),
         ),
       );
-
-          Log.info('publish success (fallback): ${result.namespace}/$publishName');
-        },
-      );
-
-      // 通知发布列表刷新
-      PublishRefresh.ping();
-      // 更新发布服务状态
-      ViewPublishService().markViewAsPublished(view.id);
-    } catch (e) {
-      Log.error('publish error: $e');
-
+    } catch (error) {
+      if (_closing.isCompleted || emit.isDone) return;
+      // Failed updates must not erase the link to the last approved snapshot.
+      Log.error('Publish failed: ${error.runtimeType}');
       emit(
         state.copyWith(
-          isPublished: false,
-          publishResult: FlowyResult.failure(
-            FlowyError(msg: 'publish error: $e'),
-          ),
+          publishResult: FlowyResult.failure(publicationError(error)),
           unpublishResult: null,
-          url: '',
         ),
       );
+    } finally {
+      _publishing = false;
     }
   }
 
   Future<void> _unpublish(Emitter<ShareState> emit) async {
-    emit(
-      state.copyWith(
-        publishResult: null,
-        unpublishResult: null,
-      ),
-    );
-
-    final result = await ViewBackendService.unpublish(view);
-    final isPublished = !result.isSuccess;
-    result.onFailure((f) {
-      Log.error('unpublish error: $f');
-    });
-
-    emit(
-      state.copyWith(
-        isPublished: isPublished,
-        publishResult: null,
-        unpublishResult: result,
-        url: result.fold((_) => '', (_) => state.url),
-      ),
-    );
-
-    // 通知刷新：仅在成功取消发布时
-    result.onSuccess((_) {
-      PublishRefresh.ping();
-      // 更新发布服务状态
-      ViewPublishService().markViewAsUnpublished(view.id);
-    });
+    if (_publishing) return;
+    _publishing = true;
+    _revision++;
+    emit(state.copyWith(unpublishResult: null));
+    try {
+      await PublicationActivity.instance.revoke(
+        workspaceId: state.workspaceId,
+        view: view,
+        publishName: state.pathName,
+        timestamp: _publishedAt,
+      );
+      emit(
+        state.copyWith(
+          isPublished: false,
+          publishResult: null,
+          unpublishResult: FlowySuccess(null),
+          url: '',
+        ),
+      );
+    } catch (error) {
+      emit(
+        state.copyWith(
+          unpublishResult: FlowyResult.failure(
+            error is FlowyError ? error : FlowyError(),
+          ),
+        ),
+      );
+    } finally {
+      _publishing = false;
+    }
   }
 
   Future<void> _updatePublishStatus(Emitter<ShareState> emit) async {
+    if (_publishing) return;
+    final revision = ++_revision;
     final publishInfo = await ViewBackendService.getPublishInfo(view);
     final enablePublish = await UserBackendService.getCurrentUserProfile().fold(
       (v) => v.workspaceType == WorkspaceTypePB.ServerW,
@@ -284,6 +274,14 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
       );
     }
 
+    await PublicationActivity.instance.restore(workspaceId);
+    if (revision != _revision || emit.isDone) return;
+    if (publishInfo.isFailure &&
+        publishInfo.getFailure().code != ErrorCode.RecordNotFound &&
+        state.isPublished) {
+      return;
+    }
+    _publishedAt = publishInfo.toNullable()?.publishTimestampSec.toInt() ?? 0;
     final (isPublished, namespace, pathName, url) = publishInfo.fold(
       (s) {
         return (
@@ -291,10 +289,12 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
           !s.hasUnpublishedAtTimestampSec(),
           s.namespace,
           s.publishName,
-          ShareConstants.buildPublishUrl(
-            workspaceId: workspaceId.isNotEmpty ? workspaceId : '',
-            viewId: view.id,
-          ),
+          s.hasUnpublishedAtTimestampSec()
+              ? ''
+              : ShareConstants.buildPublishUrl(
+                  workspaceId: workspaceId,
+                  viewId: view.id,
+                ),
         );
       },
       (f) => (false, '', '', ''),
@@ -303,6 +303,8 @@ class ShareBloc extends Bloc<ShareEvent, ShareState> {
     emit(
       state.copyWith(
         isPublished: isPublished,
+        publishResult:
+            isPublished == state.isPublished ? state.publishResult : null,
         namespace: namespace,
         pathName: pathName,
         url: url,

@@ -16,14 +16,17 @@ import 'markdown_details.dart';
 Document customMarkdownToDocument(
   String markdown, {
   double? tableWidth,
+  List<md.InlineSyntax> inlineSyntaxes = const [],
 }) {
   final normalizedMarkdown = _normalizeMathDelimiters(markdown);
-  if (normalizedMarkdown.toLowerCase().contains('<details')) {
+  if (inlineSyntaxes.isNotEmpty ||
+      normalizedMarkdown.toLowerCase().contains('<details')) {
     final elements = md.Document(
       extensionSet: md.ExtensionSet.gitHubFlavored,
       encodeHtml: false,
       blockSyntaxes: const [MarkdownDetailsSyntax()],
       inlineSyntaxes: [
+        ...inlineSyntaxes,
         MarkdownInlineMathSyntax(),
         MarkdownInlineMarkSyntax(),
       ],
@@ -132,6 +135,23 @@ String _normalizeMathDelimiters(String markdown) {
   );
 }
 
+String renderDocumentMarkdown(
+  Document document, {
+  required List<NodeParser> blockParsers,
+  String lineBreak = '',
+}) =>
+    documentToMarkdown(
+      document,
+      lineBreak: lineBreak,
+      customParsers: [
+        const MathEquationNodeParser(),
+        const CalloutNodeParser(),
+        const ToggleListNodeParser(),
+        const SimpleTableNodeParser(),
+        ...blockParsers,
+      ],
+    );
+
 Future<String> customDocumentToMarkdown(
   Document document, {
   String path = '',
@@ -154,13 +174,10 @@ Future<String> customDocumentToMarkdown(
 
   String markdown = '';
   try {
-    markdown = documentToMarkdown(
+    markdown = renderDocumentMarkdown(
       document,
       lineBreak: lineBreak,
-      customParsers: [
-        const MathEquationNodeParser(),
-        const CalloutNodeParser(),
-        const ToggleListNodeParser(),
+      blockParsers: [
         if (useSimpleImageParser)
           const CustomImageNodeParser()
         else
@@ -174,7 +191,6 @@ Future<String> customDocumentToMarkdown(
         CalendarNodeParser(fileFutures, dirName),
         const CustomParagraphNodeParser(),
         const SubPageNodeParser(),
-        const SimpleTableNodeParser(),
         const LinkPreviewNodeParser(),
         const FileBlockNodeParser(),
       ],
@@ -198,17 +214,15 @@ Future<String> customDocumentToMarkdown(
     if (onArchive == null) {
       final zipEncoder = ZipEncoder();
       final zip = zipEncoder.encode(archive);
-      if (zip != null) {
-        final zipFile = await File(path).writeAsBytes(zip);
-        if (Platform.isIOS) {
-          await Share.shareUri(zipFile.uri);
-          await zipFile.delete();
-        } else if (Platform.isAndroid) {
-          await Share.shareXFiles([XFile(zipFile.path)]);
-          await zipFile.delete();
-        }
-        Log.info('documentToMarkdownFiles to $path');
+      final zipFile = await File(path).writeAsBytes(zip);
+      if (Platform.isIOS) {
+        await Share.shareUri(zipFile.uri);
+        await zipFile.delete();
+      } else if (Platform.isAndroid) {
+        await Share.shareXFiles([XFile(zipFile.path)]);
+        await zipFile.delete();
       }
+      Log.info('documentToMarkdownFiles to $path');
     } else {
       await onArchive.call(archive);
     }

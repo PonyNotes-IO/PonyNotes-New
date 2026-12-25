@@ -9,6 +9,7 @@ import 'package:appflowy/workspace/presentation/home/menu/sidebar/move_to/move_p
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/menu/view/view_action_type.dart';
+import 'package:appflowy/workspace/presentation/widgets/collection_export.dart';
 import 'package:appflowy/workspace/presentation/widgets/more_view_actions/widgets/lock_page_action.dart';
 import 'package:appflowy/workspace/presentation/widgets/pop_up_action.dart';
 import 'package:appflowy_backend/log.dart';
@@ -134,6 +135,7 @@ class ViewMoreActionPopover extends StatelessWidget {
         final allowDelete = isOwner || isCreator;
 
         if (isPrivateSpace) {
+          actionTypes.add(ViewMoreActionType.export);
           actionTypes.add(ViewMoreActionType.divider);
           // 私有空间：始终提供“删除”入口（是否可删由后续逻辑/后端校验）
           actionTypes.add(ViewMoreActionType.delete);
@@ -161,6 +163,7 @@ class ViewMoreActionPopover extends StatelessWidget {
         if (view.layout != ViewLayoutPB.Chat) ...[
           ViewMoreActionType.changeIcon,
           ViewMoreActionType.duplicate,
+          if (view.layout == ViewLayoutPB.Folder) ViewMoreActionType.export,
         ],
       ]);
     } else {
@@ -187,6 +190,7 @@ class ViewMoreActionPopover extends StatelessWidget {
       }
 
       actionTypes.addAll([
+        if (view.layout == ViewLayoutPB.Folder) ViewMoreActionType.export,
         ViewMoreActionType.moveTo,
         ViewMoreActionType.delete,
         ViewMoreActionType.divider,
@@ -234,8 +238,14 @@ class ViewMoreActionTypeWrapper extends CustomActionCell {
     } else if (inner == ViewMoreActionType.moveTo) {
       child = _buildMoveToActionButton(context, controller);
     } else if (inner == ViewMoreActionType.export) {
-      // Export action is handled by ExportAction widget, not here
-      child = const SizedBox.shrink();
+      // Resolve the actual popover, not the sidebar context that built its list.
+      child = Builder(
+        builder: (menuContext) => _buildActionButton(menuContext, () {
+          final navigator = Navigator.of(menuContext, rootNavigator: true);
+          PopoverContainer.maybeOf(menuContext)?.closeAll();
+          showCollectionExport(navigator.context, sourceView);
+        }),
+      );
     } else {
       child = _buildNormalActionButton(context, controller);
     }

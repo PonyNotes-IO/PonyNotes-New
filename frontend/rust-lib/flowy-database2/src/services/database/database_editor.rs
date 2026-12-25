@@ -589,8 +589,11 @@ impl DatabaseEditor {
     Ok(())
   }
 
-  pub async fn duplicate_row(&self, view_id: &str, row_id: &RowId) -> FlowyResult<()> {
+  pub async fn duplicate_row(&self, view_id: &str, row_id: &RowId) -> FlowyResult<RowMetaPB> {
     let mut database = self.database.write().await;
+    if !database.contains_row(view_id, row_id) {
+      return Err(FlowyError::record_not_found());
+    }
     let params = database
       .duplicate_row(row_id)
       .await
@@ -617,7 +620,7 @@ impl DatabaseEditor {
       row_id, index, row_order
     );
 
-    Ok(())
+    Ok(row_order.into())
   }
 
   #[tracing::instrument(level = "trace", skip_all, err)]
@@ -924,18 +927,16 @@ impl DatabaseEditor {
   }
 
   pub async fn get_cell_pb(&self, field_id: &str, row_id: &RowId) -> Option<CellPB> {
-    let (field, cell) = {
-      let cell = self.get_cell(field_id, row_id).await?;
-      let field = self.database.read().await.get_field(field_id)?;
-      (field, cell)
-    };
-
+    let cell = self.get_cell(field_id, row_id).await;
+    let field = self.database.read().await.get_field(field_id)?;
     let field_type = FieldType::from(field.field_type);
-    let cell_bytes = get_cell_protobuf(&cell, &field, Some(self.cell_cache.clone()));
+    let data = cell
+      .map(|cell| get_cell_protobuf(&cell, &field, Some(self.cell_cache.clone())).to_vec())
+      .unwrap_or_default();
     Some(CellPB {
       field_id: field_id.to_string(),
       row_id: row_id.clone().into(),
-      data: cell_bytes.to_vec(),
+      data,
       field_type: Some(field_type),
     })
   }

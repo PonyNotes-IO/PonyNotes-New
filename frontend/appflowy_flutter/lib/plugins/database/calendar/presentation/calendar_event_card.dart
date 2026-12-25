@@ -19,6 +19,7 @@ import 'package:go_router/go_router.dart';
 import 'package:universal_platform/universal_platform.dart';
 import 'package:flowy_infra/platform_extension.dart';
 
+import '../../widgets/database_card_presentation.dart';
 import '../application/calendar_bloc.dart';
 import 'calendar_event_editor.dart';
 
@@ -115,34 +116,7 @@ class _EventCardState extends State<EventCard> {
       userProfile: context.read<CalendarBloc>().userProfile,
     );
 
-    final decoration = BoxDecoration(
-      color: Theme.of(context).colorScheme.surface,
-      border: Border.fromBorderSide(
-        BorderSide(
-          color: Theme.of(context).brightness == Brightness.light
-              ? const Color(0xffd0d3d6)
-              : const Color(0xff59647a),
-          width: 0.5,
-        ),
-      ),
-      borderRadius: Corners.s6Border,
-      boxShadow: [
-        BoxShadow(
-          spreadRadius: -2,
-          color: const Color(0xFF1F2329).withValues(alpha: 0.02),
-          blurRadius: 2,
-        ),
-        BoxShadow(
-          color: const Color(0xFF1F2329).withValues(alpha: 0.02),
-          blurRadius: 4,
-        ),
-        BoxShadow(
-          spreadRadius: 2,
-          color: const Color(0xFF1F2329).withValues(alpha: 0.02),
-          blurRadius: 8,
-        ),
-      ],
-    );
+    final decoration = calendarEventDecoration(context);
 
     card = AppFlowyPopover(
       triggerActions: PopoverTriggerFlags.none,
@@ -182,7 +156,9 @@ class _EventCardState extends State<EventCard> {
                 builder: (_) => MultiBlocProvider(
                   providers: [
                     BlocProvider.value(value: context.read<HomeSettingBloc>()),
-                    BlocProvider.value(value: context.read<UserWorkspaceBloc>()),
+                    BlocProvider.value(
+                      value: context.read<UserWorkspaceBloc>(),
+                    ),
                   ],
                   child: RowDetailPage(
                     databaseController: widget.databaseController,

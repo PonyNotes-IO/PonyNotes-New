@@ -6,6 +6,7 @@ const _knowledgeReads = [
   'bases',
   'documents',
   'document',
+  'gallery',
   'sources',
   'manual_edit',
   'note_import_options',
@@ -33,6 +34,9 @@ const _knowledgeWrites = [
   'rename_document',
   'manage_documents',
   'regenerate_summary',
+  'edit_document_summary',
+  'add_document_tag',
+  'edit_document_tags',
   'save_base_settings',
   'retry_folder_import',
 ];
@@ -53,11 +57,14 @@ extension _McpKnowledgeTools on McpTools {
     const requestId = JsonString(description: '新建请求使用 UUID，重试沿用同一值');
     const ids = JsonArray(items: id);
     const version = JsonInteger(minimum: 1);
+    const tag = JsonString(minLength: 1, maxLength: 64);
+    const tags = JsonArray(items: tag, maxItems: 50);
     return [
       _actionTool(
         'knowledge_read',
         '用 bases 统计当前工作区知识库（含空库），按 ID 区分同名库。visibility 可筛选 private 私有或 shared 共享（协作）。'
             '其他操作传 base_id。document 和 manual_edit 需 document_id。'
+            'gallery 可按 document_id 筛选，按 next 的 batch、page 翻页；用 knowledge_download 下载图片。'
             'wiki_page/history/revision 需 slug，revision 还需 page_id 和 version。'
             'wiki_graph 可指定中心页 center，graph_search 按实体名 query 查询。'
             'preview_chunking 需 text、chunking_config。用 note_import_options 查可导入笔记。',
@@ -66,6 +73,8 @@ extension _McpKnowledgeTools on McpTools {
           'visibility': JsonString(enumValues: ['private', 'shared']),
           'document_id': id,
           'chunks_page': version,
+          'batch': JsonInteger(minimum: 0, maximum: 100000),
+          'page': JsonInteger(minimum: 1, maximum: 100000),
           'slug': id,
           'page_id': id,
           'version': version,
@@ -87,6 +96,7 @@ extension _McpKnowledgeTools on McpTools {
         'knowledge_manage',
         'import_notes 用 note_ids（最多20）。save_answer 和 save_manual 需 title、content。'
             '手写资料需 status，新建传 request_id，编辑传 document_id 和 manual_edit 返回的 revision。'
+            '编辑摘要或标签需 document_id，分别传 expected_summary 和 summary，或按原顺序传 expected_tags 和新 tags（名称数组）。add_document_tag 用 name。'
             'rename_document 需 document_id、expected_title、title。manage_documents 需 document_ids、operation，'
             '移动另传 target_base_id。save_base_settings 用 changes 和 original 传相同字段路径的新旧值，先读取 base_settings.values。',
         const {
@@ -99,6 +109,11 @@ extension _McpKnowledgeTools on McpTools {
           'document_id': id,
           'revision': id,
           'expected_title': JsonString(),
+          'expected_summary': JsonString(maxLength: 16384),
+          'summary': JsonString(maxLength: 16384),
+          'name': tag,
+          'expected_tags': tags,
+          'tags': tags,
           'document_ids': ids,
           'target_base_id': id,
           'operation': JsonString(
@@ -111,6 +126,10 @@ extension _McpKnowledgeTools on McpTools {
         },
         _knowledgeWrites,
         (args) => _knowledgeAction('knowledge_manage', _knowledgeWrites, args),
+        requiredByAction: const {
+          'save_manual': ['title', 'content', 'status'],
+          'save_answer': ['title', 'content'],
+        },
         required: target,
       ),
       _actionTool(
@@ -160,10 +179,11 @@ extension _McpKnowledgeTools on McpTools {
     final check =
         await _validateWorkspace(_requiredString(args, 'workspace_id'));
     if (check != null) return check;
+    final account = await cloudAccount();
     if (!await _confirm(tool, args)) {
       return _error('permission_denied', '未批准知识库操作。');
     }
-    return _knowledge(action, args);
+    return _knowledge(action, args, expectedAccount: account);
   }
 
   Future<CallToolResult> _knowledgeAction(
@@ -194,6 +214,31 @@ extension _McpKnowledgeTools on McpTools {
     switch (action) {
       case 'document' || 'manual_edit' || 'regenerate_summary':
         need('document_id');
+      case 'gallery':
+        if (args.containsKey('document_id')) {
+          need('document_id');
+          if ((args['batch'] ?? 0) != 0) {
+            throw const FormatException('单文档画廊只能使用 batch=0');
+          }
+        }
+      case 'edit_document_summary':
+        need('document_id');
+        if (args['expected_summary'] is! String || args['summary'] is! String) {
+          throw const FormatException('需要 expected_summary 和 summary，可用空字符串清空摘要');
+        }
+      case 'add_document_tag':
+        need('document_id');
+        need('name');
+      case 'edit_document_tags':
+        need('document_id');
+        for (final key in ['expected_tags', 'tags']) {
+          final names = args[key];
+          if (names is! List ||
+              names.length > 50 ||
+              names.any((v) => v is! String || v.trim().isEmpty)) {
+            throw FormatException('$key 需要至多 50 个标签名，可用空数组清空标签');
+          }
+        }
       case 'graph_search':
         need('query');
       case 'settings_catalog':
@@ -274,18 +319,7 @@ extension _McpKnowledgeTools on McpTools {
         _requiredString(args, folder ? 'destination_handle' : 'source_handle');
     final request = folder ? _requiredString(args, 'request_id') : null;
     final kind = folder ? 'directory' : 'file';
-    final identity = await _grantIdentity();
-    final account = await cloudAccount();
-    final service = KnowledgeBaseService(() async {
-      final current = await cloudAccount();
-      if (current.userId != account.userId ||
-          current.baseUrl != account.baseUrl ||
-          identity != await _grantIdentity() ||
-          !_executionIsActive()) {
-        throw const KnowledgeBaseException(401);
-      }
-      return (current.baseUrl, current.accessToken);
-    });
+    final service = await _knowledgeService();
     KnowledgeBaseFolderArchive? archive;
     try {
       final source = await _resolveGrant(handle, kind);
@@ -352,8 +386,6 @@ extension _McpKnowledgeTools on McpTools {
       return _error('invalid_folder', '无法打包所选文件夹（${error.name}）。');
     } on FileSystemException {
       return _error('file_unavailable', '所选文件或目录无法读取。');
-    } on StateError {
-      return _error('permission_denied', '选择授权已失效，请重新选择文件或目录。');
     } finally {
       service.close();
       await archive?.dispose();

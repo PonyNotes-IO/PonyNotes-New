@@ -4,11 +4,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:appflowy/generated/flowy_svgs.g.dart';
-import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/application/document_data_pb_extension.dart';
 import 'package:appflowy/plugins/document/application/prelude.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/parsers/simple_table_node_parser.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/simple_table/simple_table_block_component.dart';
+
 import 'package:appflowy/workspace/application/export/document_exporter.dart';
 import 'package:appflowy/workspace/application/export/document_pdf_exporter.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
@@ -16,13 +16,11 @@ import 'package:appflowy/workspace/presentation/home/menu/view/view_action_type.
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
-import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:get_it/get_it.dart';
-import 'package:appflowy_popover/appflowy_popover.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 
 class ExportAction extends StatefulWidget {
@@ -181,7 +179,7 @@ class _ExportActionState extends State<ExportAction> {
             }
             Log.info('Markdown 文件已保存到: $savePath');
             if (context.mounted) {
-              showToastNotification(message: 'Markdown 文件已保存', type: ToastificationType.success);
+              showToastNotification(message: 'Markdown 文件已保存');
             }
           }
         },
@@ -277,7 +275,7 @@ class _ExportActionState extends State<ExportAction> {
               Log.info('PDF 文件已保存到: $savePath');
 
               if (context.mounted) {
-                showToastNotification(message: 'PDF 文件已保存', type: ToastificationType.success);
+                showToastNotification(message: 'PDF 文件已保存');
               }
             } catch (e) {
               Log.error('写入 PDF 文件失败: $e');
@@ -401,7 +399,7 @@ class _ExportActionState extends State<ExportAction> {
             await file.writeAsBytes(bytes);
             Log.info('CSV 文件已保存到: $savePath');
             if (context.mounted) {
-              showToastNotification(message: 'CSV 文件已保存', type: ToastificationType.success);
+              showToastNotification(message: 'CSV 文件已保存');
             }
           }
         },
@@ -524,56 +522,5 @@ class _ExportActionState extends State<ExportAction> {
     return field;
   }
 
-  /// 保存文件（支持 bytes 参数）
-  /// 在 macOS/Windows 上，saveFile 返回路径后需要手动写入文件
-  Future<String?> _saveFileWithBytes(
-    FilePickerService filePicker, {
-    required String dialogTitle,
-    required String fileName,
-    required Uint8List bytes,
-  }) async {
-    try {
-      // 在桌面平台上，saveFile 返回路径，需要手动写入
-      // 在移动平台上，saveFile 可能支持 bytes 参数自动保存
-      final savePath = await filePicker.saveFile(
-        dialogTitle: dialogTitle,
-        fileName: fileName,
-        type: FileType.custom,
-        allowedExtensions: ['pdf'],
-      );
-      
-      if (savePath != null) {
-        Log.info('获取到保存路径: $savePath');
-        try {
-          final file = File(savePath);
-          await file.writeAsBytes(bytes);
-          Log.info('文件写入成功: $savePath, 大小: ${bytes.length} 字节');
-          return savePath;
-        } catch (e) {
-          Log.error('文件写入失败: $e');
-          rethrow;
-        }
-      } else {
-        Log.warn('用户取消了文件保存或保存路径为空');
-        return null;
-      }
-    } catch (e) {
-      Log.error('保存文件时发生错误: $e');
-      // 尝试使用动态调用（如果实现支持 bytes 参数）
-      try {
-        final result = await (filePicker as dynamic).saveFile(
-          dialogTitle: dialogTitle,
-          fileName: fileName,
-          type: FileType.custom,
-          allowedExtensions: ['pdf'],
-          bytes: bytes,
-        );
-        Log.info('使用 bytes 参数保存成功: $result');
-        return result as String?;
-      } catch (e2) {
-        Log.error('使用 bytes 参数保存也失败: $e2');
-        return null;
-      }
-    }
-  }
+
 }

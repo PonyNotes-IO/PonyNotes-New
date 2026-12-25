@@ -34,7 +34,7 @@ use collab_folder::folder_diff::FolderViewChange;
 use collab_folder::hierarchy_builder::{ParentChildViews, ViewExtraBuilder};
 use collab_folder::{
   Folder, FolderBody, FolderData, FolderNotify, Section, SectionItem, SpacePermission, TrashInfo,
-  View, ViewLayout, ViewUpdate, Workspace,
+  View, ViewIdentifier, ViewLayout, ViewUpdate, Workspace,
 };
 use collab_integrate::CollabKVDB;
 use collab_integrate::collab_builder::{
@@ -111,6 +111,98 @@ fn redundant_relation_parent_ids(
     .enumerate()
     .filter_map(|(index, parent_id)| (Some(index) != keep_index).then_some(parent_id))
     .collect()
+}
+
+fn move_local_view(
+  folder: &mut Folder,
+  view_id: &str,
+  old_parent_id: &str,
+  new_parent_id: &str,
+  prev_view_id: Option<&str>,
+  private: Option<bool>,
+) -> FlowyResult<()> {
+  let body = &folder.body;
+  let mut txn = folder.collab.transact_mut();
+  let view = body
+    .views
+    .get_view_with_txn(&txn, view_id)
+    .ok_or_else(FlowyError::record_not_found)?;
+  if view.parent_view_id != old_parent_id || view.is_locked.unwrap_or(false) {
+    return Err(FlowyError::invalid_data().with_context("View changed before move"));
+  }
+  let parent = body
+    .views
+    .get_view_with_txn(&txn, new_parent_id)
+    .ok_or_else(FlowyError::record_not_found)?;
+  // The caller's ancestor and sibling snapshots predate the folder write lock.
+  let mut ancestor = parent.clone();
+  let mut seen = std::collections::HashSet::new();
+  loop {
+    if ancestor.id == view_id || !seen.insert(ancestor.id.clone()) {
+      return Err(FlowyError::invalid_data().with_context("Circular view move"));
+    }
+    if ancestor.parent_view_id == ancestor.id {
+      break;
+    }
+    let Some(next) = body.views.get_view_with_txn(&txn, &ancestor.parent_view_id) else {
+      break;
+    };
+    ancestor = next;
+  }
+  // Resolve against the list *after* removal. A stale anchor must not become index zero.
+  let index = match prev_view_id {
+    None => 0,
+    Some(id) => {
+      let position = parent
+        .children
+        .iter()
+        .filter(|child| child.id != view_id)
+        .position(|child| child.id == id)
+        .filter(|_| {
+          body.views.get_view_with_txn(&txn, id).is_some_and(|v| v.parent_view_id == new_parent_id)
+        })
+        .ok_or_else(|| FlowyError::invalid_data().with_context("Invalid previous sibling"))?;
+      position + 1
+    },
+  };
+  let relations = relation_parent_ids_for_view(body, &txn, view_id);
+  for parent_id in redundant_relation_parent_ids(old_parent_id, relations) {
+    body.views.dissociate_parent_child_with_txn(&mut txn, &parent_id, view_id);
+  }
+  // A reorder changes only the relation, not the page or its section. Rewriting the
+  // page also triggers DidUpdate and re-enters the parent/child notification path.
+  if old_parent_id == new_parent_id && private.is_none() {
+    let current = body
+      .views
+      .get_view_with_txn(&txn, new_parent_id)
+      .ok_or_else(FlowyError::record_not_found)?;
+    if let Some(from) = current.children.iter().position(|child| child.id == view_id) {
+      if from != index {
+        body.views.move_child(&mut txn, new_parent_id, from as u32, index as u32);
+      }
+      return Ok(());
+    }
+  }
+  body.views.dissociate_parent_child_with_txn(&mut txn, old_parent_id, view_id);
+  // add_children initializes the array even for a parent with no relation yet.
+  body
+    .views
+    .update_view(&mut txn, new_parent_id, |update| {
+      let child = ViewIdentifier { id: view_id.to_string() };
+      update.add_children(vec![child], Some(index as u32)).done()
+    })
+    .ok_or_else(FlowyError::record_not_found)?;
+  body
+    .views
+    .update_view(&mut txn, view_id, |update| {
+      let update = update.set_bid(new_parent_id).set_trash(false);
+      match private {
+        Some(value) => update.set_private(value).done(),
+        None => update.done(),
+      }
+    })
+    .ok_or_else(FlowyError::record_not_found)?;
+  Ok(())
 }
 
 fn apply_cloud_folder_update(
@@ -1279,47 +1371,24 @@ impl FolderManager {
     }
 
     let old_parent_id = Uuid::from_str(&view.parent_view_id)?;
-    if let Some(lock) = self.mutex_folder.load_full() {
+    let lock = self.mutex_folder.load_full().ok_or_else(folder_not_init_error)?;
+    {
       let mut folder = lock.write().await;
-      let view_id = view_id.to_string();
-      let new_parent_id_string = new_parent_id.to_string();
-      let moved = {
-        let folder = &mut *folder;
-        let (collab, body) = (&mut folder.collab, &folder.body);
-        let mut txn = collab.transact_mut();
-        let relation_parent_ids = relation_parent_ids_for_view(body, &txn, &view_id);
-        for parent_id in redundant_relation_parent_ids(&view.parent_view_id, relation_parent_ids) {
-          body
-            .views
-            .dissociate_parent_child_with_txn(&mut txn, &parent_id, &view_id);
-        }
-
-        let moved = body.move_nested_view(
-          &mut txn,
-          &view_id,
-          &new_parent_id_string,
-          prev_view_id.map(|id| id.to_string()),
-        );
-        if moved.is_some() {
-          body.views.update_view(&mut txn, &view_id, |update| {
-            let update = update.set_trash(false);
-            if from_section != to_section {
-              update
-                .set_private(to_section == Some(ViewSectionPB::Private))
-                .done()
-            } else {
-              update.done()
-            }
-          });
-        }
-        moved
+      move_local_view(
+        &mut folder,
+        &view_id.to_string(),
+        &view.parent_view_id,
+        &new_parent_id.to_string(),
+        prev_view_id.map(|id| id.to_string()).as_deref(),
+        (from_section != to_section).then_some(to_section == Some(ViewSectionPB::Private)),
+      )?;
+      // Remove the old sidebar entry before inserting the new one, once per parent.
+      let parents = if old_parent_id != new_parent_id && folder.get_view(&view.parent_view_id).is_some() {
+        vec![old_parent_id, new_parent_id]
+      } else {
+        vec![new_parent_id]
       };
-      if moved.is_none() {
-        return Err(
-          FlowyError::record_not_found().with_context(format!("Can't move view({})", view_id)),
-        );
-      }
-      notify_parent_view_did_change(workspace_id, &folder, vec![new_parent_id, old_parent_id]);
+      notify_parent_view_did_change(workspace_id, &folder, parents);
     }
     // 跨私有↔协作移动会改变归属，登记表必须跟着更新，
     // 否则该视图下次打开仍会沿用旧归属对应的同步配置。
@@ -2117,32 +2186,17 @@ impl FolderManager {
       ));
     }
 
-    // Retrieve the view payload and its child views recursively
-    let payload = self
-      .get_batch_publish_payload(view_id, publish_name, false)
+    let mut payload = self
+      .get_publish_payload(&Uuid::from_str(view_id)?, publish_name, view.layout.clone())
       .await?;
-
-    // set the selected view ids to the payload
-    let payload = if let Some(selected_view_ids) = selected_view_ids {
-      payload
-        .into_iter()
-        .map(|mut p| {
-          if let PublishPayload::Database(p) = &mut p {
-            p.data
-              .visible_database_view_ids
-              .clone_from(&selected_view_ids);
-          }
-          p
-        })
-        .collect::<Vec<_>>()
-    } else {
-      payload
-    };
+    if let (PublishPayload::Database(database), Some(selected)) = (&mut payload, selected_view_ids) {
+      database.data.visible_database_view_ids = selected;
+    }
 
     let workspace_id = self.user.workspace_id()?;
     self
       .cloud_service()?
-      .publish_view(&workspace_id, payload)
+      .publish_view(&workspace_id, vec![payload])
       .await?;
     Ok(())
   }
@@ -2247,57 +2301,6 @@ impl FolderManager {
       .remove_default_published_view(&workspace_id)
       .await?;
     Ok(())
-  }
-
-  /// Retrieves the publishing payload for a specified view and optionally its child views.
-  ///
-  /// # Arguments
-  /// * `view_id` - The ID of the view to publish.
-  /// * `publish_name` - Optional name for the published view.
-  /// * `include_children` - Flag to include child views in the payload.
-  pub async fn get_batch_publish_payload(
-    &self,
-    view_id: &str,
-    publish_name: Option<String>,
-    include_children: bool,
-  ) -> FlowyResult<Vec<PublishPayload>> {
-    let mut stack = vec![view_id.to_string()];
-    let mut payloads = Vec::new();
-
-    while let Some(current_view_id) = stack.pop() {
-      let view = match self.get_view_pb(&current_view_id).await {
-        Ok(view) => view,
-        Err(_) => continue,
-      };
-
-      // Skip the chat view
-      if view.layout == ViewLayoutPB::Chat {
-        continue;
-      }
-
-      let layout: ViewLayout = view.layout.into();
-
-      // Only support set the publish_name for the current view, not for the child views
-      let publish_name = if current_view_id == view_id {
-        publish_name.clone()
-      } else {
-        None
-      };
-
-      if let Ok(payload) = self
-        .get_publish_payload(&Uuid::from_str(&current_view_id)?, publish_name, layout)
-        .await
-      {
-        payloads.push(payload);
-      }
-
-      if include_children {
-        // Add the child views to the stack
-        stack.extend(view.child_views.iter().map(|child| child.id.clone()));
-      }
-    }
-
-    Ok(payloads)
   }
 
   async fn build_publish_views(&self, view_id: &str) -> Option<PublishViewInfo> {
@@ -3559,7 +3562,8 @@ impl Display for FolderInitDataSource {
 #[cfg(test)]
 mod duplicate_relation_tests {
   use super::{
-    apply_cloud_folder_update, cleanup_duplicate_view_relations, should_sync_collab_to_cloud,
+    apply_cloud_folder_update, cleanup_duplicate_view_relations, move_local_view,
+    should_sync_collab_to_cloud,
   };
   use collab::core::collab::DataSource;
   use collab::core::collab_plugin::{CollabPlugin, CollabPluginType};
@@ -3686,6 +3690,35 @@ mod duplicate_relation_tests {
     assert!(folder.get_views_belong_to("old-parent").is_empty());
     assert_eq!(folder.get_views_belong_to("new-parent").len(), 1);
     assert_eq!(cleanup_duplicate_view_relations(&mut folder), 0);
+  }
+
+  #[test]
+  fn local_move_first_and_after_preserve_unique_sibling_order() {
+    let mut folder = folder_with_movable_view(1, "workspace");
+    for id in ["a", "b"] {
+      folder.insert_view(
+        View::new(id.into(), "new-parent".into(), id.into(), ViewLayout::Document, Some(1)),
+        None,
+      );
+    }
+    let order = |folder: &Folder| folder.get_views_belong_to("new-parent")
+      .into_iter().map(|view| view.id.clone()).collect::<Vec<_>>();
+    move_local_view(&mut folder, "moved", "old-parent", "new-parent", None, None).unwrap();
+    assert!(folder.get_views_belong_to("old-parent").is_empty());
+    assert_eq!(folder.get_view("moved").unwrap().parent_view_id, "new-parent");
+    assert_eq!(order(&folder), ["moved", "a", "b"]);
+    for (anchor, expected) in [
+      (Some("b"), ["a", "b", "moved"]),
+      (Some("a"), ["a", "moved", "b"]),
+      (None, ["moved", "a", "b"]),
+      (None, ["moved", "a", "b"]),
+    ] {
+      move_local_view(&mut folder, "moved", "new-parent", "new-parent", anchor, None).unwrap();
+      assert_eq!(order(&folder), expected);
+    }
+    assert!(move_local_view(&mut folder, "b", "new-parent", "new-parent", Some("missing"), None).is_err());
+    assert!(move_local_view(&mut folder, "new-parent", "workspace", "moved", None, None).is_err());
+    assert_eq!(order(&folder), ["moved", "a", "b"]);
   }
 
   #[test]

@@ -352,10 +352,15 @@ impl DocumentTantivyState {
     let parsed_query = qp.parse_query(query)?;
     let substring_pattern = format!(".*{}.*", regex::escape(&query.to_lowercase()));
     let substring_query = RegexQuery::from_pattern(&substring_pattern, self.field_name)?;
-    let subqueries: Vec<(Occur, Box<dyn Query>)> = vec![
+    let mut subqueries: Vec<(Occur, Box<dyn Query>)> = vec![
       (Occur::Should, Box::new(BoostQuery::new(parsed_query, 2.0))),
       (Occur::Should, Box::new(substring_query)),
     ];
+    // Tantivy's default tokenizer treats an unspaced Chinese sentence as one term.
+    if query.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)) {
+      let body = RegexQuery::from_pattern(&substring_pattern, self.field_content)?;
+      subqueries.push((Occur::Should, Box::new(body)));
+    }
     let query = BooleanQuery::new(subqueries);
     let top_docs = searcher.search(&query, &tantivy::collector::TopDocs::with_limit(limit))?;
 
@@ -571,13 +576,15 @@ mod tests {
     state
       .add_document(
         "doc-content",
-        Some("马同学 和 小马笔记团队".to_string()),
+        Some("马同学 和 小马笔记团队喜欢苹果".to_string()),
         Some("无关标题".to_string()),
         None,
       )
       .unwrap();
 
     // 不手动 reload：生产环境依赖 add_document 内部的 reader.reload()
+    let substring = state.search(&workspace_id, "苹果", None, 10, 0.4).unwrap();
+    assert_eq!(substring.first().unwrap().id, "doc-content");
     let results = state
       .search(&workspace_id, "马同学", None, 10, 0.4)
       .unwrap();

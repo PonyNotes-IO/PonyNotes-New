@@ -22,6 +22,23 @@ abstract class IReminderService {
   });
 }
 
+extension ReminderReadiness on IReminderService {
+  static bool isLoading(FlowyError error) =>
+      error.msg == 'User awareness is not loaded';
+
+  // Only poll the read: a failed write may already have committed locally.
+  Future<List<ReminderPB>?> fetchRemindersWhenReady() async {
+    for (final delay in const [0, 50, 100, 200, 400, 800]) {
+      if (delay != 0) await Future<void>.delayed(Duration(milliseconds: delay));
+      final result = await fetchReminders();
+      if (result.isSuccess || !isLoading(result.getFailure())) {
+        return result.getOrThrow();
+      }
+    }
+    return null;
+  }
+}
+
 class ReminderService implements IReminderService {
   const ReminderService();
 

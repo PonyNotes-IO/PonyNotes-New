@@ -3,6 +3,16 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:easy_localization/src/easy_localization_controller.dart';
 import 'package:flutter/widgets.dart';
 
+class PhoneChineseAssetLoader extends RootBundleAssetLoader {
+  const PhoneChineseAssetLoader();
+
+  @override
+  Future<Map<String, dynamic>?> load(String path, Locale locale) async {
+    if (locale != const Locale('zh', 'CN')) return null;
+    return super.load('assets/phone_translations', locale);
+  }
+}
+
 class EasyLocalizationService {
   EasyLocalizationService();
 

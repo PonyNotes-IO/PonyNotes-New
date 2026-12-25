@@ -76,7 +76,9 @@ void main() {
       );
       expect(find.text('Done'), findsNothing);
       expect(find.textContaining('private/'), findsNothing);
-      job.complete((imported: 2, skipped: 1, failed: 0, error: null));
+      job.complete(
+        (imported: 2, skipped: 1, failed: 0, attachments: 3, error: null),
+      );
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('Obsidian import progress'), findsNothing);
       expect(
@@ -86,11 +88,7 @@ void main() {
       expect(find.bySemanticsLabel('Imported: 2'), findsOneWidget);
       expect(find.bySemanticsLabel('Skipped (duplicate): 1'), findsOneWidget);
       expect(find.bySemanticsLabel('Failed: 0'), findsOneWidget);
-      expect(find.bySemanticsLabel('Attached files: 0'), findsOneWidget);
-      expect(
-        find.textContaining('Attachments were not copied.'),
-        findsOneWidget,
-      );
+      expect(find.bySemanticsLabel('Attached files: 3'), findsOneWidget);
       await tester.tap(find.text('Import more'));
       await tester.pumpAndSettle();
       expect(find.text('Choose a vault folder'), findsOneWidget);
@@ -102,7 +100,7 @@ void main() {
     final picker = await _openVault(
       tester,
       runImport: (_, __) async =>
-          (imported: 0, skipped: 5, failed: 0, error: null),
+          (imported: 0, skipped: 5, failed: 0, attachments: 0, error: null),
     );
     picker.result.complete('My vault');
     await tester.pumpAndSettle();
@@ -124,7 +122,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Close window'));
     job.complete(
-      (imported: 2, skipped: 1, failed: 0, error: null),
+      (imported: 2, skipped: 1, failed: 0, attachments: 3, error: null),
     ); // Even if it completes while the route is still animating out.
     await tester.pumpAndSettle();
     expect(find.byType(ObsidianImportDialog), findsNothing);
@@ -142,7 +140,9 @@ void main() {
     );
     picker.result.complete('My vault');
     await tester.pump();
-    job.complete((imported: 2, skipped: 1, failed: 3, error: 'Disk full'));
+    job.complete(
+      (imported: 2, skipped: 1, failed: 3, attachments: 1, error: 'Disk full'),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Import interrupted'), findsOneWidget);
     expect(find.textContaining('Disk full'), findsOneWidget);

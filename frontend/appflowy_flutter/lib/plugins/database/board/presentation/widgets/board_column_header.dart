@@ -15,6 +15,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'board_checkbox_column_header.dart';
 import 'board_editable_column_header.dart';
+import 'board_group_title.dart';
 
 class BoardColumnHeader extends StatefulWidget {
   const BoardColumnHeader({
@@ -45,10 +46,8 @@ class _BoardColumnHeaderState extends State<BoardColumnHeader> {
 
   @override
   Widget build(BuildContext context) {
-    final Widget child = switch (customData.fieldType) {
-      FieldType.MultiSelect ||
-      FieldType.SingleSelect when !customData.group.isDefault =>
-        EditableColumnHeader(
+    final Widget child = switch (customData) {
+      GroupData(canRename: true) => EditableColumnHeader(
           databaseController: widget.databaseController,
           groupData: widget.groupData,
           isEditing: isEditing,
@@ -58,7 +57,7 @@ class _BoardColumnHeaderState extends State<BoardColumnHeader> {
                 .add(BoardEvent.renameGroup(widget.groupData.id, columnName));
           },
         ),
-      FieldType.Checkbox => CheckboxColumnHeader(
+      GroupData(fieldType: FieldType.Checkbox) => CheckboxColumnHeader(
           databaseController: widget.databaseController,
           groupData: widget.groupData,
         ),
@@ -70,7 +69,7 @@ class _BoardColumnHeaderState extends State<BoardColumnHeader> {
 
     return Container(
       padding: widget.margin,
-      height: 50,
+      height: BoardLayout.headerHeight,
       child: child,
     );
   }
@@ -102,7 +101,7 @@ class GroupOptionsButton extends StatelessWidget {
         final customGroupData = groupData.customData as GroupData;
         final isDefault = customGroupData.group.isDefault;
         final menuItems = GroupOption.values.toList();
-        if (!customGroupData.fieldType.canEditHeader || isDefault) {
+        if (!customGroupData.canRename) {
           menuItems.remove(GroupOption.rename);
         }
         if (!customGroupData.fieldType.canDeleteGroup || isDefault) {
@@ -211,10 +210,7 @@ class _DefaultColumnHeaderContent extends StatelessWidget {
             alignment: AlignmentDirectional.centerStart,
             child: FlowyTooltip(
               message: groupName,
-              child: FlowyText.medium(
-                groupName,
-                overflow: TextOverflow.ellipsis,
-              ),
+              child: BoardGroupTitle(groupName),
             ),
           ),
         ),

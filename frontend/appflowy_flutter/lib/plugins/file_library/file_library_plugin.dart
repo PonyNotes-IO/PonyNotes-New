@@ -80,7 +80,7 @@ class FileLibraryPluginWidgetBuilder extends PluginWidgetBuilder
     Map<String, dynamic>? data,
   }) =>
       source == FileLibrarySource.cloud
-          ? const CloudLibraryPage()
+          ? CloudLibraryPage(userProfile: context.userProfile)
           : const FileLibraryPage();
 
   @override

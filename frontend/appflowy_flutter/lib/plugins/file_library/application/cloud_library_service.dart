@@ -11,6 +11,7 @@ import 'package:appflowy/plugins/document/application/document_service.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/file/file_block_component.dart'
     show FileBlockKeys;
 import 'package:appflowy_backend/protobuf/flowy-document/entities.pb.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:mime/mime.dart';
@@ -20,6 +21,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'local_cloud_copies.dart';
 import 'upload_names.dart';
 
+typedef _Person = ({String name, String avatarUrl, bool cloudAvatar});
+
 class CloudFile {
   const CloudFile._(
     this.name,
@@ -27,17 +30,33 @@ class CloudFile {
     this.size,
     this.modified,
     this._path, {
+    required this.workspaceId,
+    this.pageId,
+    this.user,
+    DateTime? createdAt,
     Map? task,
     this.locked = false,
-  }) : _task = task;
+  })  : _createdAt = createdAt,
+        _task = task;
   final Map? _task;
   final bool locked;
   bool get isArtifact => _task != null;
+  final String? pageId;
+  String? get conversationId => pageId != null ? null : _task?['document'] as String?;
+  String? get messageId => _task?['message_id'] as String?;
+  int? get artifactIndex => _task?['index'] as int?;
   final String name;
+  final String workspaceId;
   final String location;
+  final ({String name, String avatarUrl, bool cloudAvatar})? user;
   final int size;
   final DateTime? modified;
+  final DateTime? _createdAt;
+  DateTime? get createdAt => _createdAt ?? modified;
   final String _path;
+
+  // Distinguish same-named attachments without exposing storage URLs.
+  String get opaqueId => sha256.convert(utf8.encode(_path)).toString();
 }
 
 class CloudLibrary {
@@ -45,10 +64,12 @@ class CloudLibrary {
     this.files,
     this.usedBytes,
     this.totalBytes,
-    this.incomplete,
-  );
+    this.incomplete, {
+    required this.workspaces,
+  });
 
   final List<CloudFile> files;
+  final Map<String, String> workspaces;
   final int? usedBytes;
   final int? totalBytes;
   final bool incomplete;
@@ -146,19 +167,25 @@ class CloudLibraryService {
     }
   }
 
-  Future<CloudLibrary> load() async {
+  Future<CloudLibrary> load({String? workspaceId}) async {
     final account = await _current();
     final info = await _data<Map>(account, '/api/user/workspace');
     final user = info['user_profile'] as Map;
     if (user['uid'].toString() != account.userId) throw StateError('账号已切换');
 
     // Subscription storage follows ownership, not the active workspace or uploader.
-    final owned = (info['workspaces'] as List).whereType<Map>().where(
-          (w) => w['owner_uid'] == user['uid'] && w['deleted_at'] == null,
-        );
+    final owned = {
+      for (final row in (info['workspaces'] as List).whereType<Map>())
+        if (row['owner_uid'] == user['uid'] &&
+            row['deleted_at'] == null &&
+            (workspaceId == null || row['workspace_id'] == workspaceId) &&
+            row['workspace_id'] is String)
+          row['workspace_id'] as String:
+              _label(row['workspace_name']) ?? '我的工作区',
+    };
     final (plan, workspaces) = await (
       _available(_data<Map>(account, '/api/subscription/current')),
-      Future.wait(owned.map((w) => _workspace(account, w))),
+      Future.wait(owned.entries.map((w) => _workspace(account, w, user))),
     ).wait;
     await _current();
     final usage = plan?['usage'];
@@ -171,17 +198,18 @@ class CloudLibraryService {
       bytes(usage?['storage_used_gb']),
       bytes(usage?['storage_total_gb']),
       workspaces.any((w) => w.incomplete),
+      workspaces: owned,
     );
   }
 
   Future<({Iterable<CloudFile> files, bool incomplete})> _workspace(
     AgentCloudAccount account,
-    Map row,
+    MapEntry<String, String> space,
+    Map user,
   ) async {
-    final workspace = row['workspace_id'] as String;
-    final label = (row['workspace_name'] as String).trim();
-    final location = label.isEmpty ? '我的工作区' : label;
-    final root = '/api/file_storage/${Uri.encodeComponent(workspace)}';
+    final workspace = space.key;
+    final encoded = Uri.encodeComponent(workspace);
+    final root = '/api/file_storage/$encoded';
     final agent = AgentService(client: _client, account: () async => account);
     final (blobs, views, artifacts) = await (
       _available(_data<List>(account, '$root/blobs')),
@@ -196,14 +224,62 @@ class CloudLibraryService {
               (b) => b['workspace_id'] == workspace && b['deleted_at'] == null,
             ) ??
         const <Map>[];
-    final names = await _attachmentNames(workspace, rows, views);
-    final prefs = await _available(SharedPreferences.getInstance());
+    final uid = user['uid'];
+    final metadata = user['metadata'];
+    final me = _person(
+      account,
+      user['name'],
+      metadata is Map ? metadata['icon_url'] : null,
+    );
+    final hasOtherNoteAuthors = views?.values.any((view) {
+          final creator = view['created_by'];
+          return creator is int && creator != uid;
+        }) ??
+        false;
+    final hasOtherArtifactAuthors = artifacts?.whereType<Map>().any(
+              (item) =>
+                  item['shared'] == true &&
+                  item['mine'] != true &&
+                  item['author_id'] is String,
+            ) ??
+        false;
+    final (names, prefs, members, directory) = await (
+      _attachmentNames(workspace, rows, views),
+      _available(SharedPreferences.getInstance()),
+      hasOtherNoteAuthors
+          ? _available(_data<List>(account, '/api/workspace/$encoded/member'))
+          : Future<List?>.value(),
+      hasOtherArtifactAuthors
+          ? _available(
+              _data<Map>(account, '/api/workspace/$encoded/mentionable-person'),
+            )
+          : Future<Map?>.value(),
+    ).wait;
+    final people = directory?['persons'];
+    final noteAuthors = {
+      for (final member in members?.whereType<Map>() ?? const <Map>[])
+        if (member['uid'] is int)
+          member['uid']: _person(account, member['name'], member['avatar_url']),
+    };
+    final artifactAuthors = {
+      if (people is List)
+        for (final person in people.whereType<Map>())
+          if (person['uuid'] is String)
+            person['uuid']:
+                _person(account, person['name'], person['avatar_url']),
+    };
+    _Person? noteAuthor(Map? view) {
+      final creator = view?['created_by'];
+      return creator == uid ? me : noteAuthors[creator];
+    }
+
     for (final blob in rows) {
       final file = _attachment(
         blob,
-        location,
+        space,
         root,
         views,
+        noteAuthor,
         (path) =>
             names[blob['file_id']] ??
             prefs?.getString(
@@ -223,7 +299,16 @@ class CloudLibraryService {
         continue;
       }
       final path = '$root/blob/${Uri.encodeComponent(id)}';
-      final file = _artifact(item, location, item['document_name'], path);
+      final author =
+          item['mine'] == true ? me : artifactAuthors[item['author_id']];
+      final title = _label(item['document_name']) ?? 'AI 产物';
+      final file = _artifact(
+        item,
+        workspace,
+        '${space.value} / $title',
+        path,
+        author ?? _person(account, item['member'], null),
+      );
       if (file != null) files[path] = file;
     }
 
@@ -252,12 +337,15 @@ class CloudLibraryService {
         if (meta['workspace_id'] != workspace || meta['file_id'] != id) {
           continue;
         }
+        final title = _label(view['name']) ?? 'AI 产物';
         final file = _artifact(
           {...item, ...meta},
-          location,
-          view['name'],
+          workspace,
+          _noteLocation(space, views, view, title),
           path,
+          noteAuthor(view),
           noteId: view['view_id'] as String,
+          noteTitle: title,
         );
         if (file != null) files[path] = file;
       }
@@ -370,11 +458,64 @@ class CloudLibraryService {
     return names;
   }
 
+  static String? _label(Object? value) {
+    if (value is! String) return null;
+    final label = value.trim();
+    return label.isEmpty ? null : label;
+  }
+
+  static _Person? _person(
+    AgentCloudAccount account,
+    Object? name,
+    Object? icon,
+  ) {
+    final label = _label(name);
+    if (label == null) return null;
+    final url = _label(icon);
+    final uri = url == null ? null : Uri.tryParse(url);
+    if (uri == null ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        (!uri.isScheme('https') && !uri.isScheme('http'))) {
+      return (name: label, avatarUrl: '', cloudAvatar: false);
+    }
+    final base = Uri.parse(account.baseUrl);
+    final cloudAvatar = uri.origin == base.origin &&
+        !uri.hasQuery &&
+        !uri.hasFragment &&
+        (uri.path.startsWith('${base.path}/api/user/asset/image/person/') ||
+            uri.path.startsWith('${base.path}/api/file_storage/'));
+    return (name: label, avatarUrl: url!, cloudAvatar: cloudAvatar);
+  }
+
+  static String _noteLocation(
+    MapEntry<String, String> space,
+    Map<String, Map>? views,
+    Map? view,
+    String title,
+  ) {
+    if (view == null) return '${space.value} / $title';
+    final parts = [title];
+    final seen = {view['view_id']};
+    var isPrivate = view['is_private'] == true;
+    var id = view['parent_view_id'];
+    while (id is String && id != space.key && seen.add(id)) {
+      final parent = views?[id];
+      if (parent == null) break;
+      final name = _label(parent['name']);
+      if (name != null) parts.add(name);
+      isPrivate = isPrivate || parent['is_private'] == true;
+      id = parent['parent_view_id'];
+    }
+    return [space.value, if (isPrivate) '私有', ...parts.reversed].join(' / ');
+  }
+
   static CloudFile? _attachment(
     Map row,
-    String location,
+    MapEntry<String, String> space,
     String root,
     Map<String, Map>? views,
+    _Person? Function(Map?) noteAuthor,
     String? Function(String) originalName,
   ) {
     final id = row['file_id'];
@@ -387,6 +528,8 @@ class CloudLibraryService {
       return null;
     }
     final stamp = DateTime.tryParse('${row['modified_at']}');
+    final created = row['created_at'];
+    final createdAt = created is String ? DateTime.tryParse(created) : null;
     final parts = _multipart.firstMatch(id);
     if (parts == null) {
       final generated = _generatedAsset.firstMatch(id);
@@ -401,19 +544,23 @@ class CloudLibraryService {
       return CloudFile._(
         originalName(path) ??
             (label == null ? id : _fallbackName(label, stamp, p.extension(id))),
-        location,
+        space.value,
         size,
         stamp,
         path,
+        workspaceId: space.key,
+        createdAt: createdAt,
       );
     }
 
     final parent = parts[1]!;
     if (_avatarParent.hasMatch(parent)) return null;
     final key = parts[2]!;
-    final title = (views?[parent]?['name'] as String?)?.trim();
+    final view = views?[parent];
+    final title = _label(view?['name']);
     // The blob index by itself includes other members' private views and trash.
-    if (!_segment(parent) || title == null && _viewId.hasMatch(parent)) {
+    if (!_segment(parent) ||
+        view?['name'] is! String && _viewId.hasMatch(parent)) {
       return null;
     }
     final ext = p.extension(key);
@@ -425,17 +572,19 @@ class CloudLibraryService {
             : null;
     final image = lookupMimeType('file.$suffix')?.startsWith('image/') == true;
     final base = image ? '图片' : '附件';
-    final source = title != null && title.isNotEmpty ? title : '笔记附件';
     final path =
         '$root/v1/blob/${Uri.encodeComponent(parent)}/${Uri.encodeComponent(key)}';
-    final view = views?[parent];
     return CloudFile._(
       originalName(path) ??
           _fallbackName(base, stamp, suffix == null ? '' : '.$suffix'),
-      '$location / $source',
+      _noteLocation(space, views, view, title ?? '笔记附件'),
       size,
       stamp,
       path,
+      workspaceId: space.key,
+      pageId: view == null ? null : parent,
+      user: noteAuthor(view),
+      createdAt: createdAt,
       locked: view?['is_locked'] == true,
     );
   }
@@ -450,26 +599,30 @@ class CloudLibraryService {
 
   static CloudFile? _artifact(
     Map item,
+    String workspaceId,
     String location,
-    dynamic title,
-    String path, {
+    String path,
+    _Person? user, {
     String? noteId,
+    String? noteTitle,
   }) {
     final size = item['file_size'];
     final name = item['file_name'];
     if (size is! int || size <= 0 || name is! String || name.trim().isEmpty) {
       return null;
     }
-    final source = title is String && title.isNotEmpty ? title : 'AI 产物';
     return CloudFile._(
       name,
-      '$location / $source',
+      location,
       size,
       DateTime.tryParse('${item['created_at'] ?? item['modified_at']}'),
       path,
+      workspaceId: workspaceId,
+      pageId: noteId,
+      user: user,
       task: noteId == null
           ? item
-          : {...item, 'note_id': noteId, 'document_name': source},
+          : {...item, 'note_id': noteId, 'document_name': noteTitle},
     );
   }
 

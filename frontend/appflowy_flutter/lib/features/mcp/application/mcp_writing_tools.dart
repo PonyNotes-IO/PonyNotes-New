@@ -22,7 +22,7 @@ extension _McpWritingTools on McpTools {
   List<McpToolSpec> get _writingSpecs => [
         _actionTool(
           'editor_ai_action',
-          '启动AI文本写作、查询结果，确认后接受到指定文本块或拒绝。生成与正文写入分开执行。',
+          '启动AI文本写作、查询结果，将结果写入指定文本块或拒绝。生成与正文写入分开执行。',
           {
             'page_id': const JsonString(),
             'block_id': const JsonString(),
@@ -111,14 +111,43 @@ extension _McpWritingTools on McpTools {
       _mcpWritingTasks[id] = task;
       unawaited(() async {
         try {
-          final config =
-              await AgentInternalService().preferred(workspaceId: workspace);
-          task.text = await task.service.complete(
-            systemPrompt: task.instruction,
-            text: delta.slice(start, start + length).toPlainText(),
-            configOverride: config,
-          );
-          if (task.status == 'running') task.status = 'ready';
+          final models = AgentInternalService(account: cloudAccount);
+          final selected = await models.preferred(workspaceId: workspace);
+          if (selected.customModelId.isNotEmpty) {
+            throw StateError('云端托管的自定义模型仅可用于 Agent 会话，请选择内置模型或本机配置的模型。');
+          }
+          final runtime = await models.runtimeConfig(selected);
+          try {
+            final config = runtime.isInternal
+                ? runtime.copyWith(
+                    baseUrl: '${runtime.baseUrl}/workspaces/${Uri.encodeComponent(workspace)}/chat/completions',
+                  )
+                : runtime;
+            final endpoint = Uri.tryParse(config.baseUrl);
+            if (endpoint == null || endpoint.host.isEmpty ||
+                !const ['https', 'http'].contains(endpoint.scheme)) {
+              throw StateError('模型服务地址无效，请检查模型设置。');
+            }
+            if (identity != await _grantIdentity() || !_executionIsActive()) {
+              throw StateError('账号、工作区或工具授权已变化，请重新发起写作。');
+            }
+            if (task.status != 'running' || !_mcpWritingTasks.containsKey(id)) return;
+            final text = await task.service.complete(
+              systemPrompt: task.instruction,
+              text: delta.slice(start, start + length).toPlainText(),
+              configOverride: config,
+            );
+            if (task.status == 'running') {
+              task.text = text;
+              task.status = 'ready';
+            }
+          } finally {
+            try {
+              await models.revoke(runtime);
+            } catch (_) {
+              Log.warn('[MCP] 写作模型会话撤销失败，等待服务端过期。');
+            }
+          }
         } catch (error) {
           if (task.status == 'running') {
             task.status = 'failed';

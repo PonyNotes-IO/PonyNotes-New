@@ -4,13 +4,12 @@ import 'package:appflowy/plugins/document/application/document_bloc.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/image/common.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/image/multi_image_block_component/image_render.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/image/multi_image_block_component/layouts/multi_image_layouts.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/image/multi_image_block_component/layouts/photo_gallery_grid.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/image/multi_image_block_component/multi_image_block_component.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/resource_node_cleanup.dart';
 import 'package:appflowy/workspace/presentation/widgets/image_viewer/image_provider.dart';
 import 'package:appflowy/workspace/presentation/widgets/image_viewer/interactive_image_viewer.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/user_profile.pb.dart';
-import 'package:collection/collection.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:provider/provider.dart';
 
 class ImageGridLayout extends ImageBlockMultiLayout {
@@ -118,211 +117,25 @@ class StaggeredGridBuilder extends StatefulWidget {
 
 class _StaggeredGridBuilderState extends State<StaggeredGridBuilder> {
   late final UserProfilePB? _userProfile;
-  final List<List<ImageBlockData>> _splitImages = [];
 
   @override
   void initState() {
     super.initState();
     _userProfile = context.read<DocumentBloc>().state.userProfilePB;
-
-    for (int i = 0; i < widget.images.length; i += 4) {
-      final end = (i + 4 < widget.images.length) ? i + 4 : widget.images.length;
-      _splitImages.add(widget.images.sublist(i, end));
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant StaggeredGridBuilder oldWidget) {
-    if (widget.images.length != oldWidget.images.length) {
-      _splitImages.clear();
-      for (int i = 0; i < widget.images.length; i += 4) {
-        final end =
-            (i + 4 < widget.images.length) ? i + 4 : widget.images.length;
-        _splitImages.add(widget.images.sublist(i, end));
-      }
-    }
-    super.didUpdateWidget(oldWidget);
   }
 
   @override
   Widget build(BuildContext context) {
-    return StaggeredGrid.count(
-      crossAxisCount: 4,
-      mainAxisSpacing: 6,
-      crossAxisSpacing: 6,
-      children:
-          _splitImages.indexed.map(_buildTilesForImages).flattened.toList(),
+    return PhotoGalleryGrid(
+      count: widget.images.length,
+      buildPhoto: (index) => GestureDetector(
+        onDoubleTap: () => widget.onImageDoubleTapped(index),
+        child: ImageRender(
+          image: widget.images[index],
+          userProfile: _userProfile,
+          borderRadius: BorderRadius.zero,
+        ),
+      ),
     );
-  }
-
-  List<Widget> _buildTilesForImages((int, List<ImageBlockData>) data) {
-    final index = data.$1;
-    final images = data.$2;
-
-    final isReversed = index.isOdd;
-
-    if (images.length == 4) {
-      return [
-        StaggeredGridTile.count(
-          crossAxisCellCount: isReversed ? 1 : 2,
-          mainAxisCellCount: isReversed ? 1 : 2,
-          child: GestureDetector(
-            onDoubleTap: () {
-              final imageIndex = index * 4;
-              widget.onImageDoubleTapped(imageIndex);
-            },
-            child: ImageRender(
-              image: images[0],
-              userProfile: _userProfile,
-              borderRadius: BorderRadius.zero,
-            ),
-          ),
-        ),
-        StaggeredGridTile.count(
-          crossAxisCellCount: 1,
-          mainAxisCellCount: 1,
-          child: GestureDetector(
-            onDoubleTap: () {
-              final imageIndex = index * 4 + 1;
-              widget.onImageDoubleTapped(imageIndex);
-            },
-            child: ImageRender(
-              image: images[1],
-              userProfile: _userProfile,
-              borderRadius: BorderRadius.zero,
-            ),
-          ),
-        ),
-        StaggeredGridTile.count(
-          crossAxisCellCount: isReversed ? 2 : 1,
-          mainAxisCellCount: isReversed ? 2 : 1,
-          child: GestureDetector(
-            onDoubleTap: () {
-              final imageIndex = index * 4 + 2;
-              widget.onImageDoubleTapped(imageIndex);
-            },
-            child: ImageRender(
-              image: images[2],
-              userProfile: _userProfile,
-              borderRadius: BorderRadius.zero,
-            ),
-          ),
-        ),
-        StaggeredGridTile.count(
-          crossAxisCellCount: 2,
-          mainAxisCellCount: 1,
-          child: GestureDetector(
-            onDoubleTap: () {
-              final imageIndex = index * 4 + 3;
-              widget.onImageDoubleTapped(imageIndex);
-            },
-            child: ImageRender(
-              image: images[3],
-              userProfile: _userProfile,
-              borderRadius: BorderRadius.zero,
-            ),
-          ),
-        ),
-      ];
-    } else if (images.length == 3) {
-      return [
-        StaggeredGridTile.count(
-          crossAxisCellCount: 2,
-          mainAxisCellCount: isReversed ? 1 : 2,
-          child: GestureDetector(
-            onDoubleTap: () {
-              final imageIndex = index * 4;
-              widget.onImageDoubleTapped(imageIndex);
-            },
-            child: ImageRender(
-              image: images[0],
-              userProfile: _userProfile,
-              borderRadius: BorderRadius.zero,
-            ),
-          ),
-        ),
-        StaggeredGridTile.count(
-          crossAxisCellCount: 2,
-          mainAxisCellCount: isReversed ? 2 : 1,
-          child: GestureDetector(
-            onDoubleTap: () {
-              final imageIndex = index * 4 + 1;
-              widget.onImageDoubleTapped(imageIndex);
-            },
-            child: ImageRender(
-              image: images[1],
-              userProfile: _userProfile,
-              borderRadius: BorderRadius.zero,
-            ),
-          ),
-        ),
-        StaggeredGridTile.count(
-          crossAxisCellCount: 2,
-          mainAxisCellCount: 1,
-          child: GestureDetector(
-            onDoubleTap: () {
-              final imageIndex = index * 4 + 2;
-              widget.onImageDoubleTapped(imageIndex);
-            },
-            child: ImageRender(
-              image: images[2],
-              userProfile: _userProfile,
-              borderRadius: BorderRadius.zero,
-            ),
-          ),
-        ),
-      ];
-    } else if (images.length == 2) {
-      return [
-        StaggeredGridTile.count(
-          crossAxisCellCount: 2,
-          mainAxisCellCount: 2,
-          child: GestureDetector(
-            onDoubleTap: () {
-              final imageIndex = index * 4;
-              widget.onImageDoubleTapped(imageIndex);
-            },
-            child: ImageRender(
-              image: images[0],
-              userProfile: _userProfile,
-              borderRadius: BorderRadius.zero,
-            ),
-          ),
-        ),
-        StaggeredGridTile.count(
-          crossAxisCellCount: 2,
-          mainAxisCellCount: 2,
-          child: GestureDetector(
-            onDoubleTap: () {
-              final imageIndex = index * 4 + 1;
-              widget.onImageDoubleTapped(imageIndex);
-            },
-            child: ImageRender(
-              image: images[1],
-              userProfile: _userProfile,
-              borderRadius: BorderRadius.zero,
-            ),
-          ),
-        ),
-      ];
-    } else {
-      return [
-        StaggeredGridTile.count(
-          crossAxisCellCount: 4,
-          mainAxisCellCount: 2,
-          child: GestureDetector(
-            onDoubleTap: () {
-              final imageIndex = index * 4;
-              widget.onImageDoubleTapped(imageIndex);
-            },
-            child: ImageRender(
-              image: images[0],
-              userProfile: _userProfile,
-              borderRadius: BorderRadius.zero,
-            ),
-          ),
-        ),
-      ];
-    }
   }
 }

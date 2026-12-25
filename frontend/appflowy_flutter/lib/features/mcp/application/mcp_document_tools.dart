@@ -20,11 +20,16 @@ extension _McpDocumentTools on McpTools {
           },
           ['get_block', 'edit_text', 'format_text'],
           _documentText,
+          requiredByAction: const {
+            'format_text': ['expected_text', 'range', 'attributes'],
+            'edit_text': ['expected_text', 'range', 'replacement_delta'],
+          },
           required: const ['workspace_id', 'action', 'page_id', 'block_id'],
         ),
         _actionTool(
           'document_versions',
-          '列出/读取/比较/保存/恢复历史版本，执行撤销或重做。恢复需要客户端确认。',
+          '列出/读取/比较/保存/恢复历史版本，执行撤销或重做。'
+          'get_document_version 按块分页，使用 next_offset 续读。',
           {
             'page_id': const JsonString(),
             'snapshot_id': const JsonString(),
@@ -32,6 +37,7 @@ extension _McpDocumentTools on McpTools {
             'to_snapshot_id': const JsonString(),
             'operation': const JsonString(enumValues: ['undo', 'redo']),
             'offset': const JsonInteger(minimum: 0),
+            'limit': const JsonInteger(minimum: 1, maximum: McpTools._maxLimit),
           },
           [
             'document_history_action',
@@ -43,11 +49,19 @@ extension _McpDocumentTools on McpTools {
           ],
           _documentVersions,
           required: const ['workspace_id', 'action', 'page_id'],
+          requiredByAction: const {
+            'get_document_version': ['snapshot_id'],
+            'restore_document_version': ['snapshot_id'],
+            'document_history_action': ['operation'],
+          },
         ),
         _actionTool(
           'document_blocks',
           '复制/转换块、修改样式/媒体/公式，编辑表格与分栏。除 batch_edit 外均需 block_id。'
-          'batch_edit 用 edits 批量改同一页，先校验全部原文，范围按原文 UTF-16 计算，不可重叠。',
+          'batch_edit 用 edits 批量改同一页，先校验全部原文，范围按原文 UTF-16 计算，不可重叠。'
+          'transform_blocks 必须提供目标块完整原文 expected_text；split 需 offset，merge 需 block_ids。'
+          'edit_simple_table 行列从 0 开始。insert/duplicate/delete 只选 row 或 column；width 需 column 和正数 width。'
+          'clear 只给行或列时清空整行或整列，同时指定时只清空该格。',
           {
             'page_id': const JsonString(),
             'block_id': const JsonString(),
@@ -60,16 +74,33 @@ extension _McpDocumentTools on McpTools {
             'url': const JsonString(),
             'width': const JsonNumber(),
             'caption': const JsonString(),
-            'align': const JsonString(),
+            'align': const JsonString(enumValues: ['left', 'center', 'right']),
             'indent': const JsonInteger(minimum: 0),
-            'operation': const JsonString(),
-            'row': const JsonInteger(minimum: 0),
-            'column': const JsonInteger(minimum: 0),
-            'values': const JsonArray(items: JsonString()),
-            'widths': const JsonArray(items: JsonNumber()),
+            'operation': const JsonString(
+              description: 'transform_blocks: split/merge；edit_simple_table: insert/duplicate/delete/clear/set/width。',
+              enumValues: [
+                'split', 'merge', 'insert', 'duplicate', 'delete', 'clear', 'set', 'width',
+              ],
+            ),
+            'row': const JsonInteger(minimum: 0, description: '行索引，从 0 开始'),
+            'column': const JsonInteger(minimum: 0, description: '列索引，从 0 开始'),
+            'values': const JsonArray(
+              items: JsonString(),
+              description: 'set 必须非空：指定 row 时从 column（默认 0）向右写，只给 column 时从第 0 行向下写，未指定的格不变。insert 可选，空缺填空字符串。',
+            ),
+            'widths': const JsonArray(
+              items: JsonNumber(exclusiveMinimum: 0),
+              minItems: 2,
+              maxItems: 4,
+              description: 'update_columns 提供 column_count 或 widths。每列一个正数，按比例分配；省略 widths 时等宽，省略 column_count 时保留原列数。',
+            ),
             'column_count': const JsonInteger(minimum: 2, maximum: 4),
-            'block_ids': const JsonArray(items: JsonString()),
-            'offset': const JsonInteger(minimum: 0),
+            'block_ids': const JsonArray(
+              items: JsonString(),
+              minItems: 2,
+              description: 'merge 按文档顺序提供相邻、同级、无子块的文本块 ID，以 block_id 开头。',
+            ),
+            'offset': const JsonInteger(minimum: 0, description: '块内 UTF-16 偏移量'),
             'expected_text': const JsonString(),
             'user_id': const JsonString(),
           },
@@ -87,6 +118,70 @@ extension _McpDocumentTools on McpTools {
           ],
           _documentBlocks,
           required: const ['workspace_id', 'action', 'page_id'],
+          requiredByAction: const {
+            'batch_edit': ['edits'],
+            'convert_block': ['block_id', 'target_type'],
+            'update_block_style': ['block_id'],
+            'duplicate_block': ['block_id'],
+            'update_media_block': ['block_id'],
+            'update_equation': ['block_id', 'formula'],
+            'edit_simple_table': ['block_id', 'operation'],
+            'update_columns': ['block_id'],
+            'transform_blocks': ['block_id', 'operation', 'expected_text'],
+            'insert_person_mention': ['block_id', 'expected_text', 'offset', 'user_id'],
+          },
+          constraintsByAction: const {
+            'transform_blocks': {
+              'oneOf': [
+                {
+                  'properties': {'operation': {'const': 'split'}},
+                  'required': ['offset'],
+                },
+                {
+                  'properties': {'operation': {'const': 'merge'}},
+                  'required': ['block_ids'],
+                },
+              ],
+            },
+            'update_columns': {
+              'anyOf': [
+                {'required': ['column_count']},
+                {'required': ['widths']},
+              ],
+            },
+            'edit_simple_table': {
+              'anyOf': [
+                {'required': ['row']},
+                {'required': ['column']},
+              ],
+              'oneOf': [
+                {
+                  'properties': {
+                    'operation': {'enum': ['insert', 'duplicate', 'delete']},
+                  },
+                  'not': {'required': ['row', 'column']},
+                },
+                {
+                  'properties': {'operation': {'const': 'clear'}},
+                },
+                {
+                  'properties': {
+                    'operation': {'const': 'set'},
+                    'values': {'minItems': 1},
+                  },
+                  'required': ['values'],
+                },
+                {
+                  'properties': {
+                    'operation': {'const': 'width'},
+                    'width': {'exclusiveMinimum': 0},
+                  },
+                  'required': ['column', 'width'],
+                  'not': {'required': ['row']},
+                },
+              ],
+            },
+          },
         ),
       ];
 
@@ -141,32 +236,45 @@ extension _McpDocumentTools on McpTools {
     final service = VersionHistoryService();
     switch (action) {
       case 'list_document_versions':
-        return _message(
-          await service.list(
-            page,
-            offset: _intArg(args, 'offset', 0, 0, 0x7fffffff),
-          ),
+        final versions = await service.list(
+          page,
+          offset: _intArg(args, 'offset', 0, 0, 0x7fffffff),
         );
+        final data = versions.toProto3Json() as Map;
+        data['items'] ??= const [];
+        return _ok({'data': data});
       case 'get_document_version':
-        return _message(
-          await service.get(page, _requiredString(args, 'snapshot_id')),
+        final snapshot = _requiredString(args, 'snapshot_id');
+        final document = (await service.get(page, snapshot)).toDocument();
+        if (document == null) {
+          return _error('document_unavailable', '无法解析历史版本正文。');
+        }
+        final blocks = _flattenDocument(document.root);
+        return _blockPage(
+          blocks,
+          _intArg(args, 'offset', 0, 0, 0x7fffffff),
+          _intArg(args, 'limit', McpTools._defaultBlockLimit, 1, McpTools._maxLimit),
+          {'page_id': page, 'snapshot_id': snapshot, 'total': blocks.length},
         );
       case 'save_document_version':
-        return _message(await service.save(page));
+        return _withDocumentSession(workspace, page, () async {
+          return _message(await service.save(page));
+        });
       case 'restore_document_version':
-        final before = await service.readCurrent(page);
-        if (!await _confirm('document_versions', args)) {
-          return _error('permission_denied', '未批准恢复历史版本。');
-        }
-        if (!const DeepCollectionEquality().equals(
-          before.toProto3Json(),
-          (await service.readCurrent(page)).toProto3Json(),
-        )) {
-          return _error('content_changed', '确认期间文档已改变，未恢复历史版本。');
-        }
-        return _message(
-          await service.restore(page, _requiredString(args, 'snapshot_id')),
-        );
+        final snapshot = _requiredString(args, 'snapshot_id');
+        return _withDocumentSession(workspace, page, () async {
+          final before = await service.readCurrent(page);
+          if (!await _confirm('document_versions', args)) {
+            return _error('permission_denied', '未批准恢复历史版本。');
+          }
+          // Rust compares decoded attributes and rechecks under the write lock.
+          try {
+            return _message(await service.restore(page, snapshot, expected: before));
+          } on FlowyError catch (error) {
+            if (!error.msg.contains('history_document_changed')) rethrow;
+            return _error('content_changed', '确认期间文档已改变，未恢复历史版本。');
+          }
+        });
       case 'diff_document_versions':
         Future<DocumentDataPB> version(String? id) =>
             id == null || id == 'current'
@@ -181,20 +289,21 @@ extension _McpDocumentTools on McpTools {
               .toList(),
         });
       case 'document_history_action':
-        await _documentService
-            .openDocument(documentId: page, workspaceId: workspace)
-            .getOrThrow();
+        final operation = _requiredString(args, 'operation');
         final payload = DocumentRedoUndoPayloadPB(documentId: page);
-        if (args['operation'] == 'undo') {
-          await DocumentEventUndo(payload).send().getOrThrow();
-        } else if (args['operation'] == 'redo') {
-          await DocumentEventRedo(payload).send().getOrThrow();
-        } else {
-          throw const FormatException('需要undo或redo');
-        }
-        return _ok({
-          'completed': true,
-          'document': (await service.readCurrent(page)).toProto3Json(),
+        return _withDocumentSession(workspace, page, () async {
+          final result = switch (operation) {
+            'undo' => await DocumentEventUndo(payload).send().getOrThrow(),
+            'redo' => await DocumentEventRedo(payload).send().getOrThrow(),
+            _ => throw const FormatException('需要undo或redo'),
+          };
+          return _ok({
+            'page_id': page,
+            'operation': operation,
+            'completed': result.isSuccess,
+            'can_undo': result.canUndo,
+            'can_redo': result.canRedo,
+          });
         });
       default:
         throw const FormatException('未知历史操作');
@@ -262,11 +371,14 @@ extension _McpDocumentTools on McpTools {
               .contains(node.type)) {
             throw const FormatException('目标不是媒体块');
           }
-          transaction.updateNode(node, {
-            if (args['url'] != null) 'url': args['url'],
-            if (args['width'] != null) 'width': args['width'],
-            if (args['caption'] != null) 'caption': args['caption'],
-          });
+          final changes = <String, dynamic>{
+            for (final key in const ['url', 'width', 'caption', 'align'])
+              if (args[key] != null) key: args[key],
+          };
+          if (changes.isEmpty) {
+            throw const FormatException('请提供 url、width、caption 或 align');
+          }
+          transaction.updateNode(node, changes);
         case 'update_block_style':
           transaction.updateNode(node, {
             if (args['align'] != null) 'align': args['align'],
@@ -277,6 +389,17 @@ extension _McpDocumentTools on McpTools {
             throw const FormatException('目标不是分栏块');
           }
           final count = args['column_count'] as int? ?? node.children.length;
+          final widths = (args['widths'] as List?)?.cast<num>();
+          if (widths == null && args['column_count'] == null) {
+            throw const FormatException('请提供 column_count 或 widths');
+          }
+          if (widths != null &&
+              (widths.length != count || widths.any((w) => w <= 0))) {
+            throw const FormatException('列宽数量不匹配或宽度无效');
+          }
+          final total = widths?.fold<double>(0, (sum, w) => sum + w) ?? count;
+          if (!total.isFinite) throw const FormatException('列宽总和过大');
+          double ratio(int i) => (widths?[i] ?? 1) / total;
           if (count < node.children.length) {
             final removed = node.children.skip(count);
             if (removed.any((column) => column.children.any((child) =>
@@ -289,24 +412,17 @@ extension _McpDocumentTools on McpTools {
               transaction.deleteNode(column);
             }
           }
-          final widths = (args['widths'] as List).cast<num>();
-          if (widths.length != count || widths.any((w) => w <= 0)) {
-            throw const FormatException('列宽数量不匹配或宽度无效');
-          }
           for (var i = 0; i < min(count, node.children.length); i++) {
             transaction.updateNode(
               node.children[i],
-              {
-                SimpleColumnBlockKeys.ratio:
-                    widths[i] / widths.reduce((a, b) => a + b),
-              },
+              {SimpleColumnBlockKeys.ratio: ratio(i)},
             );
           }
           for (var i = node.children.length; i < count; i++) {
             transaction.insertNode(
-                node.path.child(i),
-                simpleColumnNode(
-                    ratio: widths[i] / widths.reduce((a, b) => a + b),),);
+              node.path.child(i),
+              simpleColumnNode(ratio: ratio(i)),
+            );
           }
         case 'edit_simple_table':
           return await _editSimpleTable(args, state, node);
@@ -317,8 +433,11 @@ extension _McpDocumentTools on McpTools {
           }
           if (args['operation'] == 'split') {
             final offset = args['offset'];
-            if (offset is! int || offset < 0 || offset > node.delta!.length) {
-              throw const FormatException('拆分位置越界');
+            if (offset is! int ||
+                offset < 0 ||
+                offset > node.delta!.length ||
+                _textBoundary(node.delta!.toPlainText(), offset) != offset) {
+              throw const FormatException('split 需要有效的 offset，不可越界或拆分字符');
             }
             transaction.updateNode(
               node,
@@ -333,7 +452,7 @@ extension _McpDocumentTools on McpTools {
             final ids = (args['block_ids'] as List? ?? []).cast<String>();
             final merge =
                 ids.map((id) => _findNode(state.document, id)).toList();
-            if (ids.isEmpty ||
+            if (ids.length < 2 ||
                 ids.toSet().length != ids.length ||
                 ids.first != node.id ||
                 merge.any(
@@ -427,14 +546,24 @@ extension _McpDocumentTools on McpTools {
         columns = node.children.first.children.length;
     final transaction = state.transaction;
     final index = row ?? column;
-    if (index == null || index < 0 || index > (row != null ? rows : columns)) {
-      throw const FormatException('行列位置越界');
+    if (index == null) throw const FormatException('请指定 row 或 column');
+    if (row != null && column != null && operation != 'set' && operation != 'clear') {
+      throw const FormatException('只有 set 和 clear 可同时指定 row 和 column');
     }
     final insertion = operation == 'insert';
-    if (!insertion && index == (row != null ? rows : columns)) {
-      throw const FormatException('目标行列不存在');
+    final extra = insertion ? 1 : 0;
+    if ((row != null && (row < 0 || row >= rows + extra)) ||
+        (column != null && (column < 0 || column >= columns + extra))) {
+      throw const FormatException('行列位置越界');
     }
     final values = (args['values'] as List? ?? []).cast<String>();
+    final available = row == null ? rows : columns - (column ?? 0);
+    if (operation == 'set' && values.isEmpty) {
+      throw const FormatException('set 需要非空 values，清空请使用 clear');
+    }
+    if ((insertion || operation == 'set') && values.length > available) {
+      throw const FormatException('values 超出表格范围');
+    }
     Node cell(int i) => simpleTableCellBlockNode(
           children: [paragraphNode(text: i < values.length ? values[i] : '')],
         );
@@ -486,25 +615,31 @@ extension _McpDocumentTools on McpTools {
       );
       if (attributes != null) transaction.updateNode(node, attributes);
     } else if (operation == 'clear' || operation == 'set') {
-      final cells = row != null
-          ? node.children[index].children
-          : node.children.map((r) => r.children[index]).toList();
-      for (var i = 0; i < cells.length; i++) {
-        transaction.deleteNode(cells[i]);
-        transaction.insertNode(
-          cells[i].path,
-          simpleTableCellBlockNode(
-            children: [
-              paragraphNode(
-                text: operation == 'clear'
-                    ? ''
-                    : i < values.length
-                        ? values[i]
-                        : '',
-              ),
-            ],
-          ),
-        );
+      final count = operation == 'set'
+          ? values.length
+          : row != null && column != null
+              ? 1
+              : available;
+      for (var i = 0; i < count; i++) {
+        final target = row == null
+            ? node.children[i].children[index]
+            : node.children[row].children[(column ?? 0) + i];
+        // Replacing the cell itself shifts its siblings when the path is rebased.
+        final text = operation == 'clear' ? '' : values[i];
+        final first = target.children.firstOrNull;
+        if (first != null && first.type == ParagraphBlockKeys.type) {
+          transaction.updateNode(first, {
+            blockComponentDelta: (Delta()..insert(text)).toJson(),
+          });
+          for (var j = target.children.length - 1; j > 0; j--) {
+            transaction.deleteNode(target.children[j]);
+          }
+        } else {
+          for (final child in target.children.reversed) {
+            transaction.deleteNode(child);
+          }
+          transaction.insertNode(target.path.child(0), paragraphNode(text: text));
+        }
       }
     } else if (operation == 'width') {
       final width = args['width'];

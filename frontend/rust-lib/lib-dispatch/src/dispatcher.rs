@@ -111,6 +111,7 @@ impl AFPluginDispatcher {
     tracing::trace!("[dispatch]: Async event: {:?}", &request.event);
     // 事件名先留一份，超时诊断时要用（request 会被 move 进 service_ctx）。
     let event_for_diagnostics = format!("{:?}", &request.event);
+    let handler_timeout = request.event.handler_timeout();
 
     // 【2026-08-17 修复：上一轮的 60s 兜底其实救不了 Dart】
     //
@@ -175,12 +176,8 @@ impl AFPluginDispatcher {
     //   · 打印事件名，下次复现时可直接定位是哪个 event 卡住；
     //   · abort 掉该任务，避免泄漏的任务继续持有资源。
     //
-    // 60 秒是一个「正常绝不会触及、异常必然触及」的阈值：本地 FFI 调用正常在
-    // 毫秒级，最慢的全量同步类操作也远低于此。Dart 侧多数调用点自身还有更短的
-    // 超时（如 SpaceBloc 为 10 秒），此处只作为最后一道防线。
-    const FFI_HANDLER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-
-    let result = match tokio::time::timeout(FFI_HANDLER_TIMEOUT, &mut handle).await {
+    // 发布事件需要等待云端审核，其余事件仍以 60 秒兜底。
+    let result = match tokio::time::timeout(handler_timeout, &mut handle).await {
       Ok(joined) => joined,
       Err(_) => {
         tracing::error!(
@@ -188,11 +185,11 @@ impl AFPluginDispatcher {
            这通常意味着 handler 内部有 Future 永久 pending（例如 folder 读写锁\
            拿不到）。已向 Dart 返回错误，避免整个 FFI 通道被拖住。",
           event_for_diagnostics,
-          FFI_HANDLER_TIMEOUT,
+          handler_timeout,
         );
         let error = InternalError::Other(format!(
           "handler timeout after {:?}: {}",
-          FFI_HANDLER_TIMEOUT, event_for_diagnostics
+          handler_timeout, event_for_diagnostics
         ));
         let error_response = error.as_response();
 
@@ -210,7 +207,7 @@ impl AFPluginDispatcher {
             callback(error_response.clone()).await;
           },
           None => {
-            // 回调已被 handler 取走，说明它正在投递响应（只是慢过了 60 秒）。
+            // 回调已被 handler 取走，说明它正在投递响应。
             // 此时不要 abort，否则会打断投递、反而让 Dart 收不到任何响应。
             tracing::warn!(
               "[dispatch]: 事件 {} 超时，但 handler 已在投递响应，交由其自行完成",

@@ -22,7 +22,7 @@ class AgentStarterWelcome extends StatefulWidget {
   final bool enabled;
   final Object scope;
   final List<AgentReference> references;
-  final Future<List<AgentStarterQuestion>> Function()? load;
+  final Future<AgentStarterSet?> Function()? load;
   final ValueChanged<AgentStarterQuestion> onPrompt;
   final Widget? footer;
 
@@ -31,7 +31,7 @@ class AgentStarterWelcome extends StatefulWidget {
 }
 
 class _AgentStarterWelcomeState extends State<AgentStarterWelcome> {
-  var _prompts = const <AgentStarterQuestion>[];
+  AgentStarterSet? _result;
   bool _loading = false;
   bool _failed = false;
   Timer? _debounce;
@@ -60,7 +60,7 @@ class _AgentStarterWelcomeState extends State<AgentStarterWelcome> {
     _requestScope = next;
     _generation++;
     _debounce?.cancel();
-    _prompts = const [];
+    _result = null;
     _failed = false;
     _loading = widget.load != null;
     if (_loading) {
@@ -71,16 +71,16 @@ class _AgentStarterWelcomeState extends State<AgentStarterWelcome> {
   Future<void> _fetch() async {
     final generation = ++_generation;
     try {
-      final prompts = await widget.load!();
+      final result = await widget.load!();
       if (!mounted || generation != _generation) return;
       setState(() {
-        _prompts = prompts;
+        _result = result;
         _loading = false;
       });
     } catch (_) {
       if (!mounted || generation != _generation) return;
       setState(() {
-        _prompts = const [];
+        _result = null;
         _loading = false;
         _failed = true;
       });
@@ -104,14 +104,15 @@ class _AgentStarterWelcomeState extends State<AgentStarterWelcome> {
   @override
   Widget build(BuildContext context) => AgentWelcome(
         pageHeight: widget.pageHeight,
-        prompts: _prompts,
+        prompts: _result?.items ?? const [],
         onPrompt: widget.enabled && !_loading ? widget.onPrompt : null,
         onRefresh:
-            widget.enabled && !_loading && (_prompts.isNotEmpty || _failed)
+            widget.enabled && !_loading && (_result?.enabled == true || _failed)
                 ? _refresh
                 : null,
         loading: _loading,
         failed: _failed,
+        empty: _result?.enabled == true && _result!.items.isEmpty,
         footer: widget.footer,
       );
 }

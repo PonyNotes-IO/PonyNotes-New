@@ -91,6 +91,9 @@ pub struct OpenDocumentPayloadPB {
 
   #[pb(index = 2)]
   pub workspace_id: String,
+
+  #[pb(index = 3)]
+  pub retry_sync: bool,
 }
 
 pub struct OpenDocumentParams {
@@ -567,6 +570,8 @@ pub enum DocumentSyncState {
   InitSyncEnd = 1,
   Syncing = 2,
   SyncFinished = 3,
+  SyncDelayed = 4,
+  WriteDenied = 5,
 }
 
 impl From<SyncState> for DocumentSyncStatePB {

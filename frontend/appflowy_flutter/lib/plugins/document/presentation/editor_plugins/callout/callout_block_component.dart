@@ -48,7 +48,7 @@ Node calloutNode({
   final attributes = {
     CalloutBlockKeys.delta: (delta ?? Delta()).toJson(),
     CalloutBlockKeys.icon: defaultEmoji.emoji,
-    CalloutBlockKeys.iconType: defaultEmoji.type,
+    CalloutBlockKeys.iconType: defaultEmoji.type.name,
     CalloutBlockKeys.backgroundColor: defaultColor?.toHex(),
   };
   return Node(
@@ -169,7 +169,7 @@ class _CalloutBlockComponentWidgetState
   EmojiIconData get emoji {
     final icon = node.attributes[CalloutBlockKeys.icon];
     final type =
-        node.attributes[CalloutBlockKeys.iconType] ?? FlowyIconType.emoji;
+        node.attributes[CalloutBlockKeys.iconType] ?? FlowyIconType.emoji.name;
     EmojiIconData result = EmojiIconData.emoji('📌');
     try {
       result = EmojiIconData(FlowyIconType.values.byName(type), icon);

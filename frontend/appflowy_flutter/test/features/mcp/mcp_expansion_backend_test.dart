@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -5,11 +6,17 @@ import 'dart:ui' as ui;
 import 'package:appflowy/env/backend_env.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/features/agent/application/agent_note_bridge.dart';
+import 'package:appflowy/features/mcp/application/mcp_permissions.dart';
+import 'package:appflowy/features/mcp/application/mcp_server_service.dart';
 import 'package:appflowy/features/mcp/application/mcp_tools.dart';
 import 'package:appflowy/plugins/import_page/enhanced_pdf_import_dialog.dart';
 import 'package:appflowy/plugins/import_page/enhanced_word_import_dialog.dart';
 import 'package:appflowy/plugins/document/application/document_data_pb_extension.dart';
 import 'package:appflowy/plugins/document/application/document_service.dart';
+import 'package:appflowy/plugins/document/application/doc_sync_state_listener.dart';
+import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart' as syncPb;
+import 'package:appflowy_backend/protobuf/flowy-notification/subject.pb.dart';
+import 'package:appflowy_backend/rust_stream.dart';
 import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/startup/tasks/app_widget.dart';
 import 'package:appflowy/startup/startup.dart';
@@ -32,6 +39,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+part 'mcp_sync_regression.dart';
+part 'mcp_database_regression.dart';
+part 'mcp_chat_settings_regression.dart';
+part 'mcp_block_regression.dart';
+part 'mcp_billing_backend_regression.dart';
 
 class _Storage extends ApplicationDataStorage {
   _Storage(this.path);
@@ -121,13 +134,24 @@ void main() {
     UserBackendService.clearCurrentUserProfileCache();
     await sdk.dispose();
     await getIt.unregister<ApplicationDataStorage>();
-    try {
-      await data.delete(recursive: true);
-    } on FileSystemException catch (error) {
-      if (!Platform.isWindows || error.osError?.errorCode != 32) rethrow;
-      // The native SDK can retain process-lifetime handles on Windows.
-      debugPrint(
-          'Windows retained the synthetic MCP test directory: ${data.path}');
+    // A final Tantivy merge can rename segments during recursive deletion.
+    for (var attempt = 0; ; attempt++) {
+      try {
+        await data.delete(recursive: true);
+        break;
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows) rethrow;
+        final code = error.osError?.errorCode;
+        if (code == 2 && !await data.exists()) break;
+        if (attempt < 3 && (code == 2 || code == 145)) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          continue;
+        }
+        if (code != 32) rethrow;
+        // The native SDK can retain process-lifetime handles on Windows.
+        debugPrint('Windows retained the synthetic MCP test directory: ${data.path}');
+        break;
+      }
     }
   });
 
@@ -152,6 +176,159 @@ void main() {
         openAfterCreate: false,
       ).getOrThrow())
           .id;
+
+  _syncRegression(tools, () => workspace, call, document);
+  _databaseRegressionTests(tools, () => workspace, call, document);
+  registerChatSettingsRegression(tools, () => workspace, document);
+  _blockRegression(tools, () => workspace, call, document);
+  _billingBackendRegression(() => workspace);
+
+  test('move_page supports empty, nonempty and omitted anchors without losing siblings', () async {
+    final parent = await document('排序目标');
+    final first = await document('第一篇');
+    final second = await document('第二篇');
+    Future<void> move(String id, String? after, List<String> expected) async {
+      await call('move_page', {
+        'page_id': id, 'new_parent_id': parent,
+        if (after != null) 'after_page_id': after,
+      });
+      final children = await ViewBackendService.getChildViews(viewId: parent).getOrThrow();
+      expect(children.map((view) => view.id), expected);
+    }
+    await move(first, null, [first]);
+    await move(second, '', [second, first]);
+    await move(second, first, [first, second]);
+    await move(second, '', [second, first]);
+    await move(second, '', [second, first]);
+    await move(first, null, [first, second]);
+  });
+
+  test('date and reminder use a new paragraph, preserving callout text and icon', () async {
+    final page = await document('独立日期段落');
+    final callout = await call('insert_block', {
+      'page_id': page, 'block_type': 'callout', 'text': '提示框内容', 'icon': '📌',
+    });
+    final id = callout['block_id'];
+    Future<Map<String, dynamic>> readBlock(String block) => call('document_text', {
+      'action': 'get_block', 'page_id': page, 'block_id': block,
+    });
+    expect((await readBlock(id))['attributes']['icon'], '📌');
+    final inserted = await call('insert_block', {
+      'page_id': page, 'block_type': 'date', 'after_block_id': id,
+      'date': '2099-12-30', 'reminder': 'one_day_before',
+    });
+    final dateId = inserted['block_id'];
+    expect(dateId, isNot(id));
+    expect((await readBlock(id))['text'], '提示框内容');
+    final reminder = await call('personal_organizer', {
+      'reminders': {'action': 'get_reminder', 'reminder_id': inserted['reminder_id']},
+    });
+    expect(reminder['data']['meta']['block_id'], dateId);
+    await call('update_block', {'page_id': page, 'block_id': id, 'icon': '⭐'});
+    await call('update_block', {'page_id': page, 'block_id': id, 'text': '已修改'});
+    final saved = await readBlock(id);
+    expect(saved['text'], '已修改');
+    expect(saved['attributes']['icon'], '⭐');
+    expect(jsonEncode((await readBlock(dateId))['delta']), contains(inserted['reminder_id']));
+    final last = await call('insert_block', {'page_id': page, 'block_type': 'date'});
+    final blocks = (await call('list_blocks', {'page_id': page}))['blocks'] as List;
+    expect(blocks.map((b) => b['block_id']), containsAllInOrder([id, dateId, last['block_id']]));
+    expect(last['block_id'], isNot(dateId));
+  });
+
+  test('keyword search verifies fuzzy candidates and returns title and body snippets', () async {
+    final page = await document('欢迎来到小马笔记 MCP 测试');
+    await document('无关页面');
+    await call('append_content', {'page_id': page, 'markdown': '水果有苹果还有 pearsample'});
+    for (final query in ['欢迎', '测试', 'mcp', '苹果', 'pearsample', 'unmatchedxqz']) {
+      final result = await call('search_notes', {'query': query});
+      final rows = result['results'] as List;
+      expect(result['complete'], isTrue, reason: '$result');
+      for (final row in rows) {
+        expect((row['snippet'] as String).toLowerCase(), contains(query));
+      }
+      if (query == 'unmatchedxqz') {
+        expect(rows, isEmpty);
+      } else {
+        expect(rows.map((r) => r['page_id']), contains(page), reason: '$result');
+      }
+    }
+  });
+
+  test('closed whiteboard and conversation explain how to open them', () async {
+    final page = (await call('create_view', {
+      'parent_id': await document('Whiteboard parent'),
+      'title': 'Board',
+      'layout': 'whiteboard',
+    }))['page']['page_id'];
+    for (final action in ['get_whiteboard', 'edit_whiteboard', 'save_whiteboard']) {
+      final result = await tools.executeTool('whiteboards', {
+        'workspace_id': workspace, 'view_id': page, 'action': action,
+      });
+      final error = jsonDecode((result.content.single as TextContent).text)['error'];
+      expect(error['code'], 'precondition_failed');
+      expect(error['message'], contains('open_view'));
+    }
+    final result = await tools.executeTool('conversation_actions', {
+      'workspace_id': workspace,
+      'agent_runs': {'action': 'send_agent_message', 'conversation_id': 'closed', 'text': 'hello'},
+    });
+    final error = jsonDecode((result.content.single as TextContent).text)['error'];
+    expect(error['code'], 'precondition_failed');
+    expect(error['message'], contains('打开'));
+  });
+
+  test('external agent favorites and deletes without approval; context changes block writes', () async {
+    final overrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = overrides);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final deletes = <String>[];
+    server.listen((request) async {
+      request.response.headers.contentType = ContentType.json;
+      if (request.method == 'DELETE') {
+        deletes.add(request.uri.path);
+        request.response.statusCode = 204;
+      } else {
+        request.response.write(jsonEncode({'items': [
+          {'id': 'workspace-one', 'name': 'Test', 'mode': 'quick-answer'},
+        ]}));
+      }
+      await request.response.close();
+    });
+    final profile = await UserBackendService.getCurrentUserProfile().getOrThrow();
+    var user = profile.id.toString();
+    McpTools client({Future<bool> Function(String, Map<String, dynamic>)? confirm}) => McpTools(
+      endpoint: 'test', version: '1', isAgentChannel: true,
+      isToolAllowed: (_) => true, confirmOperation: confirm,
+      cloudAccount: () async => AgentCloudAccount(
+        baseUrl: 'http://127.0.0.1:${server.port}', accessToken: 'test', userId: user,
+      ),
+    );
+    final favorite = {'workspace_id': workspace, 'action': 'set_workspace_agent_favorite',
+      'agent_id': 'workspace-one', 'favorite': true};
+    final remove = {'workspace_id': workspace, 'action': 'delete_agent_automation', 'automation_id': 'one'};
+    final denied = client(confirm: (_, __) async => false);
+    for (final (name, input) in [('manage_workspace_agents', favorite), ('agent_automations', remove)]) {
+      final result = await denied.executeTool(name, input);
+      expect((result.content.single as TextContent).text, contains('未获批准'));
+    }
+    expect(deletes, isEmpty);
+    final external = client();
+    final saved = await external.executeTool('manage_workspace_agents', favorite);
+    expect(jsonDecode((saved.content.single as TextContent).text)['favorite'], isTrue);
+    final deleted = await external.executeTool('agent_automations', remove);
+    expect(deleted.isError, isFalse);
+    expect(deletes, ['/api/ai/agent/automations/$workspace/one']);
+    final switched = client(confirm: (_, __) async { user = 'another'; return true; });
+    final blocked = await switched.executeTool('manage_workspace_agents', {...favorite, 'favorite': false});
+    expect((blocked.content.single as TextContent).text, contains('context_changed'));
+    user = profile.id.toString();
+    final prevented = await switched.executeTool('agent_automations', remove);
+    expect((prevented.content.single as TextContent).text, contains('context_changed'));
+    expect(deletes, hasLength(1));
+  });
 
   final relay = McpTools(
     endpoint: 'internal-agent', version: '1', forAskAi: true,
@@ -601,6 +778,71 @@ void main() {
     expect(payload['error']['code'], 'invalid_params', reason: '$payload');
   });
 
+  test('external MCP creates a todo without UI and respects live revocation', () async {
+    final permissions = McpPermissions.instance;
+    final previous = permissions.isAllowed('edit_calendar');
+    await permissions.setAllowed('edit_calendar', true);
+    final server = McpServerService.instance.buildServer();
+    final client = McpClient(const Implementation(name: 'calendar-test', version: '1'));
+    final requests = StreamController<List<int>>();
+    final responses = StreamController<List<int>>();
+    addTearDown(() async {
+      await client.close();
+      await server.close();
+      await requests.close();
+      await responses.close();
+      await permissions.setAllowed('edit_calendar', previous);
+    });
+    await server.connect(IOStreamTransport(stream: requests.stream, sink: responses.sink));
+    await client.connect(IOStreamTransport(stream: responses.stream, sink: requests.sink));
+    final args = {
+      'workspace_id': workspace,
+      'action': 'create_todo',
+      'title': 'MCP测试待办',
+      'start': '2026-12-25',
+    };
+    final internal = McpTools(
+      endpoint: 'internal-agent',
+      version: '1',
+      isAgentChannel: true,
+      forAskAi: true,
+      isToolAllowed: (_) => true,
+    );
+    // No navigator: the built-in channel cannot obtain user confirmation.
+    expect((await internal.executeTool('edit_calendar', args)).isError, isTrue);
+    final request = CallToolRequest(name: 'edit_calendar', arguments: args);
+    final created = await client.callTool(request);
+    expect(created.isError, isFalse, reason: (created.content.single as TextContent).text);
+    await permissions.setAllowed('edit_calendar', false);
+    final denied = await client.callTool(request);
+    expect(denied.isError, isTrue);
+    expect((denied.content.single as TextContent).text, contains('permission_denied'));
+    final saved = await call('read_calendar', {'action': 'list_todos', 'from': args['start'], 'to': args['start']});
+    expect((saved['items'] as List).where((row) => row['title'] == args['title']), hasLength(1));
+  });
+
+  test('standalone calendar persists a recurring appointment and reschedules it', () async {
+    final created = await call('edit_calendar', {
+      'action': 'create_schedule', 'title': 'Project review',
+      'start': '2030-06-03', 'repeat': 'weekly', 'until': '2030-06-17',
+    });
+    final id = created['schedule_id'];
+    final listed = await call('read_calendar', {
+      'action': 'list_schedules', 'from': '2030-06-10', 'to': '2030-06-24',
+    });
+    final row = (listed['items'] as List).singleWhere((e) => e['schedule_id'] == id);
+    expect(row['matching_dates'], ['2030-06-10', '2030-06-17']);
+    final update = await call('personal_organizer', {
+      'edit_calendar': {'action': 'update_schedule', 'schedule_id': id,
+        'start': '2030-06-04', 'repeat': 'none'},
+    });
+    expect(update['updated'], isTrue);
+    final saved = await call('read_calendar', {'action': 'get_schedule', 'schedule_id': id});
+    expect(saved['title'], 'Project review');
+    expect(saved['start'], '2030-06-04');
+    expect(saved['repeat'], 'none');
+  });
+
   test('knowledge MCP enforces read scope, approval and upload handles', () async {
     final overrides = HttpOverrides.current;
     HttpOverrides.global = null;
@@ -632,9 +874,19 @@ void main() {
         'bases' => {
             'bases': [
               {
+                'id': 'docs',
+                'workspace_id': workspace,
+                'name': 'Documents',
+                'type': 'document',
+                'visibility': 'private',
+                'ready': true,
+                'can_write': true,
+              },
+              {
                 'id': 'base',
                 'workspace_id': workspace,
                 'name': 'Test',
+                'type': 'faq',
                 'visibility': 'private',
                 'ready': true,
                 'can_write': true,
@@ -686,6 +938,26 @@ void main() {
 
     expect(await invoke(read, 'bases', {},), contains('Test'));
     expect(jsonDecode(bodies.single), {'workspace_id': workspace});
+    final wrongType = await client.executeTool('knowledge_queries', {
+      'workspace_id': workspace,
+      'knowledge_faq_read': {'action': 'list', 'base_id': 'docs'},
+    });
+    final failure = jsonDecode((wrongType.content.single as TextContent).text);
+    expect(failure['error']['code'], 'invalid_params');
+    expect(failure['error']['message'], contains('不是 FAQ'));
+    expect(sent, isNot(contains('/api/knowledge/faq_read')));
+    final grouped = await client.executeTool('knowledge_queries', {
+      'workspace_id': workspace,
+      'knowledge_faq_read': {'action': 'list', 'base_id': 'base', 'keyword': 'faq'},
+    });
+    expect(grouped.isError, isFalse);
+    expect(sent.last, '/api/knowledge/faq_read');
+    expect(jsonDecode(bodies.last), {
+      'workspace_id': workspace, 'base_id': 'base', 'keyword': 'faq', 'operation': 'list',
+    });
+    final beforeDenied = sent.length;
+    await invoke('knowledge_faq_manage', 'disable', {'ids': [1]}, fail: true);
+    expect(sent.length, beforeDenied);
     final search = await invoke('search_knowledge', '', {'query': 'a', 'limit': 1});
     expect(search, contains('first'));
     expect(search, isNot(contains('second')));
@@ -694,6 +966,9 @@ void main() {
     await invoke(read, 'wiki_graph', {'center': 'manual/a'});
     expect(jsonDecode(bodies.last)['center'], 'manual/a');
     approved = true;
+    await invoke('knowledge_faq_manage', 'enable', {'ids': [1]});
+    expect(sent.last, '/api/knowledge/faq_write');
+    expect(jsonDecode(bodies.last)['operation'], 'enable');
     await invoke(manage, 'save_base_settings', {
       'changes': {'chunking_config.chunk_size': 400},
       'original': {'chunking_config.chunk_size': 200},
@@ -988,6 +1263,13 @@ void main() {
       'destination_handle': destination['destination_handle'],
       'name': 'mcp-pdf-export.pdf',
     };
+    final invalid = await tools.executeTool('file_operations', {
+      'workspace_id': workspace,
+      'document_transfer': {...args, 'destination_handle': 'missing'},
+    });
+    final error = jsonDecode((invalid.content.single as TextContent).text)['error'];
+    expect(error['code'], 'permission_denied');
+    expect(error['message'], contains('授权句柄'));
     final rejected = await McpTools(
       endpoint: 'test',
       version: 'test',
@@ -1003,6 +1285,61 @@ void main() {
     expect(bytes.length, greaterThan(1000));
     final sample = Platform.environment['PONY_MCP_PDF_SAMPLE'];
     if (sample != null) await file.copy(sample);
+  });
+
+  test('editor AI uses a workspace session and revokes it after completion', () async {
+    final overrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = overrides);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final account = AgentCloudAccount(
+      baseUrl: 'http://127.0.0.1:${server.port}', accessToken: 'login', userId: 'writer',
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(account.selectionKey, 'test-model');
+    addTearDown(() => prefs.remove(account.selectionKey));
+    final revoked = Completer<void>();
+    server.listen((request) async {
+      final path = request.uri.path;
+      final auth = request.headers.value('authorization');
+      request.response.headers.contentType = ContentType.json;
+      if (path == '/api/ai/agent/models') {
+        request.response.write('{"data":[{"id":"test-model"}]}');
+      } else if (path == '/api/ai/agent/session' && request.method == 'POST') {
+        expect(auth, 'Bearer login');
+        request.response.write('{"token":"pn-agent-writing","expires_in":3600}');
+      } else if (path == '/api/ai/agent/session' && request.method == 'DELETE') {
+        expect(auth, 'Bearer pn-agent-writing');
+        request.response.statusCode = 204;
+        revoked.complete();
+      } else {
+        expect(path, '/api/ai/agent/workspaces/$workspace/chat/completions');
+        expect(auth, 'Bearer pn-agent-writing');
+        final body = jsonDecode(await utf8.decoder.bind(request).join());
+        expect(body['messages'].last['content'], 'abcd');
+        request.response.write('{"choices":[{"message":{"content":"expanded text"}}]}');
+      }
+      await request.response.close();
+    });
+    final page = await document('Writing with a built-in model');
+    final block = (await call('insert_block', {
+      'page_id': page, 'block_type': 'paragraph', 'text': 'abcdef',
+    }))['block_id'];
+    final client = McpTools(endpoint: 'test', version: '1', isAgentChannel: true,
+        isToolAllowed: (_) => true, cloudAccount: () async => account);
+    Future<Map> write(Map<String, dynamic> args) async {
+      final result = await client.executeTool('editor_ai_action', {'workspace_id': workspace, ...args});
+      final text = (result.content.single as TextContent).text;
+      expect(result.isError, isFalse, reason: text);
+      return jsonDecode(text) as Map;
+    }
+    final started = await write({'operation': 'start', 'page_id': page, 'block_id': block,
+      'instruction': '扩写', 'range': {'start': 0, 'length': 4}});
+    await revoked.future.timeout(const Duration(seconds: 5));
+    final status = await write({'operation': 'status', 'task_id': started['task_id']});
+    expect(status['status'], 'ready', reason: '$status');
+    expect(status['text'], 'expanded text');
   });
 
   test('AI writing rejects a range outside the block before provider use',
@@ -1136,8 +1473,11 @@ void main() {
     );
     var authorized = true;
     final confirmed = McpTools(
-      endpoint: 'test',
+      endpoint: 'internal-agent',
       version: 'test',
+      isAgentChannel: true,
+      forAskAi: true,
+      isToolAllowed: (_) => true,
       isAuthorizationCurrent: () => authorized,
     );
     late Future<CallToolResult> pending;
@@ -1292,17 +1632,22 @@ void main() {
       'source_handle': grant,
     });
     expect(denied.isError, isTrue);
+    expect(jsonDecode((denied.content.single as TextContent).text)['error']['code'],
+        'permission_denied');
   });
 
   test(
       'handwriting object writes persist and stale snapshots cannot overwrite them',
       () async {
     final parent = await document('Canvas parent');
-    final page = (await call('create_view', {
+    final view = (await call('create_view', {
       'parent_id': parent,
       'title': 'Canvas',
       'layout': 'handwriting',
-    }))['page']['page_id'] as String;
+    }))['page'];
+    expect(view['layout'], 'Handwriting');
+    expect(view['is_document'], isFalse);
+    final page = view['page_id'] as String;
     final current = (await call(
       'handwriting_documents',
       {'view_id': page, 'action': 'get_handwriting'},

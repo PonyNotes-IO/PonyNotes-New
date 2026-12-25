@@ -9,7 +9,9 @@ import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'publication_activity.dart';
 import 'publish_tab.dart';
+import 'share_bloc.dart';
 
 enum ShareMenuTab {
   share,
@@ -66,9 +68,11 @@ class _ShareMenuState extends State<ShareMenu> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      for (final tab in widget.tabs)
+                      for (final tab in widget.tabs) ...[
                         Padding(
-                          padding: const EdgeInsets.only(right: 12),
+                          padding: EdgeInsets.only(
+                            right: tab == ShareMenuTab.publish ? 2 : 12,
+                          ),
                           child: Semantics(
                             selected: tab == selectedTab,
                             child: InkWell(
@@ -103,6 +107,9 @@ class _ShareMenuState extends State<ShareMenu> {
                             ),
                           ),
                         ),
+                        if (tab == ShareMenuTab.publish && selectedTab == tab)
+                          const _PublicationBadge(),
+                      ],
                     ],
                   ),
                 ),
@@ -118,8 +125,9 @@ class _ShareMenuState extends State<ShareMenu> {
           ),
         ),
         Divider(
-            height: 1,
-            color: theme.borderColorScheme.primary.withValues(alpha: .25)),
+          height: 1,
+          color: theme.borderColorScheme.primary.withValues(alpha: .25),
+        ),
         Flexible(child: _buildTab(context)),
       ],
     );
@@ -140,7 +148,10 @@ class _ShareMenuState extends State<ShareMenu> {
         if (isReadOnly) {
           return _scrollNonShareTab(_buildReadonlyHint(context));
         }
-        return _scrollNonShareTab(PublishTab(viewName: widget.viewName));
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: PublishTab(viewName: widget.viewName),
+        );
       case ShareMenuTab.exportAs:
         return _scrollNonShareTab(const ExportTab());
       case ShareMenuTab.share:
@@ -174,4 +185,41 @@ class _ShareMenuState extends State<ShareMenu> {
         padding: const EdgeInsets.all(16),
         child: child,
       );
+}
+
+class _PublicationBadge extends StatelessWidget {
+  const _PublicationBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<ShareBloc>().state;
+    final activity = PublicationActivity.instance;
+    return ListenableBuilder(
+      listenable: activity,
+      builder: (context, _) {
+        final failure = activity.reviewFailure(state.workspaceId, state.viewId);
+        final failed = publicationRisks(failure).isNotEmpty;
+        if (activity.reviewing(state.workspaceId, state.viewId) ||
+            (!failed && !state.isPublished)) {
+          return const SizedBox.shrink();
+        }
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        final color = failed
+            ? (dark ? const Color(0xFFFF9691) : const Color(0xFFCE3832))
+            : (dark ? const Color(0xFF65D7A7) : const Color(0xFF0A8156));
+        return Container(
+          margin: const EdgeInsetsDirectional.only(end: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: .09),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            (failed ? 'publish.atRisk' : 'publish.live').tr(),
+            style: TextStyle(fontSize: 12, height: 1.35, color: color),
+          ),
+        );
+      },
+    );
+  }
 }

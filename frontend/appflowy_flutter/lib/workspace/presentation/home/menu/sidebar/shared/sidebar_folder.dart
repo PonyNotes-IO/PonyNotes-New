@@ -39,6 +39,9 @@ class SidebarFolder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isCollaborativeWorkspace = context.select(
+      (UserWorkspaceBloc bloc) => bloc.state.isCollabWorkspaceOn,
+    );
     // debug log removed
     return ValueListenableBuilder(
       valueListenable: getIt<MenuSharedState>().notifier,
@@ -63,11 +66,7 @@ class SidebarFolder extends StatelessWidget {
             const VSpace(sidebarPrimaryEntryGap),
             const SidebarFavoriteButton(),
             BlocBuilder<SpaceBloc, SpaceState>(
-              builder: (context, state) {
-                // 是否协作工作区
-                final isCollaborativeWorkspace =
-                    context.read<UserWorkspaceBloc>().state.isCollabWorkspaceOn;
-
+              builder: (context, _) {
                 // Keep spaces from SpaceBloc, including locally pending spaces.
                 final spaceBloc = context.read<SpaceBloc>();
                 final privateSpaces = spaceBloc.privateSpaces;

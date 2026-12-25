@@ -13,31 +13,59 @@ extension _McpFileTools on McpTools {
   Future<String> _grantIdentity() async {
     final profile = await _currentProfile(),
         workspace = await _currentWorkspace();
-    if (profile == null || workspace == null) throw StateError('请先登录并打开工作区');
+    if (profile == null || workspace == null) {
+      throw _McpRejection(_error('not_logged_in', '请先登录并打开工作区。'));
+    }
     return '${profile.id}|${profile.workspaceType}|${workspace.id}';
   }
 
   Future<String> _grant(String value, String kind) async {
-    if (!_executionIsActive()) throw StateError('工具调用已结束或授权已撤销');
+    if (!_executionIsActive()) {
+      throw _McpRejection(_error('permission_denied', '工具调用已结束或授权已撤销。'));
+    }
     _mcpGrants
         .removeWhere((_, grant) => grant.expires.isBefore(DateTime.now()));
     final id = const Uuid().v4();
-    if (_mcpGrants.length >= 128) throw StateError('授权句柄数量已达上限，请稍后重试');
+    if (_mcpGrants.length >= 128) {
+      throw _McpRejection(_error('resource_exhausted', '授权句柄数量已达上限，请稍后重试。'));
+    }
     _mcpGrants[id] = _McpGrant(await _grantIdentity(), value, kind);
     Timer(const Duration(minutes: 15), () => _mcpGrants.remove(id));
     return id;
   }
 
   Future<String> _resolveGrant(String id, String kind) async {
-    if (!_executionIsActive()) throw StateError('工具调用已结束或授权已撤销');
+    if (!_executionIsActive()) {
+      throw _McpRejection(_error('permission_denied', '工具调用已结束或授权已撤销。'));
+    }
     final grant = _mcpGrants[id];
     if (grant == null ||
         grant.kind != kind ||
         grant.expires.isBefore(DateTime.now()) ||
         grant.identity != await _grantIdentity()) {
-      throw StateError('授权句柄已失效，请重新由用户选择');
+      throw _McpRejection(_error('permission_denied', '授权句柄无效或已失效，请重新由用户选择。'));
     }
     return grant.value;
+  }
+
+  Future<File> _outputFile(Map<String, dynamic> args, String defaultName) async {
+    final name = args['name'] as String? ?? defaultName;
+    if (name.isEmpty || name.length > 255 ||
+        RegExp(r'[<>:"/\\|?*\x00-\x1f]|[. ]$').hasMatch(name) ||
+        RegExp(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)', caseSensitive: false)
+            .hasMatch(name)) {
+      throw const FormatException('文件名无效');
+    }
+    final directory = await _resolveGrant(
+      _requiredString(args, 'destination_handle'),
+      'directory',
+    );
+    final file = File(paths.join(directory, name));
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw StateError('输出路径已存在，请指定新名称');
+    }
+    return file;
   }
 
   Future<String?> _askSecret(String label) async {
@@ -83,7 +111,7 @@ extension _McpFileTools on McpTools {
   List<McpToolSpec> get _fileSpecs => [
         _actionTool(
           'system_action',
-          '由用户选择文件/输出目录或输入凭据，返回15分钟有效的不透明句柄；也可经确认打开HTTP(S)网址。',
+          '由用户选择文件/输出目录或输入凭据，返回15分钟有效的不透明句柄；也可打开HTTP(S)网址。',
           {
             'operation': const JsonString(
               enumValues: [
@@ -102,7 +130,7 @@ extension _McpFileTools on McpTools {
         ),
         _actionTool(
           'clipboard_action',
-          '读写文本剪贴板、复制/剪切/粘贴文档选区或打开系统分享。访问剪贴板前均由客户端确认；选区操作须提供expected_text。',
+          '读写文本剪贴板、复制/剪切/粘贴文档选区或打开系统分享。选区操作须提供expected_text。',
           {
             'operation': const JsonString(
               enumValues: [

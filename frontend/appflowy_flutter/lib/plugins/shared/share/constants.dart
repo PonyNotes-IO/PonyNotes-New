@@ -19,24 +19,23 @@ class ShareConstants {
     return '$url/$nameSpace';
   }
 
-  /// Builds the public URL for a published page.
+  /// An empty URL means the publication context isn't ready yet.
   static String buildPublishUrl({
     required String workspaceId,
     required String viewId,
   }) {
-    final baseShareDomain =
+    if (workspaceId.trim().isEmpty || viewId.trim().isEmpty) return '';
+    final domain =
         getIt<AppFlowyCloudSharedEnv>().appflowyCloudConfig.base_web_domain;
-    final host = baseShareDomain.addSchemaIfNeeded();
-    final queryParams = <String, String>{
-      'viewId': viewId,
-      'type': 'publish', // 添加类型参数，标识这是发布链接
-    };
-    // 只有当 workspaceId 不为空时才添加到查询参数中
-    if (workspaceId.isNotEmpty) {
-      queryParams['workspaceId'] = workspaceId;
+    final host = domain.trim();
+    final base = Uri.tryParse(host.contains('://') ? host : 'https://$host');
+    if (base == null ||
+        base.host.isEmpty ||
+        (base.scheme != 'https' && base.scheme != 'http')) {
+      return '';
     }
-    final query = Uri(queryParameters: queryParams).query;
-    return '$host/share?$query';
+    final path = Uri(pathSegments: ['', 's', workspaceId, viewId]);
+    return base.resolveUri(path).toString();
   }
 
   static String buildShareUrl({

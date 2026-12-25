@@ -1,8 +1,5 @@
-import 'package:appflowy/core/helpers/url_launcher.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
-import 'package:appflowy/plugins/shared/share/constants.dart';
 import 'package:appflowy/startup/startup.dart';
-import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/util/navigator_context_extension.dart';
 import 'package:appflowy/workspace/application/action_navigation/action_navigation_bloc.dart';
 import 'package:appflowy/workspace/application/action_navigation/navigation_action.dart';
@@ -21,14 +18,6 @@ class PublishedViewItem extends StatelessWidget {
   });
 
   final PublishInfoViewPB publishInfoView;
-
-  Future<String> _getCurrentWorkspaceId(BuildContext context) async {
-    final result = await UserBackendService.getCurrentWorkspace();
-    return result.fold(
-      (workspace) => workspace.id,
-      (_) => '',
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -106,15 +95,7 @@ class PublishedViewItem extends StatelessWidget {
       padding: const EdgeInsets.only(right: 48.0),
       child: FlowyButton(
         useIntrinsicWidth: true,
-        onTap: () async {
-          // 获取当前工作区ID
-          final workspaceId = await _getCurrentWorkspaceId(context);
-          final url = ShareConstants.buildPublishUrl(
-            workspaceId: workspaceId,
-            viewId: publishInfoView.info.viewId,
-          );
-          afLaunchUrlString(url);
-        },
+        onTap: () => SettingsPageSitesEvent.visitSite(context, publishInfoView),
         text: FlowyTooltip(
           message:
               '${LocaleKeys.settings_sites_publishedPage_clickToOpenPageInBrowser.tr()}\n${publishInfoView.info.publishName}',

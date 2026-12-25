@@ -21,6 +21,7 @@ import 'package:flowy_infra/platform_extension.dart';
 
 import '../cell/card_cell_builder.dart';
 import '../cell/card_cell_skeleton/card_cell.dart';
+import '../database_card_presentation.dart';
 import 'card_bloc.dart';
 import 'container/accessory.dart';
 import 'container/card_container.dart';
@@ -229,22 +230,14 @@ class _CardContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final child = Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        CardCover(
-          cover: rowMeta.cover,
-          userProfile: userProfile,
-          isCompact: isCompact,
-        ),
-        Padding(
-          padding: styleConfiguration.cardPadding,
-          child: Column(
-            children: _makeCells(context, rowMeta, cells),
-          ),
-        ),
-      ],
+    final child = DatabaseCardContent(
+      cover: CardCover(
+        cover: rowMeta.cover,
+        userProfile: userProfile,
+        isCompact: isCompact,
+      ),
+      padding: styleConfiguration.cardPadding,
+      cells: _makeCells(context, rowMeta, cells),
     );
     return styleConfiguration.hoverStyle == null
         ? child

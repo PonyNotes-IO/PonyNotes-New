@@ -127,10 +127,16 @@ impl FolderOperationHandler for DocumentFolderOperation {
     workspace_id: &str,
     parent_id: &str,
     file: &str,
-  ) -> Result<(), FlowyError> {
-    let storage = self.storage_manager.upgrade().ok_or_else(FlowyError::ref_drop)?;
-    storage.storage_service.create_upload(workspace_id, parent_id, file).await?;
-    Ok(())
+  ) -> Result<String, FlowyError> {
+    let storage = self
+      .storage_manager
+      .upgrade()
+      .ok_or_else(FlowyError::ref_drop)?;
+    let (upload, _) = storage
+      .storage_service
+      .create_upload(workspace_id, parent_id, file)
+      .await?;
+    Ok(upload.url)
   }
 
   fn name(&self) -> &str {

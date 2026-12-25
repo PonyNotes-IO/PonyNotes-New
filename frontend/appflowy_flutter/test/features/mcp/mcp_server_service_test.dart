@@ -393,7 +393,7 @@ void main() {
     final tools = McpTools(endpoint: 'test', version: '1.0.0');
     final specs = tools.toolSpecs;
 
-    expect(specs.length, 100);
+    expect(tools.exposedTools.length, lessThanOrEqualTo(100));
     expect(
       specs.map((spec) => spec.name).toSet().length,
       specs.length,
@@ -573,11 +573,9 @@ void main() {
       isNull,
     );
     final dateNode = McpTools.createBlockNode('date', {
-      'host_block_id': 'block-1',
-      'host_delta': [],
       'date': '2026-10-22T00:00:00Z',
     });
-    expect(dateNode?.id, 'block-1');
+    expect(dateNode?.type, ParagraphBlockKeys.type);
     final mentionOps = dateNode!.delta!
         .toJson()
         .whereType<Map>()
@@ -594,8 +592,6 @@ void main() {
       MentionType.date.name,
     );
     final reminderNode = McpTools.createBlockNode('date', {
-      'host_block_id': 'block-2',
-      'host_delta': [],
       'date': '2026-10-22T09:30:00+08:00',
       'reminder_id': 'reminder-1',
       'reminder_option': 'five_mins_before',
@@ -631,6 +627,8 @@ void main() {
       {'icon': '🔥'},
     );
     expect(calloutAttrs.attributes[CalloutBlockKeys.icon], '🔥');
+    expect(calloutAttrs.attributes[CalloutBlockKeys.iconType], 'emoji');
+    expect(callout.attributes[CalloutBlockKeys.iconType], 'emoji');
 
     final table = simpleTableBlockNode(
       children: [

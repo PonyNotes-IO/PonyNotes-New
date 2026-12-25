@@ -111,8 +111,18 @@ pub(crate) async fn open_document_handler(
   } else {
     uuid::Uuid::parse_str(&payload.workspace_id).ok()
   };
+  let retry_sync = payload.retry_sync;
   let params: OpenDocumentParams = payload.try_into()?;
   let doc_id = params.document_id;
+  // A regular open is a no-op for cached documents. Restart only the requested
+  // collab, without closing any editor or restarting an unrelated document.
+  if retry_sync {
+    if let Ok(document) = manager.editable_document(&doc_id).await {
+      let document = document.read().await;
+      document.start_init_sync();
+      return data_result_ok(DocumentDataPB::from(document.get_document_data()?));
+    }
+  }
   manager.open_document(&doc_id, workspace_id).await?;
 
   let document = manager.editable_document(&doc_id).await?;

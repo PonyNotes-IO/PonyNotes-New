@@ -12,6 +12,7 @@ class AgentWelcome extends StatelessWidget {
     this.onRefresh,
     this.loading = false,
     this.failed = false,
+    this.empty = false,
     this.footer,
   });
 
@@ -21,6 +22,7 @@ class AgentWelcome extends StatelessWidget {
   final VoidCallback? onRefresh;
   final bool loading;
   final bool failed;
+  final bool empty;
   final Widget? footer;
 
   @override
@@ -66,26 +68,29 @@ class AgentWelcome extends StatelessWidget {
                   ),
                 ),
                 SizedBox(height: compact ? 48 : 98),
-                if (prompts.isNotEmpty || loading || failed)
+                if (prompts.isNotEmpty || loading || failed || empty)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Flexible(
                         child: Semantics(
-                          liveRegion: loading || failed,
+                          liveRegion: loading || failed || empty,
                           child: Text(
                             failed
                                 ? '推荐问题暂不可用'
                                 : loading && prompts.isEmpty
                                     ? '正在加载推荐问题…'
-                                    : '你可以这样问我',
+                                    : empty
+                                        ? '当前范围暂无推荐问题'
+                                        : '你可以这样问我',
                             style: TextStyle(fontSize: 12, color: secondary),
                           ),
                         ),
                       ),
                       if (onRefresh != null || loading)
                         IconButton(
-                          tooltip: failed ? '重试加载推荐问题' : '换一组问题',
+                          tooltip:
+                              failed || empty ? '重试加载推荐问题' : '换一组问题',
                           constraints: const BoxConstraints.tightFor(
                             width: 36,
                             height: 36,

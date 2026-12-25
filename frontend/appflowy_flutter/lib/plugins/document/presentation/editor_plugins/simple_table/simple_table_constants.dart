@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:universal_platform/universal_platform.dart';
 import 'package:flowy_infra/platform_extension.dart';
 
+import 'simple_table_style.dart';
+
 const _enableTableDebugLog = false;
 
 class SimpleTableContext {
@@ -192,16 +194,17 @@ class SimpleTableContext {
 
 class SimpleTableConstants {
   /// Table
-  static const defaultColumnWidth = 160.0;
+  static const defaultColumnWidth = simpleTableDefaultColumnWidth;
   static const minimumColumnWidth = 80.0;
 
-  static const defaultRowHeight = 36.0;
+  static const defaultRowHeight = simpleTableDefaultRowHeight;
 
   static double get tableHitTestTopPadding =>
       PlatformInfo.isDesktopOrTablet ? 8.0 : 24.0;
   static double get tableHitTestLeftPadding =>
       PlatformInfo.isDesktopOrTablet ? 0.0 : 24.0;
-  static double get tableLeftPadding => PlatformInfo.isDesktopOrTablet ? 8.0 : 0.0;
+  static double get tableLeftPadding =>
+      PlatformInfo.isDesktopOrTablet ? 8.0 : 0.0;
 
   static const tableBottomPadding =
       addRowButtonHeight + 3 * addRowButtonPadding;
@@ -243,10 +246,7 @@ class SimpleTableConstants {
 
   // Table cell
   static EdgeInsets get cellEdgePadding => PlatformInfo.isDesktopOrTablet
-      ? const EdgeInsets.symmetric(
-          horizontal: 9.0,
-          vertical: 2.0,
-        )
+      ? simpleTableDesktopCellPadding
       : const EdgeInsets.only(
           left: 8.0,
           right: 8.0,
@@ -289,9 +289,7 @@ enum SimpleTableBorderRenderType {
 }
 
 extension SimpleTableColors on BuildContext {
-  Color get simpleTableBorderColor => Theme.of(this).isLightMode
-      ? const Color(0xFFE4E5E5)
-      : const Color(0xFF3A3F49);
+  Color get simpleTableBorderColor => simpleTableLineColor(this);
 
   Color get simpleTableDividerColor => Theme.of(this).isLightMode
       ? const Color(0x141F2329)

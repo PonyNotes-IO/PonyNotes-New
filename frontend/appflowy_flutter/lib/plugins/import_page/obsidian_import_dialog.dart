@@ -88,8 +88,8 @@ class _ObsidianImportDialogState extends State<ObsidianImportDialog> {
         child: ImportSourceDialog(
           title: title,
           description: _text(
-            '导入 Markdown 笔记，保留原有文件夹层级',
-            'Import Markdown notes and keep the original folder hierarchy',
+            '导入笔记、图片和附件，保留原有文件夹层级',
+            'Import notes, images, and attachments with their folder hierarchy',
           ),
           picker: ImportSourcePicker(
             icon: Icons.folder_open_outlined,
@@ -107,8 +107,8 @@ class _ObsidianImportDialogState extends State<ObsidianImportDialog> {
               ? null
               : Text(_error!, style: TextStyle(color: colors.error)),
           instructions: _text(
-            '导入位置为「外部导入 → 仓库名称」，原文件不会更改。\n附件复制和 [[双链]] 转换暂不包含。',
-            'Find your vault under External Import. The original files stay intact.\nAttachments and [[wikilinks]] are not migrated.',
+            '导入位置为「外部导入 → 仓库名称」。原文件和笔记里的 [[双链]] 保持不变。',
+            'Find your vault under External Import. Original files and note [[wikilinks]] stay unchanged.',
           ),
           cancelLabel: _text('取消', 'Cancel'),
           onCancel: _picking ? null : () => Navigator.of(context).pop(),
@@ -155,8 +155,8 @@ class _ObsidianImportDialogState extends State<ObsidianImportDialog> {
                       'These notes are already imported.',
                     )
                   : _text(
-                      '导入位置：外部导入 → $vault。附件未复制。',
-                      'Location: External Import → $vault. Attachments were not copied.',
+                      '导入位置：外部导入 → $vault。',
+                      'Location: External Import → $vault.',
                     ),
         ),
         progressLabel: _text('Obsidian 导入进度', 'Obsidian import progress'),
@@ -188,7 +188,7 @@ class _ObsidianImportDialogState extends State<ObsidianImportDialog> {
                     (_text('已导入', 'Imported'), summary.imported),
                     (_text('跳过（重复）', 'Skipped (duplicate)'), summary.skipped),
                     (_text('失败', 'Failed'), summary.failed),
-                    (_text('附件', 'Attached files'), 0),
+                    (_text('附件', 'Attached files'), summary.attachments),
                   ],
                 ),
               ),

@@ -25,7 +25,7 @@ extension _McpAgentTools on McpTools {
         ),
         _actionTool(
           'respond_agent_prompt',
-          '由用户确认后提交Agent提问的回答。',
+          '提交 Agent 提问的回答。',
           {
             'conversation_id': const JsonString(),
             'prompt_id': const JsonString(),
@@ -42,7 +42,7 @@ extension _McpAgentTools on McpTools {
         ),
         _actionTool(
           'resolve_agent_approval',
-          '弹出客户端真人确认后处理待审批工具请求；不会信任Agent自填批准标记。',
+          '按 request_id 允许或拒绝指定会话中待审批的工具请求。',
           {
             'conversation_id': const JsonString(),
             'request_id': const JsonString(),
@@ -59,7 +59,7 @@ extension _McpAgentTools on McpTools {
         ),
         _actionTool(
           'set_agent_permissions',
-          '经客户端真人确认调整会话工具和审批模式。',
+          '调整指定 Agent 会话的工具权限和审批模式。',
           {
             'conversation_id': const JsonString(),
             'disabled_tools': const JsonArray(items: JsonString()),
@@ -72,7 +72,7 @@ extension _McpAgentTools on McpTools {
         ),
         _actionTool(
           'agent_artifacts',
-          '列出Agent产物，下载到用户授权目录或提交已授权的云端产物记录。',
+          '列出会话产物，下载到授权目录，按 record 的 message_id 和 index 同步本地产物，或用 retry_shared_sync 重试协作消息的产物同步。',
           {
             'conversation_id': const JsonString(),
             'message_id': const JsonString(),
@@ -80,7 +80,9 @@ extension _McpAgentTools on McpTools {
             'destination_handle': const JsonString(),
             'name': const JsonString(),
             'record': const JsonObject(),
-            'operation': const JsonString(),
+            'operation': const JsonString(enumValues: ['retry_shared_sync']),
+            'offset': const JsonInteger(minimum: 0),
+            'limit': const JsonInteger(minimum: 1, maximum: 100),
           },
           [
             'list_agent_artifacts',
@@ -88,7 +90,7 @@ extension _McpAgentTools on McpTools {
             'download_agent_artifact',
             'manage_agent_resource',
           ],
-          _agentArtifacts,
+          (args) => _artifactAction('agent_artifacts', args),
           required: const ['workspace_id', 'action', 'conversation_id'],
         ),
       ];
@@ -96,12 +98,14 @@ extension _McpAgentTools on McpTools {
   Future<AgentController> _liveAgent(Map<String, dynamic> args) async {
     final workspace = _requiredString(args, 'workspace_id');
     final error = await _validateWorkspace(workspace);
-    if (error != null) throw StateError('工作区已切换');
+    if (error != null) throw _McpRejection(error);
     final controller = AgentController.forWorkspaceConversation(
       workspace,
       _requiredString(args, 'conversation_id'),
     );
-    if (controller == null) throw StateError('请先在客户端打开此Agent会话，再控制运行');
+    if (controller == null) {
+      throw _McpRejection(_error('precondition_failed', '请先在客户端打开指定的 Agent 会话，再控制运行。'));
+    }
     return controller;
   }
 
@@ -265,52 +269,79 @@ extension _McpAgentTools on McpTools {
     });
   }
 
-  Future<CallToolResult> _agentArtifacts(Map<String, dynamic> args) async {
-    final workspace = _requiredString(args, 'workspace_id'),
-        conversation = _requiredString(args, 'conversation_id');
-    final check = await _validateWorkspace(workspace);
-    if (check != null) return check;
-    final service = AgentService();
-    if (args['action'] == 'manage_agent_resource') {
-      return _error(
-        'unsupported_capability',
-        '当前产品未提供产物删除、消息删除或智能体分享的客户端管理接口。',
-      );
+  Future<CallToolResult> _sessionArtifacts(
+    Map<String, dynamic> args,
+    AgentService service,
+    String workspace,
+    String identity,
+    Future<void> Function() ensureActive,
+  ) async {
+    final conversation = _requiredString(args, 'conversation_id');
+    final action = args['action'];
+    if (conversation == '.' || conversation == '..') {
+      return _error('invalid_params', '会话 ID 无效。');
     }
-    if (args['action'] == 'list_agent_artifacts') {
-      final data = await service.request('GET', workspace, conversation, '');
-      return _ok({'history': data});
-    }
-    if (args['action'] == 'save_agent_artifact' && args['record'] != null) {
-      if (!await _confirm('agent_artifacts', args)) {
-        return _error('permission_denied', '用户未批准保存产物。');
+    if (action == 'list_agent_artifacts') {
+      final history = await service.request('GET', workspace, conversation, '');
+      await ensureActive();
+      // Keep the session response shape without exposing message bodies or blob URLs.
+      Iterable<Map<String, dynamic>> files() sync* {
+        for (final message in (history['messages'] as List? ?? []).whereType<Map>()) {
+          for (final file in (message['artifacts'] as List? ?? []).whereType<Map>()) {
+            yield {
+              'message_id': message['id'],
+              'index': file['index'],
+              'file_name': paths.windows.basename(file['file_name'] as String),
+              'file_size': file['file_size'],
+              'created_at': file['created_at'] ?? message['created_at'],
+              'synced': file['cloud_url'] != null,
+            };
+          }
+        }
       }
-      return _ok(
-        await service.request(
-          'POST',
-          workspace,
-          conversation,
-          '/artifacts',
-          _object(args, 'record'),
-        ),
-      );
+      final page = _artifactPage(args, files());
+      final messages = groupBy(page['items'] as List<Map<String, dynamic>>, (f) => f['message_id']);
+      return _ok({
+        'history': {
+          'messages': [
+            for (final entry in messages.entries)
+              {'id': entry.key, 'artifacts': entry.value},
+          ],
+        },
+        if (page['next_offset'] != null) 'next_offset': page['next_offset'],
+      });
     }
-    final directory = await _resolveGrant(
-      _requiredString(args, 'destination_handle'),
-      'directory',
-    );
+    final message = _requiredString(args, 'message_id');
+    if (message == '.' || message == '..') return _error('invalid_params', '消息 ID 无效。');
+    if (action == 'manage_agent_resource') {
+      if (args['operation'] != 'retry_shared_sync') {
+        return _error('invalid_params', '请指定 retry_shared_sync。');
+      }
+      final access = await _requireWriteAccess(workspace);
+      if (access != null) return access;
+      final history = await service.request('GET', workspace, conversation, '');
+      await ensureActive();
+      if (history['visibility'] != 'shared' ||
+          !(history['messages'] as List? ?? []).whereType<Map>().any((m) =>
+              m['id'] == message && (m['artifacts'] as List? ?? []).isNotEmpty)) {
+        return _error('permission_denied', '仅可重试当前协作会话中的消息产物。');
+      }
+      if (!await _confirm('agent_artifacts', args)) {
+        return _error('permission_denied', '用户未批准重试同步。');
+      }
+      await ensureActive();
+      await service.retrySharedArtifacts(workspace, identity, conversation, message);
+      await ensureActive();
+      return _ok({'retried': true});
+    }
+    final index = args['artifact_index'];
+    if (index is! int || index < 0) return _error('invalid_params', '请指定产物索引。');
     final name = _requiredString(args, 'name');
-    if (paths.basename(name) != name) throw const FormatException('文件名包含路径');
-    final target = File(paths.join(directory, name));
-    if (await target.exists()) return _error('conflict', '输出文件已存在');
-    await service.downloadArtifact(
-      await service.identity(workspace),
-      workspace,
-      conversation,
-      _requiredString(args, 'message_id'),
-      args['artifact_index'] as int,
-      target,
-    );
-    return _ok({'saved': name});
+    if (!await _confirm('agent_artifacts', args)) {
+      return _error('permission_denied', '用户未批准下载产物。');
+    }
+    return _saveArtifactAs(args, name, ensureActive, (target) => service.downloadArtifact(
+      identity, workspace, conversation, message, index, target,
+    ));
   }
 }

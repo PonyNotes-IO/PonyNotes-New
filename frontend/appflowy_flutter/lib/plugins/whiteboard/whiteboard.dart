@@ -923,20 +923,8 @@ class _WhiteboardPageState extends State<WhiteboardPage>
 
   Future<void> _savePonyNotesJson(Map<String, dynamic> data) async {
     try {
-      // 确保数据符合Excalidraw标准格式（保持兼容性）
-      final ponyNotesData = <String, dynamic>{
-        'type': 'excalidraw',
-        'version': 2,
-        'source': 'https://ponynotes.io',
-        'elements': data['elements'] ?? [],
-        'appState': data['appState'] ?? {},
-        'files': data['files'] ?? {},
-      };
-
       final filePicker = getIt<FilePickerService>();
-      final bytes = Uint8List.fromList(
-        utf8.encode(const JsonEncoder.withIndent('  ').convert(ponyNotesData)),
-      );
+      final bytes = WhiteboardDataService.encodePonyNotes(data);
       final savePath = await filePicker.saveFile(
         dialogTitle: '保存PonyNotes白板文件',
         fileName: '${widget.view.name}.ponynotes',

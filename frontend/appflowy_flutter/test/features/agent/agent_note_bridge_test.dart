@@ -32,6 +32,30 @@ class _Tools extends McpTools {
 }
 
 void main() {
+  test('compact tool checks the original target before asking for approval', () async {
+    final tools = McpTools(endpoint: 'test', version: '1',
+        isAgentChannel: true, isToolAllowed: (_) => true);
+    final approvals = <String>[];
+    final bridge = AgentNoteBridge(
+      tools: tools,
+      workspaceId: 'w',
+      conversationId: 'chat',
+      isCurrent: () async => true,
+      approve: (spec, args, _) async {
+        approvals.add('${spec.name}:${args['page_id']}');
+        return false;
+      },
+    );
+    for (final page in ['chat', 'note']) {
+      final result = await bridge.execute('page_organization', {
+        'workspace_id': 'w',
+        'page_properties': {'action': 'set_page_locked', 'page_id': page, 'locked': true},
+      });
+      expect(result.isError, isTrue);
+    }
+    expect(approvals, ['page_properties:note']);
+  });
+
   test('document permissions follow the action and the most risky batch edit',
       () {
     final tools = McpTools(endpoint: 'test', version: '1');

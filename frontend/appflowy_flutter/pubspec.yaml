@@ -4,9 +4,9 @@ description: Bring projects, wikis, and teams together with AI. AppFlowy is an
   your data. The best open source alternative to Notion.
 publish_to: "none"
 
-version: 1.2.14+64
-#
-#version: 1.2.17+66
+#version: 1.2.14+64
+version: 1.2.20+69
+
 
 environment:
   flutter: ">=3.27.4"
@@ -82,6 +82,8 @@ dependencies:
   flutter_cache_manager: ^3.3.1
   flutter_chat_core: 0.0.2
   flutter_chat_ui: ^2.0.0-dev.1
+  flutter_localizations:
+    sdk: flutter
   flutter_emoji_mart:
     git:
       url: https://github.com/LucasXu0/emoji_mart.git
@@ -240,8 +242,6 @@ dev_dependencies:
   run_with_network_images: ^0.0.1
   url_launcher_platform_interface: any
 
-  flutter_localizations:
-    sdk: flutter
 dependency_overrides:
   # pdfrx 2.1.5 的原生桥接与 pdfrx_engine 0.1.13 配套。0.1.14 起新增的
   # 原生动态字体初始化不在该桥接版本中，macOS 会在首次解析 PDF 时卡住。
@@ -509,6 +509,7 @@ flutter:
     - assets/images/login/
     - assets/images/setting/
     - assets/translations/
+    - assets/phone_translations/zh-CN.json
     - assets/icons/icons.json
     - assets/fonts/
     - assets/source_han_sans_cn/LICENSE.txt

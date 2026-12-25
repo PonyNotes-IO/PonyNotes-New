@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
@@ -7,17 +5,15 @@ import 'package:appflowy/plugins/document/application/document_bloc.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/image/common.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/image/image_util.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/image/multi_image_block_component/layouts/multi_image_layouts.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/image/multi_image_block_component/layouts/photo_gallery_browser.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/image/multi_image_block_component/multi_image_block_component.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/resource_node_cleanup.dart';
-import 'package:appflowy/shared/appflowy_network_image.dart';
 import 'package:appflowy/shared/patterns/file_type_patterns.dart';
 import 'package:appflowy/workspace/presentation/widgets/image_viewer/image_provider.dart';
 import 'package:appflowy/workspace/presentation/widgets/image_viewer/interactive_image_viewer.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/user_profile.pb.dart';
-import 'package:collection/collection.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flowy_infra/size.dart';
 import 'package:flowy_infra/theme_extension.dart';
 import 'package:flowy_infra_ui/style_widget/hover.dart';
 import 'package:flowy_infra_ui/style_widget/text.dart';
@@ -27,8 +23,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../image_render.dart';
-
-const _thumbnailItemSize = 100.0, _imageHeight = 400.0;
 
 class ImageBrowserLayout extends ImageBlockMultiLayout {
   const ImageBrowserLayout({
@@ -60,147 +54,62 @@ class _ImageBrowserLayoutState extends State<ImageBrowserLayout> {
 
   @override
   Widget build(BuildContext context) {
-    final gallery = Stack(
+    return Stack(
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              height: _imageHeight,
-              width: MediaQuery.of(context).size.width,
-              child: GestureDetector(
-                onDoubleTap: () => _openInteractiveViewer(context),
-                child: ImageRender(
-                  image: widget.images[widget.indexNotifier.value],
-                  userProfile: _userProfile,
-                  fit: BoxFit.contain,
+        PhotoGalleryBrowser(
+          count: widget.images.length,
+          selectedIndex: widget.indexNotifier.value,
+          onIndexChanged: widget.onIndexChanged,
+          onOverflow: (index) => _openInteractiveViewer(context, index),
+          buildPhoto: (index) => GestureDetector(
+            onDoubleTap: () => _openInteractiveViewer(context),
+            child: ImageRender(
+              image: widget.images[index],
+              userProfile: _userProfile,
+              fit: BoxFit.contain,
+            ),
+          ),
+          buildThumbnail: (index) => ThumbnailItem(
+            images: widget.images,
+            index: index,
+            userProfile: _userProfile,
+            onDeleted: () async {
+              final transaction = widget.editorState.transaction;
+              final images = widget.images.toList()..removeAt(index);
+              transaction.updateNode(
+                widget.node,
+                {
+                  MultiImageBlockKeys.images:
+                      images.map((e) => e.toJson()).toList(),
+                  MultiImageBlockKeys.layout:
+                      widget.node.attributes[MultiImageBlockKeys.layout],
+                },
+              );
+              await widget.editorState.apply(transaction);
+              widget.onIndexChanged(
+                widget.indexNotifier.value > 0
+                    ? widget.indexNotifier.value - 1
+                    : 0,
+              );
+            },
+          ),
+          buildOverflow: (index, remaining) => Stack(
+            fit: StackFit.expand,
+            children: [
+              ImageRender(image: widget.images[index], userProfile: _userProfile),
+              ColoredBox(
+                color: Colors.white.withValues(alpha: 0.5),
+                child: Center(
+                  child: FlowyText(
+                    '+$remaining',
+                    color: AFThemeExtension.of(context).strongText,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-            const VSpace(8),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final maxItems =
-                    (constraints.maxWidth / (_thumbnailItemSize + 4)).floor();
-                final items = widget.images.take(maxItems).toList();
-
-                return Center(
-                  child: Wrap(
-                    children: items.mapIndexed((index, image) {
-                      final isLast = items.last == image;
-                      final amountLeft = widget.images.length - items.length;
-                      if (isLast && amountLeft > 0) {
-                        return MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: GestureDetector(
-                            onTap: () => _openInteractiveViewer(
-                              context,
-                              maxItems - 1,
-                            ),
-                            child: Container(
-                              width: _thumbnailItemSize,
-                              height: _thumbnailItemSize,
-                              padding: const EdgeInsets.all(2),
-                              margin: const EdgeInsets.all(2),
-                              decoration: BoxDecoration(
-                                borderRadius: Corners.s8Border,
-                                border: Border.all(
-                                  width: 2,
-                                  color: Theme.of(context).dividerColor,
-                                ),
-                              ),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  borderRadius: Corners.s6Border,
-                                  image: image.type == CustomImageType.local
-                                      ? DecorationImage(
-                                          image: FileImage(File(image.url)),
-                                          fit: BoxFit.cover,
-                                          opacity: 0.5,
-                                        )
-                                      : null,
-                                ),
-                                child: Stack(
-                                  children: [
-                                    if (image.type != CustomImageType.local)
-                                      Positioned.fill(
-                                        child: Container(
-                                          clipBehavior: Clip.antiAlias,
-                                          decoration: const BoxDecoration(
-                                            borderRadius: Corners.s6Border,
-                                          ),
-                                          child: FlowyNetworkImage(
-                                            url: image.url,
-                                            userProfilePB: _userProfile,
-                                          ),
-                                        ),
-                                      ),
-                                    DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color:
-                                            Colors.white.withValues(alpha: 0.5),
-                                      ),
-                                      child: Center(
-                                        child: FlowyText(
-                                          '+$amountLeft',
-                                          color: AFThemeExtension.of(context)
-                                              .strongText,
-                                          fontSize: 24,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }
-
-                      return MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: GestureDetector(
-                          onTap: () => widget.onIndexChanged(index),
-                          child: ThumbnailItem(
-                            images: widget.images,
-                            index: index,
-                            selectedIndex: widget.indexNotifier.value,
-                            userProfile: _userProfile,
-                            onDeleted: () async {
-                              final transaction =
-                                  widget.editorState.transaction;
-
-                              final images = widget.images.toList();
-                              images.removeAt(index);
-
-                              transaction.updateNode(
-                                widget.node,
-                                {
-                                  MultiImageBlockKeys.images:
-                                      images.map((e) => e.toJson()).toList(),
-                                  MultiImageBlockKeys.layout: widget.node
-                                      .attributes[MultiImageBlockKeys.layout],
-                                },
-                              );
-
-                              await widget.editorState.apply(transaction);
-
-                              widget.onIndexChanged(
-                                widget.indexNotifier.value > 0
-                                    ? widget.indexNotifier.value - 1
-                                    : 0,
-                              );
-                            },
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                );
-              },
-            ),
-          ],
+            ],
+          ),
         ),
         Positioned.fill(
           child: DropTarget(
@@ -258,10 +167,6 @@ class _ImageBrowserLayoutState extends State<ImageBrowserLayout> {
           ),
         ),
       ],
-    );
-    return SizedBox(
-      height: _imageHeight + _thumbnailItemSize + 20,
-      child: gallery,
     );
   }
 
@@ -338,14 +243,12 @@ class ThumbnailItem extends StatefulWidget {
     super.key,
     required this.images,
     required this.index,
-    required this.selectedIndex,
     required this.onDeleted,
     this.userProfile,
   });
 
   final List<ImageBlockData> images;
   final int index;
-  final int selectedIndex;
   final VoidCallback onDeleted;
   final UserProfilePB? userProfile;
 
@@ -361,59 +264,41 @@ class _ThumbnailItemState extends State<ThumbnailItem> {
     return MouseRegion(
       onEnter: (_) => setState(() => isHovering = true),
       onExit: (_) => setState(() => isHovering = false),
-      child: Container(
-        width: _thumbnailItemSize,
-        height: _thumbnailItemSize,
-        padding: const EdgeInsets.all(2),
-        margin: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          borderRadius: Corners.s8Border,
-          border: Border.all(
-            width: 2,
-            color: widget.index == widget.selectedIndex
-                ? Theme.of(context).colorScheme.primary
-                : Theme.of(context).dividerColor,
-          ),
-        ),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: ImageRender(
-                image: widget.images[widget.index],
-                userProfile: widget.userProfile,
-              ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: ImageRender(
+              image: widget.images[widget.index],
+              userProfile: widget.userProfile,
             ),
-            Positioned(
-              top: 4,
-              right: 4,
-              child: AnimatedOpacity(
-                opacity: isHovering ? 1 : 0,
-                duration: const Duration(milliseconds: 100),
-                child: FlowyTooltip(
-                  message: LocaleKeys.button_delete.tr(),
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.onDeleted,
-                    child: FlowyHover(
-                      resetHoverOnRebuild: false,
-                      style: HoverStyle(
-                        backgroundColor: Colors.black.withValues(alpha: 0.6),
-                        hoverColor: Colors.black.withValues(alpha: 0.9),
-                      ),
-                      child: const Padding(
-                        padding: EdgeInsets.all(4),
-                        child: FlowySvg(
-                          FlowySvgs.delete_s,
-                          color: Colors.white,
-                        ),
-                      ),
+          ),
+          Positioned(
+            top: 4,
+            right: 4,
+            child: AnimatedOpacity(
+              opacity: isHovering ? 1 : 0,
+              duration: const Duration(milliseconds: 100),
+              child: FlowyTooltip(
+                message: LocaleKeys.button_delete.tr(),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: widget.onDeleted,
+                  child: FlowyHover(
+                    resetHoverOnRebuild: false,
+                    style: HoverStyle(
+                      backgroundColor: Colors.black.withValues(alpha: 0.6),
+                      hoverColor: Colors.black.withValues(alpha: 0.9),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.all(4),
+                      child: FlowySvg(FlowySvgs.delete_s, color: Colors.white),
                     ),
                   ),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

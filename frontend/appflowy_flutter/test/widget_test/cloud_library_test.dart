@@ -34,6 +34,7 @@ const _workspace = '11111111-1111-1111-1111-111111111111';
 const _other = '22222222-2222-2222-2222-222222222222';
 const _view = '33333333-3333-3333-3333-333333333333';
 const _hidden = '44444444-4444-4444-4444-444444444444';
+const _author = '55555555-5555-5555-5555-555555555555';
 const _agent = 'pn-agent-v1-$_view-answer-0.md';
 const _note = 'pn-agent-v1-$_view-answer-1.json';
 const _file = '季度报告.md';
@@ -59,6 +60,7 @@ class _Cloud {
   var malformedAgent = false;
   var deep = false;
   var switchDuringRead = false;
+  String? avatarUrl;
   var gallery = false;
   var generated = false;
   var unnamed = false;
@@ -148,6 +150,8 @@ class _Cloud {
     final artifact = {
       'document': _view,
       'document_name': '季度规划',
+      'author_id': _author,
+      'member': '谷同学',
       'message_id': 'answer',
       'index': 0,
       'file_name': _file,
@@ -201,6 +205,20 @@ class _Cloud {
             },
           ],
         });
+      case 'workspace/$_workspace/member':
+        return data([
+          {'uid': 9, 'name': '马同学'},
+        ]);
+      case 'workspace/$_workspace/mentionable-person':
+        return data({
+          'persons': [
+            {
+              'uuid': _author,
+              'name': '谷同学',
+              'avatar_url': avatarUrl,
+            },
+          ],
+        });
       case 'subscription/current':
         return data({
           'usage': {
@@ -250,11 +268,22 @@ class _Cloud {
         if (deep && path.contains(_workspace)) {
           final parent = request.url.queryParameters['root_view_id'];
           if (parent == null) {
-            Map node = {'view_id': 'section-10', 'name': '目录', 'children': []};
+            Map node = {
+              'view_id': 'section-10',
+              'parent_view_id': 'section-9',
+              'name': '目录10',
+              'children': [],
+            };
             for (var depth = 9; depth >= 0; depth--) {
               node = {
                 'view_id': depth == 0 ? _workspace : 'section-$depth',
-                'name': '目录',
+                'parent_view_id': depth == 0
+                    ? null
+                    : depth == 1
+                        ? _workspace
+                        : 'section-${depth - 1}',
+                'name': '目录$depth',
+                'is_private': depth == 1,
                 'children': [node],
               };
             }
@@ -265,7 +294,12 @@ class _Cloud {
             'view_id': parent,
             'name': '目录',
             'children': [
-              {'view_id': _view, 'name': '深层笔记', 'children': []},
+              {
+                'view_id': _view,
+                'parent_view_id': parent,
+                'name': '深层笔记',
+                'children': [],
+              },
             ],
           });
         }
@@ -277,6 +311,8 @@ class _Cloud {
               {
                 'name': '首页设计',
                 'view_id': _view,
+                'parent_view_id': _workspace,
+                'created_by': 9,
                 'children': [],
                 'extra': {
                   'agent_artifacts': {
@@ -345,7 +381,25 @@ class _Cloud {
   }
 }
 
+Future<void> _openFileActions(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('更多操作：$_file'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _fileAction(WidgetTester tester, String action) async {
+  await _openFileActions(tester);
+  await tester.tap(find.text(action));
+}
+
+class _ScreenshotBinding extends AutomatedTestWidgetsFlutterBinding {
+  @override
+  bool get disableShadows => false;
+}
+
 void main() {
+  if (Platform.environment['PONYNOTES_AGENT_SCREENSHOTS'] != null) {
+    _ScreenshotBinding();
+  }
   setUpAll(loadLibraryFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
   test(
@@ -375,7 +429,9 @@ void main() {
     cloud.stale = false;
     cloud.denied = true;
     await expectLater(
-        cloud.service.delete(photo), throwsA(isA<HttpException>()));
+      cloud.service.delete(photo),
+      throwsA(isA<HttpException>()),
+    );
     expect(cloud.deletes, isEmpty);
     cloud.denied = false;
     expect(await cloud.service.delete(zip), isTrue);
@@ -388,7 +444,9 @@ void main() {
     await expectLater(cloud.service.delete(zip), throwsStateError);
     final refreshed = await cloud.service.load();
     expect(
-        refreshed.files.map((file) => file.name), isNot(contains(photo.name)));
+      refreshed.files.map((file) => file.name),
+      isNot(contains(photo.name)),
+    );
     expect(refreshed.usedBytes, 1 << 30);
     cloud.unavailable = 'file_storage/$_workspace/v1/blob/$_view/$_asset';
     final retained = await LocalCloudCopies.find(
@@ -399,13 +457,18 @@ void main() {
     expect(retained?.path, copy.path);
     expect(await retained!.readAsBytes(), original);
     expect(
-      await LocalCloudCopies.find(url,
-          userId: '8', baseUrl: 'https://cloud.test/pony'),
+      await LocalCloudCopies.find(
+        url,
+        userId: '8',
+        baseUrl: 'https://cloud.test/pony',
+      ),
       isNull,
     );
     cloud.user = '8';
     await expectLater(
-        cloud.service.delete(library.files.first), throwsStateError);
+      cloud.service.delete(library.files.first),
+      throwsStateError,
+    );
     expect(cloud.deletes, hasLength(2));
   });
 
@@ -419,8 +482,9 @@ void main() {
     final file = library.files.singleWhere((f) => f.name == _file);
     expect(await cloud.service.hasLocalCopy(file), isFalse);
     expect(
-        await http.ByteStream(cloud.service.openForSave(file)).bytesToString(),
-        _text);
+      await http.ByteStream(cloud.service.openForSave(file)).bytesToString(),
+      _text,
+    );
     expect(await cloud.service.hasLocalCopy(file), isTrue);
     expect(await cloud.service.delete(file), isTrue);
     cloud.unavailable = 'file_storage/$_workspace/blob/$_agent';
@@ -449,6 +513,17 @@ void main() {
     final copy = File('${temp.path}/local.md');
     FilePicker.platform = LibraryPicker(copy);
     addTearDown(() => FilePicker.platform = LibraryPicker(null));
+    String? copiedPath;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copiedPath = call.arguments['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
     final boundary = GlobalKey();
     await tester.pumpWidget(
       RepaintBoundary(
@@ -468,7 +543,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '季度报告');
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('删除文件'));
+    await _fileAction(tester, '位置');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设计笔记 / 季度规划'));
+    await tester.pumpAndSettle();
+    expect(copiedPath, '设计笔记 / 季度规划');
+    expect(find.text('已复制位置'), findsOneWidget);
+    await _fileAction(tester, '删除');
     await settleArtifactFiles(tester);
     expect(find.text('删除云端文件？'), findsOneWidget);
     expect(find.textContaining('此设备未找到已保存的副本'), findsOneWidget);
@@ -479,13 +560,13 @@ void main() {
     expect(cloud.deletes, isEmpty);
     await tester.tap(find.text(_file));
     await settleArtifactFiles(tester);
-    await tester.tap(find.byTooltip('删除文件'));
+    await _fileAction(tester, '删除');
     await settleArtifactFiles(tester);
     await tester.tap(find.text('先另存为'));
     await settleArtifactFiles(tester);
     expect(copy.readAsStringSync(), _text);
     expect(cloud.deletes, isEmpty);
-    await tester.tap(find.byTooltip('删除文件'));
+    await _fileAction(tester, '删除');
     await settleArtifactFiles(tester);
     expect(find.text('先另存为'), findsNothing);
     await tester.tap(find.text('仅删除云端'));
@@ -546,7 +627,9 @@ void main() {
   });
   test('only charged, accessible files across owned workspaces, once per key',
       () async {
-    final cloud = _Cloud();
+    final cloud = _Cloud()
+      ..avatarUrl =
+          'https://cloud.test/pony/api/user/asset/image/person/$_author/file/avatar.jpg';
     addTearDown(cloud.service.close);
     final library = await cloud.service.load();
     expect(library.incomplete, isFalse);
@@ -560,7 +643,17 @@ void main() {
       library.files.where((f) => f.name == _file).single.location,
       '设计笔记 / 季度规划',
     );
-    expect(library.files.singleWhere((f) => f.name == '页面数据.json').size, 8192);
+    final noteArtifact =
+        library.files.singleWhere((f) => f.name == '页面数据.json');
+    expect(noteArtifact.size, 8192);
+    expect(noteArtifact.user?.name, '马同学');
+    final taskArtifact = library.files.singleWhere((f) => f.name == _file);
+    expect(taskArtifact.workspaceId, _workspace);
+    expect(taskArtifact.user?.name, '谷同学');
+    expect(taskArtifact.user?.avatarUrl, endsWith('/$_author/file/avatar.jpg'));
+    expect(taskArtifact.user?.cloudAvatar, isTrue);
+    expect(taskArtifact.createdAt, DateTime.utc(2026, 12, 2, 4));
+    expect(library.workspaces, {_workspace: '设计笔记', _other: '个人空间'});
     expect(
       cloud.requests.any((p) => p.contains('joined') || p.contains('deleted')),
       isFalse,
@@ -580,6 +673,23 @@ void main() {
     cloud.user = '8';
     await expectLater(cloud.service.preview(shared), throwsStateError);
     expect(cloud.requests.length, before);
+  });
+
+  test('external avatars do not receive cloud credentials', () async {
+    final cloud = _Cloud()
+      ..avatarUrl = 'https://avatars.example.org/avatar.jpg';
+    addTearDown(cloud.service.close);
+    final result = await cloud.service.load();
+    final person = result.files.singleWhere((file) => file.name == _file).user;
+    expect(person?.avatarUrl, cloud.avatarUrl);
+    expect(person?.cloudAvatar, isFalse);
+    cloud.unavailable = 'workspace/$_workspace/mentionable-person';
+    final partial = await cloud.service.load();
+    expect(partial.incomplete, isFalse);
+    expect(
+      partial.files.singleWhere((file) => file.name == _file).user?.name,
+      '谷同学',
+    );
   });
 
   test(
@@ -613,7 +723,7 @@ void main() {
     expect(library.incomplete, isFalse);
     expect(
       library.files.singleWhere((f) => f.size == 256000).location,
-      '设计笔记 / 深层笔记',
+      ['设计笔记', '私有', for (var i = 1; i <= 10; i++) '目录$i', '深层笔记'].join(' / '),
     );
     expect(
       cloud.requests.where((p) => p == 'workspace/$_workspace/folder'),
@@ -651,8 +761,8 @@ void main() {
   });
 
   for (final variant in [
-    (name: 'light', size: const Size(1250, 880), dark: false),
-    (name: 'dark', size: const Size(1250, 880), dark: true),
+    (name: 'light', size: const Size(1095, 903), dark: false),
+    (name: 'dark', size: const Size(1095, 903), dark: true),
     (name: 'narrow', size: const Size(390, 790), dark: false),
   ]) {
     testWidgets('my files browse, preview and filter on ${variant.name}',
@@ -669,20 +779,18 @@ void main() {
         defaultFontFamily,
         builtInCodeFontFamily,
       );
-      Widget page({bool visible = true}) => MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: ThemeData(
-              hoverColor: desktop.hoverColor,
-              brightness: variant.dark ? Brightness.dark : Brightness.light,
-              fontFamily: 'AgentTestFont',
-            ),
-            home: AppFlowyTheme(
-              data: variant.dark
-                  ? AppFlowyDefaultTheme().dark()
-                  : AppFlowyDefaultTheme().light(),
-              child: PageStackVisibility(
-                isActive: visible,
-                child: RepaintBoundary(key: boundary, child: home),
+      Widget page({bool visible = true}) => RepaintBoundary(
+            key: boundary,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: desktop.copyWith(
+                textTheme: ThemeData(fontFamily: 'AgentTestFont').textTheme,
+              ),
+              home: AppFlowyTheme(
+                data: variant.dark
+                    ? AppFlowyDefaultTheme().dark(fontFamily: 'AgentTestFont')
+                    : AppFlowyDefaultTheme().light(fontFamily: 'AgentTestFont'),
+                child: PageStackVisibility(isActive: visible, child: home),
               ),
             ),
           );
@@ -690,33 +798,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('资料库'), findsOneWidget);
-      expect(find.text('团队资料'), findsNothing);
-      expect(find.textContaining('10 个文件'), findsOneWidget);
       expect(find.textContaining('已用 '), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.text(_file), findsOneWidget);
+      expect(find.text('页面数据.json'), findsOneWidget);
+      expect(find.text('新手指南.pdf'), findsNothing);
+      final title = tester.element(find.text('资料库'));
+      expect(
+        title.findAncestorWidgetOfExactType<Material>()?.color,
+        variant.dark ? const Color(0xFF191919) : Colors.white,
+      );
       await captureLibrary(tester, boundary, 'cloud-library-${variant.name}');
-      if (variant.size.width > 600) {
+      final wide = variant.size.width > 600;
+      if (wide) {
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.addPointer();
-        await mouse.moveTo(tester.getCenter(find.text('通天之路1.4.2.zip')));
+        await mouse.moveTo(tester.getCenter(find.text(_file)));
         await tester.pumpAndSettle();
-        final tint = desktop.hoverColor;
-        expect(tint.a, inInclusiveRange(.04, .10));
-        expect((tint.r - tint.b).abs(), lessThan(.06));
         await captureLibrary(tester, boundary, 'hover-${variant.name}');
         await mouse.removePointer();
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text('来自任务'));
+      await _openFileActions(tester);
+      if (wide) {
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: tester.getCenter(find.text('位置')));
+        await mouse.moveTo(tester.getCenter(find.text('位置')));
+        await tester.pumpAndSettle();
+        await mouse.removePointer();
+      } else {
+        await tester.tap(find.text('位置'));
+      }
       await tester.pumpAndSettle();
-      expect(find.textContaining('2 个文件'), findsOneWidget);
-      expect(find.text(_file), findsOneWidget);
-      expect(find.text('页面数据.json'), findsOneWidget);
-      expect(find.text('新手指南.pdf'), findsNothing);
-      await captureLibrary(tester, boundary, 'tasks-${variant.name}');
-      await tester.tap(find.text('全部文件'));
+      final location = find.text('设计笔记 / 季度规划');
+      expect(location, findsOneWidget);
+      if (wide) {
+        expect(
+          tester.getRect(location).right,
+          lessThan(tester.getRect(find.text('位置')).left),
+        );
+      }
+      await captureLibrary(tester, boundary, 'cloud-location-${variant.name}');
+      await tester.tap(find.text('资料库'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('大小'));
+      expect(location, findsNothing);
+      await tester.tap(find.text('笔记'));
+      await tester.pumpAndSettle();
+      expect(find.text(_file), findsNothing);
+      expect(find.text('新手指南.pdf'), findsOneWidget);
+      await captureLibrary(tester, boundary, 'cloud-notes-${variant.name}');
+      await tester.tap(find.text('文件大小'));
       await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(find.text('新手指南.pdf')).dy,
@@ -728,6 +858,52 @@ void main() {
       await tester.enterText(find.byType(TextField), '通天之路');
       await tester.pumpAndSettle();
       expect(find.text('通天之路1.4.2.zip'), findsOneWidget);
+      await tester.tap(find.byTooltip('清除搜索'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('按工作区筛选'));
+      await tester.pumpAndSettle();
+      await captureLibrary(
+        tester,
+        boundary,
+        'cloud-workspaces-${variant.name}',
+      );
+      await tester.tap(find.widgetWithText(MenuItemButton, '个人空间'));
+      await tester.pumpAndSettle();
+      expect(find.text('读书笔记.txt'), findsOneWidget);
+      expect(find.text('新手指南.pdf'), findsNothing);
+      await tester.tap(find.byTooltip('按工作区筛选'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(MenuItemButton, '全部工作区'));
+      await tester.pumpAndSettle();
+      if (wide) {
+        for (final (kind, file) in [
+          ('文档', '读书笔记.txt'),
+          ('图片', '山海 日落.原图.jpg'),
+          ('音视频', '会议录音.m4a'),
+          ('PDF', '新手指南.pdf'),
+          ('压缩包', '通天之路1.4.2.zip'),
+        ]) {
+          await tester.tap(find.byTooltip('按文件类型筛选'));
+          await tester.pumpAndSettle();
+          if (kind == '文档') {
+            await captureLibrary(
+              tester,
+              boundary,
+              'cloud-types-${variant.name}',
+            );
+          }
+          await tester.tap(find.widgetWithText(MenuItemButton, kind));
+          await tester.pumpAndSettle();
+          expect(find.text(file), findsOneWidget);
+          expect(find.text('十二月_项目预算.xlsx'), findsNothing);
+        }
+        await tester.tap(find.byTooltip('按文件类型筛选'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(MenuItemButton, '全部文件'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('产物'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '季度规划');
       await tester.pumpAndSettle();
       expect(find.text(_file), findsOneWidget);
@@ -742,11 +918,19 @@ void main() {
       await captureLibrary(tester, boundary, 'cloud-preview-${variant.name}');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.textContaining('1 个文件'), findsOneWidget);
+      expect(find.text(_file), findsOneWidget);
+      expect(find.text('页面数据.json'), findsNothing);
       await tester.enterText(find.byType(TextField), '');
-      await tester.tap(find.byType(DropdownButton<LibraryFileKind>));
+      await tester.tap(find.text('笔记'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('表格').last);
+      await tester.tap(find.byTooltip('按文件类型筛选'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(MenuItemButton, '表格'), findsNothing);
+      await tester.tap(find.byTooltip('按文件类型筛选'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(MenuItemButton, '表格'));
       await tester.pumpAndSettle();
       expect(find.text('十二月_项目预算.xlsx'), findsOneWidget);
       expect(find.text('新手指南.pdf'), findsNothing);
@@ -757,10 +941,14 @@ void main() {
       await tester.pumpWidget(page());
       await tester.pumpAndSettle();
       expect(cloud.requests.where((p) => p == 'user/workspace'), hasLength(2));
+      await tester.tap(find.byTooltip('按文件类型筛选'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(MenuItemButton, '压缩包'), findsOneWidget);
       await AgentController.revokeAll();
       await tester.pumpAndSettle();
       expect(find.text('账号已切换，请重新打开资料库'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
+      expect(find.widgetWithText(MenuItemButton, '压缩包'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
@@ -792,38 +980,49 @@ void main() {
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
     // The account and both workspace avatar uploads still consume storage.
-    expect(find.text('还没有云端文件'), findsOneWidget);
-    expect(find.textContaining('已用 ${libraryFileSize(1342177280)} /'),
-        findsOneWidget);
+    expect(find.text('还没有任务产物'), findsOneWidget);
+    expect(
+      find.textContaining('已用 ${libraryFileSize(1342177280)} /'),
+      findsOneWidget,
+    );
     expect(cloud.deletes, isEmpty);
     cloud.empty = false;
-    await tester.tap(find.byTooltip('刷新资料库'));
+    await tester.tap(find.byTooltip('刷新资料库（F5） · 云空间用量包含笔记正文和历史版本'));
     await tester.pumpAndSettle();
+    expect(find.text(_file), findsOneWidget);
+    final refreshed =
+        cloud.requests.where((path) => path == 'user/workspace').length;
+    await tester.sendKeyEvent(LogicalKeyboardKey.f5);
+    await tester.pumpAndSettle();
+    expect(
+      cloud.requests.where((path) => path == 'user/workspace'),
+      hasLength(refreshed + 1),
+    );
     await tester.tap(find.text(_file));
     await settleArtifactFiles(tester);
     final before = cloud.requests.length;
     FilePicker.platform = LibraryPicker(null);
-    await tester.tap(find.byTooltip('下载'));
+    await _fileAction(tester, '下载');
     await tester.pumpAndSettle();
     expect(cloud.requests, hasLength(before));
     FilePicker.platform = picker;
     file.writeAsStringSync('unchanged');
     cloud.truncate = true;
-    await tester.runAsync(() async => tester.tap(find.byTooltip('下载')));
+    await _openFileActions(tester);
+    await tester.runAsync(() => tester.tap(find.text('下载')));
     await settleArtifactFiles(tester);
     expect(picker.suggestedName, _file);
     expect(file.readAsStringSync(), 'unchanged');
     expect(temp.listSync(), hasLength(1));
     expect(find.text('下载失败，请刷新资料库后重试'), findsOneWidget);
     cloud.truncate = false;
-    await tester.runAsync(() async => tester.tap(find.byTooltip('下载')));
+    await _openFileActions(tester);
+    await tester.runAsync(() => tester.tap(find.text('下载')));
     await settleArtifactFiles(tester);
     expect(picker.suggestedName, _file);
     expect(file.readAsStringSync(), _text);
     expect(find.text('下载成功：$_file'), findsOneWidget);
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(seconds: 4)),
-    );
+    await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
   });
 }

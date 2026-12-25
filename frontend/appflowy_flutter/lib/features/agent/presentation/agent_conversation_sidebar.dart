@@ -1,4 +1,5 @@
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:flowy_infra/colorscheme/default_colorscheme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -244,9 +245,7 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
     final deleting = widget.deletingId == entry.id;
     final selected = entry.id == widget.selectedId;
     return Material(
-      color: selected
-          ? theme.textColorScheme.action.withValues(alpha: .10)
-          : Colors.transparent,
+      color: selected ? ColorSchemeConstants.lightBg2 : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         onTap: deleting ? null : () => widget.onOpen(entry),

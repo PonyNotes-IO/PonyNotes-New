@@ -133,7 +133,7 @@ pub trait FolderOperationHandler: Send + Sync {
     _workspace_id: &str,
     _parent_id: &str,
     _file: &str,
-  ) -> Result<(), FlowyError> {
+  ) -> Result<String, FlowyError> {
     Err(FlowyError::not_support())
   }
 

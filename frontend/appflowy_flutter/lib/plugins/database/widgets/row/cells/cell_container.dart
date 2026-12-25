@@ -1,8 +1,8 @@
-import 'package:flowy_infra/theme_extension.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:styled_widget/styled_widget.dart';
 
+import '../../../grid/presentation/layout/grid_cell_presentation.dart';
 import '../../../grid/presentation/layout/sizes.dart';
 import '../../../grid/presentation/widgets/row/row.dart';
 import '../../cell/editable_cell_builder.dart';
@@ -56,30 +56,14 @@ class CellContainer extends StatelessWidget {
                 child.requestFocus.notify();
               }
             },
-            child: Container(
-              constraints: BoxConstraints(maxWidth: width, minHeight: 32),
-              decoration: _makeBoxDecoration(context, isFocus),
+            child: GridCellFrame(
+              width: width,
+              focused: isFocus,
               child: container,
             ),
           );
         },
       ),
-    );
-  }
-
-  BoxDecoration _makeBoxDecoration(BuildContext context, bool isFocus) {
-    if (isFocus) {
-      final borderSide = BorderSide(
-        color: Theme.of(context).colorScheme.primary,
-      );
-
-      return BoxDecoration(border: Border.fromBorderSide(borderSide));
-    }
-
-    final borderSide =
-        BorderSide(color: AFThemeExtension.of(context).borderColor);
-    return BoxDecoration(
-      border: Border(right: borderSide, bottom: borderSide),
     );
   }
 }

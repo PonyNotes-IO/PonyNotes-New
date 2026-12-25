@@ -1,0 +1,26 @@
+{
+  "disclosureAction": {
+    "favorite": "加入最爱",
+    "unfavorite": "从最爱中移除"
+  },
+  "sideBar": {
+    "favorites": "最爱",
+    "favoriteAt": "已加入最爱",
+    "emptyFavorite": "暂无最爱",
+    "emptyFavoriteDescription": "将页面加入最爱，即可在这里快速访问。",
+    "favoriteSpace": "最爱"
+  },
+  "button": {
+    "removeFromFavorites": "从最爱中移除",
+    "addToFavorites": "加入最爱",
+    "favoriteSuccessfully": "已加入最爱",
+    "unfavoriteSuccessfully": "已从最爱中移除"
+  },
+  "favorite": {
+    "noFavorite": "暂无最爱",
+    "noFavoriteHintText": "向左滑动页面即可将其加入最爱。"
+  },
+  "shareSection": {
+    "shared": "共享"
+  }
+}
