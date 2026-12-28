@@ -11,6 +11,24 @@ import 'package:uuid/uuid.dart';
 
 enum _Action { favorite, rename, duplicate, icon, settings, delete }
 
+Future<void> showKnowledgeBaseSettings(
+  BuildContext context,
+  KnowledgeBase base,
+) async {
+  final cubit = context.read<KnowledgeBaseCubit>();
+  final changed = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => KnowledgeBaseSettings(
+      base: base,
+      service: cubit.service,
+      onVisibility: () =>
+          showKnowledgeBaseVisibility(dialogContext, base, cubit.service),
+    ),
+  );
+  if (changed == true && !cubit.isClosed) await cubit.load();
+}
+
 Future<bool> showKnowledgeBaseVisibility(
   BuildContext context,
   KnowledgeBase base,
@@ -88,19 +106,7 @@ class KnowledgeBaseActions extends StatelessWidget {
         return;
       }
     } else if (action == _Action.settings) {
-      final changed = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => KnowledgeBaseSettings(
-          base: base,
-          service: cubit.service,
-          onVisibility: () =>
-              showKnowledgeBaseVisibility(dialogContext, base, cubit.service),
-        ),
-      );
-      if (changed != true) {
-        return;
-      }
+      return showKnowledgeBaseSettings(context, base);
     } else {
       final result = await showDialog<Map<String, dynamic>>(
         context: context,

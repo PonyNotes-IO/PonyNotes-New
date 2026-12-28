@@ -869,22 +869,15 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     }
   }
 
-  Widget _fileSettings(String? documentId) {
+  Widget _fileSettings(String documentId) {
     final style = KnowledgeBaseStyle.of(context);
     return PopupMenuButton<_FileAction>(
       tooltip: kbText(context, '文件设置', 'File settings'),
-      enabled: documentId != null,
       padding: EdgeInsets.zero,
       position: PopupMenuPosition.under,
-      icon: Icon(
-        Icons.settings_outlined,
-        size: 19,
-        color: documentId == null
-            ? style.muted
-            : style.secondary,
-      ),
+      icon: Icon(Icons.more_horiz, size: 19, color: style.secondary),
       onSelected: (action) {
-        if (documentId == null || documentId != _documentId) {
+        if (documentId != _documentId) {
           return;
         }
         if (action == _FileAction.back) {
@@ -904,8 +897,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         });
       },
       itemBuilder: (context) {
-        final visible =
-            !_hiddenFileProperties.contains(documentId);
+        final visible = !_hiddenFileProperties.contains(documentId);
         return [
           CheckedPopupMenuItem(
             value: _FileAction.properties,
@@ -942,7 +934,19 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         _libraryTab == null && _folderDialog == null ? _documentId : null;
     final style = KnowledgeBaseStyle.of(context);
     final chinese = Localizations.localeOf(context).languageCode == 'zh';
-    final toolbarWidth = chinese ? 398.0 : 450.0;
+    final actions = [
+      if (widget.base.canManage && widget.base.ready)
+        IconButton(
+          tooltip: kbText(context, '知识库设置', 'Knowledge base settings'),
+          onPressed: () => showKnowledgeBaseSettings(context, widget.base),
+          icon: Icon(Icons.settings_outlined, size: 19, color: style.secondary),
+        ),
+      if (documentId != null) _fileSettings(documentId),
+    ];
+    const actionSize = 42.0;
+    const actionGap = 8.0;
+    final toolbarWidth = (chinese ? 348.0 : 400.0) +
+        actions.length * (actionSize + actionGap);
     final radius = BorderRadius.circular(10);
     return Align(
       alignment: AlignmentDirectional.centerStart,
@@ -1032,15 +1036,17 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  SizedBox.square(
-                    dimension: 42,
-                    child: Material(
-                      color: style.fill,
-                      borderRadius: radius,
-                      child: _fileSettings(documentId),
+                  for (final action in actions) ...[
+                    const SizedBox(width: actionGap),
+                    SizedBox.square(
+                      dimension: actionSize,
+                      child: Material(
+                        color: style.fill,
+                        borderRadius: radius,
+                        child: action,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               );
             },
