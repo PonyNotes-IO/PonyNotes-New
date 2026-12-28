@@ -169,7 +169,7 @@ class _Fixture {
       account: () async => _account,
       client: MockClient(
         (_) async => http.Response(
-          '{"unit":"USD","remaining":1,"credits_per_usd":100}',
+          '{"unit":"AI_CALLS","remaining":100}',
           200,
         ),
       ),

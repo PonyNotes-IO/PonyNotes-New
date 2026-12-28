@@ -3,22 +3,20 @@ import 'dart:convert';
 import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
 import 'package:http/http.dart' as http;
 
-/// Legacy conversion for custom gateways; managed models use the server's credit balance.
+/// Legacy conversion for custom gateways; managed models use AI calls.
 const creditsPerUsd =
     int.fromEnvironment('PONYNOTES_CREDITS_PER_USD', defaultValue: 100);
 
 class AgentCredits {
   const AgentCredits({
     required this.usd,
-    this.serverCredits,
     this.unlimited = false,
     this.remainingCalls,
   });
   final double usd;
-  final num? serverCredits;
   final bool unlimited;
   final int? remainingCalls;
-  num get credits => serverCredits ?? usd * creditsPerUsd;
+  num get credits => usd * creditsPerUsd;
   String get label => remainingCalls != null
       ? unlimited
           ? 'AI 调用不限次'

@@ -212,7 +212,7 @@ void main() {
       'built-in models use project discovery and replace stale gateway selections',
       () async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(account.selectionKey, 'old-sub2api-model');
+    await prefs.setString(account.selectionKey, 'retired-model');
     final service = AgentInternalService(
       account: () async => account,
       client: MockClient((request) async {
@@ -313,11 +313,8 @@ void main() {
     await expectLater(service.select(custom), throwsStateError);
   });
 
-  test(
-      'internal credits use the server rate and support unlimited subscriptions',
-      () async {
-    var body =
-        '{"unit":"USD","remaining":2.5,"credits":750,"credits_per_usd":300,"unlimited":false}';
+  test('usage without a model returns calls and rejects dollar balances', () async {
+    var body = '{"unit":"AI_CALLS","remaining":12,"unlimited":true}';
     final service = AgentInternalService(
       account: () async => account,
       client: MockClient((request) async {
@@ -325,14 +322,7 @@ void main() {
         return http.Response(body, 200);
       }),
     );
-    expect((await service.credits()).credits, 750);
-    expect((await service.credits()).label, '750.00 积分');
-    body =
-        '{"unit":"USD","remaining":0.99735828,"credits":99,"credits_per_usd":100,"unlimited":false}';
-    expect((await service.credits()).label, '99.74 积分');
-    body =
-        '{"unit":"USD","remaining":-1,"credits":null,"credits_per_usd":100,"unlimited":true}';
-    expect((await service.credits()).label, '积分不限额');
+    expect((await service.credits()).label, 'AI 调用不限次');
     body = '{"unit":"USD","remaining":2.5}';
     await expectLater(service.credits(), throwsFormatException);
   });
@@ -347,7 +337,7 @@ void main() {
         requests++;
         if (requests == 1) return first.future;
         return http.Response(
-          '{"unit":"USD","remaining":0.01,"credits_per_usd":100}',
+          '{"unit":"AI_CALLS","remaining":1}',
           200,
         );
       }),
@@ -363,7 +353,7 @@ void main() {
     expect(requests, 1);
     first.complete(
       http.Response(
-        '{"unit":"USD","remaining":0.96,"credits_per_usd":100}',
+        '{"unit":"AI_CALLS","remaining":96}',
         200,
       ),
     );
@@ -371,7 +361,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     await Future<void>.delayed(Duration.zero);
     expect(requests, 2);
-    expect(controller.credits?.label, '1.00 积分');
+    expect(controller.credits?.label, '剩余 1 次 AI 调用');
 
     await controller.disconnect();
     expect(controller.credits, isNull);
@@ -395,7 +385,7 @@ void main() {
     await controller.disconnect();
     response.complete(
       http.Response(
-        '{"unit":"USD","remaining":0.96,"credits_per_usd":100}',
+        '{"unit":"AI_CALLS","remaining":96}',
         200,
       ),
     );

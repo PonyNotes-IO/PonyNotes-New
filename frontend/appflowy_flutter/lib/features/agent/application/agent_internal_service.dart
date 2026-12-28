@@ -396,20 +396,7 @@ class AgentInternalService {
         unlimited: body['unlimited'] == true,
       );
     }
-    final rate = body['credits_per_usd'];
-    if (body['unit'] != 'USD' ||
-        remaining is! num ||
-        !remaining.isFinite ||
-        rate is! num ||
-        !rate.isFinite ||
-        rate <= 0) {
-      throw const FormatException('内部积分余额响应无效');
-    }
-    return AgentCredits(
-      usd: remaining.toDouble(),
-      serverCredits: remaining * rate,
-      unlimited: body['unlimited'] == true,
-    );
+    throw const FormatException('内部模型调用额度响应无效');
   }
 
   Future<void> revoke(AiProviderConfig? config) async {
