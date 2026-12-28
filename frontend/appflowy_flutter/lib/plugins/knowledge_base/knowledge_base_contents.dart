@@ -2419,6 +2419,12 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                     ),
                     style: style.label,
                   ),
+                if (base.canWrite && task.needsArchive && task.canRetry)
+                  Text(
+                    kbText(context, '重试时需重新选择原文件夹。',
+                        'Select the original folder again to retry.'),
+                    style: style.label,
+                  ),
                 if (base.canWrite && (task.canRetry || retrying))
                   OutlinedButton.icon(
                     onPressed: retrying ? null : () => _retryFolder(task),
@@ -2485,6 +2491,80 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     });
   }
 
+  String _folderEntryFailure(String? code) {
+    final (zh, en) = switch (code) {
+      'vision_model_required' => (
+          '图片导入需要视觉模型。请在知识库设置中开启多模态并选择视觉模型后重试。',
+          'Image import requires a vision model. Enable multimodal processing and select a vision model in the knowledge base settings, then retry.',
+        ),
+      'speech_model_required' => (
+          '音频导入需要语音识别模型。请在知识库设置中配置后重试。',
+          'Audio import requires a speech recognition model. Configure one in the knowledge base settings, then retry.',
+        ),
+      'unsupported_format' => ('不支持此文件格式。', 'This file format is unsupported.'),
+      'storage_quota_exceeded' => (
+          '知识库存储空间不足。',
+          'The knowledge base storage quota is full.'
+        ),
+      'parser_unavailable' => (
+          '文档解析服务不可用。',
+          'The document parser is unavailable.'
+        ),
+      'parser_timeout' => (
+          '文档解析超时，请稍后重试。',
+          'Parsing timed out. Try again later.'
+        ),
+      'transcription_failed' => (
+          '音频转写失败，请检查语音识别模型。',
+          'Audio transcription failed. Check the speech recognition model.'
+        ),
+      'no_parseable_content' => (
+          '文件中没有可解析的内容。',
+          'The file has no content the parser can read.'
+        ),
+      'parse_failed' => (
+          '文件已上传，但解析未成功。',
+          'The file was uploaded, but parsing failed.'
+        ),
+      'invalid_document' => (
+          '文件内容未通过校验。',
+          'The file contents failed validation.'
+        ),
+      'invalid_path' => ('文件路径无效。', 'The file path is invalid.'),
+      'archive_expired' => (
+          '原上传文件已过期，请重新选择文件夹。',
+          'The upload expired. Select the folder again.'
+        ),
+      'archive_read' => (
+          '无法从上传的文件夹读取此文件。',
+          'Could not read this file from the uploaded folder.'
+        ),
+      'tag_association' => (
+          '无法给此文件添加所选标签。',
+          'Could not apply the selected tags to this file.'
+        ),
+      'document_conflict' => (
+          '此文件与已有文档冲突。',
+          'This file conflicts with an existing document.'
+        ),
+      'lookup_failed' => (
+          '无法读取已有的导入记录。',
+          'Could not look up the existing import record.'
+        ),
+      'retry_failed' => (
+          '无法启动此文件的重新解析。',
+          'Could not restart parsing for this file.'
+        ),
+      'worker_failed' => ('后台导入任务执行失败。', 'The background import job failed.'),
+      'create_failed' => (
+          '知识库未能接收此文件，未记录更详细的原因。',
+          'The knowledge base could not accept this file. No further details were recorded.'
+        ),
+      _ => ('服务未返回具体的失败原因。', 'The service did not report a failure reason.'),
+    };
+    return kbText(context, zh, en);
+  }
+
   Widget _folderEntryCard(
     KnowledgeBaseFolderTaskEntry entry,
     KnowledgeBaseStyle style, {
@@ -2511,15 +2591,15 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         status.isNotEmpty && (entry.status != 'completed' || date.isEmpty)
             ? status
             : date;
-    final failed = entry.error?.isNotEmpty == true ||
-        const {'failed', 'error', 'partial_failed', 'partially_failed'}
-            .contains(entry.status);
+    final failed = entry.isFailed || entry.error?.isNotEmpty == true;
+    final failure = failed ? _folderEntryFailure(entry.error) : null;
     final iconColor = entry.isDirectory
         ? style.accent
         : style.isDark
             ? const Color(0xFFC8AFFA)
             : const Color(0xFF7651B0);
     final metadataStyle = style.caption.copyWith(color: style.secondary);
+    final errorColor = Theme.of(context).colorScheme.error;
     final addTagLabel = kbText(context, '添加标签', 'Add tag');
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(12),
@@ -2634,7 +2714,17 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: metadataStyle),
-                if (summary.isNotEmpty)
+                if (failure != null)
+                  FlowyTooltip(
+                    message: failure,
+                    child: Text(
+                      failure,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: style.label.copyWith(color: errorColor),
+                    ),
+                  )
+                else if (summary.isNotEmpty)
                   Text(
                     summary,
                     maxLines: 2,
@@ -2688,14 +2778,14 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       const SizedBox(width: 8),
                       Flexible(
                         child: FlowyTooltip(
-                          message: entry.error ?? footer,
+                          message: footer,
                           child: Text(
                             footer,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: failed
                                 ? metadataStyle.copyWith(
-                                    color: Theme.of(context).colorScheme.error,
+                                    color: errorColor,
                                   )
                                 : metadataStyle,
                           ),

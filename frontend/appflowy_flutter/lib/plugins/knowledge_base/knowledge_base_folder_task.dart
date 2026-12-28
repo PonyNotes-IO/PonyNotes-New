@@ -46,7 +46,7 @@ class KnowledgeBaseFolderTask {
   bool get canRetry =>
       !isPending &&
       (_failureStatuses.contains(status) ||
-          entries.any((e) => _failureStatuses.contains(e.status)));
+          entries.any((entry) => entry.isFailed));
 
   static const _failureStatuses = {
     'failed',
@@ -71,4 +71,7 @@ class KnowledgeBaseFolderTaskEntry {
   final String? documentId;
   final String? status;
   final String? error;
+
+  bool get isFailed =>
+      KnowledgeBaseFolderTask._failureStatuses.contains(status);
 }
