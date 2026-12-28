@@ -446,17 +446,7 @@ class AgentController extends ChangeNotifier {
       }
       connected = true;
       unawaited(saveArtifacts());
-      if (activeMessageId != null) {
-        _listen(
-          service.stream(
-            'GET',
-            workspace,
-            chatId,
-            '/stream?message_id=$activeMessageId',
-          ),
-          epoch,
-        );
-      }
+      _resumeActiveAnswer(epoch);
       if (selectedAgent?.sourceTenantId != null) return;
       final selected = providerConfig ??
           await internalService.preferred(
@@ -910,6 +900,7 @@ class AgentController extends ChangeNotifier {
             ),
       epoch,
       accepted: accepted,
+      question: question,
     );
     final sent = await accepted.future;
     if (!sent && epoch == _epoch && run == _run) {
@@ -1186,27 +1177,76 @@ class AgentController extends ChangeNotifier {
     await canceled;
   }
 
+  // ContinueStream replays from the beginning, including the first chunk.
+  void _resumeActiveAnswer(int epoch) {
+    final id = activeMessageId;
+    if (id == null || _streamOpen || !connected) return;
+    _answerSegments.clear();
+    streamingText = '';
+    _listen(
+      service.stream(
+        'GET',
+        _workspaceId!,
+        chatId,
+        '/stream?message_id=${Uri.encodeComponent(id)}',
+      ),
+      epoch,
+    );
+  }
+
   void _listen(
     Stream<Map<String, dynamic>> stream,
     int epoch, {
     Completer<bool>? accepted,
+    Map<String, dynamic>? question,
   }) {
+    final run = _run;
     var completed = false;
     _acceptance = accepted;
-    void finish([Object? failure]) {
-      if (accepted?.isCompleted == false) accepted!.complete(false);
-      if (epoch != _epoch || _disposed) return;
+    Future<void> finish([Object? failure]) async {
+      if (epoch != _epoch || run != _run || _disposed) return;
       // onDone and cancelOnError have already closed this subscription.
       _subscription = null;
       _streamOpen = false;
-      running = false;
       final waiting = prompts.isNotEmpty && canControlRun;
-      if (!completed &&
-          !(waiting && (failure == null || isTransientAgentError(failure)))) {
+      final transient = failure == null || isTransientAgentError(failure);
+      final interrupted = !completed && !(waiting && transient);
+      if (interrupted && PerformanceTrace.enabled) {
+        PerformanceTrace.mark(
+          'agent_stream_interrupted',
+          fields: {
+            'phase': accepted == null
+                ? 'resume'
+                : accepted.isCompleted
+                    ? 'answer'
+                    : 'submit',
+            'cause': failure?.runtimeType.toString() ?? 'eof',
+            if (failure is AgentRequestError) 'httpStatus': failure.statusCode,
+          },
+        );
+      }
+      // Only a fresh POST gets one history check. A broken replay must
+      // terminate, even if the server still reports the answer as active.
+      if (interrupted &&
+          transient &&
+          question != null &&
+          error == null &&
+          !_stopping &&
+          connected) {
+        final recovered = await _recoverTurn(question, epoch, run);
+        if (epoch != _epoch || run != _run || _disposed) return;
+        if (recovered) {
+          if (accepted?.isCompleted == false) accepted!.complete(true);
+          changed();
+          return;
+        }
+      }
+      final unconfirmed = accepted?.isCompleted == false;
+      if (unconfirmed) accepted!.complete(false);
+      running = false;
+      if (interrupted) {
         _cancelApprovals();
-        error ??= failure == null || isTransientAgentError(failure)
-            ? '回答连接已断开，重新连接可恢复；请勿重复提交问题'
-            : agentDisplayText('$failure');
+        error ??= _streamError(failure, unconfirmed);
         connected = false;
       }
       changed();
@@ -1231,6 +1271,113 @@ class AgentController extends ChangeNotifier {
       onDone: finish,
       cancelOnError: true,
     );
+  }
+
+  String _streamError(Object? failure, bool unconfirmed) {
+    if (failure is AgentRequestError) {
+      final reason = agentDisplayText(failure.message);
+      if (failure.statusCode < 500 ||
+          reason.contains('${failure.statusCode}')) {
+        return reason;
+      }
+      return '$reason（HTTP ${failure.statusCode}）';
+    }
+    if (failure != null && !isTransientAgentError(failure)) {
+      return agentDisplayText('$failure');
+    }
+    if (unconfirmed) {
+      final reason = failure is TimeoutException ? '请求超时' : '连接中断';
+      return '$reason，尚未确认问题是否送达。请先重新连接查看原对话，避免重复提交';
+    }
+    return '回答连接已断开，请重新连接查看进度，避免重复提交';
+  }
+
+  // Before the answer ID arrives, only reconcile a private text turn appended
+  // to the same history. A matching question alone may belong to an older turn.
+  bool _matchesNewTurn(
+    Map<String, dynamic> question,
+    List<Map> history,
+  ) {
+    if (collaborative ||
+        question.containsKey('attachments') ||
+        question.containsKey('images') ||
+        question.containsKey('mentioned_items') ||
+        !identical(messages.lastOrNull, question) ||
+        history.length != messages.length + 1) {
+      return false;
+    }
+    final sent = history[history.length - 2];
+    if (sent['role'] != 'user' ||
+        sent['content'] != question['content'] ||
+        sent['id'] is! String ||
+        sent['id'] == history.last['id']) {
+      return false;
+    }
+    for (var i = 0; i < messages.length - 1; i++) {
+      final id = messages[i]['id'];
+      if (id == null ||
+          history[i]['id'] != id ||
+          id == sent['id'] ||
+          id == history.last['id']) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Cloud sends scope only after the model request starts. Losing the
+  // response headers or the first SSE frame does not make a POST safe to retry.
+  Future<bool> _recoverTurn(
+    Map<String, dynamic> question,
+    int epoch,
+    int run,
+  ) async {
+    bool current() =>
+        !_disposed && connected && !_stopping && epoch == _epoch && run == _run;
+    final workspace = _workspaceId!;
+    try {
+      if (!await _isCurrent() || !current()) return false;
+      final data = await service
+          .request('GET', workspace, chatId, '')
+          .timeout(const Duration(seconds: 8));
+      if (!await _isCurrent() || !current() || data['scope_changed'] == true) {
+        return false;
+      }
+      final history = (data['messages'] as List? ?? []).cast<Map>();
+      final reply = history.lastOrNull;
+      if (reply == null ||
+          reply['role'] != 'assistant' ||
+          reply['id'] is! String ||
+          (reply['id'] as String).isEmpty) {
+        return false;
+      }
+      if (activeMessageId != null) {
+        if (reply['id'] != activeMessageId) return false;
+      } else if (data['visibility'] == 'shared' ||
+          !_matchesNewTurn(question, history)) {
+        return false;
+      }
+      final active = data['active_message_id'];
+      if (active != null
+          ? active != reply['id']
+          : reply['is_completed'] != true) {
+        return false;
+      }
+      _history(data);
+      progressText = '';
+      if (activeMessageId != null) {
+        _resumeActiveAnswer(epoch);
+      } else {
+        _answerSegments.clear();
+        streamingText = '';
+        unawaited(saveArtifacts());
+        unawaited(refreshCredits());
+      }
+      return true;
+    } catch (_) {
+      // The original failure is more useful than a failed status check.
+      return false;
+    }
   }
 
   @visibleForTesting
@@ -1389,18 +1536,8 @@ class AgentController extends ChangeNotifier {
         if (stoppingMessage != null &&
             data['active_message_id'] == stoppingMessage) {
           error = '任务尚未停止，请稍后重试';
-        } else if (activeMessageId != null && !_streamOpen && connected) {
-          _answerSegments.clear();
-          streamingText = '';
-          _listen(
-            service.stream(
-              'GET',
-              _workspaceId!,
-              chatId,
-              '/stream?message_id=$activeMessageId',
-            ),
-            epoch,
-          );
+        } else {
+          _resumeActiveAnswer(epoch);
         }
         changed();
       }
@@ -1684,8 +1821,10 @@ class AgentController extends ChangeNotifier {
     changed();
   }
 
-  Future<void> syncArtifact(AgentArtifact item,
-      {bool automatic = false}) async {
+  Future<void> syncArtifact(
+    AgentArtifact item, {
+    bool automatic = false,
+  }) async {
     final epoch = _epoch;
     if (!await _isCurrent() ||
         item.identity != _identity ||
