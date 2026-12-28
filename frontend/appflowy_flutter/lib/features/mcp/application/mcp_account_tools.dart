@@ -2,7 +2,7 @@ part of 'mcp_tools.dart';
 
 const _planCodeNote = 'plan_code 是服务端标识，profersor 表示专业版（Pro），请原样传回。';
 const _subscriptionQuotaNote = '当前账号的订阅额度：每月 AI 对话、图片生成次数及云存储容量；'
-    '与 get_ai_usage 默认返回的旧网关美元积分相互独立，不能换算或相加。';
+    'get_ai_usage 查询的是工作区资源所有者的 AI 调用次数，不能重复相加。';
 
 void _labelPlan(Map<String, dynamic> plan) {
   if (plan['plan_code'] == 'profersor') {

@@ -1,7 +1,7 @@
 part of 'mcp_expansion_backend_test.dart';
 
 void _billingBackendRegression(String Function() workspace) {
-  test('billing separates account limits, legacy credits and owner calls', () async {
+  test('billing separates account limits and owner calls', () async {
     final overrides = HttpOverrides.current;
     HttpOverrides.global = null;
     addTearDown(() => HttpOverrides.global = overrides);
@@ -45,7 +45,7 @@ void _billingBackendRegression(String Function() workspace) {
           };
         case '/api/ai/agent/usage':
           expect(uri.queryParameters['workspace_id'], workspace());
-          payload = uri.queryParameters['model'] == 'test+model'
+          payload = uri.queryParameters['model'] != 'legacy-ignored'
               ? {'unit': 'AI_CALLS', 'remaining': 14}
               : {'unit': 'USD', 'remaining': 0.763, 'credits': 76};
         case '/api/ai/agent/models':
@@ -97,8 +97,8 @@ void _billingBackendRegression(String Function() workspace) {
     expect(usage['quota_source'], 'account_subscription');
     expect(usage['data']['subscription_limits']['ai_chat_count_per_month'], 1200);
     final balance = await invoke('get_ai_usage', {});
-    expect(balance['quota_source'], 'legacy_gateway');
-    expect(balance['credits'], 76);
+    expect(balance['quota_source'], 'workspace_owner_ai_calls');
+    expect(balance['remaining'], 14);
     final calls = await invoke('get_ai_usage', {'model_id': 'test+model'});
     expect(calls['quota_source'], 'workspace_owner_ai_calls');
     expect(calls['remaining'], 14);

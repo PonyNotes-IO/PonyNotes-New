@@ -114,8 +114,7 @@ extension _McpCloudProductTools on McpTools {
         ),
         _actionTool(
           'get_ai_usage',
-          '默认读取当前账号的旧网关积分（美元余额折算），与 billing_records 的 kind=usage '
-          '订阅次数和存储额度独立。传 model_id 查询工作区资源所有者的内置模型剩余调用次数。',
+          '读取工作区资源所有者的内置模型剩余调用次数。可传 model_id 校验所选模型。',
           {
             'model_id': const JsonString(description: '内置模型 ID', minLength: 1),
           },
@@ -133,15 +132,11 @@ extension _McpCloudProductTools on McpTools {
               },
             );
             final response = await _cloudRequest('GET', path.toString());
-            if (response['unit'] != (builtin ? 'AI_CALLS' : 'USD')) {
+            if (response['unit'] != 'AI_CALLS') {
               return _error('read_failed', '服务端未返回所请求的 AI 额度单位。');
             }
-            response['quota_source'] =
-                builtin ? 'workspace_owner_ai_calls' : 'legacy_gateway';
-            response['quota_description'] = builtin
-                ? '工作区资源所有者的内置模型剩余调用次数，不是旧网关积分。'
-                : '当前账号的旧网关余额：remaining 以美元计，credits 按 credits_per_usd '
-                    '折算取整。与 billing_records 的 kind=usage 订阅次数和存储额度独立。';
+            response['quota_source'] = 'workspace_owner_ai_calls';
+            response['quota_description'] = '工作区资源所有者的内置模型剩余调用次数。';
             return _ok(response);
           },
           required: const ['workspace_id'],
