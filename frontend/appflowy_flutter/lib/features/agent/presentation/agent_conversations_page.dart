@@ -489,6 +489,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
               child: Focus(
                 onKeyEvent: _submitKey,
                 child: AgentReferenceField(
+                  useAskAIIcon: true,
                   controller: input,
                   selected: selectedReferences,
                   hasUnavailableAgent: _blockedAgentDraft,
@@ -518,6 +519,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                   ),
                   builder: (field, referenceButton) => AgentComposer(
                     compact: true,
+                    toolbarSpacing: AgentComposerFrame.toolbarSpacing,
                     bottomPadding: AgentComposerFrame.composerBottomPadding,
                     input: field,
                     inputFocus: inputFocus,

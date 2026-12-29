@@ -62,16 +62,26 @@ Future<Uint8List> _loadPreview(
   return bytes;
 }
 
-Widget _literalText(BuildContext context, String text, String extension) {
-  final style = KnowledgeBaseStyle.of(context);
+Widget _literalText(
+  BuildContext context,
+  String text,
+  String extension, {
+  TextStyle? textStyle,
+}) {
+  final body = KnowledgeBaseStyle.of(context).body;
   final json = extension == 'json';
+  final prose =
+      extension == 'txt' || KnowledgeAudioPlayer.extensions.contains(extension);
+  final contentStyle = textStyle ??
+      (prose
+          ? body.copyWith(height: 1.7)
+          : body.copyWith(fontSize: 14, height: 1.55));
   final content = Text(
     json ? formatArtifactJson(text) : text,
     softWrap: !json,
-    style: extension == 'txt' ||
-            KnowledgeAudioPlayer.extensions.contains(extension)
-        ? style.body.copyWith(height: 1.7)
-        : style.body.copyWith(
+    style: prose
+        ? contentStyle
+        : contentStyle.copyWith(
             fontFamily: 'RobotoMono',
             fontFamilyFallback: [
               if (DefaultTextStyle.of(context).style.fontFamily
@@ -79,8 +89,6 @@ Widget _literalText(BuildContext context, String text, String extension) {
                 font,
               ...?platformFontFamilyFallback,
             ],
-            fontSize: 14,
-            height: 1.55,
           ),
   );
   return SelectionArea(
@@ -231,6 +239,7 @@ class KnowledgeFilePreview extends StatefulWidget {
     required this.load,
     this.fallback = const SizedBox.shrink(),
     this.referencedImage,
+    this.literalTextStyle,
   });
   final String? name;
   final String extension;
@@ -238,6 +247,7 @@ class KnowledgeFilePreview extends StatefulWidget {
   final Future<Uint8List> Function() load;
   final Widget fallback;
   final ImgBuilder? referencedImage;
+  final TextStyle? literalTextStyle;
   @override
   State<KnowledgeFilePreview> createState() => _KnowledgeFilePreviewState();
 }
@@ -283,6 +293,7 @@ class _KnowledgeFilePreviewState extends State<KnowledgeFilePreview> {
       fallback: widget.fallback,
       referencedImage:
           widget.referencedImage ?? (_, attrs) => Text(attrs['alt'] ?? ''),
+      literalTextStyle: widget.literalTextStyle,
     );
   }
 }
@@ -297,6 +308,7 @@ class _KnowledgeFilePreview extends StatelessWidget {
     required this.retry,
     required this.fallback,
     required this.referencedImage,
+    required this.literalTextStyle,
   });
 
   final String? name;
@@ -307,6 +319,7 @@ class _KnowledgeFilePreview extends StatelessWidget {
   final VoidCallback retry;
   final Widget fallback;
   final ImgBuilder referencedImage;
+  final TextStyle? literalTextStyle;
 
   Widget _alternative(BuildContext context, {bool large = false}) =>
       _scrollingDocument(
@@ -374,7 +387,12 @@ class _KnowledgeFilePreview extends StatelessWidget {
                     text,
                     imageBuilder: _inlineImage,
                   )
-                : _literalText(context, text, extension);
+                : _literalText(
+                    context,
+                    text,
+                    extension,
+                    textStyle: literalTextStyle,
+                  );
             return _scrollingDocument(context, _readingPanel(context, body));
           } on FormatException {
             return _alternative(context);

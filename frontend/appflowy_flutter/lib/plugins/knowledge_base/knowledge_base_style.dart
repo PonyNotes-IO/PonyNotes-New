@@ -28,6 +28,7 @@ class KnowledgeBaseStyle {
 
   TextStyle get title => _text(18, 25, primary);
   TextStyle get body => _text(16, 22, primary);
+  TextStyle get readingBody => _text(16, 28, primary);
   TextStyle get label => _text(14, 20, sectionText);
   TextStyle get caption => _text(12, 17, muted);
 

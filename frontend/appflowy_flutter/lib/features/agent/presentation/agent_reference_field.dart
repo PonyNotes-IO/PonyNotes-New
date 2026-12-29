@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:appflowy/core/helpers/target_platform.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:file_picker/file_picker.dart';
@@ -29,6 +30,7 @@ class AgentReferenceField extends StatefulWidget {
     this.hasUnavailableKnowledge = false,
     this.onDismissKnowledge,
     this.builder,
+    this.useAskAIIcon = false,
     this.smartMode = true,
     this.onModeChanged,
   });
@@ -46,6 +48,7 @@ class AgentReferenceField extends StatefulWidget {
   final bool hasUnavailableKnowledge;
   final VoidCallback? onDismissKnowledge;
   final Widget Function(Widget field, Widget referenceButton)? builder;
+  final bool useAskAIIcon;
   final bool smartMode;
   final ValueChanged<bool>? onModeChanged;
 
@@ -1207,6 +1210,8 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
 
   @override
   Widget build(BuildContext context) {
+    final useAskAIIcon =
+        widget.useAskAIIcon && Theme.of(context).platform.isDesktop;
     final referenceButton = CompositedTransformTarget(
       key: _anchor,
       link: _link,
@@ -1223,7 +1228,22 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 minimumSize: const Size(30, 30),
               ),
-        icon: const Icon(Icons.alternate_email, size: 18),
+        icon: useAskAIIcon
+            // Keep the padded image centered in the existing icon slot.
+            ? const SizedBox.square(
+                dimension: 18,
+                child: OverflowBox(
+                  minWidth: 28,
+                  maxWidth: 28,
+                  minHeight: 28,
+                  maxHeight: 28,
+                  child: ImageIcon(
+                    AssetImage('assets/images/icons/ask_ai_reference.png'),
+                    size: 28,
+                  ),
+                ),
+              )
+            : const Icon(Icons.alternate_email, size: 18),
       ),
     );
     final tagColor = Color.alphaBlend(

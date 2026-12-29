@@ -1424,6 +1424,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           return KeyEventResult.ignored;
         },
         child: AgentReferenceField(
+          useAskAIIcon: agent.independent,
           controller: input,
           selected: selectedReferences,
           hasUnavailableAgent: agent.hasUnavailableAgent,
@@ -1447,6 +1448,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           // Keep the reference button in the toolbar across the first send.
           builder: (field, referenceButton) => AgentComposer(
             compact: true,
+            toolbarSpacing: AgentComposerFrame.toolbarSpacing,
             bottomPadding: AgentComposerFrame.composerBottomPadding,
             input: field,
             inputFocus: inputFocus,

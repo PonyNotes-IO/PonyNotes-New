@@ -1,5 +1,13 @@
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:flowy_infra_ui/flowy_infra_ui.dart'
+    show
+        AppFlowyPopover,
+        PopoverContainer,
+        PopoverController,
+        PopoverDirection,
+        PopoverTriggerFlags;
 import 'package:flutter/material.dart';
 
 enum KnowledgeDocumentAction {
@@ -18,17 +26,72 @@ enum KnowledgeDocumentAction {
   String label(BuildContext context) => kbText(context, zh, en);
 }
 
+class DocumentQuickMenu extends StatefulWidget {
+  const DocumentQuickMenu({
+    super.key,
+    required this.icon,
+    required this.onOpen,
+    this.onAddTag,
+  });
+
+  final Icon icon;
+  final VoidCallback onOpen;
+  final VoidCallback? onAddTag;
+
+  @override
+  State<DocumentQuickMenu> createState() => _DocumentQuickMenuState();
+}
+
+class _DocumentQuickMenuState extends State<DocumentQuickMenu> {
+  final _controller = PopoverController();
+
+  @override
+  Widget build(BuildContext context) => AppFlowyPopover(
+        controller: _controller,
+        triggerActions: PopoverTriggerFlags.none,
+        direction: PopoverDirection.bottomWithRightAligned,
+        constraints: const BoxConstraints.tightFor(width: 156),
+        popupBuilder: (menuContext) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AFTextMenuItem(
+              title: kbText(context, '打开文档', 'Open document'),
+              onTap: () {
+                PopoverContainer.of(menuContext).closeAll();
+                widget.onOpen();
+              },
+            ),
+            if (widget.onAddTag != null)
+              AFTextMenuItem(
+                title: kbText(context, '添加标签', 'Add tag'),
+                onTap: () {
+                  PopoverContainer.of(menuContext).closeAll();
+                  widget.onAddTag?.call();
+                },
+              ),
+          ],
+        ),
+        child: SizedBox.square(
+          dimension: 28,
+          child: AFIconButton(
+            tooltip: kbText(context, '更多操作', 'More actions'),
+            padding: EdgeInsets.zero,
+            icon: widget.icon,
+            onPressed: _controller.toggle,
+          ),
+        ),
+      );
+}
+
 class DocumentMoreButton extends StatelessWidget {
   const DocumentMoreButton({
     super.key,
     required this.entry,
     required this.base,
     required this.onSelected,
-    this.onCard = false,
   });
   final Map<String, dynamic> entry;
   final KnowledgeBase base;
-  final bool onCard;
   final ValueChanged<KnowledgeDocumentAction> onSelected;
 
   @override
@@ -41,8 +104,7 @@ class DocumentMoreButton extends StatelessWidget {
       child: AFPopupMenuButton<KnowledgeDocumentAction>(
         tooltip: '',
         icon: Icon(
-          onCard ? Icons.more_vert : Icons.more_horiz,
-          color: onCard ? colors.onSurface.withAlpha(70) : null,
+          Icons.more_horiz,
           size: 19,
           semanticLabel: kbText(context, '更多操作', 'More actions'),
         ),
