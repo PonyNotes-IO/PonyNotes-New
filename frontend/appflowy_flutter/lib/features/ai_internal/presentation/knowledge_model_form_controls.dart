@@ -78,6 +78,8 @@ class ModelSelect extends StatefulWidget {
 }
 
 class _ModelSelectState extends State<ModelSelect> {
+  static const _darkActiveFill = Color(0xFF383838);
+
   final _focus = FocusNode();
   // Menus render in the root overlay, outside any enclosing FittedBox, so they
   // must be sized and styled with the visual transform applied explicitly.
@@ -158,6 +160,8 @@ class _ModelSelectState extends State<ModelSelect> {
     final hint = widget.hint;
     final theme = AppFlowyTheme.of(context);
     final foreground = theme.textColorScheme.primary;
+    final darkFilled =
+        widget.filled && Theme.of(context).brightness == Brightness.dark;
     final selected = entries.where((entry) => entry.value == value).firstOrNull;
     final scale = _scale;
     final menuTextScaler = TextScaler.linear(
@@ -283,12 +287,14 @@ class _ModelSelectState extends State<ModelSelect> {
                   tapTargetSize: MediaQuery.sizeOf(context).width >= 480
                       ? MaterialTapTargetSize.shrinkWrap
                       : MaterialTapTargetSize.padded,
-                  backgroundColor: widget.filled && !controller.isOpen
-                      ? theme.fillColorScheme.contentVisible
-                      : null,
+                  backgroundColor: controller.isOpen && darkFilled
+                      ? _darkActiveFill
+                      : widget.filled && !controller.isOpen
+                          ? theme.fillColorScheme.contentVisible
+                          : null,
                   side: widget.filled
                       ? BorderSide(
-                          color: controller.isOpen
+                          color: controller.isOpen && !darkFilled
                               ? modelAccent
                               : Colors.transparent,
                         )
@@ -308,14 +314,15 @@ class _ModelSelectState extends State<ModelSelect> {
                         fontWeight: FontWeight.w600,
                       ),
                 ).copyWith(
-                  overlayColor: widget.filled &&
-                          !controller.isOpen &&
-                          Theme.of(context).brightness == Brightness.dark
-                      ? const WidgetStateProperty<Color?>.fromMap({
-                          WidgetState.pressed: null,
-                          WidgetState.hovered: Color(0xFF383838),
-                        })
-                      : null,
+                  overlayColor: !darkFilled
+                      ? null
+                      : controller.isOpen
+                          ? const WidgetStatePropertyAll(_darkActiveFill)
+                          : const WidgetStateProperty<Color?>.fromMap({
+                              WidgetState.pressed: null,
+                              WidgetState.hovered: _darkActiveFill,
+                              WidgetState.focused: _darkActiveFill,
+                            }),
                 ),
                 child: Row(
                   children: [
