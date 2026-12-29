@@ -28,6 +28,7 @@ class PopoverActionList<T extends PopoverAction> extends StatefulWidget {
       maxWidth: 460,
       maxHeight: 300,
     ),
+    this.decorationColor,
     this.showAtCursor = false,
   });
 
@@ -43,6 +44,7 @@ class PopoverActionList<T extends PopoverAction> extends StatefulWidget {
   final bool asBarrier;
   final Offset offset;
   final BoxConstraints constraints;
+  final Color? decorationColor;
   final Duration animationDuration;
   final double slideDistance;
   final double beginScaleFactor;
@@ -90,6 +92,7 @@ class _PopoverActionListState<T extends PopoverAction>
       endOpacity: widget.endOpacity,
       controller: popoverController,
       constraints: widget.constraints,
+      decorationColor: widget.decorationColor,
       direction: widget.direction,
       mutex: widget.mutex,
       offset: widget.offset,

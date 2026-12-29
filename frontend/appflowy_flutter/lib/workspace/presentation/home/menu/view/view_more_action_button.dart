@@ -16,6 +16,7 @@ import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart'
     hide AFRolePB;
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
+import 'package:appflowy_ui/appflowy_ui.dart' show AppFlowyPrimitiveTokens;
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -46,12 +47,16 @@ class ViewMoreActionPopover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final wrappers = _buildActionTypeWrappers(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return PopoverActionList<ViewMoreActionTypeWrapper>(
       controller: controller,
       direction: PopoverDirection.bottomWithLeftAligned,
       offset: const Offset(0, 8),
       actions: wrappers,
       constraints: const BoxConstraints(minWidth: 260),
+      decorationColor: view.isSpace && isDark
+          ? AppFlowyPrimitiveTokens.neutralBlack20
+          : null,
       onPopupBuilder: () => onEditing(true),
       buildChild: buildChild,
       onSelected: (_, __) {},
