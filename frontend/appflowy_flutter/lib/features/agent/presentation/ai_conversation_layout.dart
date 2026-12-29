@@ -21,8 +21,9 @@ class AIConversationLayout extends StatelessWidget {
           final wide = constraints.maxWidth >= 820;
           return Scaffold(
             key: scaffold,
-            backgroundColor:
-                AppFlowyTheme.of(context).surfaceColorScheme.primary,
+            backgroundColor: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xFF191919)
+                : Colors.white,
             drawer: wide ? null : Drawer(child: SafeArea(child: history)),
             appBar: wide
                 ? null

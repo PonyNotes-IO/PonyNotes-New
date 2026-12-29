@@ -85,7 +85,7 @@ void main() {
 
     final idleBorderColor =
         theme.textColorScheme.primary.withValues(alpha: .07);
-    const selectedBorderColor = Color(0xFFFEA58C);
+    const selectedBorderColor = Color(0xFFFE3800);
     Future<void> tapOutside() async {
       await tester.tapAt(
         const Offset(790, 10),

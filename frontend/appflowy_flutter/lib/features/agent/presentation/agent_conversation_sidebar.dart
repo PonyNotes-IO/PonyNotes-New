@@ -1,6 +1,9 @@
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/workspace/presentation/home/home_sizes.dart';
+import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_entry_style.dart';
+import 'package:appflowy/workspace/presentation/home/menu/view/view_item.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
-import 'package:flowy_infra/colorscheme/default_colorscheme.dart';
+import 'package:flowy_infra_ui/style_widget/hover.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -54,18 +57,20 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
         widget.entries.where((entry) => entry.shared).toList();
 
     return Material(
-      color: theme.surfaceColorScheme.primary,
+      color: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF191919)
+          : Colors.white,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            constraints: const BoxConstraints(minHeight: 30),
+            constraints: const BoxConstraints(minHeight: 38),
             alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.fromLTRB(14, 6, 8, 0),
+            padding: const EdgeInsets.fromLTRB(20, 10, 16, 4),
             child: Text(
               '小马笔记AI',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 16,
                 fontWeight: FontWeight.w500,
                 color: foreground,
               ),
@@ -73,105 +78,112 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
           ),
           if (widget.loading) const LinearProgressIndicator(minHeight: 2),
           Expanded(
-            child: CustomScrollView(
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  sliver: SliverToBoxAdapter(
-                    child: _section(
-                      title: '私有对话',
-                      expanded: personalExpanded,
-                      onToggle: () => setState(
-                        () => personalExpanded = !personalExpanded,
-                      ),
-                      trailing: _addAction(
-                        tooltip: '新建对话',
-                        onPressed: widget.enabled
-                            ? () {
-                                setState(() => personalExpanded = true);
-                                widget.onCreate(
-                                  AgentConversationVisibility.private,
-                                );
-                              }
-                            : null,
-                        color: muted,
-                      ),
-                    ),
-                  ),
-                ),
-                if (widget.error != null)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
-                      child: Text(
-                        '会话加载失败：${widget.error}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Theme.of(context).colorScheme.error,
+            child: Theme(
+              data: Theme.of(context).copyWith(
+                highlightColor: Colors.transparent,
+                splashFactory: NoSplash.splashFactory,
+              ),
+              child: CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    sliver: SliverToBoxAdapter(
+                      child: _section(
+                        title: '私有对话',
+                        expanded: personalExpanded,
+                        onToggle: () => setState(
+                          () => personalExpanded = !personalExpanded,
+                        ),
+                        trailing: _addAction(
+                          tooltip: '新建对话',
+                          onPressed: widget.enabled
+                              ? () {
+                                  setState(() => personalExpanded = true);
+                                  widget.onCreate(
+                                    AgentConversationVisibility.private,
+                                  );
+                                }
+                              : null,
+                          color: muted,
                         ),
                       ),
                     ),
                   ),
-                if (personalExpanded)
+                  if (widget.error != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+                        child: Text(
+                          '会话加载失败：${widget.error}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (personalExpanded)
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      sliver: privateEntries.isEmpty
+                          ? SliverToBoxAdapter(
+                              child: widget.loading
+                                  ? null
+                                  : _empty('还没有对话\n点击 + 开始新对话'),
+                            )
+                          : SliverList.builder(
+                              itemCount: privateEntries.length,
+                              itemBuilder: (_, i) =>
+                                  _conversation(privateEntries[i]),
+                            ),
+                    ),
                   SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    sliver: privateEntries.isEmpty
-                        ? SliverToBoxAdapter(
-                            child: widget.loading
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _section(
+                            title: '协作对话',
+                            expanded: membersExpanded,
+                            onToggle: () => setState(
+                              () => membersExpanded = !membersExpanded,
+                            ),
+                            trailing: !widget.allowSharedCreation
                                 ? null
-                                : _empty('还没有对话\n点击 + 开始新对话'),
-                          )
-                        : SliverList.builder(
-                            itemCount: privateEntries.length,
-                            itemBuilder: (_, i) =>
-                                _conversation(privateEntries[i]),
+                                : _addAction(
+                                    tooltip: '新建协作对话',
+                                    onPressed: widget.enabled
+                                        ? () {
+                                            setState(
+                                              () => membersExpanded = true,
+                                            );
+                                            widget.onCreate(
+                                              AgentConversationVisibility
+                                                  .shared,
+                                            );
+                                          }
+                                        : null,
+                                    color: muted,
+                                  ),
                           ),
-                  ),
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _section(
-                          title: '协作对话',
-                          expanded: membersExpanded,
-                          onToggle: () => setState(
-                            () => membersExpanded = !membersExpanded,
-                          ),
-                          trailing: !widget.allowSharedCreation
-                              ? null
-                              : _addAction(
-                                  tooltip: '新建协作对话',
-                                  onPressed: widget.enabled
-                                      ? () {
-                                          setState(
-                                            () => membersExpanded = true,
-                                          );
-                                          widget.onCreate(
-                                            AgentConversationVisibility.shared,
-                                          );
-                                        }
-                                      : null,
-                                  color: muted,
-                                ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                if (membersExpanded)
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
-                    sliver: sharedEntries.isEmpty
-                        ? SliverToBoxAdapter(child: _empty('暂无协作对话'))
-                        : SliverList.builder(
-                            itemCount: sharedEntries.length,
-                            itemBuilder: (_, i) =>
-                                _conversation(sharedEntries[i]),
-                          ),
-                  ),
-              ],
+                  if (membersExpanded)
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      sliver: sharedEntries.isEmpty
+                          ? SliverToBoxAdapter(child: _empty('暂无协作对话'))
+                          : SliverList.builder(
+                              itemCount: sharedEntries.length,
+                              itemBuilder: (_, i) =>
+                                  _conversation(sharedEntries[i]),
+                            ),
+                    ),
+                ],
+              ),
             ),
           ),
           widget.footer,
@@ -202,10 +214,7 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF888888),
-                      ),
+                      style: sidebarTextStyle(context),
                     ),
                     const SizedBox(width: 4),
                     Icon(
@@ -245,130 +254,140 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
     final danger = Theme.of(context).colorScheme.error;
     final deleting = widget.deletingId == entry.id;
     final selected = entry.id == widget.selectedId;
-    return Material(
-      color: selected ? ColorSchemeConstants.lightBg2 : Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        onTap: deleting ? null : () => widget.onOpen(entry),
-        borderRadius: BorderRadius.circular(8),
-        child: Semantics(
-          selected: selected,
-          child: Padding(
-            padding: EdgeInsets.only(
-              left: 7,
-              right: 2,
-              top: entry.shared ? 5 : 2,
-              bottom: entry.shared ? 5 : 2,
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.chat_bubble_outline,
-                  size: 16,
-                  color: foreground.withValues(alpha: .6),
-                ),
-                const SizedBox(width: 5),
-                Expanded(
-                  child: Tooltip(
-                    message: entry.title,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          entry.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.4,
-                            fontWeight:
-                                selected ? FontWeight.w500 : FontWeight.w400,
-                            color:
-                                Theme.of(context).brightness == Brightness.dark
-                                    ? foreground.withValues(alpha: .8)
-                                    : const Color(0xFF4F4F4F),
-                          ),
-                        ),
-                        if (entry.shared && entry.creatorName.isNotEmpty)
+    final style = ViewItemStyle.defaultStyle(context);
+    final showCreator = entry.shared && entry.creatorName.isNotEmpty;
+    final titleStyle = sidebarEntryTextStyle(context).copyWith(
+      height: 1.35,
+      color: selected ? style.selectedTextColor : null,
+    );
+    final radius = BorderRadius.circular(6);
+    return Container(
+      margin: const EdgeInsets.only(top: 1),
+      constraints: BoxConstraints(minHeight: HomeSpaceViewSizes.viewHeight),
+      child: FlowyHover(
+        style: HoverStyle(
+          hoverColor:
+              selected ? style.selectedBackgroundColor : style.hoverColor,
+          borderRadius: radius,
+        ),
+        isSelected: () => selected,
+        resetHoverOnRebuild: false,
+        child: InkWell(
+          onTap: deleting ? null : () => widget.onOpen(entry),
+          // Keep hover ink transparent throughout selection: InkHighlight retains its initial alpha.
+          hoverColor: Colors.transparent,
+          focusColor: style.focusColor,
+          borderRadius: radius,
+          child: Semantics(
+            selected: selected,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  10, showCreator ? 6 : 0, 4, showCreator ? 6 : 0),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.chat_bubble_outline,
+                    size: 16,
+                    color: titleStyle.color,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Tooltip(
+                      message: entry.title,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            '创建者：${entry.creatorName}',
+                            entry.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: foreground.withValues(alpha: .6),
-                            ),
+                            style: titleStyle,
                           ),
-                      ],
+                          if (showCreator) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              '创建者：${entry.creatorName}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.25,
+                                color: foreground.withValues(alpha: .68),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                SizedBox.square(
-                  dimension: 26,
-                  child: deleting
-                      ? const Padding(
-                          padding: EdgeInsets.all(6),
-                          child: CircularProgressIndicator(
-                            strokeWidth: 1.5,
-                            semanticsLabel: '正在删除对话',
-                          ),
-                        )
-                      : AFPopupMenuButton<String>(
-                          position: PopupMenuPosition.under,
-                          color: theme.surfaceColorScheme.primary,
-                          surfaceTintColor: Colors.transparent,
-                          elevation: 4,
-                          constraints: const BoxConstraints(minWidth: 140),
-                          menuPadding: const EdgeInsets.all(4),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: BorderSide(
-                              color: foreground.withValues(alpha: .10),
+                  SizedBox.square(
+                    dimension: 24,
+                    child: deleting
+                        ? const Padding(
+                            padding: EdgeInsets.all(6),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.5,
+                              semanticsLabel: '正在删除对话',
                             ),
-                          ),
-                          tooltip: '对话选项',
-                          icon: Icon(
-                            Icons.more_horiz,
-                            size: 18,
-                            color: foreground.withValues(alpha: .5),
-                          ),
-                          padding: EdgeInsets.zero,
-                          onSelected: (action) {
-                            if (action == 'copy') {
-                              Clipboard.setData(
-                                ClipboardData(text: entry.title),
-                              );
-                            } else if (action == 'delete') {
-                              widget.onDelete?.call(entry);
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                              value: 'copy',
-                              height: 36,
-                              child: _menuLabel(
-                                Icons.copy_outlined,
-                                '复制标题',
-                                foreground,
+                          )
+                        : AFPopupMenuButton<String>(
+                            position: PopupMenuPosition.under,
+                            color: theme.surfaceColorScheme.primary,
+                            surfaceTintColor: Colors.transparent,
+                            elevation: 4,
+                            constraints: const BoxConstraints(minWidth: 140),
+                            menuPadding: const EdgeInsets.all(4),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              side: BorderSide(
+                                color: foreground.withValues(alpha: .10),
                               ),
                             ),
-                            if (entry.canDelete && widget.onDelete != null) ...[
-                              const PopupMenuDivider(height: 5),
+                            tooltip: '对话选项',
+                            icon: Icon(
+                              Icons.more_horiz,
+                              size: 18,
+                              color: foreground.withValues(alpha: .5),
+                            ),
+                            padding: EdgeInsets.zero,
+                            onSelected: (action) {
+                              if (action == 'copy') {
+                                Clipboard.setData(
+                                  ClipboardData(text: entry.title),
+                                );
+                              } else if (action == 'delete') {
+                                widget.onDelete?.call(entry);
+                              }
+                            },
+                            itemBuilder: (_) => [
                               PopupMenuItem(
-                                value: 'delete',
-                                enabled: widget.enabled,
+                                value: 'copy',
                                 height: 36,
                                 child: _menuLabel(
-                                  Icons.delete_outline,
-                                  '删除对话',
-                                  danger,
+                                  Icons.copy_outlined,
+                                  '复制标题',
+                                  foreground,
                                 ),
                               ),
+                              if (entry.canDelete &&
+                                  widget.onDelete != null) ...[
+                                const PopupMenuDivider(height: 5),
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  enabled: widget.enabled,
+                                  height: 36,
+                                  child: _menuLabel(
+                                    Icons.delete_outline,
+                                    '删除对话',
+                                    danger,
+                                  ),
+                                ),
+                              ],
                             ],
-                          ],
-                        ),
-                ),
-              ],
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

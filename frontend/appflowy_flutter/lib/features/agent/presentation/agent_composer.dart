@@ -118,7 +118,7 @@ class _AgentComposerState extends State<AgentComposer> {
           color: widget.backgroundColor ?? theme.surfaceColorScheme.layer01,
           border: Border.all(
             color: inputFocus?.hasFocus == true || _toolbarSelected
-                ? const Color(0xFFFEA58C)
+                ? const Color(0xFFFE3800)
                 : idleBorderColor,
           ),
           borderRadius: BorderRadius.circular(20),
