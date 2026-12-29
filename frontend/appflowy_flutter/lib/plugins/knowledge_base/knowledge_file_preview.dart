@@ -471,12 +471,12 @@ class _KnowledgeFilePreview extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
               child: Row(
                 children: [
-                  IconButton(
+                  AFIconButton(
                     tooltip: kbText(context, '缩小', 'Zoom out'),
                     onPressed: controller.zoomDown,
                     icon: const Icon(Icons.remove, size: 18),
                   ),
-                  IconButton(
+                  AFIconButton(
                     tooltip: kbText(context, '适应页面', 'Fit page'),
                     onPressed: () => controller.setZoom(
                       controller.centerPosition,
@@ -484,7 +484,7 @@ class _KnowledgeFilePreview extends StatelessWidget {
                     ),
                     icon: const Icon(Icons.fit_screen_outlined, size: 18),
                   ),
-                  IconButton(
+                  AFIconButton(
                     tooltip: kbText(context, '放大', 'Zoom in'),
                     onPressed: controller.zoomUp,
                     icon: const Icon(Icons.add, size: 18),

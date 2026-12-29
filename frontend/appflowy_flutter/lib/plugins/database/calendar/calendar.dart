@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/database/calendar/presentation/widgets/calendar_content_widget.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/permission/permission_checker.dart';
 import 'package:appflowy/plugins/database/tab_bar/tab_bar_view.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
@@ -1460,7 +1461,7 @@ class _CalendarMainPanelState extends State<CalendarMainPanel> {
                 child: AppFlowyPopover(
                   controller: _addPopoverController,
                   direction: PopoverDirection.bottomWithCenterAligned,
-                  child: IconButton(
+                  child: AFIconButton(
                     icon: Icon(Icons.add, size: 18),
                     onPressed: () => _addPopoverController.show(),
                     tooltip: '添加新内容',
@@ -1491,7 +1492,7 @@ class _CalendarMainPanelState extends State<CalendarMainPanel> {
               SizedBox(
                 width: 28,
                 height: 28,
-                child: IconButton(
+                child: AFIconButton(
                   padding: EdgeInsets.zero,
                   constraints: BoxConstraints.tightFor(width: 28, height: 28),
                   icon: Icon(Icons.chevron_left, size: 18),
@@ -1503,7 +1504,7 @@ class _CalendarMainPanelState extends State<CalendarMainPanel> {
               SizedBox(
                 width: 28,
                 height: 28,
-                child: IconButton(
+                child: AFIconButton(
                   padding: EdgeInsets.zero,
                   constraints: BoxConstraints.tightFor(width: 28, height: 28),
                   icon: Icon(Icons.chevron_right, size: 18),
@@ -2555,7 +2556,7 @@ class _CalendarMainPanelState extends State<CalendarMainPanel> {
                     child: AppFlowyPopover(
                       controller: _addPopoverController,
                       direction: PopoverDirection.bottomWithCenterAligned,
-                      child: IconButton(
+                      child: AFIconButton(
                         icon: Icon(Icons.add, size: 18),
                         onPressed: () => _addPopoverController.show(),
                         tooltip: '添加新内容',

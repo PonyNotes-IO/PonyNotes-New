@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
@@ -82,7 +83,7 @@ class DefaultEmojiPickerViewState extends State<DefaultEmojiPickerView>
     if (widget.state.onBackspacePressed != null) {
       return Material(
         type: MaterialType.transparency,
-        child: IconButton(
+        child: AFIconButton(
           padding: const EdgeInsets.only(bottom: 2),
           icon: Icon(Icons.backspace, color: widget.config.backspaceColor),
           onPressed: () => widget.state.onBackspacePressed!(),

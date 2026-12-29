@@ -314,7 +314,7 @@ extension on _KnowledgeBaseDataSourceEditorState {
       suffixIconConstraints: const BoxConstraints(minWidth: 54, minHeight: 38),
       suffixIcon: secretKey == null
           ? null
-          : IconButton(
+          : AFIconButton(
               tooltip: hidden
                   ? text('显示凭证', 'Show credential')
                   : text('隐藏凭证', 'Hide credential'),

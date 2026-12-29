@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSwitch;
@@ -1170,7 +1171,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
   }
 
   Widget _stepButton(String label, IconData icon, VoidCallback? onPressed) =>
-      IconButton(
+      AFIconButton(
         tooltip: label,
         onPressed: onPressed,
         icon: Icon(icon, size: 18),

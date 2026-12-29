@@ -8,6 +8,7 @@ import 'package:appflowy/features/agent/presentation/agent_composer.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer_input.dart';
 import 'package:appflowy/features/agent/presentation/agent_welcome.dart';
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
@@ -451,13 +452,13 @@ class _AIInputAreaState extends State<AIInputArea> {
                     ],
                   ),
                   leading: [
-                    IconButton(
+                    AFIconButton(
                       tooltip: '上传附件（支持图片和文件）',
                       onPressed: _handleAttachmentTap,
                       icon: const Icon(Icons.attach_file, size: 18),
                     ),
                     if (widget.onChatHistoryTap != null)
-                      IconButton(
+                      AFIconButton(
                         tooltip: '聊天记录',
                         onPressed: widget.onChatHistoryTap,
                         icon: const Icon(Icons.history, size: 18),
@@ -466,7 +467,7 @@ class _AIInputAreaState extends State<AIInputArea> {
                   modelSelector: const AgentModelSettingsButton(),
                   backgroundColor: widget.backgroundColor,
                   actions: [
-                    IconButton(
+                    AFIconButton(
                       tooltip: '发送',
                       onPressed: _sendMessage,
                       icon: const Icon(Icons.arrow_upward),
@@ -597,7 +598,7 @@ class _AIInputAreaState extends State<AIInputArea> {
   Widget _buildChatModelMenu() {
     final theme = AppFlowyTheme.of(context);
     final models = _getFilteredModels();
-    return PopupMenuButton<AIModel>(
+    return AFPopupMenuButton<AIModel>(
       tooltip: '选择模型',
       enabled: !_sending && models.isNotEmpty,
       color: theme.surfaceColorScheme.layer01,
@@ -658,13 +659,13 @@ class _AIInputAreaState extends State<AIInputArea> {
           ],
         ),
         leading: [
-          IconButton(
+          AFIconButton(
             tooltip: '上传图片',
             visualDensity: VisualDensity.compact,
             onPressed: _sending || _hasFeatureEnabled ? null : _handleAttachmentTap,
             icon: const Icon(Icons.attach_file, size: 18),
           ),
-          IconButton(
+          AFIconButton(
             tooltip: '深度思考',
             visualDensity: VisualDensity.compact,
             isSelected: _isDeepThinkingEnabled,
@@ -674,7 +675,7 @@ class _AIInputAreaState extends State<AIInputArea> {
             icon: const Icon(Icons.lightbulb_outline, size: 18),
             selectedIcon: const Icon(Icons.lightbulb, size: 18),
           ),
-          IconButton(
+          AFIconButton(
             tooltip: '联网搜索',
             visualDensity: VisualDensity.compact,
             isSelected: _isWebSearchEnabled,

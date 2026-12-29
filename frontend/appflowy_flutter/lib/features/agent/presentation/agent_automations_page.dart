@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/application/view/ai_chat_view_service.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:dotted_border/dotted_border.dart';
@@ -303,12 +304,12 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
                   ),
                 ),
               ),
-              IconButton(
+              AFIconButton(
                 tooltip: '重试加载列表',
                 icon: const Icon(Icons.refresh, size: 18),
                 onPressed: loading ? null : _load,
               ),
-              IconButton(
+              AFIconButton(
                 tooltip: '关闭',
                 icon: const Icon(Icons.close, size: 18),
                 onPressed: () => setState(() => error = null),
@@ -425,7 +426,7 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
                   ),
                 ),
               ),
-              IconButton(
+              AFIconButton(
                 tooltip: '新建自动化',
                 onPressed: loading ? null : _newAutomation,
                 icon: const Icon(Icons.add, size: 20),
@@ -826,7 +827,7 @@ class _AutomationMenuState extends State<_AutomationMenu> {
           ],
         ),
       ),
-      child: IconButton(
+      child: AFIconButton(
         tooltip: '更多',
         onPressed: _popover.toggle,
         style: IconButton.styleFrom(

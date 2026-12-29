@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:appflowy/features/agent/application/agent_conversations.dart';
 import 'package:appflowy/features/agent/presentation/ai_mode_button.dart';
@@ -938,7 +939,7 @@ class _RecentSectionWithArrowsState extends State<_RecentSectionWithArrows> {
                   ],
                 ),
               ),
-              child: IconButton(
+              child: AFIconButton(
                 icon: const Icon(Icons.chevron_left, size: 24),
                 color: Theme.of(context).colorScheme.onSurface.withOpacity(0.6),
                 onPressed: () {
@@ -970,7 +971,7 @@ class _RecentSectionWithArrowsState extends State<_RecentSectionWithArrows> {
                   ],
                 ),
               ),
-              child: IconButton(
+              child: AFIconButton(
                 icon: const Icon(Icons.chevron_right, size: 24),
                 color: Theme.of(context).colorScheme.onSurface.withOpacity(0.6),
                 onPressed: () {

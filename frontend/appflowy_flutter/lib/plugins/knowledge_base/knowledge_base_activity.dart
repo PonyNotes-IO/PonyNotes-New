@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 
 import 'knowledge_base_service.dart';
@@ -136,7 +137,7 @@ class _KnowledgeBaseActivityState extends State<KnowledgeBaseActivity> {
         hoverColor: style.fill,
         focusColor: style.border,
       ),
-      child: PopupMenuButton<String>(
+      child: AFPopupMenuButton<String>(
         tooltip: title,
         enabled: !_busy,
         position: PopupMenuPosition.under,
@@ -289,7 +290,7 @@ class _KnowledgeBaseActivityState extends State<KnowledgeBaseActivity> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  IconButton(
+                  AFIconButton(
                     tooltip: t('刷新', 'Refresh'),
                     icon: const Icon(Icons.refresh, size: 17),
                     onPressed: _busy ? null : _load,

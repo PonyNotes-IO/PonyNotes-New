@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:appflowy/plugins/document/presentation/note_block_navigation.dart';
 import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -619,7 +620,7 @@ class _DocumentPageState extends State<DocumentPage>
           SizedBox(
             width: 32,
             height: 32,
-            child: IconButton(
+            child: AFIconButton(
               padding: EdgeInsets.zero,
               visualDensity: VisualDensity.compact,
               onPressed: () {

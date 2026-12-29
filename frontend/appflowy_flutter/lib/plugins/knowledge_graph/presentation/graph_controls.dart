@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 
 import 'graph_settings.dart';
@@ -67,18 +68,18 @@ class GraphControls extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               if (onAnimate != null)
-                IconButton(
+                AFIconButton(
                   tooltip: t('播放图谱动画', 'Animate'),
                   icon: const Icon(Icons.play_arrow_outlined),
                   onPressed: onAnimate,
                 ),
               const Spacer(),
-              IconButton(
+              AFIconButton(
                 tooltip: t('恢复默认设置', 'Restore defaults'),
                 icon: const Icon(Icons.restart_alt),
                 onPressed: onReset,
               ),
-              IconButton(
+              AFIconButton(
                 tooltip: t('收起', 'Hide'),
                 icon: const Icon(Icons.close),
                 onPressed: onClose,
@@ -204,7 +205,7 @@ class GraphControls extends StatelessWidget {
           Row(
             key: ObjectKey(groups[i].key),
             children: [
-              PopupMenuButton<Color>(
+              AFPopupMenuButton<Color>(
                 tooltip: graphLabel(context, '分组颜色', 'Group color'),
                 icon: swatch(groups[i].color),
                 onSelected: (color) =>
@@ -229,7 +230,7 @@ class GraphControls extends StatelessWidget {
                       edit(i, groups[i].copyWith(query: query)),
                 ),
               ),
-              IconButton(
+              AFIconButton(
                 tooltip: graphLabel(context, '删除分组', 'Remove group'),
                 icon: const Icon(Icons.close, size: 16),
                 onPressed: () => save([...groups]..removeAt(i)),

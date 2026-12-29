@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -557,7 +558,7 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
                   color: _foreground.withValues(alpha: .4),
                 ),
                 prefixIconConstraints: const BoxConstraints(minWidth: 30),
-                suffixIcon: IconButton(
+                suffixIcon: AFIconButton(
                   tooltip: '关闭引用选择',
                   onPressed: _close,
                   padding: EdgeInsets.zero,
@@ -821,7 +822,7 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
                                         }),
                                       ),
                                     ),
-                                    IconButton(
+                                    AFIconButton(
                                       tooltip: '关闭引用选择',
                                       onPressed: _close,
                                       icon: const Icon(Icons.close, size: 13),
@@ -1209,7 +1210,7 @@ class _AgentReferenceFieldState extends State<AgentReferenceField> {
     final referenceButton = CompositedTransformTarget(
       key: _anchor,
       link: _link,
-      child: IconButton(
+      child: AFIconButton(
         tooltip: '引用知识库、文件或笔记',
         onPressed: widget.enabled &&
                 (widget.selected.length < 20 || widget.onModeChanged != null)

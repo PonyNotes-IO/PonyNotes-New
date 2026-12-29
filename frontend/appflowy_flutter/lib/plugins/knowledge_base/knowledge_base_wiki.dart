@@ -1,5 +1,6 @@
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flowy_svg/flowy_svg.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -229,7 +230,7 @@ class _KnowledgeBaseWikiDetailState extends State<KnowledgeBaseWikiDetail> {
                           widget.onDelete
                         ),
                     ])
-                      IconButton(
+                      AFIconButton(
                         tooltip: label,
                         onPressed: press,
                         style: IconButton.styleFrom(

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
 import 'package:appflowy/plugins/import_page/processor/custom_pdf_processor.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
@@ -117,7 +118,7 @@ class _EnhancedPdfImportDialogState extends State<EnhancedPdfImportDialog> {
               ),
         ),
         const Spacer(),
-        IconButton(
+        AFIconButton(
           onPressed: () {
             _cancelProcessing();
             Navigator.of(context).pop();
@@ -843,8 +844,11 @@ class _PdfHybridPreviewScreenState extends State<PdfHybridPreviewScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text('混合预览: ${widget.fileName}'),
+        leading: ModalRoute.of(context)?.impliesAppBarDismissal == true
+            ? const AFBackButton()
+            : null,
         actions: [
-          IconButton(
+          AFIconButton(
             onPressed: () {
               setState(() {
                 _showControls = !_showControls;
@@ -853,7 +857,7 @@ class _PdfHybridPreviewScreenState extends State<PdfHybridPreviewScreen> {
             icon: Icon(_showControls ? Icons.visibility_off : Icons.visibility),
             tooltip: _showControls ? '隐藏控制栏' : '显示控制栏',
           ),
-          IconButton(
+          AFIconButton(
             onPressed: () {
               // TODO: 实现保存功能
             },
@@ -883,7 +887,7 @@ class _PdfHybridPreviewScreenState extends State<PdfHybridPreviewScreen> {
                               color: colorScheme.onSurface)),
                       const Spacer(),
                       if (_showControls && !_isLoading && _error == null) ...[
-                        IconButton(
+                        AFIconButton(
                           onPressed: () => _pdfController.goToPage(
                               pageNumber: (_currentPage - 1)
                                   .clamp(1, _totalPages ?? 1)),
@@ -891,7 +895,7 @@ class _PdfHybridPreviewScreenState extends State<PdfHybridPreviewScreen> {
                           tooltip: '上一页',
                         ),
                         Text('$_currentPage / ${_totalPages ?? 0}'),
-                        IconButton(
+                        AFIconButton(
                           onPressed: () => _pdfController.goToPage(
                               pageNumber: (_currentPage + 1)
                                   .clamp(1, _totalPages ?? 1)),
@@ -899,7 +903,7 @@ class _PdfHybridPreviewScreenState extends State<PdfHybridPreviewScreen> {
                           tooltip: '下一页',
                         ),
                         const SizedBox(width: 8),
-                        IconButton(
+                        AFIconButton(
                           onPressed: _zoom > 0.5
                               ? () => setState(() => _zoom -= 0.1)
                               : null,
@@ -907,7 +911,7 @@ class _PdfHybridPreviewScreenState extends State<PdfHybridPreviewScreen> {
                           tooltip: '缩小',
                         ),
                         Text('${(_zoom * 100).toInt()}%'),
-                        IconButton(
+                        AFIconButton(
                           onPressed: _zoom < 3.0
                               ? () => setState(() => _zoom += 0.1)
                               : null,

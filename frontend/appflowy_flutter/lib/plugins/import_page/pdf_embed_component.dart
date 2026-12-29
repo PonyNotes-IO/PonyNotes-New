@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -137,7 +138,7 @@ class _PdfEmbedComponentState extends State<PdfEmbedComponent> {
           
           // 页面导航
           if (!_isLoading && _error == null && (_totalPages ?? 0) > 1) ...[
-            IconButton(
+            AFIconButton(
               icon: const Icon(Icons.chevron_left),
               onPressed: () => _pdfController.goToPage(pageNumber: (_currentPage - 1).clamp(1, _totalPages!)),
               iconSize: 20,
@@ -155,7 +156,7 @@ class _PdfEmbedComponentState extends State<PdfEmbedComponent> {
                 style: const TextStyle(fontSize: 12),
               ),
             ),
-            IconButton(
+            AFIconButton(
               icon: const Icon(Icons.chevron_right),
               onPressed: () => _pdfController.goToPage(pageNumber: (_currentPage + 1).clamp(1, _totalPages!)),
               iconSize: 20,
@@ -167,7 +168,7 @@ class _PdfEmbedComponentState extends State<PdfEmbedComponent> {
           
           // 缩放控制
           if (!_isLoading && _error == null) ...[
-            IconButton(
+            AFIconButton(
               icon: const Icon(Icons.zoom_out),
               onPressed: _zoom > 0.5 ? _zoomOut : null,
               iconSize: 18,
@@ -177,7 +178,7 @@ class _PdfEmbedComponentState extends State<PdfEmbedComponent> {
               '${(_zoom * 100).toInt()}%',
               style: const TextStyle(fontSize: 11),
             ),
-            IconButton(
+            AFIconButton(
               icon: const Icon(Icons.zoom_in),
               onPressed: _zoom < 3.0 ? _zoomIn : null,
               iconSize: 18,
@@ -188,7 +189,7 @@ class _PdfEmbedComponentState extends State<PdfEmbedComponent> {
           const SizedBox(width: 8),
           
           // 全屏切换
-          IconButton(
+          AFIconButton(
             icon: Icon(_isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
             onPressed: _toggleFullscreen,
             iconSize: 18,
@@ -196,7 +197,7 @@ class _PdfEmbedComponentState extends State<PdfEmbedComponent> {
           ),
           
           // 更多选项
-          PopupMenuButton<String>(
+          AFPopupMenuButton<String>(
             onSelected: _onMenuSelected,
             iconSize: 18,
             itemBuilder: (context) => [

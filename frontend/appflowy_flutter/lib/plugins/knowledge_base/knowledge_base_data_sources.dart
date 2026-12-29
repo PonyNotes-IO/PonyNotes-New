@@ -4,6 +4,7 @@ import 'package:appflowy/plugins/import_page/import_sync_section.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_source_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
@@ -232,7 +233,7 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
                 ),
               ),
               if (!widget.embedded)
-                IconButton(
+                AFIconButton(
                   tooltip: t('关闭数据源设置', 'Close data sources'),
                   onPressed: widget.onClose,
                   icon: const Icon(Icons.close, size: 18),
@@ -402,7 +403,7 @@ class _KnowledgeBaseDataSourcesState extends State<KnowledgeBaseDataSources> {
     Widget action(String label, IconData icon, VoidCallback? onTap) =>
         SizedBox.square(
           dimension: 30,
-          child: IconButton(
+          child: AFIconButton(
             tooltip: label,
             icon: Icon(icon, size: 17),
             color: style.secondary,

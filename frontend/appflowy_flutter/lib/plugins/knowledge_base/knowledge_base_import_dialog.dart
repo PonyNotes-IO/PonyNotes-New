@@ -1,6 +1,7 @@
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -596,7 +597,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                 label: text('选择分组中的笔记', 'Select notes in group'),
                 checked: allSelected,
                 mixed: selected > 0 && !allSelected,
-                child: IconButton(
+                child: AFIconButton(
                   visualDensity: VisualDensity.compact,
                   constraints:
                       const BoxConstraints.tightFor(width: 32, height: 30),

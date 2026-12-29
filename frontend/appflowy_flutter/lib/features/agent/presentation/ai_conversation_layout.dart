@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -27,7 +28,7 @@ class AIConversationLayout extends StatelessWidget {
                 ? null
                 : AppBar(
                     title: const Text('问 AI'),
-                    leading: IconButton(
+                    leading: AFIconButton(
                       tooltip: 'AI 历史会话',
                       icon: const Icon(Icons.menu),
                       onPressed: () => scaffold.currentState?.openDrawer(),

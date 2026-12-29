@@ -5,6 +5,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/plugins/knowledge_graph/application/knowledge_graph_data.dart';
 import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_canvas.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:flutter/material.dart';
 
@@ -141,7 +142,7 @@ class _KnowledgeBaseGraphState extends State<KnowledgeBaseGraph> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            trailing: IconButton(
+            trailing: AFIconButton(
               tooltip: kbText(context, '关闭预览', 'Close preview'),
               icon: const Icon(Icons.close, size: 18),
               onPressed: () => setState(() => _selectedId = null),
@@ -499,7 +500,7 @@ class _KnowledgeBaseGraphState extends State<KnowledgeBaseGraph> {
               Positioned(
                 right: 10,
                 top: 8,
-                child: IconButton.filledTonal(
+                child: AFIconButton.filledTonal(
                   tooltip: kbText(context, '图例', 'Legend'),
                   icon: const Icon(Icons.tune),
                   onPressed: () =>

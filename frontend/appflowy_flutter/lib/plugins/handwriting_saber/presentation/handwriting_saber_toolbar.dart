@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -347,7 +348,7 @@ class HandwritingSaberToolbar extends StatelessWidget {
   Widget _buildLeadingBackButton(BuildContext context) {
     return Tooltip(
       message: '返回',
-      child: IconButton(
+      child: AFIconButton(
         icon: const Icon(Icons.arrow_back_ios_new, size: 18),
         onPressed: () {
           if (onBackPressed != null) {
@@ -386,7 +387,7 @@ class HandwritingSaberToolbar extends StatelessWidget {
           if (onImportImage != null)
             Tooltip(
               message: '导入图片',
-              child: IconButton(
+              child: AFIconButton(
                 icon: const Icon(FontAwesomeIcons.image, size: 18),
                 onPressed: onImportImage,
                 padding: const EdgeInsets.all(4),
@@ -400,7 +401,7 @@ class HandwritingSaberToolbar extends StatelessWidget {
           if (onImportPdf != null)
             Tooltip(
               message: '导入 PDF',
-              child: IconButton(
+              child: AFIconButton(
                 icon: const Icon(FontAwesomeIcons.filePdf, size: 18),
                 onPressed: onImportPdf,
                 padding: const EdgeInsets.all(4),
@@ -433,7 +434,7 @@ class HandwritingSaberToolbar extends StatelessWidget {
           if (onInsertWebView != null)
             Tooltip(
               message: '嵌入网页',
-              child: IconButton(
+              child: AFIconButton(
                 icon: const Icon(FontAwesomeIcons.globe, size: 18),
                 onPressed: onInsertWebView,
                 padding: const EdgeInsets.all(4),
@@ -756,7 +757,7 @@ class HandwritingSaberToolbar extends StatelessWidget {
 
   Widget _buildColorSelector() {
     return Builder(
-      builder: (context) => PopupMenuButton<String>(
+      builder: (context) => AFPopupMenuButton<String>(
         tooltip: '边框颜色',
         onSelected: (value) {
           if (value == '_custom_') {
@@ -924,7 +925,7 @@ class HandwritingSaberToolbar extends StatelessWidget {
 
   Widget _buildBackgroundPatternSelector() {
     return Builder(
-      builder: (context) => PopupMenuButton<CanvasBackgroundPattern>(
+      builder: (context) => AFPopupMenuButton<CanvasBackgroundPattern>(
         tooltip: '背景纸模式',
         onSelected: onBackgroundPatternChanged,
         itemBuilder: (ctx) => [
@@ -1002,7 +1003,7 @@ class HandwritingSaberToolbar extends StatelessWidget {
             ),
           ),
           // 填充颜色下拉按钮
-          PopupMenuButton<String>(
+          AFPopupMenuButton<String>(
             tooltip: '填充颜色',
             onSelected: (value) {
               if (onFillColorChanged == null) return;
@@ -1169,7 +1170,7 @@ class HandwritingSaberToolbar extends StatelessWidget {
           // 撤销按钮
           Tooltip(
             message: '撤销',
-            child: IconButton(
+            child: AFIconButton(
               icon: const Icon(Icons.undo, size: 18),
               onPressed: canUndo ? onUndo : null,
               padding: const EdgeInsets.all(4),
@@ -1185,7 +1186,7 @@ class HandwritingSaberToolbar extends StatelessWidget {
           // 恢复按钮
           Tooltip(
             message: '恢复',
-            child: IconButton(
+            child: AFIconButton(
               icon: const Icon(Icons.redo, size: 18),
               onPressed: canRedo ? onRedo : null,
               padding: const EdgeInsets.all(4),
@@ -1252,7 +1253,7 @@ class HandwritingSaberToolbar extends StatelessWidget {
                 color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.3),
               ),
               // 下拉按钮：选择虚线样式
-              PopupMenuButton<DashStyle>(
+              AFPopupMenuButton<DashStyle>(
                 tooltip: '虚线样式',
                 onSelected: (style) {
                   if (onDashStyleChanged != null) {
@@ -1385,7 +1386,7 @@ class HandwritingSaberToolbar extends StatelessWidget {
                 color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.3),
               ),
               // 下拉按钮：选择箭头样式
-              PopupMenuButton<ArrowStyle>(
+              AFPopupMenuButton<ArrowStyle>(
                 tooltip: '箭头样式',
                 onSelected: (style) {
                   if (onArrowStyleChanged != null) {

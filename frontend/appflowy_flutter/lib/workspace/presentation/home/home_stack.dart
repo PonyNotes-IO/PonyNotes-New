@@ -8,6 +8,7 @@ import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/blank/blank.dart';
 import 'package:appflowy/plugins/space_hub/space_hub_plugin_view.dart';
 import 'package:appflowy/plugins/util.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/window_frame_policy.dart';
 import 'package:appflowy/shared/window_title_bar.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
@@ -400,7 +401,7 @@ class _HomeStackState extends State<HomeStack> with WindowListener {
                 child: SizedBox(
                   width: 40,
                   height: 40,
-                  child: IconButton(
+                  child: AFIconButton(
                     padding: EdgeInsets.zero,
                     splashRadius: 20,
                     iconSize: 22,
@@ -475,7 +476,7 @@ class _HomeStackState extends State<HomeStack> with WindowListener {
             child: SizedBox(
               width: 28,
               height: 28,
-              child: IconButton(
+              child: AFIconButton(
                 padding: EdgeInsets.zero,
                 splashRadius: 16,
                 iconSize: 18,

@@ -5,6 +5,7 @@ import 'package:appflowy/features/version_history/version_history_diff.dart';
 import 'package:appflowy/features/version_history/version_history_diff_view.dart';
 import 'package:appflowy/features/version_history/version_history_service.dart';
 import 'package:appflowy/features/version_history/version_history_timeline.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/util/int64_extension.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
@@ -634,7 +635,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
                             saveFocused
                         ? 1
                         : 0,
-                    child: IconButton(
+                    child: AFIconButton(
                       key: const ValueKey('save-document-version'),
                       tooltip: 'versionHistory.saveSnapshot'.tr(),
                       icon: saving
@@ -722,7 +723,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     );
   }
 
-  Widget closeButton() => IconButton(
+  Widget closeButton() => AFIconButton(
         tooltip: 'versionHistory.close'.tr(),
         onPressed: busy ? null : () => Navigator.of(context).pop(),
         icon: Icon(
@@ -825,7 +826,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
             child: Row(
               children: [
                 if (!wide)
-                  IconButton(
+                  AFIconButton(
                     tooltip: 'versionHistory.back'.tr(),
                     onPressed: busy
                         ? null
@@ -1029,7 +1030,7 @@ class _DiffLegend extends StatelessWidget {
         ),
       ),
       child: Builder(
-        builder: (context) => IconButton(
+        builder: (context) => AFIconButton(
           key: const ValueKey('history-legend'),
           onPressed: () => context
               .findAncestorStateOfType<TooltipState>()

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:appflowy/startup/tasks/webview2_task.dart';
@@ -406,7 +407,7 @@ class _DouYinWebViewDialogState extends State<_DouYinWebViewDialog> {
             ),
           ),
           const Spacer(),
-          IconButton(
+          AFIconButton(
             icon: Icon(Icons.close, color: theme.textColorScheme.secondary),
             onPressed: () => Navigator.of(context).maybePop(),
           ),

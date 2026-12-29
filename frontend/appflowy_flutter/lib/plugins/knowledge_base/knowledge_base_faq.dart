@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:file_picker/file_picker.dart';
@@ -282,7 +283,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              IconButton(
+              AFIconButton(
                 tooltip: _t('上一页', 'Previous page'),
                 onPressed: _page > 1
                     ? () {
@@ -293,7 +294,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
                 icon: const Icon(Icons.chevron_left),
               ),
               Text('$_page / $lastPage', style: style.caption),
-              IconButton(
+              AFIconButton(
                 tooltip: _t('下一页', 'Next page'),
                 onPressed: _page < lastPage
                     ? () {
@@ -343,7 +344,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
           child: Text(_t('删除', 'Delete')),
         ),
       ],
-      builder: (context, controller, child) => IconButton(
+      builder: (context, controller, child) => AFIconButton(
         tooltip: _t('条目操作', 'Entry actions'),
         icon: const Icon(Icons.more_horiz, size: 16),
         padding: EdgeInsets.zero,
@@ -452,14 +453,14 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
           spacing: 6,
           children: [
             if (narrow)
-              IconButton(
+              AFIconButton(
                 tooltip: _t('返回条目列表', 'Back to entries'),
                 onPressed: _savingEdit ? null : () => _select(null),
                 icon: const Icon(Icons.arrow_back),
               ),
             _toolbarActions(style),
             if (widget.base.canManage)
-              IconButton.filledTonal(
+              AFIconButton.filledTonal(
                 tooltip: _t('知识库设置', 'Knowledge base settings'),
                 onPressed: widget.base.ready
                     ? () => showKnowledgeBaseSettings(context, widget.base)
@@ -479,7 +480,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (widget.base.canWrite) ...[
-              PopupMenuButton<String>(
+              AFPopupMenuButton<String>(
                 enabled: widget.base.ready && !_busy,
                 position: PopupMenuPosition.under,
                 onSelected: _export,
@@ -667,7 +668,7 @@ Widget knowledgeBaseFaqAddMenu(
         child: Text(kbText(context, '导入 FAQ', 'Import FAQ')),
       ),
     ],
-    builder: (context, controller, child) => IconButton(
+    builder: (context, controller, child) => AFIconButton(
       focusNode: focusNode,
       tooltip: base.ready
           ? kbText(context, '添加 FAQ', 'Add FAQ')

@@ -9,6 +9,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_audio_player.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_gallery_viewer.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:appflowy_ui/platform_font.dart';
 import 'package:dotted_border/dotted_border.dart';
@@ -233,7 +234,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
           const SizedBox(width: 4),
           if (onEdit != null &&
               (data?['can_edit'] == true || entry['is_note'] == true))
-            IconButton(
+            AFIconButton(
               onPressed: onEdit,
               tooltip: kbText(context, '在线编辑', 'Edit online'),
               icon: const Icon(Icons.edit_outlined, size: 18),
@@ -571,7 +572,7 @@ class _DocumentSummaryState extends State<_DocumentSummary> {
             ),
       actions: [
         if (!editing && widget.onSave != null)
-          IconButton(
+          AFIconButton(
             onPressed: busy
                 ? null
                 : () => setState(() {
@@ -584,7 +585,7 @@ class _DocumentSummaryState extends State<_DocumentSummary> {
             icon: const Icon(Icons.edit_outlined, size: 18),
           ),
         if (!editing && widget.onGenerate != null)
-          IconButton(
+          AFIconButton(
             onPressed: busy ? null : widget.onGenerate,
             tooltip: status == 'failed'
                 ? kbText(context, '重试生成摘要', 'Retry summary')
@@ -922,13 +923,13 @@ class _DocumentContentState extends State<_DocumentContent> {
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              IconButton(
+              AFIconButton(
                 onPressed: _page > 1 ? () => _loadPage(_page - 1) : null,
                 tooltip: kbText(context, '上一页', 'Previous page'),
                 icon: const Icon(Icons.chevron_left),
               ),
               Text(kbText(context, '第 $_page 页', 'Page $_page')),
-              IconButton(
+              AFIconButton(
                 onPressed: hasNext ? () => _loadPage(_page + 1) : null,
                 tooltip: kbText(context, '下一页', 'Next page'),
                 icon: const Icon(Icons.chevron_right),

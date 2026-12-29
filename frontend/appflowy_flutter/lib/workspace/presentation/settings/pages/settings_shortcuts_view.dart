@@ -6,6 +6,7 @@ import 'package:appflowy/plugins/document/presentation/editor_plugins/copy_and_p
 import 'package:appflowy/plugins/document/presentation/editor_plugins/copy_and_paste/custom_paste_command.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/math_equation/math_equation_shortcut.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/toggle/toggle_block_shortcuts.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/error_page/error_page.dart';
 import 'package:appflowy/workspace/application/settings/shortcuts/settings_shortcuts_cubit.dart';
 import 'package:appflowy/workspace/application/settings/shortcuts/settings_shortcuts_service.dart';
@@ -193,7 +194,7 @@ class ShortcutSettingTile extends StatelessWidget {
                 ],
               ),
             ),
-            IconButton(
+            AFIconButton(
               tooltip: LocaleKeys.settings_shortcutsPage_editTooltip.tr(),
               icon: const Icon(Icons.edit_outlined, size: 18),
               onPressed: () async {

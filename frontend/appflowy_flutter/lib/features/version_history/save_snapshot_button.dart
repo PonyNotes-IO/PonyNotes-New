@@ -1,6 +1,7 @@
 import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
 import 'package:appflowy/features/version_history/version_history_service.dart';
 import 'package:appflowy/plugins/space_hub/space_hub_selection.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/workspace/application/view_info/view_info_bloc.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
@@ -88,7 +89,7 @@ class _SaveSnapshotButtonState extends State<SaveSnapshotButton> {
           ],
         ),
         textStyle: theme.textTheme.bodyMedium?.copyWith(fontSize: 13),
-        child: IconButton(
+        child: AFIconButton(
           padding: EdgeInsets.zero,
           hoverColor: Colors.transparent,
           splashRadius: 15,

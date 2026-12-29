@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_document_detail.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/application/view/ai_chat_view_service.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
@@ -476,7 +477,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
               padding: const EdgeInsets.fromLTRB(12, 6, 4, 4),
               child: Row(
                 children: [
-                  if (!widget.embedded) const BackButton(),
+                  if (!widget.embedded) const AFBackButton(),
                   Expanded(
                     child: widget.embedded
                         ? Text(
@@ -505,7 +506,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
                             ),
                           ),
                   ),
-                  IconButton(
+                  AFIconButton(
                     tooltip: '刷新产物',
                     onPressed: _refresh,
                     icon: Icon(Icons.refresh, size: 18, color: style.secondary),
@@ -620,7 +621,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
                     children: [
                       Expanded(child: filters),
                       if (current != null)
-                        IconButton(
+                        AFIconButton(
                           tooltip: '放大预览',
                           onPressed: () => setState(() => _expanded = true),
                           icon: Icon(
@@ -753,7 +754,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (!wide && !_expanded)
-          BackButton(onPressed: () => setState(() => showDetail = false)),
+          AFBackButton(onPressed: () => setState(() => showDetail = false)),
         if (!wide) const Spacer(),
         ArtifactCloudButton(
           key: _cloudButtonKey,
@@ -774,7 +775,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
           label: Text(_saving == item.key ? '正在保存…' : '下载'),
         ),
         if (_expanded)
-          IconButton(
+          AFIconButton(
             tooltip: '退出放大预览',
             onPressed: () => setState(() => _expanded = false),
             icon: Icon(Icons.fullscreen_exit, color: style.secondary),
@@ -782,7 +783,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
         else if (item.shared
             ? item.cloudUrl != null
             : item.mine && (item.cached || item.cloudUrl != null))
-          IconButton(
+          AFIconButton(
             tooltip: item.cloudUrl != null ? '删除云端产物' : '删除本地产物',
             onPressed:
                 _deleting || _saving == item.key || _syncing.contains(item.key)

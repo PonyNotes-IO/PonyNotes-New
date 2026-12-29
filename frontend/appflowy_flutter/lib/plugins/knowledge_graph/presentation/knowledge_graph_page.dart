@@ -12,6 +12,7 @@ import 'package:appflowy/plugins/knowledge_graph/application/knowledge_graph_ext
 import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_strings.dart';
 import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_canvas.dart';
 import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_plugin.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/full_window_controller.dart';
 import 'package:appflowy/workspace/presentation/home/page_stack_visibility.dart';
@@ -270,7 +271,7 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
                     ),
                     SizedBox.square(
                       dimension: 40,
-                      child: PopupMenuButton<VoidCallback>(
+                      child: AFPopupMenuButton<VoidCallback>(
                         tooltip: LocaleKeys.button_more.tr(),
                         padding: EdgeInsets.zero,
                         icon: Icon(
@@ -459,7 +460,7 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
     );
   }
 
-  Widget _toolSettings() => IconButton(
+  Widget _toolSettings() => AFIconButton(
         tooltip: graphLabel(context, '图谱设置', 'Graph settings'),
         onPressed: _showSettings,
         icon: Icon(
@@ -543,7 +544,7 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
     double iconSize = 18,
     ButtonStyle? style,
   }) =>
-      IconButton(
+      AFIconButton(
         tooltip: graphText(context, label),
         onPressed: onTap,
         iconSize: iconSize,

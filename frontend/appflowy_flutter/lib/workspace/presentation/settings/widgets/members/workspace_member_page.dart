@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/copy_and_paste/clipboard_service.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/af_role_pb_extension.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/presentation/settings/shared/settings_body.dart';
@@ -195,7 +196,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
                             const BoxConstraints(maxHeight: 34),
                         suffixIcon: _searchQuery.isEmpty
                             ? null
-                            : IconButton(
+                            : AFIconButton(
                                 tooltip: '清空搜索',
                                 icon: const Icon(Icons.close, size: 16),
                                 onPressed: () {
@@ -722,7 +723,7 @@ class _MemberRoleTableState extends State<MemberRoleTable> {
       ),
       featureCell(WorkspaceFeature.agent),
       if (editable && roles != null && !owner)
-        PopupMenuButton<String>(
+        AFPopupMenuButton<String>(
           tooltip: '成员操作',
           icon: const Icon(Icons.more_horiz, size: 20),
           position: PopupMenuPosition.under,
@@ -816,7 +817,7 @@ class _RoleMenu<T> extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final style = TextStyle(fontSize: 14, color: colors.onSurface);
     if (onChange == null) return Text(label(value), style: style);
-    return PopupMenuButton<T>(
+    return AFPopupMenuButton<T>(
       tooltip: title,
       enabled: !saving,
       position: PopupMenuPosition.under,

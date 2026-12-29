@@ -1,4 +1,5 @@
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 
 enum KnowledgeDocumentAction {
@@ -35,7 +36,7 @@ class DocumentMoreButton extends StatelessWidget {
     final colors = theme.colorScheme;
     final button = SizedBox.square(
       dimension: 28,
-      child: PopupMenuButton<KnowledgeDocumentAction>(
+      child: AFPopupMenuButton<KnowledgeDocumentAction>(
         tooltip: '',
         icon: Icon(
           Icons.more_horiz,

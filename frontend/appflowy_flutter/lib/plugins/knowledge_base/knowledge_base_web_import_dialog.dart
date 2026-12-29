@@ -8,6 +8,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_settings.dart'
         knowledgeBaseChunkLanguageLabels,
         knowledgeBaseChunkSeparatorLabels;
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart';
@@ -2134,7 +2135,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                   ),
                 ),
                 const SizedBox(width: 4),
-                IconButton(
+                AFIconButton(
                   tooltip: _fileMode
                       ? text('继续添加文件', 'Add more files')
                       : text('修改网页地址', 'Edit web address'),
@@ -2179,7 +2180,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                         ),
                       ),
                       subtitle: Text('URL', style: style.caption),
-                      trailing: IconButton(
+                      trailing: AFIconButton(
                         tooltip: text('移除网址', 'Remove web address'),
                         onPressed: _busy ? null : () => _editUrl(clear: true),
                         icon: const Icon(Icons.close, size: 15),
@@ -2275,7 +2276,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
               ? const SizedBox.square(
                   dimension: 16,
                   child: CircularProgressIndicator(strokeWidth: 2))
-              : IconButton(
+              : AFIconButton(
                   tooltip: text('移除文件', 'Remove file'),
                   visualDensity: VisualDensity.compact,
                   onPressed: _busy
@@ -2585,7 +2586,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                         valueListenable: _url,
                         builder: (context, value, _) => value.text.isEmpty
                             ? const SizedBox.shrink()
-                            : IconButton(
+                            : AFIconButton(
                                 tooltip: text('清空', 'Clear'),
                                 onPressed: _busy
                                     ? null
@@ -2784,7 +2785,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
               ),
             ),
           ),
-          IconButton(
+          AFIconButton(
             tooltip: text('关闭', 'Close'),
             onPressed: _busy ? null : _close,
             icon: const Icon(Icons.close, size: 18),

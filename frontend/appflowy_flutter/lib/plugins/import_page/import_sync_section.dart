@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_data_source_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
@@ -498,7 +499,7 @@ class _ImportSyncSectionState extends State<ImportSyncSection> {
         if (additional.isNotEmpty || widget.otherConnectors.isNotEmpty)
           Align(
             alignment: AlignmentDirectional.centerEnd,
-            child: PopupMenuButton<VoidCallback>(
+            child: AFPopupMenuButton<VoidCallback>(
               tooltip: kbText(context, '添加其他连接', 'Add another connection'),
               icon: const Icon(Icons.add_link, size: 19),
               enabled: actionable || widget.otherConnectors.isNotEmpty,
@@ -772,7 +773,7 @@ class _SyncCard extends StatelessWidget {
       color: background ? color.withValues(alpha: 0.045) : Colors.transparent,
       borderRadius: BorderRadius.circular(6),
       clipBehavior: Clip.antiAlias,
-      child: IconButton(
+      child: AFIconButton(
         tooltip: label,
         onPressed: action,
         icon: Icon(icon),

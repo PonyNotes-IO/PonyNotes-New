@@ -4,6 +4,7 @@ import 'package:appflowy/plugins/database/board/presentation/widgets/board_group
 import 'package:appflowy/plugins/database/calendar/presentation/calendar_day_content.dart';
 import 'package:appflowy/plugins/database/calendar/presentation/layout/sizes.dart';
 import 'package:appflowy/plugins/database/grid/presentation/layout/published_grid.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_backend/protobuf/flowy-database2/select_option_entities.pb.dart';
 import 'package:calendar_view/calendar_view.dart';
 import 'package:flutter/material.dart';
@@ -383,7 +384,7 @@ class _PublishedCalendarState extends State<PublishedCalendar> {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
+            AFIconButton(
               style: iconStyle,
               icon: const Icon(Icons.chevron_left, size: 16),
               tooltip: labels.previousMonthTooltip,
@@ -398,7 +399,7 @@ class _PublishedCalendarState extends State<PublishedCalendar> {
               onPressed: () => _navigate(DateTime.now()),
               child: Text(labels.currentDateLabel, style: style),
             ),
-            IconButton(
+            AFIconButton(
               style: iconStyle,
               icon: const Icon(Icons.chevron_right, size: 16),
               tooltip: labels.nextMonthTooltip,
