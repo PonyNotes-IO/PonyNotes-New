@@ -47,10 +47,14 @@ class _DocumentQuickMenuState extends State<DocumentQuickMenu> {
 
   @override
   Widget build(BuildContext context) => AppFlowyPopover(
+        key: ValueKey(widget.onAddTag != null),
         controller: _controller,
         triggerActions: PopoverTriggerFlags.none,
         direction: PopoverDirection.bottomWithRightAligned,
         constraints: const BoxConstraints.tightFor(width: 156),
+        decorationColor: Theme.of(context).brightness == Brightness.dark
+            ? AppFlowyPrimitiveTokens.neutral900
+            : null,
         popupBuilder: (menuContext) => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -61,14 +65,15 @@ class _DocumentQuickMenuState extends State<DocumentQuickMenu> {
                 widget.onOpen();
               },
             ),
-            if (widget.onAddTag != null)
-              AFTextMenuItem(
-                title: kbText(context, '添加标签', 'Add tag'),
-                onTap: () {
-                  PopoverContainer.of(menuContext).closeAll();
-                  widget.onAddTag?.call();
-                },
-              ),
+            AFTextMenuItem(
+              title: kbText(context, '添加标签', 'Add tag'),
+              onTap: widget.onAddTag == null
+                  ? null
+                  : () {
+                      PopoverContainer.of(menuContext).closeAll();
+                      widget.onAddTag?.call();
+                    },
+            ),
           ],
         ),
         child: SizedBox.square(
