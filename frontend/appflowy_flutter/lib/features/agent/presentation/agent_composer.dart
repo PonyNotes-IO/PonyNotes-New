@@ -57,6 +57,7 @@ class AgentComposer extends StatefulWidget {
     required this.leading,
     required this.modelSelector,
     required this.actions,
+    this.backgroundColor,
     this.inputFocus,
     this.footer,
     this.compact = false,
@@ -67,6 +68,7 @@ class AgentComposer extends StatefulWidget {
   final List<Widget> leading;
   final Widget modelSelector;
   final List<Widget> actions;
+  final Color? backgroundColor;
   final FocusNode? inputFocus;
   final Widget? footer;
   final bool compact;
@@ -104,7 +106,7 @@ class _AgentComposerState extends State<AgentComposer> {
           widget.bottomPadding ?? padding,
         ),
         decoration: BoxDecoration(
-          color: theme.surfaceColorScheme.layer01,
+          color: widget.backgroundColor ?? theme.surfaceColorScheme.layer01,
           border: Border.all(
             color: inputFocus?.hasFocus == true || _toolbarSelected
                 ? const Color(0xFFFEA58C)
