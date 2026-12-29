@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flowy_infra/platform_extension.dart';
 
 import 'package:appflowy/user/application/sign_in_bloc.dart';
@@ -177,7 +178,7 @@ class _ContinueWithPhoneSmsPageState extends State<ContinueWithPhoneSmsPage> {
   Widget _buildBackButton() {
     return Padding(
       padding: const EdgeInsets.only(left: 8, top: 8),
-      child: IconButton(
+      child: AFIconButton(
         icon: const Icon(
           Icons.arrow_back,
           size: 24,

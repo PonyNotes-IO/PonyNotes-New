@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
@@ -815,7 +816,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                       ),
                     ),
                   ),
-                  IconButton(
+                  AFIconButton(
                     tooltip: t('复制 ID', 'Copy ID'),
                     color: style.secondary,
                     visualDensity: VisualDensity.compact,
@@ -943,7 +944,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       ListTile(
         contentPadding: EdgeInsets.zero,
         title: SelectableText(value('id') as String),
-        trailing: IconButton(
+        trailing: AFIconButton(
           tooltip: t('复制 ID', 'Copy ID'),
           icon: const Icon(Icons.copy_outlined, size: 18),
           onPressed: () => Clipboard.setData(
@@ -2100,7 +2101,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           Row(children: [
             Expanded(child: Text(t(_panel.zh, _panel.en),
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600))),
-            IconButton(
+            AFIconButton(
               tooltip: t('关闭', 'Close'),
               visualDensity: VisualDensity.compact,
               color: KnowledgeBaseStyle.of(context).secondary,

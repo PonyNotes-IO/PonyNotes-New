@@ -50,7 +50,9 @@ class DesktopAppearance extends BaseAppearance {
 
     // Due to Desktop version has multiple themes, it relies on the current theme to build the ThemeData
     return ThemeData(
-      fontFamily: getFontStyle(fontFamily: fontFamily).fontFamily,
+      fontFamily: isNativeWindows
+          ? getFontStyle(fontFamily: fontFamily).fontFamily
+          : null,
       fontFamilyFallback: platformFontFamilyFallback,
       visualDensity: VisualDensity.standard,
       useMaterial3: false,

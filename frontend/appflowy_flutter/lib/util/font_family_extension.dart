@@ -13,7 +13,10 @@ extension FontFamilyExtension on String {
   //  or using the default font family
   String get fontFamilyDisplayName {
     if (isEmpty || this == defaultFontFamily) {
-      return LocaleKeys.settings_appearance_fontFamily_defaultFont.tr();
+      return (isNativeWindows
+              ? LocaleKeys.settings_appearance_fontFamily_defaultFontWindows
+              : LocaleKeys.settings_appearance_fontFamily_defaultFont)
+          .tr();
     }
     final chineseName = chineseFontDisplayNames[this];
     if (chineseName != null) return chineseName;

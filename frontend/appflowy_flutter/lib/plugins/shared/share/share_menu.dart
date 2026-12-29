@@ -3,6 +3,7 @@ import 'package:appflowy/features/share_tab/presentation/share_tab.dart'
 import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/shared/share/export_tab.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
@@ -114,7 +115,7 @@ class _ShareMenuState extends State<ShareMenu> {
                   ),
                 ),
               ),
-              IconButton(
+              AFIconButton(
                 onPressed: widget.onClose,
                 tooltip: LocaleKeys.button_close.tr(),
                 iconSize: 18,

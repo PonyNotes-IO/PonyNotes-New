@@ -6,6 +6,7 @@ import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/application/document_appearance_cubit.dart';
 import 'package:appflowy/plugins/document/presentation/editor_style.dart';
 import 'package:appflowy/shared/af_role_pb_extension.dart';
+import 'package:appflowy/shared/google_fonts_extension.dart';
 import 'package:appflowy/util/font_family_extension.dart';
 import 'package:appflowy/workspace/application/appearance_defaults.dart';
 import 'package:appflowy/workspace/application/settings/appearance/appearance_cubit.dart';
@@ -31,6 +32,7 @@ import 'package:appflowy/workspace/presentation/settings/shared/single_setting_a
 import 'package:appflowy/workspace/presentation/settings/widgets/theme_upload/theme_upload_view.dart';
 import 'package:appflowy/workspace/presentation/widgets/toggle/toggle.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
+import 'package:appflowy_ui/platform_font.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra/language.dart';
 import 'package:flowy_infra/plugins/bloc/dynamic_plugin_bloc.dart';
@@ -1092,11 +1094,11 @@ class _FontSelectorDropdownState extends State<_FontSelectorDropdown> {
                 context
                     .read<AppearanceSettingsCubit>()
                     .setFontFamily(defaultFontFamily);
-                showToastNotification(
-                  message: LocaleKeys
-                      .settings_appearance_fontFamily_resetSuccess
-                      .tr(),
-                );
+                final messageKey = isNativeWindows
+                    ? LocaleKeys
+                        .settings_appearance_fontFamily_resetSuccessWindows
+                    : LocaleKeys.settings_appearance_fontFamily_resetSuccess;
+                showToastNotification(message: messageKey.tr());
               },
               child: SizedBox(
                 height: 26,
@@ -1179,7 +1181,7 @@ class _FontListPopupState extends State<_FontListPopup> {
           )
           .toList();
 
-      // Keep the old English search term for the renamed default option.
+      // Also match the system-font alias when the displayed label differs.
       if (!_filteredOptions.contains(defaultFontFamily) &&
           'system'.contains(value.trim().toLowerCase())) {
         _filteredOptions.insert(0, defaultFontFamily);
@@ -1259,7 +1261,9 @@ class _FontListPopupState extends State<_FontListPopup> {
                         font.fontFamilyDisplayName,
                         style: TextStyle(
                           color: AFThemeExtension.of(context).textColor,
-                          fontFamily: font.fontFamilyName,
+                          fontFamily: isNativeWindows
+                              ? font.fontFamilyName
+                              : getGoogleFontSafely(font).fontFamily,
                         ),
                       ),
                     ),

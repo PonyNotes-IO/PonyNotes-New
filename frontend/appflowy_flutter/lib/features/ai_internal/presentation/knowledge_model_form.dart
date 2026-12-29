@@ -1,6 +1,7 @@
 import 'package:appflowy/features/ai_internal/application/knowledge_model_service.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_widgets.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_form_controls.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 
@@ -261,7 +262,7 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
                   children: [
                     Row(
                       children: [
-                        IconButton(
+                        AFIconButton(
                           tooltip: '返回模型列表',
                           onPressed: _saving ? null : widget.onCancel,
                           icon: const Icon(Icons.arrow_back, size: 20),
@@ -428,7 +429,7 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
                             hint: widget.initial == null
                                 ? '输入 API Key'
                                 : '留空保留已保存的密钥',
-                            suffix: IconButton(
+                            suffix: AFIconButton(
                               constraints: const BoxConstraints.tightFor(
                                 width: 32,
                                 height: 32,

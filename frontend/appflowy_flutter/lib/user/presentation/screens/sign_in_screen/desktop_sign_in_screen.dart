@@ -6,6 +6,7 @@ import 'package:appflowy/core/frameless_window.dart';
 import 'package:appflowy/env/cloud_env.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/settings/show_settings.dart';
 import 'package:appflowy/shared/window_frame_policy.dart';
 import 'package:appflowy/shared/window_title_bar.dart';
@@ -925,7 +926,7 @@ class _EmailLoginSectionState extends State<_EmailLoginSection> {
                 vertical: 12,
               ),
               suffixIcon: _controller.text.isNotEmpty
-                  ? IconButton(
+                  ? AFIconButton(
                       onPressed: () {
                         _controller.clear();
                         _focusNode.requestFocus();

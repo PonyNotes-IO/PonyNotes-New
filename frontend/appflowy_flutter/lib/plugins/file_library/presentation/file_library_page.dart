@@ -89,6 +89,10 @@ class _FileLibraryPageState extends State<FileLibraryPage> {
             final contentTopPadding =
                 shouldApplyTopPadding ? HomeSizes.topBarHeight : 0.0;
             final isSidebarHidden = menuStatus == MenuStatus.hidden;
+            final colors = Theme.of(context).colorScheme;
+            final uploadHoverColor = colors.brightness == Brightness.dark
+                ? colors.secondary
+                : colors.primary.withValues(alpha: 0.1);
 
             return Stack(
               children: [
@@ -142,7 +146,7 @@ class _FileLibraryPageState extends State<FileLibraryPage> {
                                                 _bloc.add(const FileLibraryEvent.importPdfFile());
                                               },
                                         tooltipText: '上传文件',
-                                        hoverColor: Theme.of(context).colorScheme.primary.withOpacity(0.1),
+                                        hoverColor: uploadHoverColor,
                                       );
                                     },
                                   ),

@@ -311,7 +311,7 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                IconButton(
+                AFIconButton(
                   tooltip: t('减少上限', 'Decrease limit'),
                   icon: const Icon(Icons.remove),
                   onPressed: strategy == 'legacy' || token <= 0
@@ -342,7 +342,7 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
                     ),
                   ),
                 ),
-                IconButton(
+                AFIconButton(
                   tooltip: t('增加上限', 'Increase limit'),
                   icon: const Icon(Icons.add),
                   color: style.accent,
@@ -532,7 +532,7 @@ class _ChunkChoicesState extends State<KnowledgeBaseChunkChoices> {
                 decoration: InputDecoration(
                   counterText: '',
                   hintText: kbText(context, '添加自定义项', 'Add custom value'),
-                  suffixIcon: IconButton(
+                  suffixIcon: AFIconButton(
                     icon: const Icon(Icons.add),
                     tooltip: kbText(context, '添加', 'Add'),
                     onPressed: canAdd ? addCustom : null,

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -137,7 +138,7 @@ class _AgentReplyActionsState extends State<AgentReplyActions>
       child: Wrap(
         children: [
           if (agent.independent && !agent.collaborative)
-            IconButton(
+            AFIconButton(
               style: style,
               tooltip: '从此回复创建分支',
               onPressed: messageId is String &&
@@ -153,20 +154,20 @@ class _AgentReplyActionsState extends State<AgentReplyActions>
                     )
                   : const Icon(Icons.account_tree_outlined, size: 17),
             ),
-          IconButton(
+          AFIconButton(
             style: style,
             tooltip: '复制回复',
             onPressed: _copy,
             icon: const Icon(Icons.content_copy_outlined, size: 17),
           ),
           if (WorkspaceAccess.maybeOf(context) != null)
-            IconButton(
+            AFIconButton(
               style: style,
               tooltip: '加入知识库',
               onPressed: agent.connected ? _save : null,
               icon: const Icon(Icons.bookmark_add_outlined, size: 18),
             ),
-          IconButton(
+          AFIconButton(
             style: style,
             tooltip: '请求信息',
             onPressed: _showInfo,

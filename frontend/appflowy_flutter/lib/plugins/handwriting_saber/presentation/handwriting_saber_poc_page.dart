@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show File, Platform;
 import 'dart:math' as math;
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:collection/collection.dart';
 import 'package:uuid/uuid.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
@@ -4073,7 +4074,7 @@ class _HandwritingSaberPocPageState extends State<HandwritingSaberPocPage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           // 缩小按钮
-          IconButton(
+          AFIconButton(
             onPressed: zoomLevel > _minZoom ? _zoomOut : null,
             icon: const Icon(Icons.remove, size: 18),
             tooltip: '缩小 (Cmd/Ctrl + -)',
@@ -4097,7 +4098,7 @@ class _HandwritingSaberPocPageState extends State<HandwritingSaberPocPage> {
             ),
           ),
           // 放大按钮
-          IconButton(
+          AFIconButton(
             onPressed: zoomLevel < _maxZoom ? _zoomIn : null,
             icon: const Icon(Icons.add, size: 18),
             tooltip: '放大 (Cmd/Ctrl + +)',

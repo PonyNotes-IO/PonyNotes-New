@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/util/int64_extension.dart';
 import 'package:appflowy/mobile/presentation/database/mobile_repeat_page.dart';
 import 'package:flutter/cupertino.dart';
@@ -777,7 +778,7 @@ class _EditEventPageState extends State<EditEventPage> {
               padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
                 children: [
-                  IconButton(
+                  AFIconButton(
                     icon: Icon(
                       Icons.arrow_back,
                       color: theme.iconTheme.color,

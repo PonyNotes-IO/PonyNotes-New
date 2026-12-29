@@ -2,6 +2,7 @@ import 'package:appflowy/features/agent/application/agent_controller.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_document_detail.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/af_user_profile_extension.dart';
 import 'package:appflowy/shared/appflowy_network_image.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart'
@@ -520,7 +521,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
             valueListenable: _search,
             builder: (_, value, __) => value.text.isEmpty
                 ? const SizedBox.shrink()
-                : IconButton(
+                : AFIconButton(
                     tooltip: '清除搜索',
                     padding: EdgeInsets.zero,
                     onPressed: () => _filter(_search.clear),
@@ -1031,7 +1032,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
                 children: [
-                  BackButton(onPressed: back),
+                  AFBackButton(onPressed: back),
                   _fileIcon(file.name, style),
                   const SizedBox(width: 10),
                   Expanded(

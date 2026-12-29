@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
 import 'package:appflowy/features/ai_internal/application/internal_ai_service.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_widgets.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/presentation/settings/shared/settings_body.dart';
 import 'package:appflowy/workspace/application/user/user_workspace_bloc.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -282,7 +283,7 @@ class _CustomChatModelFormState extends State<CustomChatModelForm> {
           decoration: modelInputDecoration(
             context,
             hint: 'sk-…',
-            suffix: IconButton(
+            suffix: AFIconButton(
               icon: Icon(_obscureKey ? Icons.visibility : Icons.visibility_off),
               onPressed: () => setState(() => _obscureKey = !_obscureKey),
             ),

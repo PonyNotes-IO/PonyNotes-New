@@ -395,7 +395,7 @@ class _FaqEditorState extends State<_FaqEditor> {
                   ),
                 ),
                 const SizedBox(width: 6),
-                IconButton.filledTonal(
+                AFIconButton.filledTonal(
                   tooltip: _t('添加', 'Add'),
                   onPressed: _saving || controller.text.trim().isEmpty
                       ? null
@@ -430,7 +430,7 @@ class _FaqEditorState extends State<_FaqEditor> {
                       ),
                     ),
                     if (_editable)
-                      IconButton(
+                      AFIconButton(
                         tooltip: _t('移除', 'Remove'),
                         visualDensity: VisualDensity.compact,
                         onPressed: _saving

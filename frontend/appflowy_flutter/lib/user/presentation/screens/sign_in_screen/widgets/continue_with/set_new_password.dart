@@ -1,4 +1,5 @@
 import 'package:appflowy/generated/locale_keys.g.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/user/application/sign_in_bloc.dart';
 import 'package:appflowy/user/presentation/screens/sign_in_screen/widgets/continue_with/back_to_login_in_button.dart';
 import 'package:appflowy/user/presentation/screens/sign_in_screen/widgets/continue_with/continue_with_button.dart';
@@ -178,7 +179,7 @@ class _SetNewPasswordWidgetState extends State<SetNewPasswordWidget> {
     return Container(
       alignment: Alignment.centerLeft,
       margin: const EdgeInsets.only(top: 8),
-      child: IconButton(
+      child: AFIconButton(
         icon: FlowySvg(
           FlowySvgs.back_m,
           color: theme.textColorScheme.primary,

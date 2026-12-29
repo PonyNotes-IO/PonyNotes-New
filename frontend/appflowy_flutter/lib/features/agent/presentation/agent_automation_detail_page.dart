@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -164,7 +165,7 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
                       child: Row(
                         children: [
                           if (widget.onBack != null)
-                            BackButton(onPressed: widget.onBack)
+                            AFBackButton(onPressed: widget.onBack)
                           else ...[
                             DecoratedBox(
                               decoration: BoxDecoration(
@@ -339,7 +340,7 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
   Widget _action(String label, IconData icon, VoidCallback onPressed) {
     final theme = AppFlowyTheme.of(context);
     final foreground = theme.textColorScheme.primary;
-    return IconButton(
+    return AFIconButton(
       tooltip: label,
       onPressed: blocked ? null : onPressed,
       style: IconButton.styleFrom(
@@ -399,7 +400,7 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
                               color: foreground)),
                     ),
                     if (long)
-                      IconButton(
+                      AFIconButton(
                         tooltip: expanded ? '收起执行内容' : '展开执行内容',
                         onPressed: () => setState(() => expanded = !expanded),
                         visualDensity: VisualDensity.compact,

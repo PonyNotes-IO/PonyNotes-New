@@ -1,6 +1,7 @@
 // ThemeData in mobile
 import 'package:appflowy/plugins/document/presentation/editor_plugins/mobile_toolbar_v3/aa_menu/_toolbar_theme.dart';
 import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
+import 'package:appflowy_ui/platform_font.dart';
 import 'package:flowy_infra/size.dart';
 import 'package:flowy_infra/theme.dart';
 import 'package:flowy_infra/theme_extension.dart';
@@ -88,7 +89,7 @@ class MobileAppearance extends BaseAppearance {
         backgroundColor: background,
         centerTitle: false,
         titleTextStyle: TextStyle(
-          fontFamily: fontStyle.fontFamily,
+          fontFamily: isNativeWindows ? fontStyle.fontFamily : null,
           color: onBackground,
           fontSize: 18,
           fontWeight: FontWeight.w600,

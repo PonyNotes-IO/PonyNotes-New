@@ -13,6 +13,7 @@ import 'package:appflowy/features/share_tab/presentation/share_tab.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/shared/share/constants.dart';
 import 'package:appflowy/plugins/shared/share/publication_activity.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/workspace/application/view/view_publish_service.dart';
@@ -863,7 +864,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
           child: Text(published ? '撤销' : '重新发布', textAlign: TextAlign.center),
         ),
       ],
-      builder: (context, controller, child) => IconButton(
+      builder: (context, controller, child) => AFIconButton(
         tooltip: '更多操作',
         onPressed: enabled
             ? () => controller.isOpen ? controller.close() : controller.open()

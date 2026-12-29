@@ -10,6 +10,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_plugin.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/home_sizes.dart';
@@ -282,7 +283,7 @@ class _SidebarKnowledgeBaseButtonState
                                   ?.knowledge
                                   .canManage ??
                               false))))
-                IconButton(
+                AFIconButton(
                   key: ValueKey('knowledge-base-create-${category.name}'),
                   tooltip: kbText(
                     context,

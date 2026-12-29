@@ -6,6 +6,8 @@ class ColorSchemeConstants {
   static const white = Color(0xFFFFFFFF);
   static const lightHover = Color(0x0F302B26);
   static const darkHover = Color(0x14FFF9F2);
+  static const darkHoverBackground = Color(0xFF2B2B2B);
+  static const darkHoverForeground = Color(0xE5FFFFFF);
   static const lightSelector = Color(0xFFf2fcFF);
   static const lightBg1 = Color(0xFFf9f9f9);
   static const lightBg2 = Color(0x0Dff3800);
@@ -131,10 +133,10 @@ class DefaultColorScheme extends FlowyColorScheme {
           hint: const Color(0xFF59647a),
           primary: ColorSchemeConstants.darkMain2,
           onPrimary: ColorSchemeConstants.darkShader1,
-          hoverBG1: const Color(0x0Dff3800),
+          hoverBG1: ColorSchemeConstants.darkHoverBackground,
           hoverBG2: ColorSchemeConstants.darkHover,
           hoverBG3: ColorSchemeConstants.darkShader3,
-          hoverFG: const Color(0xE5FFFFFF),
+          hoverFG: ColorSchemeConstants.darkHoverForeground,
           questionBubbleBG: ColorSchemeConstants.darkShader3,
           progressBarBGColor: ColorSchemeConstants.darkShader3,
           toolbarColor: ColorSchemeConstants.darkInput,

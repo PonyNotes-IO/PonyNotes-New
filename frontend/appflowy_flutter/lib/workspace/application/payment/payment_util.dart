@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:appflowy/env/cloud_env.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/startup/android_privacy_consent.dart';
 import 'package:appflowy/startup/tasks/app_widget.dart';
@@ -664,7 +665,7 @@ class PaymentUtil {
           return Scaffold(
             appBar: AppBar(
               title: const Text('支付'),
-              leading: IconButton(
+              leading: AFIconButton(
                 icon: const Icon(Icons.close),
                 onPressed: () => Navigator.of(context).maybePop(),
               ),

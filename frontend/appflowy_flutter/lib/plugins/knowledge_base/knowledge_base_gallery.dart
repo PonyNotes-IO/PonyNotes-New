@@ -5,6 +5,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart'
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_gallery_viewer.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
@@ -351,7 +352,7 @@ class _KnowledgeBaseGalleryState extends State<KnowledgeBaseGallery> {
     ValueChanged<T> onSelected,
   ) {
     final style = KnowledgeBaseStyle.of(context);
-    return PopupMenuButton<T>(
+    return AFPopupMenuButton<T>(
       tooltip: label,
       onSelected: onSelected,
       itemBuilder: (_) => [

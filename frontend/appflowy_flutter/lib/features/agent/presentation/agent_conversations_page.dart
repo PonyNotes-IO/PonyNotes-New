@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flowy_infra/platform_extension.dart';
@@ -562,7 +563,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                           enabled: enabled,
                         ),
                       ),
-                      IconButton(
+                      AFIconButton(
                         tooltip: '上传文件',
                         style: IconButton.styleFrom(
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,

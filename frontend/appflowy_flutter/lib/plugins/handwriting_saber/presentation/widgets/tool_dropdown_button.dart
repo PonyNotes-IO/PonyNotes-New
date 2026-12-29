@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
@@ -116,7 +117,7 @@ class ToolDropdownButton extends StatelessWidget {
               ),
             ),
             // 下拉指示器区域
-            PopupMenuButton<Tool>(
+            AFPopupMenuButton<Tool>(
               offset: const Offset(0, 40),
               tooltip: '选择$displayLabel类型',
               onSelected: onToolChanged,

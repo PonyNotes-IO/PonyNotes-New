@@ -2,6 +2,7 @@ import 'package:appflowy/plugins/document/application/note_link_data.dart';
 import 'package:appflowy/plugins/document/application/note_relations_controller.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/backlinks/note_reference_picker.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/mention/mention_page_block.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/entities.pb.dart';
 import 'package:flutter/material.dart';
 
@@ -168,7 +169,7 @@ Future<void> showBlockReferenceSources(
                         'References to this passage · $count notes',
                       ),
                     ),
-                    trailing: IconButton(
+                    trailing: AFIconButton(
                       icon: const Icon(Icons.close),
                       tooltip: referenceText(context, '关闭', 'Close'),
                       onPressed: () => Navigator.pop(dialogContext),

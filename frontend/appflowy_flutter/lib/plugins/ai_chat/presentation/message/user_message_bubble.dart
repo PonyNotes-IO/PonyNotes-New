@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import 'package:appflowy/generated/flowy_svgs.g.dart';
@@ -396,7 +397,7 @@ class _MessageImageState extends State<_MessageImage> {
     return Positioned(
       top: 8,
       right: 8,
-      child: IconButton(
+      child: AFIconButton(
         onPressed: () => Navigator.of(context).pop(),
         icon: Container(
           padding: const EdgeInsets.all(4),
@@ -503,7 +504,7 @@ class _MessageImageFromPathState extends State<_MessageImageFromPath> {
             Positioned(
               top: 8,
               right: 8,
-              child: IconButton(
+              child: AFIconButton(
                 onPressed: () => Navigator.of(context).pop(),
                 icon: Container(
                   padding: const EdgeInsets.all(4),

@@ -1,5 +1,6 @@
 import 'package:appflowy/workspace/application/settings/settings_dialog_bloc.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:appflowy_ui/platform_font.dart';
 import 'package:flowy_infra_ui/widget/spacing.dart';
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -50,6 +51,16 @@ class SettingsMenuElement extends StatelessWidget {
         SettingsPage.featureFlags => Symbols.flag,
         SettingsPage.mcp => Symbols.network_node,
       };
+
+  static const _fontFamilyFallback = [
+    'SimHei',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Noto Sans CJK SC',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    'Segoe UI',
+  ];
 
   static const _textHeightBehavior = TextHeightBehavior(
     applyHeightToFirstAscent: false,
@@ -157,6 +168,8 @@ class SettingsMenuElement extends StatelessWidget {
     double? fontSize,
   }) {
     return theme.textStyle.body.standard(color: color).copyWith(
+          fontFamily: isNativeWindows ? null : 'SimHei',
+          fontFamilyFallback: platformFontFamilyFallback ?? _fontFamilyFallback,
           fontSize: fontSize,
           fontWeight: FontWeight.w400,
         );

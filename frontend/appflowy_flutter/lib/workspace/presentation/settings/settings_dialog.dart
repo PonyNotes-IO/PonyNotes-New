@@ -3,6 +3,7 @@ import 'package:appflowy/features/ai_internal/presentation/ai_provider_settings_
 import 'package:appflowy/features/mcp/presentation/mcp_settings_view.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/application/sidebar/space/space_bloc.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/shared/share/constants.dart';
@@ -251,7 +252,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   Positioned(
                     top: 4,
                     right: 4,
-                    child: IconButton(
+                    child: AFIconButton(
                       tooltip:
                           MaterialLocalizations.of(context).closeButtonTooltip,
                       color: Colors.grey,

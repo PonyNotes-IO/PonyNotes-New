@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -197,7 +198,7 @@ class AIComposerSendButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
-    return IconButton.filled(
+    return AFIconButton.filled(
       tooltip: '发送消息',
       onPressed: onPressed,
       style: IconButton.styleFrom(

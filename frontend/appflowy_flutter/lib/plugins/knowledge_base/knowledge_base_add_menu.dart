@@ -6,6 +6,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_import_dialog.dar
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_manual_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -125,7 +126,7 @@ Future<bool?> showKnowledgeBaseAddition(
                               style: Theme.of(context).textTheme.bodySmall),
                         ],
                       ))),
-              IconButton(
+              AFIconButton(
                   tooltip: kbText(context, '关闭', 'Dismiss'),
                   onPressed: toast.removeCustomToast,
                   icon: const Icon(Icons.close, size: 16)),
@@ -166,7 +167,7 @@ class KnowledgeBaseAddMenu extends StatelessWidget {
 
     final theme = AppFlowyTheme.of(context);
     final materialTheme = Theme.of(context);
-    return PopupMenuButton<String>(
+    return AFPopupMenuButton<String>(
       tooltip: kbText(context, '添加资料', 'Add content'),
       padding: EdgeInsets.zero,
       position: PopupMenuPosition.under,

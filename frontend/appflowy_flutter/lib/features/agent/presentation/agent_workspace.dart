@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/core/helpers/url_launcher.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
@@ -1251,7 +1252,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                                 agent.changed();
                               },
                       ),
-                      IconButton(
+                      AFIconButton(
                         tooltip: '笔记工具设置',
                         icon: const Icon(Icons.tune, size: 20),
                         onPressed: agent.running || !agent.connected
@@ -1465,7 +1466,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                     onSettings: _settings,
                   ),
                 ),
-              IconButton(
+              AFIconButton(
                 tooltip: '添加图片或文件',
                 style: IconButton.styleFrom(
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1494,7 +1495,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                   ),
             actions: [
               if (!widget.showModeSelector || !agent.canUseSharedAgents)
-                IconButton(
+                AFIconButton(
                   tooltip: '对话设置',
                   style: IconButton.styleFrom(
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1509,7 +1510,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                 builder: (context, value, _) {
                   final hasText = value.text.trim().isNotEmpty;
                   final stop = agent.running && !hasText;
-                  return IconButton.filled(
+                  return AFIconButton.filled(
                     tooltip: stop
                         ? '停止任务'
                         : agent.running

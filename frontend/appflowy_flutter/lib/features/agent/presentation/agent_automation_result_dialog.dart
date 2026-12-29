@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -108,7 +109,7 @@ class AgentAutomationResultDialog extends StatelessWidget {
                         ),
                       ),
                       _CopyResult(run: run),
-                      IconButton(
+                      AFIconButton(
                         tooltip: '关闭',
                         icon: const Icon(Icons.close_rounded, size: 20),
                         color: colors.secondary,
@@ -261,7 +262,7 @@ class _CopyResultState extends State<_CopyResult> {
   @override
   Widget build(BuildContext context) {
     final colors = AppFlowyTheme.of(context).textColorScheme;
-    return IconButton(
+    return AFIconButton(
       tooltip: copied ? '已复制' : '复制结果',
       color: copied ? colors.success : colors.secondary,
       icon: Icon(copied ? Icons.check_rounded : Icons.copy_outlined, size: 18),

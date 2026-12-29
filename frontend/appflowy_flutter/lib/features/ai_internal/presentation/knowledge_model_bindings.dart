@@ -1,6 +1,7 @@
 import 'package:appflowy/features/ai_internal/application/knowledge_model_service.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_widgets.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 
 class KnowledgeModelBindings extends StatefulWidget {
@@ -134,7 +135,7 @@ class _KnowledgeModelBindingsState extends State<KnowledgeModelBindings> {
             children: [
               Row(
                 children: [
-                  IconButton(
+                  AFIconButton(
                     tooltip: '返回模型列表',
                     onPressed: _saving ? null : widget.onBack,
                     icon: const Icon(Icons.arrow_back),

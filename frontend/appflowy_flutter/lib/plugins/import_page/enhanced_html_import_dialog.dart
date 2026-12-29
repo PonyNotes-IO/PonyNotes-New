@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:async';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'dart:convert';
@@ -98,7 +99,7 @@ class _EnhancedHtmlImportDialogState extends State<EnhancedHtmlImportDialog> {
             style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
           ),
           const Spacer(),
-          IconButton(
+          AFIconButton(
             onPressed: () {
               _cancelProcessing();
               Navigator.of(context).pop();
@@ -121,7 +122,7 @@ class _EnhancedHtmlImportDialogState extends State<EnhancedHtmlImportDialog> {
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
         ),
-        IconButton(
+        AFIconButton(
           onPressed: () {
             _cancelProcessing();
             Navigator.of(context).pop();
@@ -224,7 +225,7 @@ class _EnhancedHtmlImportDialogState extends State<EnhancedHtmlImportDialog> {
                       ],
                     ),
                   ),
-                  IconButton(
+                  AFIconButton(
                     onPressed: _isProcessing
                         ? null
                         : () {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/user/application/sign_in_bloc.dart';
 import 'package:appflowy/util/keyboard_inset.dart';
 import 'package:appflowy/util/validator.dart';
@@ -530,7 +531,7 @@ class _ContinueWithMagicLinkOrPasscodePageState
     return Container(
       alignment: Alignment.centerLeft,
       margin: const EdgeInsets.only(top: 20),
-      child: IconButton(
+      child: AFIconButton(
         icon: FlowySvg(
           FlowySvgs.back_m,
           color: theme.textColorScheme.primary,

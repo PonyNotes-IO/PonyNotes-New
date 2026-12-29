@@ -1040,7 +1040,7 @@ extension on _WorkspaceAgentSettingsDialogState {
                     onChanged: (_) => _saveStarterQuestions(),
                   ),
                 ),
-                IconButton(
+                AFIconButton(
                   tooltip: '删除问题',
                   icon: const Icon(Icons.delete_outline),
                   onPressed: saving

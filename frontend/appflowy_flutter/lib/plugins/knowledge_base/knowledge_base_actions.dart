@@ -2,6 +2,7 @@ import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_settings.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_icon_popup.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -139,7 +140,7 @@ class KnowledgeBaseActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = AppFlowyTheme.of(context);
-    return PopupMenuButton<_Action>(
+    return AFPopupMenuButton<_Action>(
       tooltip: kbText(context, '管理知识库', 'Manage knowledge base'),
       padding: EdgeInsets.zero,
       position: PopupMenuPosition.under,

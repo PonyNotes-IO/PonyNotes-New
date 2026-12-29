@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -168,7 +169,7 @@ class ViewPanesState extends State<ViewPanes> {
                                             .bodySmall,
                                       ),
                                     ),
-                                    IconButton(
+                                    AFIconButton(
                                       padding: EdgeInsets.zero,
                                       constraints:
                                           const BoxConstraints.tightFor(

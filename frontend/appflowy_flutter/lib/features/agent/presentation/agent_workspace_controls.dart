@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import '../application/agent_controller.dart';
 import '../application/agent_permissions.dart';
@@ -45,7 +46,7 @@ class AgentWorkspaceControls extends StatelessWidget {
                 onPressed: agent.retryArtifacts,
                 child: Text(agent.artifactError!),
               ),
-            PopupMenuButton<String>(
+            AFPopupMenuButton<String>(
               key: const Key('agent-approval-mode'),
               enabled: agent.connected &&
                   !agent.connecting &&

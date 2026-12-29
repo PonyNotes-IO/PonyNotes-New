@@ -2,10 +2,12 @@ import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/mobile/presentation/base/app_bar/mobile_app_bar.dart';
 import 'package:appflowy/mobile/presentation/widgets/flowy_mobile_search_text_field.dart';
 import 'package:appflowy/mobile/presentation/widgets/widgets.dart';
+import 'package:appflowy/shared/google_fonts_extension.dart';
 import 'package:appflowy/util/font_family_extension.dart';
 import 'package:appflowy/workspace/application/settings/appearance/appearance_cubit.dart';
 import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:appflowy_ui/platform_font.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -106,7 +108,11 @@ class _FontSelectorState extends State<FontSelector> {
           isSelected: widget.selectedFontFamilyName == font,
           showTopBorder: false,
           onTap: () => widget.onFontFamilySelected(font),
-          fontFamily: font.fontFamilyName,
+          fontFamily: isNativeWindows
+              ? font.fontFamilyName
+              : font == defaultFontFamily
+                  ? defaultFontFamily
+                  : getGoogleFontSafely(font).fontFamily,
           backgroundColor: Colors.transparent,
         );
       },

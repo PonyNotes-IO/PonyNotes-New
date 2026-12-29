@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -1048,7 +1049,7 @@ class _CustomTimePickerBottomSheetState
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              IconButton(
+              AFIconButton(
                 onPressed: () {
                   setState(() {
                     currentMonth = DateTime(
@@ -1068,7 +1069,7 @@ class _CustomTimePickerBottomSheetState
                   color: af.onBackground,
                 ),
               ),
-              IconButton(
+              AFIconButton(
                 onPressed: () {
                   setState(() {
                     currentMonth = DateTime(

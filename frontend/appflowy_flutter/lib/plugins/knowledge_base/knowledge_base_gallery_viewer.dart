@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -353,7 +354,7 @@ class _KnowledgeBaseGalleryViewerState
         child: child,
       );
   Widget _button(IconData icon, String tooltip, VoidCallback action) =>
-      IconButton(
+      AFIconButton(
         color: Colors.white,
         iconSize: 21,
         tooltip: tooltip,
@@ -616,7 +617,7 @@ class _SectionState extends State<_Section> {
               ),
             ),
             if (widget.copy.isNotEmpty)
-              IconButton(
+              AFIconButton(
                 tooltip: kbText(
                   context,
                   '复制${widget.title}',
@@ -630,7 +631,7 @@ class _SectionState extends State<_Section> {
                 ),
               ),
             if (widget.close != null)
-              IconButton(
+              AFIconButton(
                 tooltip: kbText(context, '收起信息', 'Hide information'),
                 onPressed: widget.close,
                 icon: Icon(Icons.last_page, size: 20, color: style.secondary),

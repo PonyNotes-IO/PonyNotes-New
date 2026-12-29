@@ -9,6 +9,7 @@ import 'package:appflowy/mobile/presentation/search/view_ancestor_cache.dart';
 import 'package:appflowy/plugins/blank/blank.dart';
 import 'package:appflowy/plugins/database/calendar/application/calendar_unsaved_guard.dart';
 import 'package:appflowy/plugins/document/presentation/editor_notification.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/feature_flags.dart';
 import 'package:appflowy/shared/loading.dart';
 import 'package:appflowy/startup/startup.dart';
@@ -992,7 +993,7 @@ class _PonyNotesHeaderState extends State<_PonyNotesHeader> {
     Color? foregroundColor,
   }) {
     final tooltip = 'versionHistory.title'.tr();
-    return IconButton(
+    return AFIconButton(
       tooltip: tooltip,
       constraints: const BoxConstraints.tightFor(width: 30, height: 30),
       padding: EdgeInsets.zero,
@@ -1401,9 +1402,6 @@ class _PonyNotesHeaderState extends State<_PonyNotesHeader> {
               margin: EdgeInsets.zero,
               radius: BorderRadius.circular(8),
               backgroundColor: Colors.transparent,
-              hoverColor: Theme.of(context).brightness == Brightness.dark
-                  ? AppFlowyPrimitiveTokens.neutralBlack2b
-                  : null,
               text: FlowySvg(
                 FlowySvgs.three_dots_s,
                 color: sidebarIconColor(context),

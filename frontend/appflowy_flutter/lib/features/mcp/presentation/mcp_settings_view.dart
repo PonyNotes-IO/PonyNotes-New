@@ -5,6 +5,7 @@ import 'package:appflowy/features/mcp/application/mcp_audit_log.dart';
 import 'package:appflowy/features/mcp/application/mcp_permissions.dart';
 import 'package:appflowy/features/mcp/application/mcp_server_service.dart';
 import 'package:appflowy/features/mcp/application/mcp_tools.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flowy_svg/flowy_svg.dart';
@@ -413,7 +414,7 @@ class _McpSettingsViewState extends State<McpSettingsView> {
                 Positioned(
                   top: 0,
                   right: 0,
-                  child: IconButton(
+                  child: AFIconButton(
                     tooltip: '复制 MCP 配置',
                     onPressed: _service.token == null
                         ? null
@@ -457,7 +458,7 @@ class _McpSettingsViewState extends State<McpSettingsView> {
           Row(
             children: [
               Expanded(child: _sectionTitle(context, 'MCP 完整设置指南')),
-              IconButton(
+              AFIconButton(
                 tooltip: '关闭指南',
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close, size: 20),
@@ -468,7 +469,7 @@ class _McpSettingsViewState extends State<McpSettingsView> {
           Row(
             children: [
               Expanded(child: SelectableText(_service.endpoint)),
-              IconButton(
+              AFIconButton(
                 tooltip: '复制连接地址',
                 icon: const Icon(Icons.copy_outlined, size: 18),
                 onPressed: () => _copy(_service.endpoint, '连接地址已复制'),
@@ -745,7 +746,7 @@ class _McpSettingsViewState extends State<McpSettingsView> {
                   ),
                 ),
               ),
-              IconButton(
+              AFIconButton(
                 tooltip: _showToken ? '隐藏 Token' : '显示 Token',
                 onPressed: () => setState(() => _showToken = !_showToken),
                 icon: Icon(
@@ -825,7 +826,7 @@ class _McpSettingsViewState extends State<McpSettingsView> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
+                AFIconButton(
                   tooltip: _showSearch ? '收起搜索' : '搜索客户端',
                   icon: const Icon(Icons.search, size: 18),
                   color: theme.iconColorScheme.secondary,
@@ -1023,7 +1024,7 @@ class _McpSettingsViewState extends State<McpSettingsView> {
                             ),
                           ),
                         ),
-                        IconButton(
+                        AFIconButton(
                           tooltip: '关闭',
                           onPressed: () => Navigator.of(dialogContext).pop(),
                           icon: const Icon(Icons.close, size: 20),

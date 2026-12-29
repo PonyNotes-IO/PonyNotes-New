@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/presentation/settings/widgets/members/workspace_member_bloc.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy/workspace/presentation/widgets/pop_up_action.dart';
@@ -252,7 +253,7 @@ class _InviteMemberByEmailState extends State<InviteMemberByEmail> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        IconButton(
+                        AFIconButton(
                           tooltip: '搜索',
                           icon: isSearching
                               ? const CircularProgressIndicator(strokeWidth: 2)

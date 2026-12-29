@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -131,7 +132,7 @@ class _PhotoGalleryBrowserState extends State<PhotoGalleryBrowser> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (arrows)
-            IconButton(
+            AFIconButton(
               tooltip: MaterialLocalizations.of(context).previousPageTooltip,
               onPressed: _index == 0 ? null : () => select(_index - 1),
               icon: const Icon(Icons.chevron_left),
@@ -151,7 +152,7 @@ class _PhotoGalleryBrowserState extends State<PhotoGalleryBrowser> {
             ),
           ),
           if (arrows)
-            IconButton(
+            AFIconButton(
               tooltip: MaterialLocalizations.of(context).nextPageTooltip,
               onPressed: _index == widget.count - 1
                   ? null

@@ -9,6 +9,7 @@ import 'package:appflowy/plugins/document/application/note_relations_controller.
 import 'package:appflowy/plugins/document/presentation/editor_plugins/mention/mention_block.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/mention/mention_page_block.dart';
 import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_plugin.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/entities.pb.dart';
@@ -227,7 +228,7 @@ class _BacklinkPanelState extends State<BacklinkPanel> {
                     'Text matches; these are not linked references',
                   ),
                 ),
-                trailing: IconButton(
+                trailing: AFIconButton(
                   icon: const Icon(Icons.close),
                   onPressed: () => Navigator.pop(dialogContext),
                 ),
@@ -347,7 +348,7 @@ class _BacklinkPanelState extends State<BacklinkPanel> {
               ),
               if (context.read<TabsBloc?>() != null &&
                   controller.views.containsKey(widget.pageId))
-                IconButton(
+                AFIconButton(
                   tooltip: text('关系图谱', 'Relationship graph'),
                   icon: const Icon(Icons.hub_outlined, size: 18),
                   onPressed: () => context.read<TabsBloc>().add(
@@ -358,7 +359,7 @@ class _BacklinkPanelState extends State<BacklinkPanel> {
                         ),
                       ),
                 ),
-              PopupMenuButton<String>(
+              AFPopupMenuButton<String>(
                 tooltip: text('更多引用操作', 'More reference actions'),
                 onSelected: (action) {
                   if (action == 'discover') {

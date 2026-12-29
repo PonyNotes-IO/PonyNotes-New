@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:async';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:file_picker/file_picker.dart';
@@ -93,7 +94,7 @@ class _EnhancedWordImportDialogState extends State<EnhancedWordImportDialog> {
           style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
         ),
         const Spacer(),
-        IconButton(
+        AFIconButton(
           onPressed: () {
             _cancelProcessing();
             Navigator.of(context).pop();
