@@ -149,6 +149,7 @@ class KnowledgeBaseAddMenu extends StatelessWidget {
     required this.onLinkDataSource,
     this.onOpenChanged,
     this.iconColor,
+    this.icon,
   });
 
   final bool canManage;
@@ -158,6 +159,7 @@ class KnowledgeBaseAddMenu extends StatelessWidget {
   final VoidCallback onLinkDataSource;
   final ValueChanged<bool>? onOpenChanged;
   final Color? iconColor;
+  final Widget? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -184,11 +186,12 @@ class KnowledgeBaseAddMenu extends StatelessWidget {
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.black.withValues(alpha: 0.14),
       elevation: 4,
-      icon: Icon(
-        Icons.add,
-        size: 18,
-        color: iconColor ?? theme.iconColorScheme.primary,
-      ),
+      icon: icon ??
+          Icon(
+            Icons.add,
+            size: 18,
+            color: iconColor ?? theme.iconColorScheme.primary,
+          ),
       onOpened: () => onOpenChanged?.call(true),
       onCanceled: () => onOpenChanged?.call(false),
       itemBuilder: (context) => [

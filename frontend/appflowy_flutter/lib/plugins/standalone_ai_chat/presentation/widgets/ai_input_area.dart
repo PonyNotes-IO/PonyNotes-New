@@ -430,8 +430,8 @@ class _AIInputAreaState extends State<AIInputArea> {
                     widget.customMargin ?? AIWelcomeTheme.inputContainerPadding,
                 width: widget.customWidth ?? AIWelcomeTheme.inputContainerWidth,
                 child: AgentComposer(
-                  // The toolbar buttons already leave space below their icons.
-                  bottomPadding: 8,
+                  toolbarSpacing: 12,
+                  bottomPadding: 4,
                   input: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -456,7 +456,7 @@ class _AIInputAreaState extends State<AIInputArea> {
                     AFIconButton(
                       tooltip: '上传附件（支持图片和文件）',
                       onPressed: _handleAttachmentTap,
-                      icon: const Icon(Icons.attach_file, size: 18),
+                      icon: const AIComposerAttachmentIcon(),
                     ),
                     if (widget.onChatHistoryTap != null)
                       AFIconButton(

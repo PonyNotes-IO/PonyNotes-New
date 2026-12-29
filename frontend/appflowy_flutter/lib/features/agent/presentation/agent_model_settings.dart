@@ -311,7 +311,6 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
             : null,
         style: MenuItemButton.styleFrom(
           backgroundColor: selected ? color.withValues(alpha: .08) : null,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
         leadingIcon: brand == null
             ? Icon(Icons.auto_awesome_outlined, size: 14, color: color)
@@ -369,7 +368,6 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
             widget.enabled && !updating ? () => _select(active, level) : null,
         style: MenuItemButton.styleFrom(
           backgroundColor: selected ? foreground.withValues(alpha: .08) : null,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
         trailingIcon: selected
             ? Icon(Icons.check, size: 14, color: foreground)
@@ -411,6 +409,9 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
           textStyle: textStyle,
           minimumSize: const Size(0, 26),
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(6)),
+          ),
           visualDensity: VisualDensity.standard,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),

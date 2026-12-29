@@ -1,3 +1,4 @@
+import 'package:appflowy/core/helpers/target_platform.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,11 @@ class AgentComposerFrame extends StatelessWidget {
   const AgentComposerFrame({super.key, required this.child});
 
   final Widget child;
+
+  static const double toolbarSpacing = 10;
+
+  // The composer's 1 px border brings the toolbar-to-edge gap to 8 px.
+  static const double composerBottomPadding = 7;
 
   static double horizontalInset(double width) => width < 600 ? 16 : 52;
 
@@ -62,6 +68,7 @@ class AgentComposer extends StatefulWidget {
     this.inputFocus,
     this.footer,
     this.compact = false,
+    this.toolbarSpacing = 8,
     this.bottomPadding,
   });
 
@@ -73,6 +80,7 @@ class AgentComposer extends StatefulWidget {
   final FocusNode? inputFocus;
   final Widget? footer;
   final bool compact;
+  final double toolbarSpacing;
   final double? bottomPadding;
 
   @override
@@ -134,7 +142,7 @@ class _AgentComposerState extends State<AgentComposer> {
             constraints: BoxConstraints(minHeight: compact ? 40 : 72),
             child: widget.input,
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: widget.toolbarSpacing),
           TapRegion(
             enabled: inputFocus != null,
             behavior: HitTestBehavior.translucent,
@@ -180,6 +188,32 @@ class _AgentComposerState extends State<AgentComposer> {
             widget.footer!,
           ],
         ],
+      ),
+    );
+  }
+}
+
+class AIComposerAttachmentIcon extends StatelessWidget {
+  const AIComposerAttachmentIcon({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Theme.of(context).platform.isDesktop) {
+      return const Icon(Icons.attach_file, size: 18);
+    }
+
+    // The supplied image includes padding around the paperclip.
+    return const SizedBox.square(
+      dimension: 18,
+      child: OverflowBox(
+        minWidth: 28,
+        maxWidth: 28,
+        minHeight: 28,
+        maxHeight: 28,
+        child: ImageIcon(
+          AssetImage('assets/images/icons/ask_ai_attachment.png'),
+          size: 28,
+        ),
       ),
     );
   }

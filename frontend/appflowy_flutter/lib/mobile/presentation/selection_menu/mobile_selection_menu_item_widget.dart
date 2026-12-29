@@ -36,7 +36,12 @@ class MobileSelectionMenuItemWidget extends StatelessWidget {
         ),
         style: ButtonStyle(
           alignment: Alignment.centerLeft,
-          overlayColor: WidgetStateProperty.all(Colors.transparent),
+          overlayColor: WidgetStateProperty.resolveWith(
+            (states) => style == MobileSelectionMenuStyle.dark &&
+                    states.contains(WidgetState.hovered)
+                ? style.selectionMenuItemSelectedColor
+                : Colors.transparent,
+          ),
           backgroundColor: isSelected
               ? WidgetStateProperty.all(
                   style.selectionMenuItemSelectedColor,
@@ -118,10 +123,10 @@ class MobileSelectionMenuStyle extends SelectionMenuStyle {
   );
 
   static const MobileSelectionMenuStyle dark = MobileSelectionMenuStyle(
-    selectionMenuBackgroundColor: Color(0xFF424242),
+    selectionMenuBackgroundColor: Color(0xFF202020),
     selectionMenuItemTextColor: Color(0xFFFFFFFF),
     selectionMenuItemIconColor: Color(0xFFFFFFFF),
-    selectionMenuItemSelectedColor: Color(0xFF666666),
+    selectionMenuItemSelectedColor: Color(0xFF383838),
     selectionMenuItemRightIconColor: Color(0xB3FFFFFF),
     selectionMenuItemSelectedTextColor: Color(0xFF131720),
     selectionMenuItemSelectedIconColor: Color(0xFF131720),

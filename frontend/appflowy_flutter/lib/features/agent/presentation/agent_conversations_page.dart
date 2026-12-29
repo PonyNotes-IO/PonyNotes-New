@@ -518,6 +518,8 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                   ),
                   builder: (field, referenceButton) => AgentComposer(
                     compact: true,
+                    toolbarSpacing: AgentComposerFrame.toolbarSpacing,
+                    bottomPadding: AgentComposerFrame.composerBottomPadding,
                     input: field,
                     inputFocus: inputFocus,
                     leading: [
@@ -571,7 +573,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                         ),
                         onPressed: enabled ? _attach : null,
                         visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.attach_file, size: 18),
+                        icon: const AIComposerAttachmentIcon(),
                       ),
                       referenceButton,
                     ],

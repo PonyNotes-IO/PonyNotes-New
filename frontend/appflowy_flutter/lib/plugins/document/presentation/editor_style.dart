@@ -291,13 +291,16 @@ class EditorStyleCustomizer {
   SelectionMenuStyle selectionMenuStyleBuilder() {
     final theme = Theme.of(context);
     final afThemeExtension = AFThemeExtension.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return SelectionMenuStyle(
-      selectionMenuBackgroundColor: theme.cardColor,
+      selectionMenuBackgroundColor:
+          isDark ? const Color(0xFF202020) : theme.cardColor,
       selectionMenuItemTextColor: afThemeExtension.onBackground,
       selectionMenuItemIconColor: afThemeExtension.onBackground,
       selectionMenuItemSelectedIconColor: theme.colorScheme.onSurface,
       selectionMenuItemSelectedTextColor: theme.colorScheme.onSurface,
-      selectionMenuItemSelectedColor: afThemeExtension.greyHover,
+      selectionMenuItemSelectedColor:
+          isDark ? const Color(0xFF383838) : afThemeExtension.greyHover,
       selectionMenuUnselectedLabelColor: afThemeExtension.onBackground,
       selectionMenuDividerColor: afThemeExtension.greyHover,
       selectionMenuLinkBorderColor: afThemeExtension.greyHover,

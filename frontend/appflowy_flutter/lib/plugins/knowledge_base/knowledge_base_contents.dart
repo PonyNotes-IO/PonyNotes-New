@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:appflowy/features/ai_internal/application/knowledge_model_service.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_bindings.dart';
+import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
@@ -21,7 +22,10 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki_history.dart
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_manual_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_note_editor.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/workspace/presentation/home/home_sizes.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
+import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_entry_style.dart';
+import 'package:appflowy/workspace/presentation/home/menu/view/view_item.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_graph.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -29,11 +33,13 @@ import 'package:collection/collection.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart'
     show
         AppFlowyPopover,
+        FlowyText,
         FlowyTooltip,
         PopoverClickHandler,
         PopoverContainer,
         PopoverDirection;
 import 'package:flowy_infra_ui/widget/mouse_hover_builder.dart';
+import 'package:flowy_svg/flowy_svg.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_document_menu.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -42,7 +48,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as path;
 
-const knowledgeBaseMiddlePaneWidth = 270.0;
+const knowledgeBaseMiddlePaneWidth =
+    HomeSizes.defaultSpaceHubMiddlePaneWidth - HomeSizes.spaceHubDividerWidth;
 
 enum _Section {
   files,
@@ -72,13 +79,13 @@ enum _Section {
 }
 
 enum KnowledgeBaseTab {
-  documents(Icons.description_outlined),
-  wiki(Icons.menu_book_outlined),
-  graph(Icons.hub_outlined),
-  gallery(Icons.collections_outlined);
+  documents('assets/images/icons/knowledge_tab_doc.svg'),
+  wiki('assets/images/icons/knowledge_tab_wiki.svg'),
+  graph('assets/images/icons/knowledge_tab_graph.svg'),
+  gallery('assets/images/icons/knowledge_tab_gallery.svg');
 
-  const KnowledgeBaseTab(this.icon);
-  final IconData icon;
+  const KnowledgeBaseTab(this.iconAsset);
+  final String iconAsset;
 
   String label(BuildContext context) => switch (this) {
         documents => kbText(context, '文档', 'Documents'),
@@ -794,47 +801,39 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   Widget _libraryHeader() {
-    final style = KnowledgeBaseStyle.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 4, 6),
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 16, 8),
       child: Row(
         children: [
           Expanded(
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (widget.base.icon != null) ...[
-                      KnowledgeBaseIcon(
-                        base: widget.base,
-                        fallback: Icons.auto_stories_outlined,
-                        size: 16,
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    Flexible(
-                      child: Text(
-                        widget.base.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: style.title,
-                      ),
-                    ),
-                  ],
+            child: Row(
+              children: [
+                if (widget.base.icon != null) ...[
+                  KnowledgeBaseIcon(
+                    base: widget.base,
+                    fallback: Icons.auto_stories_outlined,
+                    size: 16,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                Expanded(
+                  child: FlowyText(
+                    widget.base.name,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
-          SizedBox(
-            width: 36,
+          SizedBox.square(
+            dimension: 24,
             child: KnowledgeBaseAddMenu(
               canManage: widget.base.canManage,
               canAddContent: widget.base.canWrite && widget.base.ready,
               onAddContent: _addContent,
-              iconColor: style.muted,
+              icon: const FlowySvg(FlowySvgs.view_item_add_s),
               onImportWebPage: _importWebPage,
               onLinkDataSource: () => _dataSourceBaseId.value = widget.base.id,
             ),
@@ -1001,12 +1000,16 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                                             mainAxisAlignment:
                                                 MainAxisAlignment.center,
                                             children: [
-                                              Icon(
-                                                tab.icon,
-                                                size: 18,
-                                                color: tab == _tab
-                                                    ? style.accent
-                                                    : style.secondary,
+                                              SvgPicture.asset(
+                                                tab.iconAsset,
+                                                width: 18,
+                                                height: 18,
+                                                colorFilter: ColorFilter.mode(
+                                                  tab == _tab
+                                                      ? style.accent
+                                                      : style.secondary,
+                                                  BlendMode.srcIn,
+                                                ),
                                               ),
                                               if (!compact) ...[
                                                 const SizedBox(width: 6),
@@ -1066,9 +1069,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
               if (!_fullWidth) ...[
                 SizedBox(
                   key: const ValueKey('knowledge-base-middle-pane'),
-                  width: constraints.maxWidth < 585
-                      ? constraints.maxWidth * 0.41
-                      : knowledgeBaseMiddlePaneWidth,
+                  width: (constraints.maxWidth * 0.41)
+                      .clamp(0.0, knowledgeBaseMiddlePaneWidth),
                   child: Material(
                     color: homeContentBackgroundColor(context),
                     child: Column(
@@ -1088,9 +1090,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                   ),
                 ),
                 VerticalDivider(
-                  width: 1,
+                  width: HomeSizes.spaceHubDividerWidth,
                   thickness: 1,
-                  color: KnowledgeBaseStyle.of(context).border,
+                  color: Theme.of(context).dividerColor.withValues(alpha: 0.9),
                 ),
               ],
               Expanded(
@@ -1636,6 +1638,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     VoidCallback? retry,
   }) {
     final style = KnowledgeBaseStyle.of(context);
+    final rowStyle = ViewItemStyle.defaultStyle(context);
     final expanded = !_collapsedSections.contains(section);
     final items = entries.toList();
     final Widget? note;
@@ -1651,7 +1654,12 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       note = null;
     }
     return SliverPadding(
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 12),
+      padding: const EdgeInsetsDirectional.fromSTEB(
+        HomeInsets.sidebarHorizontalPadding,
+        0,
+        HomeInsets.sidebarHorizontalPadding,
+        2,
+      ),
       sliver: SliverMainAxisGroup(
         slivers: [
           SliverToBoxAdapter(
@@ -1659,6 +1667,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
               expanded: expanded,
               child: InkWell(
                 borderRadius: BorderRadius.circular(6),
+                hoverColor: rowStyle.hoverColor,
+                focusColor: rowStyle.focusColor,
                 onTap: () => setState(() {
                   if (expanded) {
                     _collapsedSections.add(section);
@@ -1666,18 +1676,27 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                     _collapsedSections.remove(section);
                   }
                 }),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(6, 3, 8, 2),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: HomeSpaceViewSizes.viewHeight + 2,
+                  ),
                   child: Row(
                     children: [
-                      Text(
-                        section.label(context),
-                        style: style.label,
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          section.label(context),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: sidebarEntryTextStyle(context).copyWith(
+                            color: style.secondary,
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 3),
                       Icon(
                         expanded ? Icons.expand_more : Icons.chevron_right,
-                        color: style.muted,
+                        color: style.secondary,
                         size: 14,
                       ),
                     ],
@@ -1688,9 +1707,10 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           ),
           if (expanded) ...[
             if (note != null) SliverToBoxAdapter(child: note),
-            SliverList.builder(
+            SliverList.separated(
               itemCount: items.length,
               itemBuilder: (_, index) => _entry(items[index], section),
+              separatorBuilder: (_, __) => const SizedBox(height: 2),
             ),
           ],
         ],
@@ -1699,8 +1719,13 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   Widget _hint(String text) => Padding(
-        padding: const EdgeInsets.all(6),
-        child: Text(text, style: KnowledgeBaseStyle.of(context).label),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Text(
+          text,
+          style: sidebarEntryTextStyle(context).copyWith(
+            color: KnowledgeBaseStyle.of(context).secondary,
+          ),
+        ),
       );
 
   Widget _listError(Object? error, VoidCallback retry) => Column(
@@ -1744,13 +1769,21 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       };
 
   Widget _entry(Map<String, dynamic> entry, _Section section) {
-    final theme = AppFlowyTheme.of(context);
     final style = KnowledgeBaseStyle.of(context);
+    final rowStyle = ViewItemStyle.defaultStyle(context);
     final source = section.isSource;
     final task = entry['folder_task'] as KnowledgeBaseFolderTask?;
     final selected = task == null
         ? (_selected?['id'] == entry['id'] && _isSource == source)
         : _selectedFolderId == task.id;
+    final titleStyle = sidebarEntryTextStyle(context).copyWith(
+      color: selected ? rowStyle.selectedTextColor : null,
+      height: 1.35,
+    );
+    final iconColor = Theme.of(context).iconTheme.color?.withValues(alpha: 0.6);
+    final metadataStyle = sidebarTextStyle(context).copyWith(
+      color: style.secondary,
+    );
     final name = (source ? entry['name'] : entry['title']) as String;
     final folder = entry['folder_path'] as String? ?? '';
     final status = source
@@ -1775,6 +1808,21 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             (status.isEmpty || status == kbText(context, '已完成', 'Ready'))
         ? fileType?.toUpperCase() ?? ''
         : status;
+    final badge = label.isEmpty
+        ? null
+        : ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 64),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const {'failed', 'error'}.contains(entry['status'])
+                  ? metadataStyle.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    )
+                  : metadataStyle,
+            ),
+          );
     final provider = switch (entry['type']) {
       'feishu' || 'feishu_drive' => 'feishu',
       'notion' => 'notion',
@@ -1782,90 +1830,100 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       'yuque' => 'yuque',
       _ => null,
     };
+    final iconAsset = switch (section) {
+      _Section.files => 'assets/images/icons/knowledge_row_file.svg',
+      _Section.notes => 'assets/images/icons/knowledge_row_note.svg',
+      _Section.folders => 'assets/images/icons/knowledge_row_folder.svg',
+      _Section.web || _Section.sources => null,
+    };
     return MouseHoverBuilder(
-        key: ValueKey((section, entry['id'])),
-        builder: (_, hovered) => Tooltip(
-              message: folder.isEmpty ? name : '$folder/$name',
-              child: ListTile(
-                dense: true,
-                selected: selected,
-                tileColor: section == _Section.files &&
-                        _highlighted.contains(entry['id'])
-                    ? style.accent.withValues(alpha: 0.12)
-                    : null,
-                selectedTileColor: style.fill,
-                hoverColor: theme.fillColorScheme.contentHover,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(6)),
-                contentPadding:
-                    const EdgeInsetsDirectional.fromSTEB(10, 0, 8, 0),
-                minTileHeight: 36,
-                minVerticalPadding: 3,
-                minLeadingWidth: 0,
-                horizontalTitleGap: 7,
-                leading: source && provider != null
-                    ? Image.asset(
-                        'assets/images/icons/sync_$provider.png',
-                        width: 20,
-                        height: 20,
-                      )
-                    : Icon(
-                        switch (section) {
-                          _Section.files => Icons.description_outlined,
-                          _Section.notes => Icons.note_outlined,
-                          _Section.folders => Icons.folder_outlined,
-                          _Section.web =>
-                            Icons.integration_instructions_outlined,
-                          _Section.sources => Icons.hub_outlined,
-                        },
-                        size: 20,
-                        color: selected ? style.accent : style.muted,
-                      ),
-                title: Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: style.body.copyWith(
-                    color: selected ? style.accent : style.primary,
+      key: ValueKey((section, entry['id'])),
+      builder: (_, hovered) => Tooltip(
+        message: folder.isEmpty ? name : '$folder/$name',
+        child: ListTile(
+          dense: true,
+          selected: selected,
+          tileColor:
+              section == _Section.files && _highlighted.contains(entry['id'])
+                  ? style.accent.withValues(alpha: 0.12)
+                  : null,
+          selectedTileColor: rowStyle.selectedBackgroundColor,
+          hoverColor: rowStyle.hoverColor,
+          focusColor: rowStyle.focusColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(6),
+          ),
+          contentPadding: const EdgeInsetsDirectional.fromSTEB(10, 0, 8, 0),
+          minTileHeight: HomeSpaceViewSizes.viewHeight,
+          minVerticalPadding: 0,
+          minLeadingWidth: 0,
+          horizontalTitleGap: 4,
+          titleAlignment: ListTileTitleAlignment.center,
+          leading: switch (section) {
+            _Section.sources when provider != null => Image.asset(
+                'assets/images/icons/sync_$provider.png',
+                width: 16,
+                height: 16,
+              ),
+            _ when iconAsset != null => SizedBox.square(
+                dimension: 16,
+                child: SvgPicture.asset(
+                  iconAsset,
+                  colorFilter: ColorFilter.mode(
+                    section == _Section.folders && selected
+                        ? style.accent
+                        : style.muted,
+                    BlendMode.srcIn,
                   ),
                 ),
-                subtitle: folder.isEmpty
-                    ? null
-                    : Text(
-                        folder,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: style.caption,
-                      ),
-                trailing: source || task != null
-                    ? (label.isEmpty ? null : Text(label, style: style.caption))
-                    : Stack(alignment: Alignment.centerRight, children: [
-                        if (!hovered && label.isNotEmpty)
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 82),
-                            child: Text(label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const {'failed', 'error'}.contains(entry['status'])
-                                    ? style.caption.copyWith(color: Theme.of(context).colorScheme.error)
-                                    : style.caption),
-                          ),
-                        _documentMenu(entry, hovered),
-                      ]),
-                onTap: () {
-                  if (task == null) {
-                    _open(entry, source: source);
-                  } else {
-                    _dataSourceBaseId.value = null;
-                    setState(() {
-                      _clearSelection();
-                      _libraryTab = null;
-                      _selectedFolderId = task.id;
-                    });
-                  }
-                },
               ),
-            ));
+            _ => Icon(
+                section == _Section.web
+                    ? Icons.integration_instructions_outlined
+                    : Icons.hub_outlined,
+                size: 16,
+                color: iconColor,
+              ),
+          },
+          title: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: titleStyle,
+          ),
+          subtitle: folder.isEmpty
+              ? null
+              : Text(
+                  folder,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: metadataStyle,
+                ),
+          trailing: source || task != null
+              ? badge
+              : Stack(
+                  alignment: AlignmentDirectional.centerEnd,
+                  children: [
+                    if (badge != null)
+                      Opacity(opacity: hovered ? 0 : 1, child: badge),
+                    _documentMenu(entry, hovered, reserveSpace: true),
+                  ],
+                ),
+          onTap: () {
+            if (task == null) {
+              _open(entry, source: source);
+            } else {
+              _dataSourceBaseId.value = null;
+              setState(() {
+                _clearSelection();
+                _libraryTab = null;
+                _selectedFolderId = task.id;
+              });
+            }
+          },
+        ),
+      ),
+    );
   }
 
   Widget _documentMenu(
@@ -2209,14 +2267,15 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
               kbText(context, '此知识库暂无文件', 'This library has no files'),
             );
           }
+          final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
           return GridView.builder(
             key: ValueKey('knowledge-base-file-cards-${widget.base.id}'),
             padding: const EdgeInsets.all(20),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 320,
-              mainAxisExtent: 136,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
+              mainAxisExtent: 114 * (scale > 1 ? scale : 1),
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
             ),
             itemCount: files.length,
             itemBuilder: (_, index) => _fileCard(files[index]),
@@ -2237,99 +2296,194 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       'failed' || 'error' => kbText(context, '解析失败', 'Parsing failed'),
       _ => null,
     };
-    return MouseHoverBuilder(
-        key: ValueKey(entry['id']),
-        builder: (_, hovered) => Material(
-              color: style.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: _highlighted.contains(id) ? style.accent : style.border,
-                ),
+    final declared = (entry['file_type'] as String?)?.trim() ?? '';
+    final extension = path.extension(title);
+    final type = declared.isNotEmpty && declared != 'manual'
+        ? declared
+        : extension.isNotEmpty
+            ? extension.substring(1)
+            : 'DOC';
+
+    Widget tag(String label) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+          decoration: BoxDecoration(
+            color: style.isDark ? style.fill : const Color(0xFFF9F9F9),
+            border: Border.all(color: style.border),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style.caption.copyWith(color: style.secondary),
+          ),
+        );
+
+    Widget tagArea(bool compact) {
+      if (tags.isEmpty) {
+        if (!widget.base.canWrite) return const SizedBox.shrink();
+        return AFGhostButton.normal(
+          padding: EdgeInsets.zero,
+          onTap: () => _addDocumentTag(id),
+          builder: (_, __, ___) => Text(
+            kbText(context, '＋ 添加标签', '+ Add tag'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style.caption,
+          ),
+        );
+      }
+      if (tags.length == 1 || compact) return tag(tags.first);
+      return Row(
+        children: [
+          Flexible(child: tag(tags.first)),
+          const SizedBox(width: 4),
+          tag('+${tags.length - 1}'),
+        ],
+      );
+    }
+
+    Widget statusOrDate() {
+      if (failed && widget.base.canWrite) {
+        return AFGhostButton.normal(
+          padding: EdgeInsets.zero,
+          onTap: () =>
+              _runDocumentAction(entry, KnowledgeDocumentAction.rebuild),
+          builder: (_, __, ___) => Text(
+            kbText(context, '重新解析', 'Retry parsing'),
+            style: style.caption.copyWith(color: style.accent),
+          ),
+        );
+      }
+      if (progress != null) {
+        return Text(
+          progress,
+          style: style.caption.copyWith(
+            color: failed ? Theme.of(context).colorScheme.error : style.accent,
+          ),
+        );
+      }
+      if (created == null) return const SizedBox.shrink();
+      return Text(
+        DateFormat('yy-MM-dd HH:mm').format(created.toLocal()),
+        style: style.caption,
+      );
+    }
+
+    return Material(
+      key: ValueKey(entry['id']),
+      color: style.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(
+          color: _highlighted.contains(id) ? style.accent : style.border,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _open(entry),
+        overlayColor: _cardOverlay(context),
+        splashFactory: NoSplash.splashFactory,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  SizedBox(
+                    width: 24,
+                    height: 28,
+                    child: Stack(
+                      children: [
+                        SvgPicture.asset(
+                          'assets/images/icons/knowledge_card_file.svg',
+                          width: 24,
+                          height: 28,
+                        ),
+                        Positioned(
+                          left: 4,
+                          top: 18,
+                          width: 17,
+                          height: 6,
+                          child: FittedBox(
+                            child: Text(
+                              type.toUpperCase(),
+                              style: const TextStyle(
+                                fontSize: 6,
+                                height: 1,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: style.body.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  DocumentMoreButton(
+                    entry: entry,
+                    base: widget.base,
+                    onCard: true,
+                    onSelected: (action) => _runDocumentAction(entry, action),
+                  ),
+                ],
               ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => _open(entry),
-                overlayColor: _cardOverlay(context),
-                splashFactory: NoSplash.splashFactory,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [
-                        const Icon(Icons.description_outlined,
-                            size: 22, color: Colors.deepPurple),
-                        const SizedBox(width: 7),
-                        Expanded(
-                            child: Text(title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: style.body
-                                    .copyWith(fontWeight: FontWeight.w600))),
-                        _documentMenu(entry, hovered, reserveSpace: true),
-                      ]),
-                      const SizedBox(height: 6),
-                      Expanded(
-                          child: Text(failed && widget.base.canWrite
-                                  ? kbText(context, '解析失败', 'Parsing failed')
-                                  : entry['summary'] as String? ?? '',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: failed
-                                  ? style.label.copyWith(color: Theme.of(context).colorScheme.error)
-                                  : style.label)),
-                      Row(children: [
-                        Expanded(
-                            child: tags.isEmpty && widget.base.canWrite
-                                ? AFGhostButton.normal(
-                                    padding: EdgeInsets.zero,
-                                    onTap: () => _addDocumentTag(id),
-                                    builder: (_, __, ___) => Text(
-                                        kbText(context, '＋ 添加标签', '+ Add tag'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: style.caption))
-                                : Text(
-                                    [
-                                      if (tags.isNotEmpty) tags.first,
-                                      if (tags.length > 1) '+${tags.length - 1}'
-                                    ].join('  '),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: style.caption)),
-                        if (failed && widget.base.canWrite)
-                          AFGhostButton.normal(
-                            padding: EdgeInsets.zero,
-                            onTap: () => _runDocumentAction(
-                              entry,
-                              KnowledgeDocumentAction.rebuild,
-                            ),
-                            builder: (_, __, ___) => Text(
-                              kbText(context, '重新解析', 'Retry parsing'),
-                              style: style.caption.copyWith(color: style.accent),
-                            ),
-                          )
-                        else if (progress != null)
-                          Text(
-                            progress,
-                            style: style.caption.copyWith(
-                              color: failed
-                                  ? Theme.of(context).colorScheme.error
-                                  : style.accent,
-                            ),
-                          )
-                        else if (created != null)
-                          Text(
-                              DateFormat('yy-MM-dd HH:mm')
-                                  .format(created.toLocal()),
-                              style: style.caption),
-                      ]),
-                    ],
+              const SizedBox(height: 10),
+              Expanded(
+                child: Text(
+                  failed && widget.base.canWrite
+                      ? kbText(context, '解析失败', 'Parsing failed')
+                      : entry['summary'] as String? ?? '',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: style.caption.copyWith(
+                    color: failed
+                        ? Theme.of(context).colorScheme.error
+                        : style.secondary,
                   ),
                 ),
               ),
-            ));
+              LayoutBuilder(
+                builder: (context, bounds) {
+                  final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+                  final compact = bounds.maxWidth < 200 * scale;
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: tagArea(compact),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      ConstrainedBox(
+                        constraints:
+                            BoxConstraints(maxWidth: bounds.maxWidth * .6),
+                        child: DefaultTextStyle.merge(
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          child: statusOrDate(),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _fileView() {

@@ -24,9 +24,11 @@ class DocumentMoreButton extends StatelessWidget {
     required this.entry,
     required this.base,
     required this.onSelected,
+    this.onCard = false,
   });
   final Map<String, dynamic> entry;
   final KnowledgeBase base;
+  final bool onCard;
   final ValueChanged<KnowledgeDocumentAction> onSelected;
 
   @override
@@ -39,7 +41,8 @@ class DocumentMoreButton extends StatelessWidget {
       child: AFPopupMenuButton<KnowledgeDocumentAction>(
         tooltip: '',
         icon: Icon(
-          Icons.more_horiz,
+          onCard ? Icons.more_vert : Icons.more_horiz,
+          color: onCard ? colors.onSurface.withAlpha(70) : null,
           size: 19,
           semanticLabel: kbText(context, '更多操作', 'More actions'),
         ),
