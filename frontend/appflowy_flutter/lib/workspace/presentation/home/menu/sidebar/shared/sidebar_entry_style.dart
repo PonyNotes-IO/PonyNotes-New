@@ -25,11 +25,15 @@ const sidebarEntryIconTextGap = 7.0;
 
 Color sidebarIconColor(BuildContext context, {bool footer = false}) {
   if (Theme.of(context).brightness == Brightness.dark) {
-    final icons = AppFlowyTheme.of(context).iconColorScheme;
-    return footer ? icons.secondary : icons.primary;
+    return footer ? Colors.white : AppFlowyTheme.of(context).iconColorScheme.primary;
   }
   return footer ? const Color(0xFF666666) : const Color(0xFF333333);
 }
+
+TextStyle? sidebarFooterTextStyle(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+        ? AFButtonSize.m.buildTextStyle(context).copyWith(color: Colors.white)
+        : null;
 
 AFGhostIconBuilder sidebarEntryIcon(
   FlowySvgData icon, {

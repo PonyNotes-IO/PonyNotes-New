@@ -56,6 +56,7 @@ class _SidebarSettingsButtonState extends State<SidebarSettingsButton> {
       builder: (context, state) {
         return AFGhostIconTextButton.primary(
           text: '设置',
+          textStyle: sidebarFooterTextStyle(context),
           mainAxisAlignment: MainAxisAlignment.start,
           onTap: () => showSettingsDialog(
             context,
