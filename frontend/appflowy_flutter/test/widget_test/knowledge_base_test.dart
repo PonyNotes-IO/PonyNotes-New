@@ -3198,7 +3198,11 @@ void main() {
             addedTag = true;
             return ok({'document_id': 'handbook'});
           case 'document':
-            return ok({'title': 'Handbook preview', 'status': 'completed'});
+            return ok({
+              'title': 'Handbook preview',
+              'status': 'completed',
+              'tags': [if (addedTag) 'Review'],
+            });
           case 'folder_imports':
             return ok({
               'folders': [
@@ -3250,8 +3254,10 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Imported handbook'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('dept/empty/'), findsOneWidget);
+    expect(find.text('Tags: 1'), findsNothing);
     expect(find.byTooltip('dept/handbook.md'), findsOneWidget);
-    expect(find.text('dept'), findsNWidgets(2));
+    expect(find.text('dept'), findsNothing);
+    expect(tester.getSize(find.byTooltip('dept/handbook.md')).height, 114);
     expect(
       find.descendant(of: find.byType(SliverGrid), matching: find.text('MD')),
       findsNWidgets(2),
@@ -3274,9 +3280,15 @@ void main() {
     await tester.tap(find.text('Add tag'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Review');
-    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add'));
     await tester.pumpAndSettle();
     expect(find.text('Review'), findsOneWidget);
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit tags'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('More actions'));
     await tester.pumpAndSettle();
     expect(find.text('Open document'), findsOneWidget);
@@ -3288,7 +3300,7 @@ void main() {
     );
     expect(preview, findsOneWidget);
     expect(handbook, findsOneWidget);
-    await tester.tap(find.byType(CloseButton));
+    await tester.tap(find.byType(CloseButtonIcon));
     await tester.pumpAndSettle();
     expect(preview, findsNothing);
     expect(tester.getTopLeft(handbook).dy, row);
@@ -3308,17 +3320,17 @@ void main() {
     expect(tester.getTopLeft(handbook).dx, tester.getTopLeft(empty).dx);
     expect(tester.getTopLeft(handbook).dy, greaterThan(row));
     expect(tester.takeException(), isNull);
-    expect(find.text('Import status: Partially failed'), findsOneWidget);
+    expect(find.text('Import status: Partially failed'), findsNothing);
     await tester.tap(find.text('Retry import'));
     await tester.pumpAndSettle();
     expect(retryCount, 1);
-    expect(find.text('Import status: Pending'), findsOneWidget);
+    expect(find.text('Import status: Pending'), findsNothing);
     expect(find.text('Retry import'), findsNothing);
     final loadsBeforeCompletion = fileLoads;
     status = 'completed';
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    expect(find.text('Import status: Ready'), findsOneWidget);
+    expect(find.text('Import status: Ready'), findsNothing);
     expect(fileLoads, loadsBeforeCompletion + 1);
     expect(find.text('Existing file.md'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'handbook.md'), findsNothing);

@@ -2277,6 +2277,71 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         },
       );
 
+  Widget _cardFileIcon(String type) => SizedBox(
+        width: 24,
+        height: 28,
+        child: Stack(
+          children: [
+            SvgPicture.asset(
+              'assets/images/icons/knowledge_card_file.svg',
+              width: 24,
+              height: 28,
+            ),
+            Positioned(
+              left: 4,
+              top: 18,
+              width: 17,
+              height: 6,
+              child: FittedBox(
+                child: Text(
+                  type.toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 6,
+                    height: 1,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _cardTags(
+      KnowledgeBaseStyle style, Iterable<String> tags, bool compact) {
+    Widget tag(String label) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+          decoration: BoxDecoration(
+            color: style.isDark ? style.fill : const Color(0xFFF9F9F9),
+            border: Border.all(color: style.border),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style.caption.copyWith(color: style.secondary),
+          ),
+        );
+
+    if (tags.length == 1 || compact) {
+      return Align(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: tag(tags.first),
+      );
+    }
+    return Row(
+      children: [
+        Flexible(child: tag(tags.first)),
+        const SizedBox(width: 4),
+        tag('+${tags.length - 1}'),
+      ],
+    );
+  }
+
   Widget _fileCard(Map<String, dynamic> entry) {
     final style = KnowledgeBaseStyle.of(context);
     final title = entry['title'] as String;
@@ -2298,21 +2363,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             ? extension.substring(1)
             : 'DOC';
 
-    Widget tag(String label) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-          decoration: BoxDecoration(
-            color: style.isDark ? style.fill : const Color(0xFFF9F9F9),
-            border: Border.all(color: style.border),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: style.caption.copyWith(color: style.secondary),
-          ),
-        );
-
     Widget tagArea(bool compact) {
       if (tags.isEmpty) {
         if (!widget.base.canWrite) return const SizedBox.shrink();
@@ -2327,14 +2377,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           ),
         );
       }
-      if (tags.length == 1 || compact) return tag(tags.first);
-      return Row(
-        children: [
-          Flexible(child: tag(tags.first)),
-          const SizedBox(width: 4),
-          tag('+${tags.length - 1}'),
-        ],
-      );
+      return _cardTags(style, tags, compact);
     }
 
     Widget statusOrDate() {
@@ -2385,36 +2428,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             children: [
               Row(
                 children: [
-                  SizedBox(
-                    width: 24,
-                    height: 28,
-                    child: Stack(
-                      children: [
-                        SvgPicture.asset(
-                          'assets/images/icons/knowledge_card_file.svg',
-                          width: 24,
-                          height: 28,
-                        ),
-                        Positioned(
-                          left: 4,
-                          top: 18,
-                          width: 17,
-                          height: 6,
-                          child: FittedBox(
-                            child: Text(
-                              type.toUpperCase(),
-                              style: const TextStyle(
-                                fontSize: 6,
-                                height: 1,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  _cardFileIcon(type),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -2565,91 +2579,75 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final retrying =
         _folderRetries.contains((base.workspaceId, base.id, task.id));
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    return CustomScrollView(
-      key: ValueKey('folder-${task.id}'),
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
-          sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(task.name, style: style.title),
-                Text(
-                  kbText(
-                    context,
-                    '导入状态：${_status(task.status)}',
-                    'Import status: ${_status(task.status)}',
+    return ColoredBox(
+        color: style.isDark ? const Color(0xFF191919) : Colors.white,
+        child: CustomScrollView(
+          key: ValueKey('folder-${task.id}'),
+          slivers: [
+            if (base.canWrite && (task.canRetry || retrying))
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (task.needsArchive && task.canRetry)
+                        Text(
+                          kbText(context, '重试时需重新选择原文件夹。',
+                              'Select the original folder again to retry.'),
+                          style: style.label,
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: retrying ? null : () => _retryFolder(task),
+                        icon: const Icon(Icons.refresh),
+                        label: Text(
+                          retrying
+                              ? kbText(context, '正在重试…', 'Retrying…')
+                              : kbText(context, '重试导入', 'Retry import'),
+                        ),
+                      ),
+                    ],
                   ),
-                  style: style.label,
                 ),
-                if (task.tagIds.isNotEmpty)
-                  Text(
-                    kbText(
-                      context,
-                      '标签：${task.tagIds.length} 个',
-                      'Tags: ${task.tagIds.length}',
+              ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              sliver: task.entries.isEmpty
+                  ? SliverToBoxAdapter(
+                      child: Text(
+                        kbText(context, '空文件夹', 'Empty folder'),
+                        style: style.label,
+                      ),
+                    )
+                  : SliverLayoutBuilder(
+                      builder: (context, constraints) => SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: ((constraints.crossAxisExtent + 10) /
+                                  (210 * textScale + 10))
+                              .floor()
+                              .clamp(1, 3),
+                          mainAxisExtent: 114 * (textScale > 1 ? textScale : 1),
+                          mainAxisSpacing: 10,
+                          crossAxisSpacing: 10,
+                        ),
+                        itemCount: task.entries.length,
+                        itemBuilder: (_, index) {
+                          final entry = task.entries[index];
+                          final document = documents[entry.documentId];
+                          return _folderEntryCard(
+                            entry,
+                            style,
+                            document: document,
+                            onOpen: document == null
+                                ? null
+                                : () => _openFolderDocument(document),
+                          );
+                        },
+                      ),
                     ),
-                    style: style.label,
-                  ),
-                if (base.canWrite && task.needsArchive && task.canRetry)
-                  Text(
-                    kbText(context, '重试时需重新选择原文件夹。',
-                        'Select the original folder again to retry.'),
-                    style: style.label,
-                  ),
-                if (base.canWrite && (task.canRetry || retrying))
-                  OutlinedButton.icon(
-                    onPressed: retrying ? null : () => _retryFolder(task),
-                    icon: const Icon(Icons.refresh),
-                    label: Text(
-                      retrying
-                          ? kbText(context, '正在重试…', 'Retrying…')
-                          : kbText(context, '重试导入', 'Retry import'),
-                    ),
-                  ),
-              ],
             ),
-          ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-          sliver: task.entries.isEmpty
-              ? SliverToBoxAdapter(
-                  child: Text(
-                    kbText(context, '空文件夹', 'Empty folder'),
-                    style: style.label,
-                  ),
-                )
-              : SliverLayoutBuilder(
-                  builder: (context, constraints) => SliverGrid.builder(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: ((constraints.crossAxisExtent + 10) /
-                              (210 * textScale + 10))
-                          .floor()
-                          .clamp(1, 3),
-                      mainAxisExtent: 80 + 76 * textScale,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                    ),
-                    itemCount: task.entries.length,
-                    itemBuilder: (_, index) {
-                      final entry = task.entries[index];
-                      final document = documents[entry.documentId];
-                      return _folderEntryCard(
-                        entry,
-                        style,
-                        document: document,
-                        onOpen: document == null
-                            ? null
-                            : () => _openFolderDocument(document),
-                      );
-                    },
-                  ),
-                ),
-        ),
-      ],
-    );
+          ],
+        ));
   }
 
   WidgetStateProperty<Color> _cardOverlay(BuildContext context) {
@@ -2745,14 +2743,13 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     required VoidCallback? onOpen,
   }) {
     final name = path.posix.basename(entry.path);
-    final parent = path.posix.dirname(entry.path);
     final extension = entry.isDirectory ? '' : path.posix.extension(name);
     final fileType =
         extension.isEmpty ? '' : extension.substring(1).toUpperCase();
     final summary = (document?['summary'] as String? ?? '').trim();
     final tags = (document?['tags'] as List? ?? const [])
         .whereType<String>()
-        .join(' · ');
+        .where((tag) => tag.trim().isNotEmpty);
     final created = DateTime.tryParse(document?['created_at'] as String? ?? '');
     final documentId = document?['id'] as String?;
     final canTag = widget.base.canWrite && documentId != null;
@@ -2766,22 +2763,74 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             : date;
     final failed = entry.isFailed || entry.error?.isNotEmpty == true;
     final failure = failed ? _folderEntryFailure(entry.error) : null;
-    final iconColor = entry.isDirectory
-        ? style.accent
-        : style.isDark
-            ? const Color(0xFFC8AFFA)
-            : const Color(0xFF7651B0);
     final metadataStyle = style.caption.copyWith(color: style.secondary);
     final errorColor = Theme.of(context).colorScheme.error;
     final addTagLabel = kbText(context, '添加标签', 'Add tag');
+
+    Widget tagArea() {
+      if (document == null) return const SizedBox.shrink();
+      if (tags.isNotEmpty) {
+        final chips = LayoutBuilder(
+          builder: (context, bounds) => _cardTags(
+            style,
+            tags,
+            bounds.maxWidth <
+                80 * MediaQuery.textScalerOf(context).scale(12) / 12,
+          ),
+        );
+        return FlowyTooltip(
+          message: tags.join(' · '),
+          child: canTag
+              ? InkWell(
+                  onTap: () => _runDocumentAction(
+                      document, KnowledgeDocumentAction.tags),
+                  child: chips,
+                )
+              : chips,
+        );
+      }
+      if (!canTag) {
+        return Text(
+          kbText(context, '无标签', 'No tags'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style.caption,
+        );
+      }
+      return Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: AFGhostButton.normal(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 4,
+            vertical: 3,
+          ),
+          onTap: () => _addDocumentTag(documentId),
+          builder: (_, __, ___) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add, size: 15, color: style.secondary),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  addTagLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: metadataStyle,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(10),
       side: BorderSide(color: style.border),
     );
     return FlowyTooltip(
       message: entry.isDirectory ? '${entry.path}/' : entry.path,
       child: Material(
-        color: style.surface,
+        color: Colors.transparent,
         shape: shape,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -2789,54 +2838,17 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           overlayColor: _cardOverlay(context),
           splashFactory: NoSplash.splashFactory,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            padding: const EdgeInsets.all(8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    SizedBox(
-                      width: 36,
-                      height: 36,
-                      child: Stack(
-                        alignment: Alignment.topCenter,
-                        children: [
-                          Icon(
-                            entry.isDirectory
-                                ? Icons.folder_outlined
-                                : Icons.description_outlined,
-                            size: 30,
-                            color: iconColor,
-                          ),
-                          if (fileType.isNotEmpty)
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              bottom: 0,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: iconColor,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  fileType,
-                                  textAlign: TextAlign.center,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w700,
-                                    color: style.isDark
-                                        ? Colors.black
-                                        : Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 9),
+                    if (entry.isDirectory)
+                      Icon(Icons.folder_outlined, size: 28, color: style.accent)
+                    else
+                      _cardFileIcon(fileType.isEmpty ? 'DOC' : fileType),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         name,
@@ -2851,19 +2863,14 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                         onAddTag:
                             canTag ? () => _addDocumentTag(documentId) : null,
                         icon: Icon(
-                          Icons.more_horiz,
+                          Icons.more_vert,
                           size: 18,
                           color: style.secondary,
                         ),
                       ),
                   ],
                 ),
-                const SizedBox(height: 4),
-                if (parent != '.')
-                  Text(parent,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: metadataStyle),
+                const SizedBox(height: 8),
                 if (failure != null)
                   FlowyTooltip(
                     message: failure,
@@ -2871,7 +2878,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       failure,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: style.label.copyWith(color: errorColor),
+                      style: metadataStyle.copyWith(color: errorColor),
                     ),
                   )
                 else if (summary.isNotEmpty)
@@ -2879,58 +2886,21 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                     summary,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: style.label.copyWith(color: style.secondary),
+                    style: metadataStyle,
                   ),
                 const Spacer(),
                 Row(
                   children: [
-                    Expanded(
-                      child: tags.isNotEmpty
-                          ? FlowyTooltip(
-                              message: tags,
-                              child: Text(
-                                tags,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: metadataStyle,
-                              ),
-                            )
-                          : canTag
-                              ? Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: AFGhostButton.normal(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                      vertical: 3,
-                                    ),
-                                    onTap: () => _addDocumentTag(documentId),
-                                    builder: (_, __, ___) => Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.add,
-                                            size: 15, color: style.secondary),
-                                        const SizedBox(width: 4),
-                                        Flexible(
-                                          child: Text(
-                                            addTagLabel,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: metadataStyle,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                )
-                              : const SizedBox.shrink(),
-                    ),
+                    Expanded(child: tagArea()),
                     if (footer.isNotEmpty) ...[
                       const SizedBox(width: 8),
                       Flexible(
+                        fit: FlexFit.tight,
                         child: FlowyTooltip(
                           message: footer,
                           child: Text(
                             footer,
+                            textAlign: TextAlign.end,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: failed
