@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="20px" height="20px" viewBox="0 0 20 20" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <g id="gallery" stroke="none" fill="none" fill-rule="evenodd" stroke-width="1">
+        <g id="image-1" transform="translate(1.6667, 2.5)" stroke="#666666">
+            <path d="M9.15679605,11.0031642 L6.2560607,6.49090924 C6.05870307,6.18390848 5.60958153,6.18494332 5.41364072,6.49285029 L0.489005838,14.2315623 C0.277184223,14.5644248 0.516291443,15 0.910836582,15 L15.6666667,15 C16.0786893,15 16.3138803,14.5296181 16.0666667,14.2 L12.1041888,8.91669611 C11.8934606,8.63572519 11.4663325,8.65386806 11.2801896,8.95169664 L10.0013844,10.9977849 C9.80701893,11.3087697 9.35510706,11.311648 9.15679605,11.0031642 Z" id="stroke1" stroke-width="1.2"></path>
+            <circle id="stroke2" stroke-width="1.2" cx="12.5" cy="2.5" r="2.5"></circle>
+        </g>
+    </g>
+</svg>

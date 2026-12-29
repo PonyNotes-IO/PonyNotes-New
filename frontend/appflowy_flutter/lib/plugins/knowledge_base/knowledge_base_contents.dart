@@ -34,6 +34,7 @@ import 'package:flowy_infra_ui/flowy_infra_ui.dart'
         PopoverContainer,
         PopoverDirection;
 import 'package:flowy_infra_ui/widget/mouse_hover_builder.dart';
+import 'package:flowy_svg/flowy_svg.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_document_menu.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -72,13 +73,13 @@ enum _Section {
 }
 
 enum KnowledgeBaseTab {
-  documents(Icons.description_outlined),
-  wiki(Icons.menu_book_outlined),
-  graph(Icons.hub_outlined),
-  gallery(Icons.collections_outlined);
+  documents('assets/images/icons/knowledge_tab_doc.svg'),
+  wiki('assets/images/icons/knowledge_tab_wiki.svg'),
+  graph('assets/images/icons/knowledge_tab_graph.svg'),
+  gallery('assets/images/icons/knowledge_tab_gallery.svg');
 
-  const KnowledgeBaseTab(this.icon);
-  final IconData icon;
+  const KnowledgeBaseTab(this.iconAsset);
+  final String iconAsset;
 
   String label(BuildContext context) => switch (this) {
         documents => kbText(context, '文档', 'Documents'),
@@ -1001,12 +1002,16 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                                             mainAxisAlignment:
                                                 MainAxisAlignment.center,
                                             children: [
-                                              Icon(
-                                                tab.icon,
-                                                size: 18,
-                                                color: tab == _tab
-                                                    ? style.accent
-                                                    : style.secondary,
+                                              SvgPicture.asset(
+                                                tab.iconAsset,
+                                                width: 18,
+                                                height: 18,
+                                                colorFilter: ColorFilter.mode(
+                                                  tab == _tab
+                                                      ? style.accent
+                                                      : style.secondary,
+                                                  BlendMode.srcIn,
+                                                ),
                                               ),
                                               if (!compact) ...[
                                                 const SizedBox(width: 6),
