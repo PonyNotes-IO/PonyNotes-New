@@ -29,6 +29,7 @@ import 'package:appflowy/workspace/presentation/widgets/more_view_actions/widget
 import 'package:appflowy/workspace/presentation/widgets/more_view_actions/widgets/view_meta_info.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
+import 'package:appflowy_ui/appflowy_ui.dart' show AppFlowyPrimitiveTokens;
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flowy_infra_ui/style_widget/hover.dart';
 import 'package:flutter/material.dart';
@@ -75,6 +76,9 @@ class _MoreViewActionsState extends State<MoreViewActions> {
   Widget build(BuildContext context) {
     final viewInfoBloc = _resolveViewInfoBloc(context);
     final pageAccessLevelBloc = _resolvePageAccessLevelBloc(context);
+    final useDarkDocumentMenu = UniversalPlatform.isDesktop &&
+        isHistoryDocument(widget.view) &&
+        Theme.of(context).brightness == Brightness.dark;
 
     final child = BlocBuilder<ViewInfoBloc, ViewInfoState>(
       bloc: viewInfoBloc,
@@ -83,6 +87,9 @@ class _MoreViewActionsState extends State<MoreViewActions> {
           controller: _popoverController,
           mutex: popoverMutex,
           constraints: const BoxConstraints(maxWidth: 264),
+          decorationColor: useDarkDocumentMenu
+              ? AppFlowyPrimitiveTokens.neutralBlack20
+              : null,
           direction: PopoverDirection.bottomWithRightAligned,
           offset: const Offset(0, 14),
           triggerActions: PopoverTriggerFlags.none,
