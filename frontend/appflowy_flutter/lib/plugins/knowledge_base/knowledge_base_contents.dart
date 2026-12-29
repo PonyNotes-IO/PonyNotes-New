@@ -182,6 +182,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   Timer? _highlightTimer;
   Set<String> _highlighted = const {};
   final _submittedDocuments = <String, DateTime>{};
+  Set<String> _deletingIds = const {};
   Timer? _folderPoll;
   AsyncSnapshot<List<KnowledgeBaseFolderTask>> _folders =
       const AsyncSnapshot.waiting();
@@ -524,6 +525,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       _selectedFolderId = null;
       _folders = const AsyncSnapshot.waiting();
       _folderDocumentIds = const {};
+    }
+    if (changedBase || !widget.base.ready || !widget.base.canWrite) {
+      _deletingIds = const {};
     }
     if (changedBase) {
       _highlightTimer?.cancel();
@@ -1741,6 +1745,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           kbText(context, '已完成', 'Ready'),
         'pending' || 'queued' => kbText(context, '等待中', 'Pending'),
         'draft' => kbText(context, '草稿', 'Draft'),
+        'deleting' => kbText(context, '删除中', 'Deleting'),
         'processing' ||
         'finalizing' ||
         'running' ||
@@ -1790,7 +1795,11 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             'paused' => kbText(context, '已暂停', 'Paused'),
             _ => '',
           }
-        : _status(entry['status'] as String?);
+        : _status(
+            _deletingIds.contains(entry['id'])
+                ? 'deleting'
+                : entry['status'] as String?,
+          );
     String? fileType;
     if (section == _Section.files) {
       final declaredType = (entry['file_type'] as String?)?.trim() ?? '';
@@ -1933,6 +1942,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         child: DocumentMoreButton(
           entry: entry,
           base: widget.base,
+          deleting: _deletingIds.isNotEmpty,
           onSelected: (action) => _runDocumentAction(entry, action),
         ),
       );
@@ -1944,6 +1954,10 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final title = entry['title'] as String;
     var ids = [id];
     try {
+      if (action == KnowledgeDocumentAction.delete) {
+        await _deleteDocuments([entry]);
+        return;
+      }
       if (action == KnowledgeDocumentAction.directory ||
           action == KnowledgeDocumentAction.batch) {
         final data = await _files!;
@@ -1957,9 +1971,21 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             _open(selected);
           return;
         }
-        final choice = await selectKnowledgeDocuments(context, id, documents);
+        final choice = await selectKnowledgeDocuments(
+          context,
+          id,
+          documents,
+          deleting: _deletingIds.isNotEmpty,
+        );
         if (choice == null || !mounted || widget.base != base) return;
         (action, ids) = choice;
+        if (action == KnowledgeDocumentAction.delete) {
+          final selected = ids.toSet();
+          await _deleteDocuments(
+            documents.where((doc) => selected.contains(doc['id'])).toList(),
+          );
+          return;
+        }
       }
       if (!base.canWrite) return;
       if (action == KnowledgeDocumentAction.download) {
@@ -2059,6 +2085,103 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(kbError(context, error))));
     }
+  }
+
+  VoidCallback? _deleteAction(Map<String, dynamic> entry) {
+    if (!widget.base.canWrite ||
+        !widget.base.ready ||
+        _deletingIds.isNotEmpty ||
+        !canDeleteDocument(entry)) {
+      return null;
+    }
+    return () => _deleteDocuments([entry]);
+  }
+
+  Future<void> _deleteDocuments(List<Map<String, dynamic>> documents) async {
+    final base = widget.base;
+    if (!base.canWrite ||
+        !base.ready ||
+        documents.isEmpty ||
+        !documents.every(canDeleteDocument) ||
+        _deletingIds.isNotEmpty) {
+      return;
+    }
+    final confirmed = await confirmDocumentDeletion(context, documents);
+    if (confirmed != true ||
+        !mounted ||
+        widget.base != base ||
+        _deletingIds.isNotEmpty) {
+      return;
+    }
+
+    final ids = documents.map((doc) => doc['id'] as String).toList();
+    final deleting = ids.toSet();
+    setState(() => _deletingIds = deleting);
+    // Switching libraries invalidates the operation even after switching back.
+    bool isCurrent() => identical(_deletingIds, deleting);
+    final cubit = context.read<KnowledgeBaseCubit>();
+    var submitted = false;
+    try {
+      await cubit.service.deleteDocuments(base, ids);
+      if (!mounted || !isCurrent()) return;
+      submitted = true;
+      _showDeletionMessage(
+        kbText(
+          context,
+          '删除任务已提交，正在等待完成。',
+          'Deletion submitted. Waiting for completion.',
+        ),
+      );
+      final result = await cubit.service.waitForDocumentDeletion(
+        base,
+        ids,
+        isActive: () => mounted && isCurrent(),
+      );
+      if (!mounted || !isCurrent()) return;
+      final message = switch (result) {
+        DocumentDeletionResult.completed => kbText(
+            context,
+            ids.length == 1 ? '文档已删除。' : '已删除 ${ids.length} 个文档。',
+            ids.length == 1
+                ? 'Document deleted.'
+                : '${ids.length} documents deleted.',
+          ),
+        DocumentDeletionResult.failed => kbText(
+            context,
+            '删除任务失败，请查看文档错误详情后重试。',
+            'Deletion failed. Check the document error and try again.',
+          ),
+        DocumentDeletionResult.pending => kbText(
+            context,
+            '删除尚未完成，请稍后刷新查看结果。',
+            'Deletion is still pending. Refresh later to check the result.',
+          ),
+        _ => _deletionStatusUnavailable(),
+      };
+      _showDeletionMessage(message);
+    } catch (error) {
+      if (!mounted || !isCurrent()) return;
+      _showDeletionMessage(
+        submitted ? _deletionStatusUnavailable() : kbError(context, error),
+      );
+    } finally {
+      if (mounted && isCurrent()) {
+        setState(() => _deletingIds = const {});
+        if (submitted) cubit.refreshDocuments(base.id);
+      }
+    }
+  }
+
+  String _deletionStatusUnavailable() => kbText(
+        context,
+        '暂时无法确认删除结果，请稍后刷新查看文档状态。',
+        'Could not confirm deletion. Refresh later to check the document status.',
+      );
+
+  void _showDeletionMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _refreshDetail(String id) => _updateDetail(() {
@@ -2283,8 +2406,11 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final tags = (entry['tags'] as List? ?? const []).whereType<String>();
     final created = DateTime.tryParse(entry['created_at'] as String? ?? '');
     final id = entry['id'] as String;
-    final failed = const {'failed', 'error'}.contains(entry['status']);
-    final progress = switch (entry['status']) {
+    final deleting = _deletingIds.contains(id) || entry['status'] == 'deleting';
+    final failed =
+        !deleting && const {'failed', 'error'}.contains(entry['status']);
+    final progress = switch (deleting ? 'deleting' : entry['status']) {
+      'deleting' => _status('deleting'),
       'pending' || 'queued' => kbText(context, '等待解析', 'Queued'),
       'processing' || 'finalizing' => kbText(context, '解析中', 'Parsing'),
       'failed' || 'error' => kbText(context, '解析失败', 'Parsing failed'),
@@ -2315,7 +2441,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
 
     Widget tagArea(bool compact) {
       if (tags.isEmpty) {
-        if (!widget.base.canWrite) return const SizedBox.shrink();
+        if (!widget.base.canWrite || deleting) return const SizedBox.shrink();
         return AFGhostButton.normal(
           padding: EdgeInsets.zero,
           onTap: () => _addDocumentTag(id),
@@ -2426,8 +2552,10 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                   ),
                   DocumentQuickMenu(
                     onOpen: () => _open(entry),
-                    onAddTag:
-                        widget.base.canWrite ? () => _addDocumentTag(id) : null,
+                    onAddTag: widget.base.canWrite && !deleting
+                        ? () => _addDocumentTag(id)
+                        : null,
+                    onDelete: _deleteAction(entry),
                     icon: Icon(
                       Icons.more_vert,
                       size: 19,
@@ -2564,6 +2692,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final style = KnowledgeBaseStyle.of(context);
     final retrying =
         _folderRetries.contains((base.workspaceId, base.id, task.id));
+    final entries =
+        task.entries.where((entry) => entry.status != 'removed').toList();
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return CustomScrollView(
       key: ValueKey('folder-${task.id}'),
@@ -2614,7 +2744,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         ),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-          sliver: task.entries.isEmpty
+          sliver: entries.isEmpty
               ? SliverToBoxAdapter(
                   child: Text(
                     kbText(context, '空文件夹', 'Empty folder'),
@@ -2632,9 +2762,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       mainAxisSpacing: 10,
                       crossAxisSpacing: 10,
                     ),
-                    itemCount: task.entries.length,
+                    itemCount: entries.length,
                     itemBuilder: (_, index) {
-                      final entry = task.entries[index];
+                      final entry = entries[index];
                       final document = documents[entry.documentId];
                       return _folderEntryCard(
                         entry,
@@ -2755,15 +2885,17 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         .join(' · ');
     final created = DateTime.tryParse(document?['created_at'] as String? ?? '');
     final documentId = document?['id'] as String?;
-    final canTag = widget.base.canWrite && documentId != null;
-    final status = _status(entry.status);
+    final deleting =
+        _deletingIds.contains(documentId) || document?['status'] == 'deleting';
+    final canTag = widget.base.canWrite && documentId != null && !deleting;
+    final status = _status(deleting ? 'deleting' : entry.status);
     final date = created == null
         ? ''
         : DateFormat('yy-MM-dd HH:mm').format(created.toLocal());
-    final footer =
-        status.isNotEmpty && (entry.status != 'completed' || date.isEmpty)
-            ? status
-            : date;
+    final footer = status.isNotEmpty &&
+            (deleting || entry.status != 'completed' || date.isEmpty)
+        ? status
+        : date;
     final failed = entry.isFailed || entry.error?.isNotEmpty == true;
     final failure = failed ? _folderEntryFailure(entry.error) : null;
     final iconColor = entry.isDirectory
@@ -2847,7 +2979,10 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                     ),
                     if (onOpen != null)
                       DocumentQuickMenu(
+                        key: ValueKey(documentId),
                         onOpen: onOpen,
+                        onDelete:
+                            document == null ? null : _deleteAction(document),
                         onAddTag:
                             canTag ? () => _addDocumentTag(documentId) : null,
                         icon: Icon(

@@ -32,11 +32,13 @@ class DocumentQuickMenu extends StatefulWidget {
     required this.icon,
     required this.onOpen,
     this.onAddTag,
+    required this.onDelete,
   });
 
   final Icon icon;
   final VoidCallback onOpen;
   final VoidCallback? onAddTag;
+  final VoidCallback? onDelete;
 
   @override
   State<DocumentQuickMenu> createState() => _DocumentQuickMenuState();
@@ -47,7 +49,7 @@ class _DocumentQuickMenuState extends State<DocumentQuickMenu> {
 
   @override
   Widget build(BuildContext context) => AppFlowyPopover(
-        key: ValueKey(widget.onAddTag != null),
+        key: ValueKey((widget.onAddTag != null, widget.onDelete != null)),
         controller: _controller,
         triggerActions: PopoverTriggerFlags.none,
         direction: PopoverDirection.bottomWithRightAligned,
@@ -74,6 +76,19 @@ class _DocumentQuickMenuState extends State<DocumentQuickMenu> {
                       widget.onAddTag?.call();
                     },
             ),
+            const Divider(height: 9, indent: 10, endIndent: 10),
+            AFTextMenuItem(
+              title: kbText(context, '删除文档', 'Delete document'),
+              titleColor: widget.onDelete == null
+                  ? null
+                  : Theme.of(context).colorScheme.error,
+              onTap: widget.onDelete == null
+                  ? null
+                  : () {
+                      PopoverContainer.of(menuContext).closeAll();
+                      widget.onDelete?.call();
+                    },
+            ),
           ],
         ),
         child: SizedBox.square(
@@ -93,10 +108,12 @@ class DocumentMoreButton extends StatelessWidget {
     super.key,
     required this.entry,
     required this.base,
+    required this.deleting,
     required this.onSelected,
   });
   final Map<String, dynamic> entry;
   final KnowledgeBase base;
+  final bool deleting;
   final ValueChanged<KnowledgeDocumentAction> onSelected;
 
   @override
@@ -133,6 +150,8 @@ class DocumentMoreButton extends StatelessWidget {
             final isDelete = action == KnowledgeDocumentAction.delete;
             final enabled = switch (action) {
               KnowledgeDocumentAction.directory => true,
+              KnowledgeDocumentAction.delete =>
+                canWrite && !deleting && canDeleteDocument(entry),
               KnowledgeDocumentAction.download => canWrite &&
                   (entry['can_download'] ??
                           (entry['type'] != 'url' &&
@@ -193,6 +212,54 @@ class DocumentMoreButton extends StatelessWidget {
       child: button,
     );
   }
+}
+
+bool canDeleteDocument(Map<String, dynamic> entry) =>
+    entry['status'] != 'deleting' && entry['status'] != 'moving';
+
+Future<bool?> confirmDocumentDeletion(
+  BuildContext context,
+  List<Map<String, dynamic>> documents,
+) {
+  final subject = documents.length == 1
+      ? kbText(
+          context,
+          '「${documents.single['title']}」',
+          '“${documents.single['title']}”',
+        )
+      : kbText(
+          context,
+          '选中的 ${documents.length} 个文档',
+          'the ${documents.length} selected documents',
+        );
+  return showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      scrollable: true,
+      title: Text(kbText(dialog, '删除文档', 'Delete document')),
+      content: Text(
+        kbText(
+          dialog,
+          '确认删除知识库中的$subject？删除后无法恢复。',
+          'Delete $subject from this knowledge base? This cannot be undone.',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialog),
+          child: Text(kbText(dialog, '取消', 'Cancel')),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(dialog).colorScheme.error,
+            foregroundColor: Theme.of(dialog).colorScheme.onError,
+          ),
+          onPressed: () => Navigator.pop(dialog, true),
+          child: Text(kbText(dialog, '确认删除', 'Confirm deletion')),
+        ),
+      ],
+    ),
+  );
 }
 
 Future<List<String>?> editKnowledgeTags(
@@ -313,9 +380,14 @@ Future<Map<String, dynamic>?> browseKnowledgeDirectory(
 Future<(KnowledgeDocumentAction, List<String>)?> selectKnowledgeDocuments(
   BuildContext context,
   String id,
-  List<Map<String, dynamic>> documents,
-) {
+  List<Map<String, dynamic>> documents, {
+  required bool deleting,
+}) {
   final selected = {id};
+  final blocked = {
+    for (final doc in documents)
+      if (!canDeleteDocument(doc)) doc['id'] as String,
+  };
   return showDialog<(KnowledgeDocumentAction, List<String>)>(
     context: context,
     builder: (dialog) => StatefulBuilder(
@@ -356,7 +428,9 @@ Future<(KnowledgeDocumentAction, List<String>)?> selectKnowledgeDocuments(
             KnowledgeDocumentAction.delete,
           ])
             TextButton(
-              onPressed: selected.isEmpty
+              onPressed: selected.isEmpty ||
+                      (action == KnowledgeDocumentAction.delete &&
+                          (deleting || selected.any(blocked.contains)))
                   ? null
                   : () => Navigator.pop(
                         dialog,
