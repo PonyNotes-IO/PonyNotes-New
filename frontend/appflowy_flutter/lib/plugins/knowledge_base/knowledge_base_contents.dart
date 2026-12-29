@@ -1830,6 +1830,12 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       'yuque' => 'yuque',
       _ => null,
     };
+    final iconAsset = switch (section) {
+      _Section.files => 'assets/images/icons/knowledge_row_file.svg',
+      _Section.notes => 'assets/images/icons/knowledge_row_note.svg',
+      _Section.folders => 'assets/images/icons/knowledge_row_folder.svg',
+      _Section.web || _Section.sources => null,
+    };
     return MouseHoverBuilder(
       key: ValueKey((section, entry['id'])),
       builder: (_, hovered) => Tooltip(
@@ -1859,17 +1865,22 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                 width: 16,
                 height: 16,
               ),
-            _Section.files || _Section.notes => FlowySvg(
-                FlowySvgs.icon_document_s,
-                size: const Size.square(16),
-                color: iconColor,
+            _ when iconAsset != null => SizedBox.square(
+                dimension: 16,
+                child: SvgPicture.asset(
+                  iconAsset,
+                  colorFilter: ColorFilter.mode(
+                    section == _Section.folders && selected
+                        ? style.accent
+                        : style.muted,
+                    BlendMode.srcIn,
+                  ),
+                ),
               ),
             _ => Icon(
-                switch (section) {
-                  _Section.folders => Icons.folder_outlined,
-                  _Section.web => Icons.integration_instructions_outlined,
-                  _ => Icons.hub_outlined,
-                },
+                section == _Section.web
+                    ? Icons.integration_instructions_outlined
+                    : Icons.hub_outlined,
                 size: 16,
                 color: iconColor,
               ),
