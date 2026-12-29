@@ -8,6 +8,9 @@ class AgentComposerFrame extends StatelessWidget {
 
   final Widget child;
 
+  // The composer's 1 px border brings the toolbar-to-edge gap to 10 px.
+  static const double composerBottomPadding = 9;
+
   static double horizontalInset(double width) => width < 600 ? 16 : 52;
 
   @override

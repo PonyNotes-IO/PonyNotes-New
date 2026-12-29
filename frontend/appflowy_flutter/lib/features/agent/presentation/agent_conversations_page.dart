@@ -518,6 +518,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                   ),
                   builder: (field, referenceButton) => AgentComposer(
                     compact: true,
+                    bottomPadding: AgentComposerFrame.composerBottomPadding,
                     input: field,
                     inputFocus: inputFocus,
                     leading: [
