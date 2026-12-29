@@ -338,6 +338,11 @@ class CalendarGridViewState extends State<CalendarGridView> {
   Widget _buildViewModeToggle(BuildContext context) {
     final af = AFThemeExtension.of(context);
     final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final selectedBackground = dark
+        ? const Color(0xFF707070)
+        : theme.colorScheme.primary.withValues(alpha: 0.1);
+    final selectedText = dark ? Colors.white : theme.colorScheme.primary;
 
     return Container(
       decoration: BoxDecoration(
@@ -358,9 +363,7 @@ class CalendarGridViewState extends State<CalendarGridView> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               decoration: BoxDecoration(
-                color: isSelected
-                    ? theme.colorScheme.primary.withValues(alpha: 0.1)
-                    : Colors.transparent,
+                color: isSelected ? selectedBackground : Colors.transparent,
                 borderRadius: BorderRadius.circular(5),
               ),
               child: Text(
@@ -368,7 +371,7 @@ class CalendarGridViewState extends State<CalendarGridView> {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                  color: isSelected ? theme.colorScheme.primary : af.textColor,
+                  color: isSelected ? selectedText : af.textColor,
                 ),
               ),
             ),
@@ -397,6 +400,15 @@ class CalendarGridViewState extends State<CalendarGridView> {
     );
   }
 
+  static const _darkHighlight = Color(0xFF484848);
+
+  HourIndicatorSettings _liveIndicator(ThemeData theme) => HourIndicatorSettings(
+        color: theme.brightness == Brightness.dark
+            ? const Color(0xFF999999)
+            : theme.colorScheme.primary,
+        height: 1.5,
+      );
+
   Widget _buildDayView() {
     final af = AFThemeExtension.of(context);
     final theme = Theme.of(context);
@@ -421,10 +433,7 @@ class CalendarGridViewState extends State<CalendarGridView> {
         height: 0.5,
       ),
       halfHourIndicatorSettings: HourIndicatorSettings.none(),
-      liveTimeIndicatorSettings: HourIndicatorSettings(
-        color: theme.colorScheme.primary,
-        height: 1.5,
-      ),
+      liveTimeIndicatorSettings: _liveIndicator(theme),
       timeLineBuilder: _buildTimeLine,
       dayTitleBuilder: _buildDayTitle,
       eventTileBuilder: _buildEventTile,
@@ -439,6 +448,7 @@ class CalendarGridViewState extends State<CalendarGridView> {
   Widget _buildWeekView() {
     final af = AFThemeExtension.of(context);
     final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
 
     return WeekView<CalendarDayEvent>(
       key: ValueKey(
@@ -459,10 +469,7 @@ class CalendarGridViewState extends State<CalendarGridView> {
         color: af.borderColor,
         height: 0.5,
       ),
-      liveTimeIndicatorSettings: HourIndicatorSettings(
-        color: theme.colorScheme.primary,
-        height: 1.5,
-      ),
+      liveTimeIndicatorSettings: _liveIndicator(theme),
       timeLineBuilder: _buildTimeLine,
       weekDayStringBuilder: (day) {
         const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -480,7 +487,9 @@ class CalendarGridViewState extends State<CalendarGridView> {
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
-            color: theme.colorScheme.primary.withValues(alpha: 0.1),
+            color: dark
+                ? _darkHighlight
+                : theme.colorScheme.primary.withValues(alpha: 0.1),
             border: Border(
               bottom: BorderSide(color: af.borderColor, width: 0.5),
             ),
@@ -499,7 +508,7 @@ class CalendarGridViewState extends State<CalendarGridView> {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.primary,
+                      color: dark ? Colors.white : theme.colorScheme.primary,
                     ),
                   ),
                 ),
@@ -550,7 +559,7 @@ class CalendarGridViewState extends State<CalendarGridView> {
       }
     }
 
-    return CustomMonthGrid<ScheduleItem>(
+    final grid = CustomMonthGrid<ScheduleItem>(
       key: ValueKey('month_${_currentDate.year}_${_currentDate.month}'),
       year: _currentDate.year,
       month: _currentDate.month,
@@ -558,6 +567,18 @@ class CalendarGridViewState extends State<CalendarGridView> {
       selectedDate: _currentDate,
       onDateTap: _onDateTap,
       onEventTap: widget.onEventTap,
+    );
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.dark) return grid;
+    return Theme(
+      key: grid.key,
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(
+          primary: const Color(0xFFCCCCCC),
+          onPrimary: const Color(0xFF191919),
+        ),
+      ),
+      child: grid,
     );
   }
 
@@ -580,6 +601,9 @@ class CalendarGridViewState extends State<CalendarGridView> {
   Widget _buildDayTitle(DateTime date) {
     final af = AFThemeExtension.of(context);
     final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final todayBackground = dark ? _darkHighlight : theme.colorScheme.primary;
+    final todayText = dark ? Colors.white : theme.colorScheme.onPrimary;
     final now = DateTime.now();
     final isToday = date.year == now.year &&
         date.month == now.month &&
@@ -603,7 +627,7 @@ class CalendarGridViewState extends State<CalendarGridView> {
             width: 28,
             height: 28,
             decoration: BoxDecoration(
-              color: isToday ? theme.colorScheme.primary : Colors.transparent,
+              color: isToday ? todayBackground : Colors.transparent,
               shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
@@ -612,7 +636,7 @@ class CalendarGridViewState extends State<CalendarGridView> {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: isToday ? theme.colorScheme.onPrimary : af.onBackground,
+                color: isToday ? todayText : af.onBackground,
               ),
             ),
           ),

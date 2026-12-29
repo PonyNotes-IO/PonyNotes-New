@@ -1429,6 +1429,7 @@ class _CalendarMainPanelState extends State<CalendarMainPanel> {
   }
 
   Widget _buildExpandedSidebar() {
+    final theme = Theme.of(context);
     return Column(
       children: [
         // 日历标题区域
@@ -1520,13 +1521,16 @@ class _CalendarMainPanelState extends State<CalendarMainPanel> {
           padding: EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           child: ClipRect(
             child: Theme(
-              // Scope the date bubble background to the calendar sidebar only.
-              // 只在日历中间栏内覆盖日期圆点底色，避免影响其它日期选择器。
-              data: Theme.of(context).copyWith(
-                cardColor: Theme.of(context).brightness == Brightness.dark
-                    ? _calendarDarkDayBackgroundColor
-                    : Theme.of(context).cardColor,
-              ),
+              // DatePicker uses surface for the selected day's text.
+              data: theme.brightness == Brightness.dark
+                  ? theme.copyWith(
+                      cardColor: _calendarDarkDayBackgroundColor,
+                      colorScheme: theme.colorScheme.copyWith(
+                        primary: const Color(0xFFCCCCCC),
+                        surface: const Color(0xFF191919),
+                      ),
+                    )
+                  : theme,
               child: DatePicker(
                 isRange: false,
                 focusedDay: _focusedDay,

@@ -145,7 +145,9 @@ class CustomMonthGrid<T> extends StatelessWidget {
     final inMonth = date.month == month;
     final dayEvents = inMonth ? events[date] : null;
     final bgColor = DateUtils.isSameDay(date, selectedDate)
-        ? theme.colorScheme.primary.withValues(alpha: 0.08)
+        ? theme.brightness == Brightness.dark
+            ? const Color(0xFF484848)
+            : theme.colorScheme.primary.withValues(alpha: 0.08)
         : date.weekday > DateTime.friday
             ? af.calendarWeekendBGColor
             : af.background;
