@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
@@ -2141,71 +2142,99 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               (!_creating ||
                   (panel != _Panel.sources && panel != _Panel.activity)),
         );
-  Widget _nav(KnowledgeBaseStyle style, Color backgroundColor) => Material(
-        color: backgroundColor,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+  Widget _nav(KnowledgeBaseStyle style, Color backgroundColor) {
+    final editingDocument = !_creating && !_editingFaq;
+    final fills = AppFlowyTheme.of(context).fillColorScheme;
+    final panels = ListView(
+      padding: _editingFaq
+          ? const EdgeInsets.fromLTRB(10, 2, 10, 8)
+          : editingDocument
+              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
+              : const EdgeInsets.all(8),
+      children: [
+        for (final panel in _panels) ...[
+          if (panel.index == 0 ||
+              _Panel.values[panel.index - 1].group != panel.group)
             Padding(
-              padding: _editingFaq
-                  ? const EdgeInsets.symmetric(horizontal: 20, vertical: 14)
-                  : const EdgeInsets.all(16),
-              child: Text(
-                _title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
+              padding: EdgeInsets.fromLTRB(8, _editingFaq ? 8 : 12, 4, 4),
+              child: _hint(t(panel.group, panel.groupEn)),
+            ),
+          ListTile(
+            key: ValueKey('settings-${panel.name}'),
+            dense: true,
+            minTileHeight: _editingFaq ? 34 : (editingDocument ? 36 : null),
+            visualDensity:
+                _creating ? VisualDensity.compact : VisualDensity.standard,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            horizontalTitleGap: editingDocument ? 8 : 6,
+            minLeadingWidth: 18,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+            ),
+            selected: panel == _panel,
+            selectedColor: _editingFaq || panel == _Panel.storage
+                ? style.accent
+                : style.primary,
+            selectedTileColor:
+                editingDocument ? fills.contentVisibleHover : style.border,
+            hoverColor: editingDocument ? fills.contentHover : null,
+            focusColor: editingDocument ? fills.contentVisibleHover : null,
+            leading: Icon(panel.icon, size: 17),
+            title: Text(t(panel.zh, panel.en)),
+            onTap: () => _select(panel),
+          ),
+        ],
+      ],
+    );
+
+    return Material(
+      color: backgroundColor,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: _editingFaq
+                ? const EdgeInsets.symmetric(horizontal: 20, vertical: 14)
+                : editingDocument
+                    ? const EdgeInsets.fromLTRB(18, 16, 18, 12)
+                    : const EdgeInsets.all(16),
+            child: Text(
+              _title,
+              style: TextStyle(
+                color: editingDocument ? style.primary : null,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
               ),
             ),
-            Divider(height: 1, color: _editingFaq ? style.border : null),
-            Expanded(
-              child: ListView(
-                padding: _editingFaq
-                    ? const EdgeInsets.fromLTRB(10, 2, 10, 8)
-                    : const EdgeInsets.all(8),
-                children: [
-                  for (final panel in _panels) ...[
-                    if (panel.index == 0 ||
-                        _Panel.values[panel.index - 1].group != panel.group)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          8,
-                          _editingFaq ? 8 : 12,
-                          4,
-                          4,
-                        ),
-                        child: _hint(t(panel.group, panel.groupEn)),
-                      ),
-                    ListTile(
-                      key: ValueKey('settings-${panel.name}'),
-                      dense: true,
-                      minTileHeight: _editingFaq ? 34 : null,
-                      visualDensity: _editingFaq
-                          ? VisualDensity.standard
-                          : VisualDensity.compact,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                      horizontalTitleGap: 6,
-                      minLeadingWidth: 18,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      selected: panel == _panel,
-                      selectedColor: _editingFaq || panel == _Panel.storage
-                          ? style.accent
-                          : style.primary,
-                      selectedTileColor: style.border,
-                      leading: Icon(panel.icon, size: 17),
-                      title: Text(t(panel.zh, panel.en)),
-                      onTap: () => _select(panel),
+          ),
+          Divider(
+            height: 1,
+            indent: editingDocument ? 10 : null,
+            endIndent: editingDocument ? 10 : null,
+            color: _editingFaq
+                ? style.border
+                : (editingDocument ? fills.contentVisibleHover : null),
+          ),
+          Expanded(
+            child: editingDocument
+                ? Theme(
+                    data: Theme.of(context).copyWith(
+                      highlightColor: Colors.transparent,
+                      splashFactory: NoSplash.splashFactory,
                     ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
+                    // Keep scrolling ink effects below the fixed header.
+                    child: Material(
+                      type: MaterialType.transparency,
+                      clipBehavior: Clip.hardEdge,
+                      child: panels,
+                    ),
+                  )
+                : panels,
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
