@@ -206,6 +206,9 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final appTheme = AppFlowyTheme.of(context);
+    final composerBackgroundColor = theme.brightness == Brightness.dark
+        ? appTheme.surfaceContainerColorScheme.layer01
+        : null;
     final now = DateTime.now();
     final hour = now.hour;
     String greeting;
@@ -287,6 +290,7 @@ class _HomePageState extends State<HomePage> {
                             agentMode: true,
                             onMessageSent: _handleMessageSent,
                             customWidth: constraints.maxWidth,
+                            backgroundColor: composerBackgroundColor,
                             // 使用几乎全部可用宽度，只留8px左右边距
                             customMargin:
                                 const EdgeInsets.symmetric(horizontal: 0.0),
