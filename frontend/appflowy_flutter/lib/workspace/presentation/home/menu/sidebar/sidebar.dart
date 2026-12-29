@@ -591,17 +591,14 @@ class _SidebarState extends State<_Sidebar> {
             // scrollable document list
             const VSpace(sidebarSearchToEntryGroupGap),
             _renderFolderOrSpace(menuHorizontalInset),
-            const VSpace(8),
             _renderUpgradeSpaceButton(menuHorizontalInset),
             _buildUpgradeApplicationButton(menuHorizontalInset),
             // Keep account actions outside the scrollable document list.
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: HomeInsets.sidebarHorizontalPadding,
-              ).copyWith(bottom: 4),
+            const Padding(
+              padding: EdgeInsets.all(HomeInsets.sidebarHorizontalPadding),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                children: const [
+                children: [
                   SidebarFileLibraryButton.cloud(),
                   SidebarTrashItem(),
                   SidebarSettingsButton(),

@@ -17,6 +17,7 @@ class SidebarTrashItem extends StatelessWidget {
     final theme = AppFlowyTheme.of(context);
     return AFGhostIconTextButton.primary(
       text: LocaleKeys.trash_text.tr(),
+      textStyle: sidebarFooterTextStyle(context),
       mainAxisAlignment: MainAxisAlignment.start,
       onTap: () => _openTrash(context),
       padding: sidebarEntryPadding,

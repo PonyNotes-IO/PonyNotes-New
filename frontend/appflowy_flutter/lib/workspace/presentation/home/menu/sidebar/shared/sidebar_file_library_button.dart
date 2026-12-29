@@ -38,7 +38,9 @@ class SidebarFileLibraryButton extends StatelessWidget {
           text: cloud ? '资料库' : '文件库',
           textStyle: cloud
               ? sidebarEntryTextStyle(context).copyWith(
-                  color: selected ? style.selectedTextColor : null,
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? Colors.white
+                      : selected ? style.selectedTextColor : null,
                   fontWeight: selected ? FontWeight.w600 : null,
                 )
               : null,

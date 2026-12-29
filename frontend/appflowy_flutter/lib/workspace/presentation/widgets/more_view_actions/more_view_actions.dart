@@ -4,6 +4,7 @@ import 'package:appflowy/features/version_history/version_history_page.dart';
 import 'package:appflowy/features/share_tab/data/models/share_access_level.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/backlinks/backlink_visibility.dart';
 import 'package:appflowy/plugins/handwriting_saber/presentation/handwriting_export_action.dart';
 import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_plugin.dart';
 import 'package:appflowy/plugins/whiteboard/presentation/whiteboard_export_action.dart';
@@ -351,7 +352,7 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
               }
             },
           ),
-        if (isHistoryDocument(view))
+        if (isHistoryDocument(view)) ...[
           _NoteAction(
             label: 'knowledgeGraph.title'.tr(),
             icon: Icons.hub_outlined,
@@ -364,6 +365,8 @@ class _MoreViewActionsPopupContent extends StatelessWidget {
               );
             },
           ),
+          const BacklinkVisibilityAction(),
+        ],
       ],
       if (historyAvailable)
         _NoteAction(

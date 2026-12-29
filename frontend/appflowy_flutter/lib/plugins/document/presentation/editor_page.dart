@@ -43,6 +43,7 @@ import 'package:universal_platform/universal_platform.dart';
 
 import 'note_block_navigation.dart';
 import 'editor_plugins/backlinks/backlink_panel.dart';
+import 'editor_plugins/backlinks/backlink_visibility.dart';
 import 'editor_plugins/backlinks/note_relations_scope.dart';
 import 'package:appflowy/plugins/document/application/note_relations_controller.dart';
 import 'editor_plugins/desktop_toolbar/desktop_floating_toolbar.dart';
@@ -513,11 +514,13 @@ class _AppFlowyEditorPageState extends State<AppFlowyEditorPage>
         footer: Column(
           children: [
             if (!isViewDeleted)
-              BacklinkPanel(
-                key: ValueKey(documentBloc.documentId),
-                pageId: documentBloc.documentId,
-                editorState: widget.editorState,
-                editable: isEditable,
+              BacklinkVisibility(
+                child: BacklinkPanel(
+                  key: ValueKey(documentBloc.documentId),
+                  pageId: documentBloc.documentId,
+                  editorState: widget.editorState,
+                  editable: isEditable,
+                ),
               ),
             GestureDetector(
               behavior: HitTestBehavior.translucent,
