@@ -87,8 +87,10 @@ void main() {
         theme.textColorScheme.primary.withValues(alpha: .07);
     const selectedBorderColor = Color(0xFFFEA58C);
     Future<void> tapOutside() async {
-      await tester.tapAt(const Offset(790, 10),
-          kind: ui.PointerDeviceKind.mouse);
+      await tester.tapAt(
+        const Offset(790, 10),
+        kind: ui.PointerDeviceKind.mouse,
+      );
       await tester.pumpAndSettle();
     }
 
@@ -140,6 +142,10 @@ void main() {
         userId: 'one',
       );
       final events = StreamController<List<int>>();
+      final pending = Completer<http.StreamedResponse>();
+      final shared = variant.name == 'desktop-dark';
+      final cancelFirst = shared || variant.name == 'desktop-light';
+      String? stoppedTurn;
       Map? sent;
       Map? steered;
       Map<String, dynamic>? conversation;
@@ -150,6 +156,7 @@ void main() {
         if (request.url.path.endsWith('/messages')) {
           expect(request.url.path, isNot(endsWith('/history/messages')));
           sent = jsonDecode(requestBody) as Map;
+          if (cancelFirst && stoppedTurn == null) return pending.future;
           events.add(
             utf8.encode(
               'data: {"response_type":"scope","assistant_message_id":"answer","data":{"sources":{}}}\n\n',
@@ -164,7 +171,19 @@ void main() {
         if (request.url.path.endsWith('/steer')) {
           steered = jsonDecode(requestBody) as Map;
         }
-        if (request.url.path.endsWith('/stop')) stopped = true;
+        if (request.url.path.endsWith('/stop')) {
+          if (cancelFirst && !pending.isCompleted) {
+            stoppedTurn = request.url.queryParameters['turn_id'];
+            if (shared) {
+              return http.StreamedResponse(const Stream.empty(), 204);
+            }
+            return http.StreamedResponse(
+              Stream.value(utf8.encode('此文档还没有小马 Agent会话')),
+              404,
+            );
+          }
+          stopped = true;
+        }
         if (request.url.path.endsWith('/workspace') &&
             request.method == 'POST') {
           conversation = jsonDecode(requestBody) as Map<String, dynamic>;
@@ -185,7 +204,8 @@ void main() {
                 ? '{"calls":[]}'
                 : jsonEncode({
                     'messages': [
-                      if (sent != null) ...[
+                      if (sent != null &&
+                          (!cancelFirst || pending.isCompleted)) ...[
                         {'role': 'user', 'content': sent!['query']},
                         if (completed)
                           {
@@ -248,6 +268,7 @@ void main() {
                 controllerFactory: (row, workspace) => AgentController(
                   chatId: row.id,
                   independent: true,
+                  collaborative: shared,
                   service: service,
                   workspaceId: () async => workspace,
                   internalService: AgentInternalService(
@@ -313,6 +334,46 @@ void main() {
       await screenshot('welcome');
       await tester.enterText(find.byType(TextField), '帮我整理会议记录');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      if (cancelFirst) {
+        await tester.pump();
+        await tester.pump();
+        final agent = tester
+            .widget<AgentWorkspace>(find.byType(AgentWorkspace))
+            .controller;
+        expect(find.text('正在准备资料'), findsOneWidget);
+        await screenshot('preparing');
+        await tester.tap(find.byTooltip('停止任务'));
+        await tester.pump();
+        await tester.pump();
+        expect(agent.error, isNull);
+        expect(agent.running, isFalse);
+        expect(agent.submitting, isFalse);
+        expect(agent.messages, isEmpty);
+        expect(agent.canRetryUpload, isFalse);
+        expect(stoppedTurn, isNotNull);
+        expect(stoppedTurn, sent!['turn_id']);
+        expectStable(find.byTooltip('发送'));
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          '帮我整理会议记录',
+        );
+        await screenshot('stopped');
+        await tester.tap(find.byTooltip('发送'));
+        await tester.pump();
+        expect(sent!['turn_id'], isNot(stoppedTurn));
+        const lateAnswer =
+            'data: {"response_type":"complete","data":{"final_content":"迟到的回答"}}\n\n';
+        pending.complete(
+          http.StreamedResponse(
+            Stream.value(utf8.encode(lateAnswer)),
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          ),
+        );
+        await tester.pump();
+        expect(agent.messages, hasLength(1));
+        expect(agent.activeMessageId, 'answer');
+      }
       // The running answer intentionally keeps its progress animation active.
       for (var frame = 0; frame < 10; frame++) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -329,8 +390,10 @@ void main() {
           tester.widget<AgentWorkspace>(find.byType(AgentWorkspace)).controller;
       expect(controller.error, isNull);
       expect(controller.running, isTrue);
-      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
-          isEmpty);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
       expectStable(find.byTooltip('停止任务'));
       expect(
         tester

@@ -212,6 +212,7 @@ class AgentController extends ChangeNotifier {
 
   StreamSubscription<Map<String, dynamic>>? _subscription;
   Completer<bool>? _acceptance;
+  String? _pendingTurnId;
   bool _stopping = false;
   String? _workspaceId;
   String? get workspaceId => _workspaceId;
@@ -819,6 +820,7 @@ class AgentController extends ChangeNotifier {
     if (mode == 'quick-answer' && selectedAgent?.sourceTenantId == null) {
       preparingNotes = true;
       final retrieved = await _quickNotes(text, epoch, run);
+      final current = await _isCurrent();
       if (epoch != _epoch || run != _run || _disposed) {
         if (epoch == _epoch && !_disposed) {
           messages.remove(question);
@@ -826,7 +828,7 @@ class AgentController extends ChangeNotifier {
         }
         return false;
       }
-      if (!await _isCurrent()) {
+      if (!current) {
         await disconnect();
         return false;
       }
@@ -847,7 +849,9 @@ class AgentController extends ChangeNotifier {
     final dismissAgent = _dismissAgent && !canUseSharedAgents;
     final dismiss = _dismissKnowledge && !canUseSharedKnowledge;
     final turnAgent = selectedAgent;
+    _pendingTurnId = const Uuid().v4();
     final body = <String, dynamic>{
+      'turn_id': _pendingTurnId,
       'query': text,
       if (dismissAgent) 'dismiss_agent': true,
       if (dismiss) 'dismiss_knowledge': true,
@@ -903,6 +907,11 @@ class AgentController extends ChangeNotifier {
       question: question,
     );
     final sent = await accepted.future;
+    if (!sent && epoch == _epoch && run != _run) {
+      messages.remove(question);
+      changed();
+      return false;
+    }
     if (!sent && epoch == _epoch && run == _run) {
       for (final file
           in (question['attachments'] as List? ?? []).whereType<Map>()) {
@@ -1173,6 +1182,7 @@ class AgentController extends ChangeNotifier {
     _streamOpen = false;
     if (_acceptance?.isCompleted == false) _acceptance!.complete(false);
     _acceptance = null;
+    _pendingTurnId = null;
     service.closeStream();
     await canceled;
   }
@@ -1256,7 +1266,7 @@ class AgentController extends ChangeNotifier {
     _streamOpen = true;
     _subscription = stream.listen(
       (event) {
-        if (epoch != _epoch || _disposed) return;
+        if (epoch != _epoch || run != _run || _disposed) return;
         if (event['response_type'] == 'scope' &&
             accepted?.isCompleted == false) {
           accepted!.complete(true);
@@ -1643,6 +1653,35 @@ class AgentController extends ChangeNotifier {
       return;
     }
     final epoch = _epoch;
+    // Before the first scope event there may be no server session to stop.
+    // Release the composer without waiting for HTTP headers or a history read.
+    if (_acceptance?.isCompleted == false) {
+      final turn = _pendingTurnId!;
+      final canceled = ++_run;
+      _acceptNoteCalls = false;
+      _cancelApprovals();
+      unawaited(_closeStream());
+      running = false;
+      progressText = '';
+      error = null;
+      changed();
+      try {
+        if (!await _isCurrent() || epoch != _epoch) return;
+        await service
+            .request('POST', _workspaceId!, chatId, '/stop?turn_id=$turn', {});
+      } catch (e) {
+        if (epoch != _epoch || canceled != _run) return;
+        // Older Cloud versions return 404 while creating the first session.
+        if (e is AgentRequestError &&
+            e.statusCode == 404 &&
+            e.message == '此文档还没有小马 Agent会话') {
+          return;
+        }
+        error = '未能确认服务端已停止：${agentDisplayText('$e')}';
+        changed();
+      }
+      return;
+    }
     final run = _run;
     final message = activeMessageId ?? prompts.values.firstOrNull?.messageId;
     _stopping = true;
