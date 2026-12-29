@@ -15,10 +15,13 @@ class FlowyEmojiHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final backgroundColor = Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFF202020)
+        : Theme.of(context).cardColor;
     if (PlatformInfo.isDesktopOrTablet) {
       return Container(
         height: 22,
-        color: Theme.of(context).cardColor,
+        color: backgroundColor,
         child: Padding(
           padding: const EdgeInsets.only(bottom: 4.0),
           child: FlowyText.regular(
@@ -35,7 +38,7 @@ class FlowyEmojiHeader extends StatelessWidget {
             height: 40,
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 8.0),
-            color: Theme.of(context).cardColor,
+            color: backgroundColor,
             child: Padding(
               padding: const EdgeInsets.only(
                 top: 14.0,
