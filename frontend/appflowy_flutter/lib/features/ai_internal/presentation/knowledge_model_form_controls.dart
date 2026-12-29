@@ -307,6 +307,15 @@ class _ModelSelectState extends State<ModelSelect> {
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
+                ).copyWith(
+                  overlayColor: widget.filled &&
+                          !controller.isOpen &&
+                          Theme.of(context).brightness == Brightness.dark
+                      ? const WidgetStateProperty<Color?>.fromMap({
+                          WidgetState.pressed: null,
+                          WidgetState.hovered: Color(0xFF383838),
+                        })
+                      : null,
                 ),
                 child: Row(
                   children: [
