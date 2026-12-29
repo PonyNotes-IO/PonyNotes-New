@@ -4,7 +4,7 @@ import 'package:appflowy/core/helpers/target_platform.dart';
 import 'package:flowy_infra/size.dart';
 import 'package:flutter/material.dart';
 
-/// Keeps Flutter's icon button layout with bounded, rounded feedback on desktop.
+/// Keeps Flutter's icon button layout with a rounded square highlight on desktop.
 class AFIconButton extends IconButton {
   const AFIconButton({
     super.key,
@@ -64,7 +64,7 @@ class AFIconButton extends IconButton {
         data: IconButtonThemeData(
           style: themeStyle.copyWith(
             shape: const WidgetStatePropertyAll(
-              RoundedRectangleBorder(borderRadius: Corners.s8Border),
+              _RoundedSquareBorder(),
             ),
           ),
         ),
@@ -86,7 +86,7 @@ class AFIconButton extends IconButton {
     Widget button = Material(
       type: MaterialType.transparency,
       child: InkWell(
-        borderRadius: Corners.s8Border,
+        customBorder: const _RoundedSquareBorder(),
         focusNode: focusNode,
         autofocus: autofocus,
         canRequestFocus: enabled,
@@ -130,6 +130,59 @@ class AFIconButton extends IconButton {
     }
     return Semantics(button: true, enabled: enabled, child: button);
   }
+}
+
+class _RoundedSquareBorder extends RoundedRectangleBorder {
+  const _RoundedSquareBorder({
+    super.side,
+    super.borderRadius = Corners.s8Border,
+  });
+
+  // Match the sidebar's 28px more button within the original hit area.
+  Rect _square(Rect rect) {
+    final size = math.min(rect.shortestSide, 28.0);
+    return Rect.fromCenter(center: rect.center, width: size, height: size);
+  }
+
+  @override
+  _RoundedSquareBorder copyWith({
+    BorderSide? side,
+    BorderRadiusGeometry? borderRadius,
+  }) =>
+      _RoundedSquareBorder(
+        side: side ?? this.side,
+        borderRadius: borderRadius ?? this.borderRadius,
+      );
+
+  @override
+  ShapeBorder scale(double t) =>
+      copyWith(side: side.scale(t), borderRadius: borderRadius * t);
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      super.getOuterPath(_square(rect), textDirection: textDirection);
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      super.getInnerPath(_square(rect), textDirection: textDirection);
+
+  @override
+  void paintInterior(
+    Canvas canvas,
+    Rect rect,
+    Paint paint, {
+    TextDirection? textDirection,
+  }) =>
+      super.paintInterior(
+        canvas,
+        _square(rect),
+        paint,
+        textDirection: textDirection,
+      );
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
+      super.paint(canvas, _square(rect), textDirection: textDirection);
 }
 
 /// Uses [AFIconButton] for icon triggers and Flutter's popup menu for positioning
