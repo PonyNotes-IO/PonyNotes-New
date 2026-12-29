@@ -1475,7 +1475,9 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                 ),
                 visualDensity: VisualDensity.compact,
                 onPressed: submitting || agent.running ? null : _attach,
-                icon: const Icon(Icons.attach_file, size: 18),
+                icon: agent.independent
+                    ? const AIComposerAttachmentIcon()
+                    : const Icon(Icons.attach_file, size: 18),
               ),
               referenceButton,
             ],

@@ -1,3 +1,4 @@
+import 'package:appflowy/core/helpers/target_platform.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
@@ -185,6 +186,32 @@ class _AgentComposerState extends State<AgentComposer> {
             widget.footer!,
           ],
         ],
+      ),
+    );
+  }
+}
+
+class AIComposerAttachmentIcon extends StatelessWidget {
+  const AIComposerAttachmentIcon({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Theme.of(context).platform.isDesktop) {
+      return const Icon(Icons.attach_file, size: 18);
+    }
+
+    // The supplied image includes padding around the paperclip.
+    return const SizedBox.square(
+      dimension: 18,
+      child: OverflowBox(
+        minWidth: 28,
+        maxWidth: 28,
+        minHeight: 28,
+        maxHeight: 28,
+        child: ImageIcon(
+          AssetImage('assets/images/icons/ask_ai_attachment.png'),
+          size: 28,
+        ),
       ),
     );
   }

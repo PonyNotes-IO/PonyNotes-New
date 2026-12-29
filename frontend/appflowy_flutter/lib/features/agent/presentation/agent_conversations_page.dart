@@ -572,7 +572,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
                         ),
                         onPressed: enabled ? _attach : null,
                         visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.attach_file, size: 18),
+                        icon: const AIComposerAttachmentIcon(),
                       ),
                       referenceButton,
                     ],

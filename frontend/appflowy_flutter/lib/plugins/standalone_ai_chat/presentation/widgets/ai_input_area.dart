@@ -456,7 +456,7 @@ class _AIInputAreaState extends State<AIInputArea> {
                     AFIconButton(
                       tooltip: '上传附件（支持图片和文件）',
                       onPressed: _handleAttachmentTap,
-                      icon: const Icon(Icons.attach_file, size: 18),
+                      icon: const AIComposerAttachmentIcon(),
                     ),
                     if (widget.onChatHistoryTap != null)
                       AFIconButton(
