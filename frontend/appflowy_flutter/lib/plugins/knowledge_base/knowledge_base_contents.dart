@@ -1793,10 +1793,16 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           ),
           if (expanded) ...[
             if (note != null) SliverToBoxAdapter(child: note),
-            SliverList.separated(
-              itemCount: items.length,
-              itemBuilder: (_, index) => _entry(items[index], section),
-              separatorBuilder: (_, __) => const SizedBox(height: 2),
+            Theme(
+              data: Theme.of(context).copyWith(
+                highlightColor: Colors.transparent,
+                splashFactory: NoSplash.splashFactory,
+              ),
+              child: SliverList.separated(
+                itemCount: items.length,
+                itemBuilder: (_, index) => _entry(items[index], section),
+                separatorBuilder: (_, __) => const SizedBox(height: 2),
+              ),
             ),
           ],
         ],
