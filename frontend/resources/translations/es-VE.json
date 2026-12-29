@@ -462,7 +462,8 @@
       "fontFamily": {
         "label": "Familia tipográfica",
         "search": "Buscar",
-        "defaultFont": "Source Han Sans CN"
+        "defaultFont": "Fuente predeterminada",
+        "defaultFontWindows": "Source Han Sans CN"
       },
       "themeMode": {
         "label": "Theme Mode",

@@ -10,6 +10,7 @@ import 'package:appflowy/features/agent/presentation/agent_welcome.dart';
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:appflowy_ui/platform_font.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:flutter/services.dart';
@@ -851,6 +852,7 @@ class _AIInputAreaState extends State<AIInputArea> {
                       fontWeight: FontWeight.w500,
                       color:
                           _getButtonTextColor(context, _selectedModel != null),
+                      fontFamily: isNativeWindows ? null : 'PingFangSC-Medium',
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1135,8 +1137,12 @@ class _AIInputAreaState extends State<AIInputArea> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
-                color: _getButtonTextColor(context, isEnabled,
-                    isDisabled: isDisabled),
+                color: _getButtonTextColor(
+                  context,
+                  isEnabled,
+                  isDisabled: isDisabled,
+                ),
+                fontFamily: isNativeWindows ? null : 'PingFangSC-Medium',
               ),
             ),
           ),
@@ -1843,8 +1849,12 @@ class _AIInputAreaState extends State<AIInputArea> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
-                    color: _getButtonTextColor(context, isEnabled,
-                        isDisabled: isDisabled),
+                    color: _getButtonTextColor(
+                      context,
+                      isEnabled,
+                      isDisabled: isDisabled,
+                    ),
+                    fontFamily: isNativeWindows ? null : 'PingFangSC-Medium',
                   ),
                 ),
               ],

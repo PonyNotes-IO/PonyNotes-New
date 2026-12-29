@@ -1,15 +1,17 @@
 import 'package:flutter/foundation.dart';
 
-// Keep the synced default empty; resolve it to the bundled font at render time.
-String resolvePlatformFontFamily(String fontFamily) =>
-    fontFamily.isEmpty ? 'SourceHanSansCN' : fontFamily;
+bool get isNativeWindows =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
-List<String>? get platformFontFamilyFallback =>
-    !kIsWeb && defaultTargetPlatform == TargetPlatform.windows
-        ? const [
-            'Microsoft YaHei UI',
-            'Microsoft YaHei',
-            'Segoe UI',
-            'Segoe UI Emoji',
-          ]
-        : null;
+// Resolve the synced empty default only at render time on native Windows.
+String resolvePlatformFontFamily(String fontFamily) =>
+    fontFamily.isEmpty && isNativeWindows ? 'SourceHanSansCN' : fontFamily;
+
+List<String>? get platformFontFamilyFallback => isNativeWindows
+    ? const [
+        'Microsoft YaHei UI',
+        'Microsoft YaHei',
+        'Segoe UI',
+        'Segoe UI Emoji',
+      ]
+    : null;

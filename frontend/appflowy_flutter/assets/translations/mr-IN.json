@@ -1204,7 +1204,8 @@
     "fontFamily": {
       "label": "फॉन्ट फॅमिली",
       "search": "शोध",
-      "defaultFont": "Source Han Sans CN"
+      "defaultFont": "सिस्टम",
+      "defaultFontWindows": "Source Han Sans CN"
     },
     "themeMode": {
       "label": "थीम मोड",

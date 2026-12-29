@@ -845,7 +845,8 @@
       "fontFamily": {
         "label": "משפחת גופנים",
         "search": "חיפוש",
-        "defaultFont": "Source Han Sans CN"
+        "defaultFont": "מערכת",
+        "defaultFontWindows": "Source Han Sans CN"
       },
       "themeMode": {
         "label": "מצב ערכת עיצוב",

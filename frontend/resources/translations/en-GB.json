@@ -1240,7 +1240,8 @@
       "fontFamily": {
         "label": "Font Family",
         "search": "Search",
-        "defaultFont": "Source Han Sans CN (Default)"
+        "defaultFont": "System",
+        "defaultFontWindows": "Source Han Sans CN (Default)"
       },
       "themeMode": {
         "label": "Theme Mode",
