@@ -252,6 +252,13 @@ void main() {
       expect(find.text('您的笔记已成功发布'), findsOneWidget);
       expect(find.text('更新发布'), findsOneWidget);
       await capture('success');
+      await tester.tap(find.text('共享'));
+      await tester.pumpAndSettle();
+      expect(find.text('已发布'), findsOneWidget);
+      expect(find.byType(PublishTab), findsNothing);
+      await tester.tap(find.text('发布'));
+      await tester.pumpAndSettle();
+      expect(find.text('更新发布'), findsOneWidget);
       response = Completer<FFIResponse>()..complete(rejected);
       await tester.tap(submit);
       await tester.pumpAndSettle();
@@ -540,7 +547,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(tester.getSize(dialog), const Size(498, 560));
+      expect(tester.getSize(dialog), const Size(498, 460));
       final inputPosition = tester.getTopLeft(search);
       final footerPosition = tester.getTopLeft(copy);
       final list = find.byKey(const ValueKey('share-members'));

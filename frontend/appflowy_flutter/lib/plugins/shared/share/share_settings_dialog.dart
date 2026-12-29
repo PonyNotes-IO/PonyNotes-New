@@ -46,7 +46,7 @@ class ShareSettingsDialog extends StatelessWidget {
         ),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 217, maxHeight: 560),
+        constraints: const BoxConstraints(minHeight: 217, maxHeight: 460),
         child: SizedBox(
           key: const ValueKey('document-share-dialog'),
           width: 498,

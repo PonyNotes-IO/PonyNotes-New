@@ -78,7 +78,7 @@ class _ShareMenuState extends State<ShareMenu> {
                             child: InkWell(
                               onTap: () => setState(() => selectedTab = tab),
                               child: Container(
-                                height: 53,
+                                height: 44,
                                 alignment: Alignment.center,
                                 padding:
                                     const EdgeInsets.symmetric(horizontal: 8),
@@ -107,7 +107,7 @@ class _ShareMenuState extends State<ShareMenu> {
                             ),
                           ),
                         ),
-                        if (tab == ShareMenuTab.publish && selectedTab == tab)
+                        if (tab == ShareMenuTab.publish)
                           const _PublicationBadge(),
                       ],
                     ],
@@ -149,7 +149,7 @@ class _ShareMenuState extends State<ShareMenu> {
           return _scrollNonShareTab(_buildReadonlyHint(context));
         }
         return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
           child: PublishTab(viewName: widget.viewName),
         );
       case ShareMenuTab.exportAs:

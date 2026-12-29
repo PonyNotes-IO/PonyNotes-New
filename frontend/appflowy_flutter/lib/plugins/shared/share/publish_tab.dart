@@ -221,7 +221,7 @@ class _Heading extends StatelessWidget {
     final colors = AppFlowyTheme.of(context).textColorScheme;
     return Padding(
       padding:
-          EdgeInsets.only(top: success ? 34 : 22, bottom: success ? 34 : 21),
+          EdgeInsets.only(top: success ? 24 : 12, bottom: success ? 24 : 12),
       child: Column(
         children: [
           Row(
@@ -287,7 +287,7 @@ class _PagePreview extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Container(
-                height: 40,
+                height: 30,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 color: colors.primary.withValues(alpha: .045),
                 child: Row(
@@ -305,7 +305,7 @@ class _PagePreview extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(32, 40, 24, 58),
+                padding: const EdgeInsets.fromLTRB(24, 22, 20, 24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -314,21 +314,21 @@ class _PagePreview extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 28,
-                        height: 1.4,
+                        fontSize: 23,
+                        height: 1.35,
                         color: colors.primary,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Icon(
                           Icons.article_outlined,
                           color: colors.primary.withValues(alpha: .24),
-                          size: 30,
+                          size: 24,
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Text(
                             child?.name.orDefault('无标题') ??
@@ -336,7 +336,7 @@ class _PagePreview extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 17,
+                              fontSize: 15,
                               color: colors.primary.withValues(alpha: .36),
                             ),
                           ),
@@ -389,7 +389,7 @@ class _VisibilityNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = AppFlowyTheme.of(context).textColorScheme.secondary;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 30, 10, 8),
+      padding: const EdgeInsets.fromLTRB(10, 16, 10, 4),
       child: Row(
         children: [
           Icon(Icons.info_outline_rounded, size: 17, color: color),
