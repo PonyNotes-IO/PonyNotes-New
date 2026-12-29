@@ -1,4 +1,3 @@
-import 'package:appflowy/features/version_history/version_history_diff_view.dart';
 import 'package:appflowy/workspace/presentation/widgets/user_avatar.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -30,6 +29,21 @@ String _typeKey(String type) => switch (type) {
       'file' => 'file',
       _ => 'block',
     };
+
+WidgetStateProperty<Color?> _timelineOverlay(BuildContext context) {
+  final ink = Theme.of(context).brightness == Brightness.dark
+      ? Colors.white
+      : Colors.black;
+  return WidgetStateProperty.resolveWith((states) {
+    if (states.contains(WidgetState.pressed) ||
+        states.contains(WidgetState.focused)) {
+      return ink.withValues(alpha: .10);
+    }
+    return states.contains(WidgetState.hovered)
+        ? ink.withValues(alpha: .05)
+        : null;
+  });
+}
 
 class VersionTile extends StatelessWidget {
   const VersionTile({
@@ -67,6 +81,8 @@ class VersionTile extends StatelessWidget {
           button: true,
           child: InkWell(
             onTap: onSelect,
+            overlayColor: _timelineOverlay(context),
+            splashFactory: NoSplash.splashFactory,
             child: Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 4, 10),
               child: Row(
@@ -80,7 +96,7 @@ class VersionTile extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 16,
+                            fontSize: 15,
                             height: 1.45,
                             letterSpacing: -.35,
                             fontWeight: FontWeight.w500,
@@ -91,9 +107,9 @@ class VersionTile extends StatelessWidget {
                           message: tooltip.isEmpty ? label : tooltip,
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.circle,
-                                color: historyAccent,
+                                color: muted,
                                 size: 6,
                               ),
                               const SizedBox(width: 4),
@@ -104,7 +120,7 @@ class VersionTile extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: muted,
-                                    fontSize: 13,
+                                    fontSize: 12,
                                     height: 1.4,
                                   ),
                                 ),
@@ -220,6 +236,8 @@ class SnapshotTimelineTile extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(7),
             onTap: onTap,
+            overlayColor: _timelineOverlay(context),
+            splashFactory: NoSplash.splashFactory,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
               child: Row(
@@ -260,7 +278,7 @@ class SnapshotTimelineTile extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 14,
+                              fontSize: 12,
                               height: 1.45,
                               fontWeight:
                                   selected ? FontWeight.w500 : FontWeight.w400,
@@ -271,7 +289,7 @@ class SnapshotTimelineTile extends StatelessWidget {
                         Text(
                           time,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 15,
                             height: 1.4,
                             color: colors.onSurface.withValues(alpha: .64),
                           ),

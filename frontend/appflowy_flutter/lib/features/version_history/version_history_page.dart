@@ -42,20 +42,16 @@ class VersionHistoryPage extends StatefulWidget {
       barrierColor: const Color(0x80000000),
       builder: (context) {
         final size = MediaQuery.sizeOf(context);
+        const scale = .85;
         return Dialog(
           elevation: 0,
-          insetPadding: EdgeInsets.fromLTRB(
-            size.width * .0615,
-            size.height * .09,
-            size.width * .0615,
-            size.height * .05,
-          ),
+          insetPadding: const EdgeInsets.all(24),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           clipBehavior: Clip.antiAlias,
           child: SizedBox(
-            width: 1124,
-            height: 746,
+            width: (size.width * .877 * scale).clamp(760.0, 1124 * scale),
+            height: (size.height * .86).clamp(0.0, 746.0) * scale,
             child: this,
           ),
         );
@@ -83,8 +79,6 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   bool loadingPreview = false;
   bool comparing = false;
   bool showNarrowPreview = false;
-  bool headerHovered = false;
-  bool saveFocused = false;
   bool hasMore = false;
   bool storageLimited = false;
   int request = 0;
@@ -603,57 +597,41 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MouseRegion(
-          onEnter: (_) => setState(() => headerHovered = true),
-          onExit: (_) => setState(() => headerHovered = false),
-          child: SizedBox(
-            height: 54,
-            child: Row(
-              children: [
-                const SizedBox(width: 24),
-                Expanded(
-                  child: Text(
-                    'versionHistory.dialogTitle'.tr(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      height: 1.4,
-                      fontWeight: FontWeight.w500,
-                    ),
+        SizedBox(
+          height: 54,
+          child: Row(
+            children: [
+              const SizedBox(width: 24),
+              Expanded(
+                child: Text(
+                  'versionHistory.dialogTitle'.tr(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    height: 1.4,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
-                Focus(
-                  canRequestFocus: false,
-                  onFocusChange: (value) => setState(() => saveFocused = value),
-                  child: Opacity(
-                    opacity: !wide ||
-                            items.isEmpty ||
-                            widget.workspaceId != null ||
-                            saving ||
-                            headerHovered ||
-                            saveFocused
-                        ? 1
-                        : 0,
-                    child: AFIconButton(
-                      key: const ValueKey('save-document-version'),
-                      tooltip: 'versionHistory.saveSnapshot'.tr(),
-                      icon: saving
-                          ? const SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.save_outlined, size: 19),
-                      onPressed: busy || loading || days <= 0 || !editable
-                          ? null
-                          : save,
-                    ),
-                  ),
+              ),
+              if (!wide) ...[
+                AFIconButton(
+                  key: const ValueKey('save-document-version'),
+                  tooltip: 'versionHistory.saveSnapshot'.tr(),
+                  icon: saving
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.save_outlined, size: 19),
+                  onPressed: busy || loading || days <= 0 || !editable
+                      ? null
+                      : save,
                 ),
-                if (!wide) closeButton(),
-                const SizedBox(width: 12),
+                closeButton(),
               ],
-            ),
+              const SizedBox(width: 12),
+            ],
           ),
         ),
         if (!wide && comparisonError != null)
@@ -752,7 +730,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
           textStyle: Theme.of(context)
               .textTheme
               .bodyMedium
-              ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+              ?.copyWith(fontSize: 12, fontWeight: FontWeight.w500),
         ),
         onPressed: canRestore ? restore : null,
         icon: const Icon(Icons.undo_rounded, size: 15),
@@ -782,7 +760,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
                 Text(
                   'versionHistory.showDiff'.tr(),
                   style: const TextStyle(
-                    fontSize: 16,
+                    fontSize: 14,
                     letterSpacing: -.35,
                     fontWeight: FontWeight.w500,
                   ),
@@ -842,7 +820,7 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,
                           style: const TextStyle(
-                            fontSize: 16,
+                            fontSize: 14,
                             letterSpacing: -.35,
                             fontWeight: FontWeight.w500,
                           ),

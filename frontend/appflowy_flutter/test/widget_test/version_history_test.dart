@@ -933,6 +933,7 @@ void main() {
     await openExample(tester, service);
     final toggle = find.byKey(const ValueKey('history-show-diff'));
     expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byKey(const ValueKey('save-document-version')), findsNothing);
     expect(tester.widget<CupertinoSwitch>(toggle).value, isFalse);
     expect(
       tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
@@ -1392,7 +1393,7 @@ void main() {
       'manual save, diff, preview and repeated restores preserve both versions',
       (tester) async {
     final service = _History()..pending = Completer<DocumentSnapshotMetaPB>();
-    await mount(tester, service);
+    await mount(tester, service, size: const Size(600, 760));
     expect(service.saves, 0);
     expect(find.text('Current version'), findsWidgets);
     expect(
@@ -1413,6 +1414,8 @@ void main() {
       ),
     );
     await finishComparison(tester);
+    tester.view.physicalSize = const Size(1100, 760);
+    await tester.pumpAndSettle();
     final historical = service.current.writeToBuffer();
     service.current = changedDocument();
     final newer = service.current.writeToBuffer();
@@ -1476,7 +1479,7 @@ void main() {
   testWidgets('repeated manual save reuses version and reports already saved',
       (tester) async {
     final service = _History();
-    await mount(tester, service);
+    await mount(tester, service, size: const Size(390, 844));
     await tester.tap(find.byKey(const ValueKey('save-document-version')));
     await finishComparison(tester);
     final first = service.versions.single.deepCopy();
@@ -1524,7 +1527,7 @@ void main() {
       (tester) async {
     final service = _History()
       ..listFailure = InvalidProtocolBufferException.invalidTag();
-    await mount(tester, service);
+    await mount(tester, service, size: const Size(390, 844));
     expect(
       find.text(
         'The version history component returned an incompatible response. Fully quit and reopen the app. If this persists, update the app.',
