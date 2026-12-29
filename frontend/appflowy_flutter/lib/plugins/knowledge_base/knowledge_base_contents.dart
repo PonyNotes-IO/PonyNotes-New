@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:appflowy/features/ai_internal/application/knowledge_model_service.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_bindings.dart';
@@ -2257,37 +2256,17 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
               kbText(context, '此知识库暂无文件', 'This library has no files'),
             );
           }
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              const cardWidth = 260.0;
-              const cardHeight = 114.0;
-              const gap = 10.0;
-              const padding = 20.0;
-              final availableWidth = constraints.maxWidth - 2 * padding;
-              final columns = math.max(
-                1,
-                ((availableWidth + gap) / (cardWidth + gap)).floor(),
-              );
-              final gridWidth = columns * cardWidth + (columns - 1) * gap;
-              final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
-              return GridView.builder(
-                key: ValueKey('knowledge-base-file-cards-${widget.base.id}'),
-                padding: EdgeInsetsDirectional.fromSTEB(
-                  padding,
-                  padding,
-                  padding + math.max(0.0, availableWidth - gridWidth),
-                  padding,
-                ),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  mainAxisExtent: cardHeight * math.max(1.0, textScale),
-                  crossAxisSpacing: gap,
-                  mainAxisSpacing: gap,
-                ),
-                itemCount: files.length,
-                itemBuilder: (_, index) => _fileCard(files[index]),
-              );
-            },
+          return GridView.builder(
+            key: ValueKey('knowledge-base-file-cards-${widget.base.id}'),
+            padding: const EdgeInsets.all(20),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 320,
+              mainAxisExtent: 136,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+            ),
+            itemCount: files.length,
+            itemBuilder: (_, index) => _fileCard(files[index]),
           );
         },
       );
@@ -2310,7 +2289,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         builder: (_, hovered) => Material(
               color: style.surface,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 side: BorderSide(
                   color: _highlighted.contains(id) ? style.accent : style.border,
                 ),
@@ -2321,7 +2300,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                 overlayColor: _cardOverlay(context),
                 splashFactory: NoSplash.splashFactory,
                 child: Padding(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -2337,7 +2316,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                                     .copyWith(fontWeight: FontWeight.w600))),
                         _documentMenu(entry, hovered, reserveSpace: true),
                       ]),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 6),
                       Expanded(
                           child: Text(failed && widget.base.canWrite
                                   ? kbText(context, '解析失败', 'Parsing failed')
