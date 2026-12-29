@@ -116,6 +116,14 @@ class AgentNoteBridge {
           (needsText && tools.isToolAllowed?.call('document_text') == false)) {
         throw StateError('此笔记工具已被禁用');
       }
+      if (name == McpTools.createAutomationTool) {
+        // Only the validated schedule can be approved, never the raw call.
+        return tools.executeAgentAutomation(
+          arguments,
+          approve: (validated) => approve(spec, validated, null),
+          isCurrent: isCurrent,
+        );
+      }
       final preview =
           batch ? await tools.previewDocumentBatch(arguments) : null;
       if (noteAccess(spec, arguments) != AgentNoteAccess.read &&

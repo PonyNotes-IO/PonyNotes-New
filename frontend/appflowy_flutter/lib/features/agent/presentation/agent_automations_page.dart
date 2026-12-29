@@ -3,6 +3,7 @@ import 'package:appflowy/workspace/application/view/ai_chat_view_service.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:dotted_border/dotted_border.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../application/agent_automation.dart';
 import '../application/agent_automation_service.dart';
@@ -48,6 +49,9 @@ class AgentAutomationsPage extends StatefulWidget {
 
 class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
   static const _tileRadius = BorderRadius.all(Radius.circular(8));
+  static final _cardTime = DateFormat('yyyy/M/d HH:mm', 'en_US');
+  static final _detailTime = DateFormat('yyyy-MM-dd HH:mm', 'en_US');
+  final _previews = <(String, String), Future<List<String>>>{};
 
   late final service = widget.service ?? AgentAutomationService();
   Future<String?> Function() get workspace =>
@@ -104,6 +108,7 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
       final items = await service.list(id);
       if (!mounted || version != _loadVersion) return;
       _loadedWorkspace = id;
+      _previews.clear();
       setState(() {
         automations = items;
         if ((widget.initialAutomationId == null ||
@@ -237,7 +242,12 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
         highlightColor: _feedback(theme, .09),
         splashColor: Colors.transparent,
       ),
-      child: ColoredBox(color: theme.surfaceColorScheme.primary, child: body),
+      child: ColoredBox(
+        color: material.brightness == Brightness.dark
+            ? const Color(0xFF191919)
+            : theme.surfaceColorScheme.primary,
+        child: body,
+      ),
     );
     return widget.embedded
         ? surface
@@ -372,6 +382,7 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
                   service: service,
                   workspace: _workspace,
                   automation: selected,
+                  nextRunBuilder: _nextRun,
                   onBack: split ||
                           (!widget.embedded &&
                               widget.initialAutomationId != null)
@@ -486,18 +497,23 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
     required Widget child,
     bool dashed = false,
     bool selected = false,
+    Color? backgroundColor,
+    Color? borderColor,
   }) {
     final theme = AppFlowyTheme.of(context);
-    final surface = theme.surfaceColorScheme.primary;
+    final surface = backgroundColor ?? theme.surfaceColorScheme.primary;
     final frame = Material(
-      color: selected
+      color: selected && backgroundColor == null
           ? Color.alphaBlend(_feedback(theme, .025), surface)
           : surface,
       shape: RoundedRectangleBorder(
         borderRadius: _tileRadius,
         side: dashed
             ? BorderSide.none
-            : BorderSide(color: _feedback(theme, selected ? .17 : .10)),
+            : BorderSide(
+                color: borderColor ??
+                    _feedback(theme, selected ? .17 : .10),
+              ),
       ),
       clipBehavior: Clip.antiAlias,
       child: Semantics(
@@ -586,6 +602,45 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
     );
   }
 
+  Widget _nextRun(AgentAutomation automation, TextStyle style,
+      {bool compact = false}) {
+    Widget text(String label) => Text(label,
+        maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+    Widget formatted(DateTime time) => text(compact
+        ? '下次 ${_cardTime.format(time.toLocal())}'
+        : '下次运行 ${_detailTime.format(time.toLocal())}');
+
+    final next = DateTime.tryParse(automation.nextRunAt ?? '');
+    if (next != null) return formatted(next);
+    if (automation.triggerType != 'cron' || automation.triggerExpr.isEmpty) {
+      if (!compact) return const SizedBox.shrink();
+      final once = DateTime.tryParse(automation.triggerAt);
+      return once == null ? text('尚未排期') : formatted(once);
+    }
+
+    // Paused rules can lack a scheduled run. Share the editor's preview across
+    // visible cards and details until the workspace list is refreshed.
+    final preview = _previews.putIfAbsent(
+      (automation.triggerExpr, automation.timezone),
+      () => service.validateTrigger(_loadedWorkspace!, automation.trigger),
+    );
+    return FutureBuilder<List<String>>(
+      future: preview,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return text('正在获取下次时间…');
+        }
+        if (snapshot.hasError) return text('暂时无法预览');
+        final time = DateTime.tryParse(snapshot.data?.firstOrNull ?? '');
+        if (time == null) return text('尚未排期');
+        return Tooltip(
+          message: automation.enabled ? '按运行规则预览' : '按运行规则预览，暂停期间不会执行',
+          child: formatted(time),
+        );
+      },
+    );
+  }
+
   Widget _tile(BuildContext context, AgentAutomation automation) {
     final theme = AppFlowyTheme.of(context);
     final colors = theme.textColorScheme;
@@ -607,11 +662,18 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
             : const Color(0xFFC62867))
         : colors.secondary;
     final stateColor = automation.enabled ? colors.success : colors.tertiary;
-    final next = automation.nextRunAt == null ? '' : automation.nextRunLabel;
+    final once = automation.triggerType == 'once';
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final abnormal = (automation.pausedReason?.isNotEmpty ?? false)
+        ? automation.pausedReason!
+        : (alert ? '连续 ${automation.consecutiveFailures} 次运行失败' : null);
     return _card(
       context: context,
       label: '查看${automation.name}的详情',
       selected: automation.id == selectedId,
+      backgroundColor:
+          dark ? const Color(0xFF191919) : const Color(0xFFFFFFFF),
+      borderColor: dark ? const Color(0xFF3A3A3A) : const Color(0xFFE5E5E5),
       onTap: busyNow
           ? null
           : () {
@@ -622,24 +684,14 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
               });
             },
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 2, 8, 7),
+        padding: const EdgeInsets.fromLTRB(12, 6, 8, 7),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: _feedback(theme, .05),
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child:
-                        Icon(Icons.schedule, size: 16, color: colors.primary),
-                  ),
-                ),
-                const SizedBox(width: 7),
+                Icon(Icons.schedule, size: 20, color: colors.primary),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Tooltip(
                     message: automation.name,
@@ -672,25 +724,28 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
                   ),
               ],
             ),
+            const SizedBox(height: 4),
             Row(
               children: [
                 Flexible(
                   child: Tooltip(
                     message: automation.scheduleLabel,
                     child: Text(
-                      automation.scheduleSummary,
+                      once ? '仅一次' : automation.scheduleSummary,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, color: colors.secondary),
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: colors.secondary,
+                      ),
                     ),
                   ),
                 ),
-                if (badge != null &&
-                    (!alert || automation.activeRunStatus != null)) ...[
-                  const SizedBox(width: 6),
+                if (badge != null && !(alert && status == 'failed')) ...[
+                  const SizedBox(width: 8),
                   DecoratedBox(
                     decoration: BoxDecoration(
-                      color: badgeColor.withValues(alpha: .08),
+                      color: badgeColor.withValues(alpha: .10),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Padding(
@@ -706,24 +761,27 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
                 ],
               ],
             ),
-            if (alert)
+            if (abnormal != null)
               Padding(
-                padding: const EdgeInsets.only(top: 8, bottom: 4),
-                child: Text('连续 ${automation.consecutiveFailures} 次运行失败',
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(abnormal,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: colors.warning)),
+                        color: dark
+                            ? const Color(0xFFFF7A59)
+                            : const Color(0xFFE5533D))),
               ),
-            const SizedBox(height: 4),
+            SizedBox(height: abnormal != null ? 10 : 8),
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    next,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: colors.secondary),
+                  child: _nextRun(
+                    automation,
+                    TextStyle(fontSize: 12, color: colors.secondary),
+                    compact: true,
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -736,11 +794,12 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
                         children: [
-                          Icon(Icons.circle, size: 6, color: stateColor),
+                          Icon(Icons.circle, size: 7, color: stateColor),
                           const SizedBox(width: 5),
                           Text(automation.enabled ? '开启' : '已暂停',
                               style: TextStyle(
                                   fontSize: 12,
+                                  fontWeight: FontWeight.w500,
                                   color: automation.enabled
                                       ? stateColor
                                       : colors.secondary)),

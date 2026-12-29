@@ -389,7 +389,10 @@ extension _McpCloudProductTools on McpTools {
   }
 
   Future<CallToolResult> _createScheduledAutomation(
-      Map<String, dynamic> args) async {
+    Map<String, dynamic> args, {
+    Future<bool> Function(Map<String, dynamic>)? approve,
+    Future<bool> Function()? isCurrent,
+  }) async {
     final workspace = _requiredString(args, 'workspace_id');
     final check = await _validateWorkspace(workspace);
     if (check != null) return check;
@@ -410,12 +413,18 @@ extension _McpCloudProductTools on McpTools {
     final service = AgentAutomationService(account: () async => account);
     final nextRuns = await service.validateTrigger(workspace, trigger);
     if (nextRuns.isEmpty) throw StateError('没有可用的运行时间');
-    if (!await _confirm(McpTools.createAutomationTool,
-        {...args, 'next_run_at': nextRuns.first})) {
+    final validated = {...args, 'next_run_at': nextRuns.first};
+    final approved = approve != null
+        ? _executionIsActive() && await approve(validated)
+        : await _confirm(McpTools.createAutomationTool, validated);
+    if (!approved || !_executionIsActive()) {
       return _error('permission_denied', '未批准创建自动化。');
     }
     final model = await AgentInternalService(account: () async => account)
         .preferred(workspaceId: workspace);
+    if (isCurrent != null && !await isCurrent()) {
+      return _error('permission_denied', '任务授权已失效。');
+    }
     final current = await cloudAccount();
     final currentWorkspace = await _validateWorkspace(workspace);
     if (currentWorkspace != null) return currentWorkspace;

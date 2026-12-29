@@ -72,8 +72,20 @@ void main() {
           triggerExpr: expr,
         ).scheduleSummary;
     expect(label('0 8 * * *'), '每天 08:00');
+    expect(label('30 * * * *'), '每小时半点');
+    expect(label('0 * * * *'), '每小时整点');
+    expect(label('15 * * * *'), '每小时第 15 分钟');
+    expect(label('60 * * * *'), '60 * * * *');
+    expect(label('30 * * * 1-5'), '30 * * * 1-5');
     expect(label('15 17 * * 1-5'), '工作日 17:15');
-    expect(label('0 9 * * 5'), '0 9 * * 5');
+    expect(label('0 9 * * 5'), '每周五 09:00');
+    expect(label('0 8 * * 0'), '每周日 08:00');
+    expect(label('0 9 * * 1,3'), '每周一、三 09:00');
+    expect(label('0 9 * * 0,1,3'), '每周一、三、日 09:00');
+    expect(label('0 9 10 * *'), '每月 10 日 09:00');
+    expect(label('5 8 31 * *'), '每月 31 日 08:05');
+    expect(label('0 9 32 * *'), '0 9 32 * *');
+    expect(label('0 9 10 * 1'), '0 9 10 * 1');
     expect(label('0 0 9 * * *'), '0 0 9 * * *');
   });
 

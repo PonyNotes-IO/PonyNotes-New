@@ -12,11 +12,13 @@ import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:appflowy/features/agent/application/agent_automation_service.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/features/agent/presentation/agent_automations_page.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:table_calendar/table_calendar.dart';
 
 const _account = AgentCloudAccount(
   baseUrl: 'https://cloud.example',
@@ -202,6 +204,13 @@ void main() {
           'consecutive_failures': failures,
         };
     Map<String, dynamic> second() => record('a2', '每日知识库周报', active: !enabled);
+    const hourly = {
+      'id': 'a4',
+      'name': '每日历史今天问候',
+      'enabled': false,
+      'trigger': {'type': 'cron', 'expr': '30 * * * *', 'timezone': 'Asia/Shanghai'},
+    };
+    final previewTriggers = <dynamic>[];
     final client = MockClient((request) async {
       final path = request.url.path;
       if (request.method == 'PUT' && path.endsWith('/a1')) {
@@ -217,10 +226,28 @@ void main() {
           'automations': [
             record('a1', '小马知识库', active: firstEnabled, failures: 3),
             second(),
-            record('a3', longTitle, next: false),
+            {
+              ...record('a3', longTitle, next: false),
+              'trigger': {'type': 'once', 'at': '2026-12-31T14:53:00'},
+              'last_run_status': 'succeeded',
+            },
+            hourly,
+            for (final (id, name, expr) in [
+              ('a5', '每月汇总', '0 9 10 * *'),
+              ('a6', '读书提醒', '30 8 * * 0,1,3'),
+            ])
+              {
+                ...record(id, name),
+                'next_run_at': id == 'a5'
+                    ? '2027-01-10T09:00:00'
+                    : '2026-12-30T08:30:00',
+                'trigger': {'type': 'cron', 'expr': expr},
+                'last_run_status': 'succeeded',
+              },
           ]
         });
       }
+      if (path.endsWith('/a4')) return _json({'automation': hourly});
       if (path.endsWith('/a1') ||
           path.endsWith('/a2') ||
           path.endsWith('/a3')) {
@@ -262,8 +289,9 @@ void main() {
         });
       }
       if (path.endsWith('/validate-trigger')) {
+        previewTriggers.add(jsonDecode(request.body)['trigger']);
         return _json({
-          'next_runs': ['2026-12-09T08:00:00']
+          'next_runs': ['2026-12-29T14:30:00', '2026-12-29T15:30:00']
         });
       }
       controls.add(path.split('/').last);
@@ -333,6 +361,15 @@ void main() {
 
     final firstCard = find.widgetWithText(InkWell, '小马知识库');
     expect(find.text('连续 3 次运行失败'), findsOneWidget);
+    expect(find.descendant(of: firstCard, matching: find.text('失败')), findsNothing);
+    expect(find.widgetWithText(InkWell, '每日知识库周报'), findsOneWidget);
+    expect(find.descendant(
+      of: find.widgetWithText(InkWell, '每日知识库周报'),
+      matching: find.text('失败'),
+    ), findsOneWidget);
+    expect(find.text('下次 2026/12/9 08:00'), findsNWidgets(2));
+    expect(find.text('仅一次'), findsOneWidget);
+    expect(find.text('下次 2026/12/31 14:53'), findsOneWidget);
     expect(find.text('每天 08:00'), findsWidgets);
     expect(find.text('执行内容'), findsOneWidget);
 
@@ -360,6 +397,13 @@ void main() {
       });
     }
 
+    final hourlyCard = find.widgetWithText(InkWell, '每日历史今天问候');
+    for (final label in ['每小时半点', '下次 2026/12/29 14:30', '已暂停']) {
+      expect(find.descendant(of: hourlyCard, matching: find.text(label)),
+          findsOneWidget);
+    }
+    expect(find.text('每月 10 日 09:00'), findsOneWidget);
+    expect(find.text('每周一、三、日 08:30'), findsOneWidget);
     await screenshot('dark-rest');
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: tester.getCenter(firstCard));
@@ -368,6 +412,12 @@ void main() {
     await mouse.removePointer();
     dark.value = false;
     await tester.pumpAndSettle();
+
+    await tester.tap(hourlyCard);
+    await tester.pumpAndSettle();
+    expect(find.text('每小时半点 · 亚洲/上海'), findsOneWidget);
+    expect(find.text('下次运行 2026-12-29 14:30'), findsOneWidget);
+    expect(previewTriggers, [hourly['trigger']]);
 
     final search = find.byType(TextField);
     await tester.enterText(search, '周报');
@@ -500,7 +550,7 @@ void main() {
     await tester.tap(find.byTooltip('刷新运行记录'));
     await tester.pumpAndSettle();
     expect(find.text('运行记录加载失败：运行记录暂不可用'), findsOneWidget);
-    await tester.tap(find.byType(BackButton));
+    await tester.tap(find.byType(AFBackButton));
     await tester.pumpAndSettle();
     expect(search, findsOneWidget);
     await tester.tap(find.byTooltip('停用自动化').first);
@@ -518,7 +568,7 @@ void main() {
     expect(menu, findsNothing);
     await tester.tap(find.byTooltip('更多').first);
     await tester.pumpAndSettle();
-    await tester.tapAt(const Offset(30, 700));
+    await tester.tapAt(const Offset(4, 700));
     await tester.pumpAndSettle();
     expect(menu, findsNothing);
     await tester.enterText(search, '超长标题');
@@ -697,6 +747,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(hourInput).controller!.text, '10');
     expect(tester.widget<TextField>(minuteInput).controller!.text, '03');
+    expect(find.text('10:03'), findsOneWidget);
     await tester.tap(find.descendant(of: timePanel, matching: find.text('确定')));
     await settledSchedule();
     expect(timePanel, findsNothing);
@@ -764,7 +815,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('选择日期和时间'), findsOneWidget);
     await capture('once');
+    final onceField = find.text('选择日期和时间');
+    await tester.tap(onceField);
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsNothing);
+    expect(tester.getRect(timePanel).top,
+        greaterThan(tester.getRect(onceField).bottom));
+    await capture('once-calendar');
+    await tester.tap(find.byTooltip('下个月'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(timePanel, findsNothing);
+    expect(onceField, findsOneWidget);
+    await tester.tap(onceField);
+    await tester.pumpAndSettle();
+    final next = DateUtils.addMonthsToMonthDate(
+        DateTime.now().add(const Duration(hours: 1)), 1);
+    await tester.tap(find.byTooltip('下个月'));
+    await tester.pumpAndSettle();
+    final calendar = find.byType(TableCalendar<void>);
+    for (final day in ['19', '20', '21', '22', '23', '24', '25', '15']) {
+      await tester.tap(find.descendant(of: calendar, matching: find.text(day)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.byType(ErrorWidget), findsNothing);
+    }
+    expect(find.textContaining('-15 '), findsWidgets);
+    await capture('date-transition');
+    await tester.pumpAndSettle();
+    await tester.enterText(hourInput, '10');
+    await tester.enterText(minuteInput, '30');
+    await tester.pumpAndSettle();
+    final selected = find.textContaining('-15 10:30');
+    expect(selected, findsOneWidget);
+    await capture('date-preview');
+    await tester.tap(find.descendant(of: timePanel, matching: find.text('确定')));
+    await settledSchedule();
+    expect(timePanel, findsNothing);
+    expect(previews.last['at'],
+        DateTime(next.year, next.month, 15, 10, 30).toUtc().toIso8601String());
 
+    await tester.tap(selected.first);
+    await tester.pumpAndSettle();
+    await tester
+        .tap(find.descendant(of: calendar, matching: find.text('28')).last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('-28 10:30'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('-28 10:30'), findsNothing);
+    expect(selected, findsWidgets);
     await tester.tap(find.text('自定义 cron'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '0 12 * * 1-5');
