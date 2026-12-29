@@ -89,7 +89,84 @@ enum KnowledgeBaseTab {
       };
 }
 
-enum _FileAction { properties, refresh, back }
+enum _FileAction {
+  properties('显示文件属性', 'Show file properties'),
+  refresh('刷新详情', 'Refresh details'),
+  back('返回', 'Back');
+
+  const _FileAction(this.zh, this.en);
+
+  final String zh;
+  final String en;
+}
+
+class _FileSettingsMenu extends StatefulWidget {
+  const _FileSettingsMenu({
+    super.key,
+    required this.showProperties,
+    required this.onSelected,
+  });
+
+  final bool showProperties;
+  final ValueChanged<_FileAction> onSelected;
+
+  @override
+  State<_FileSettingsMenu> createState() => _FileSettingsMenuState();
+}
+
+class _FileSettingsMenuState extends State<_FileSettingsMenu> {
+  final _popover = AFPopoverController();
+
+  @override
+  void dispose() {
+    _popover.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = KnowledgeBaseStyle.of(context);
+    return AFPopover(
+      controller: _popover,
+      anchor: const AFAnchorAuto(
+        targetAnchor: Alignment.bottomRight,
+        followerAnchor: Alignment.bottomLeft,
+        offset: Offset(0, 4),
+      ),
+      padding: EdgeInsets.zero,
+      decoration: const BoxDecoration(),
+      popover: (_) => FocusScope(
+        autofocus: true,
+        child: AFMenu(
+          width: 224,
+          children: [for (final action in _FileAction.values) _item(action)],
+        ),
+      ),
+      child: AFIconButton(
+        tooltip: kbText(context, '文件设置', 'File settings'),
+        padding: EdgeInsets.zero,
+        icon: Icon(Icons.more_horiz, size: 19, color: style.secondary),
+        onPressed: _popover.toggle,
+      ),
+    );
+  }
+
+  Widget _item(_FileAction action) {
+    final checked =
+        action == _FileAction.properties ? widget.showProperties : null;
+    return Semantics(
+      checked: checked,
+      child: AFTextMenuItem(
+        title: kbText(context, action.zh, action.en),
+        trailing: checked == true ? const Icon(Icons.check, size: 16) : null,
+        onTap: () {
+          _popover.hide();
+          widget.onSelected(action);
+        },
+      ),
+    );
+  }
+}
 
 class KnowledgeBaseSearchField extends StatefulWidget {
   const KnowledgeBaseSearchField({
@@ -868,61 +945,25 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   Widget _fileSettings(String documentId) {
-    final style = KnowledgeBaseStyle.of(context);
-    return AFPopupMenuButton<_FileAction>(
-      tooltip: kbText(context, '文件设置', 'File settings'),
-      padding: EdgeInsets.zero,
-      position: PopupMenuPosition.under,
-      icon: Icon(Icons.more_horiz, size: 19, color: style.secondary),
+    return _FileSettingsMenu(
+      key: ValueKey((widget.base.id, documentId)),
+      showProperties: !_hiddenFileProperties.contains(documentId),
       onSelected: (action) {
         if (documentId != _documentId) {
           return;
         }
-        if (action == _FileAction.back) {
-          _closeDetail();
-          return;
+        switch (action) {
+          case _FileAction.properties:
+            _updateDetail(() {
+              if (!_hiddenFileProperties.remove(documentId)) {
+                _hiddenFileProperties.add(documentId);
+              }
+            });
+          case _FileAction.refresh:
+            _refreshDetail(documentId);
+          case _FileAction.back:
+            _closeDetail();
         }
-        if (action == _FileAction.refresh) {
-          _refreshDetail(documentId);
-          return;
-        }
-        _updateDetail(() {
-          if (_hiddenFileProperties.contains(documentId)) {
-            _hiddenFileProperties.remove(documentId);
-          } else {
-            _hiddenFileProperties.add(documentId);
-          }
-        });
-      },
-      itemBuilder: (context) {
-        final visible = !_hiddenFileProperties.contains(documentId);
-        return [
-          CheckedPopupMenuItem(
-            value: _FileAction.properties,
-            checked: visible,
-            child: Text(
-              kbText(
-                context,
-                '显示文件属性',
-                'Show file properties',
-              ),
-            ),
-          ),
-          PopupMenuItem(
-            value: _FileAction.refresh,
-            child: Text(
-              kbText(
-                context,
-                '刷新详情',
-                'Refresh details',
-              ),
-            ),
-          ),
-          PopupMenuItem(
-            value: _FileAction.back,
-            child: Text(kbText(context, '返回', 'Back')),
-          ),
-        ];
       },
     );
   }
