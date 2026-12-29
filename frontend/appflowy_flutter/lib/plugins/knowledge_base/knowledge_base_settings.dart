@@ -2141,8 +2141,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               (!_creating ||
                   (panel != _Panel.sources && panel != _Panel.activity)),
         );
-  Widget _nav(KnowledgeBaseStyle style) => Material(
-        color: style.fill,
+  Widget _nav(KnowledgeBaseStyle style, Color backgroundColor) => Material(
+        color: backgroundColor,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2210,6 +2210,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   @override
   Widget build(BuildContext context) {
     final style = KnowledgeBaseStyle.of(context);
+    final useDarkSettingsColors = style.isDark && !_creating && !_editingFaq;
     final buttonShape =
         RoundedRectangleBorder(borderRadius: BorderRadius.circular(8));
     const designSize = Size(1261, 800);
@@ -2228,7 +2229,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       },
       child: Dialog(
         clipBehavior: Clip.antiAlias,
-        backgroundColor: style.surface,
+        backgroundColor:
+            useDarkSettingsColors ? const Color(0xFF191919) : style.surface,
+        surfaceTintColor: useDarkSettingsColors ? Colors.transparent : null,
         insetPadding: _editingFaq
             ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)
             : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
@@ -2241,7 +2244,15 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               child: Row(
                 children: [
                   if (box.maxWidth >= 650)
-                    SizedBox(width: _editingFaq ? 194 : 178, child: _nav(style)),
+                    SizedBox(
+                      width: _editingFaq ? 194 : 178,
+                      child: _nav(
+                        style,
+                        useDarkSettingsColors
+                            ? const Color(0xFF202020)
+                            : style.fill,
+                      ),
+                    ),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
