@@ -696,6 +696,20 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     Widget? tabs,
   }) {
     final inset = compact ? 18.0 : 39.0;
+    final defaultButtonStyle = TextButton.styleFrom(
+      foregroundColor: _accent(context),
+    );
+    final newConversationStyle = Theme.of(context).brightness == Brightness.dark
+        ? defaultButtonStyle.copyWith(
+            overlayColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.hovered) &&
+                  !states.contains(WidgetState.pressed)) {
+                return const Color(0xFF373737);
+              }
+              return defaultButtonStyle.overlayColor?.resolve(states);
+            }),
+          )
+        : defaultButtonStyle;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -728,9 +742,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                       ),
                       icon: const Icon(Icons.add_comment_outlined, size: 17),
                       label: const Text('新建对话'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: _accent(context),
-                      ),
+                      style: newConversationStyle,
                     ),
                   ],
                 ),

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="20px" height="20px" viewBox="0 0 20 20" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <g id="doc" stroke="none" fill="none" fill-rule="evenodd" stroke-width="1">
+        <g id="file-1" transform="translate(3.3333, 1.6667)">
+            <polygon id="fill1" fill-opacity="0" fill="#FFFFFF" points="0 16.6666667 13.3333333 16.6666667 13.3333333 5 8.33333333 5 8.33333333 0 0 0"></polygon>
+            <path d="M8.33333333,0 L8.33333333,4 C8.33333333,4.55228475 8.78104858,5 9.33333333,5 L13.3333333,5 M8.33333333,0 L8.7524531,0 C9.01766959,0 9.27202351,0.10535684 9.45955989,0.292893219 L13.0404401,3.87377345 C13.2279765,4.06130983 13.3333333,4.31566374 13.3333333,4.58088023 L13.3333333,5 M8.33333333,0 L3,0 C1.34314575,0 0,1.34314575 0,3 L0,13.6666667 C0,15.3235209 1.34314575,16.6666667 3,16.6666667 L10.3333333,16.6666667 C11.9901876,16.6666667 13.3333333,15.3235209 13.3333333,13.6666667 L13.3333333,5" id="stroke1" stroke="#FF3800" stroke-width="1.2"></path>
+            <path d="M10,9.16666667 L3.33333333,9.16666667 M10,12.5 L3.33333333,12.5" id="stroke2" stroke="#FF3800" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"></path>
+        </g>
+    </g>
+</svg>
