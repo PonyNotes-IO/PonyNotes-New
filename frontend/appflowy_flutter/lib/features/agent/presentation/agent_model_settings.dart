@@ -362,38 +362,19 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
     final selected = index == _thinkingIndex;
     return Semantics(
       selected: selected,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: MenuItemButton(
-          key: ValueKey('agent-thinking-$level'),
-          autofocus: selected,
-          onPressed:
-              widget.enabled && !updating ? () => _select(active, level) : null,
-          style: MenuItemButton.styleFrom(
-            foregroundColor: foreground.withValues(alpha: .8),
-            backgroundColor:
-                selected ? foreground.withValues(alpha: .08) : null,
-            overlayColor: foreground.withValues(alpha: .06),
-            textStyle: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  fontSize: 10,
-                  height: 1.2,
-                ),
-            minimumSize: const Size(0, 18),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            visualDensity: VisualDensity.standard,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-          ),
-          trailingIcon: selected
-              ? Icon(
-                  Icons.check,
-                  size: 12,
-                  color: foreground.withValues(alpha: .8),
-                )
-              : const SizedBox(width: 12),
-          child: Text(AgentModelPreferences.labels[index]),
+      child: MenuItemButton(
+        key: ValueKey('agent-thinking-$level'),
+        autofocus: selected,
+        onPressed:
+            widget.enabled && !updating ? () => _select(active, level) : null,
+        style: MenuItemButton.styleFrom(
+          backgroundColor: selected ? foreground.withValues(alpha: .08) : null,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
+        trailingIcon: selected
+            ? Icon(Icons.check, size: 14, color: foreground)
+            : const SizedBox(width: 14),
+        child: Text(AgentModelPreferences.labels[index]),
       ),
     );
   }
@@ -404,44 +385,43 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
     final foreground = theme.textColorScheme.primary;
     final textStyle =
         Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12);
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        MenuButtonTheme(
-          data: MenuButtonThemeData(
-            style: MenuItemButton.styleFrom(
-              foregroundColor: foreground,
-              iconColor: foreground,
-              textStyle: textStyle,
-              minimumSize: const Size(0, 26),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              visualDensity: VisualDensity.standard,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-          ),
-          child: MenuAnchor(
+    const menuWidth = 224.0;
+    const menuOffset = Offset(-menuWidth, 8);
+    final menuStyle = MenuStyle(
+      backgroundColor: WidgetStatePropertyAll(theme.surfaceColorScheme.layer01),
+      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      elevation: const WidgetStatePropertyAll(8),
+      padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+      minimumSize: const WidgetStatePropertyAll(Size(menuWidth, 0)),
+      maximumSize:
+          const WidgetStatePropertyAll(Size(menuWidth, double.infinity)),
+      side: WidgetStatePropertyAll(
+        BorderSide(color: foreground.withValues(alpha: .12)),
+      ),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      alignment: AlignmentDirectional.bottomEnd,
+    );
+    return MenuButtonTheme(
+      data: MenuButtonThemeData(
+        style: MenuItemButton.styleFrom(
+          foregroundColor: foreground,
+          iconColor: foreground,
+          textStyle: textStyle,
+          minimumSize: const Size(0, 26),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          visualDensity: VisualDensity.standard,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          MenuAnchor(
             crossAxisUnconstrained: false,
-            style: MenuStyle(
-              backgroundColor:
-                  WidgetStatePropertyAll(theme.surfaceColorScheme.layer01),
-              surfaceTintColor:
-                  const WidgetStatePropertyAll(Colors.transparent),
-              elevation: const WidgetStatePropertyAll(8),
-              padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
-              minimumSize: const WidgetStatePropertyAll(Size(224, 0)),
-              maximumSize:
-                  const WidgetStatePropertyAll(Size(224, double.infinity)),
-              side: WidgetStatePropertyAll(
-                BorderSide(color: foreground.withValues(alpha: .12)),
-              ),
-              shape: WidgetStatePropertyAll(
-                RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              alignment: AlignmentDirectional.bottomEnd,
-            ),
-            alignmentOffset: const Offset(-224, 8),
+            style: menuStyle,
+            alignmentOffset: menuOffset,
             onOpen: _load,
             menuChildren: [
               _heading('平台模型', key: modelMenuHeaderKey),
@@ -525,80 +505,50 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
               ),
             ),
           ),
-        ),
-        if (active.supportsReasoning)
-          MenuAnchor(
-            crossAxisUnconstrained: false,
-            alignmentOffset: const Offset(-90, 8),
-            style: MenuStyle(
-              backgroundColor: WidgetStatePropertyAll(
-                Theme.of(context).brightness == Brightness.dark
-                    ? const Color(0xFF262626)
-                    : theme.surfaceColorScheme.layer01,
-              ),
-              surfaceTintColor:
-                  const WidgetStatePropertyAll(Colors.transparent),
-              elevation: const WidgetStatePropertyAll(8),
-              padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
-              minimumSize: const WidgetStatePropertyAll(Size(90, 0)),
-              maximumSize:
-                  const WidgetStatePropertyAll(Size(90, double.infinity)),
-              side: WidgetStatePropertyAll(
-                BorderSide(color: foreground.withValues(alpha: .12)),
-              ),
-              shape: WidgetStatePropertyAll(
-                RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              alignment: AlignmentDirectional.bottomEnd,
-            ),
-            menuChildren: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                child: Text(
-                  '思考强度',
-                  style: textStyle?.copyWith(
-                    fontSize: 10,
-                    height: 1.4,
-                    color: foreground.withValues(alpha: .45),
+          if (active.supportsReasoning)
+            MenuAnchor(
+              crossAxisUnconstrained: false,
+              style: menuStyle,
+              alignmentOffset: menuOffset,
+              menuChildren: [
+                _heading('思考强度'),
+                Divider(height: 1, color: foreground.withValues(alpha: .06)),
+                for (var i = 0; i < AgentModelPreferences.levels.length; i++)
+                  _thinkingItem(i),
+              ],
+              builder: (context, controller, child) => Tooltip(
+                message: '思考强度',
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: foreground,
+                    textStyle: textStyle,
+                    minimumSize: const Size(0, 30),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: widget.enabled && !updating
+                      ? () => controller.isOpen
+                          ? controller.close()
+                          : controller.open()
+                      : null,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(AgentModelPreferences.labels[_thinkingIndex]),
+                      const SizedBox(width: 4),
+                      Icon(
+                        controller.isOpen
+                            ? Icons.expand_less
+                            : Icons.expand_more,
+                        size: 14,
+                      ),
+                    ],
                   ),
                 ),
               ),
-              Divider(height: 1, color: foreground.withValues(alpha: .06)),
-              for (var i = 0; i < AgentModelPreferences.levels.length; i++)
-                _thinkingItem(i),
-            ],
-            builder: (context, controller, child) => Tooltip(
-              message: '思考强度',
-              child: TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: foreground,
-                  textStyle: textStyle,
-                  minimumSize: const Size(0, 30),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: widget.enabled && !updating
-                    ? () => controller.isOpen
-                        ? controller.close()
-                        : controller.open()
-                    : null,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(AgentModelPreferences.labels[_thinkingIndex]),
-                    const SizedBox(width: 4),
-                    Icon(
-                      controller.isOpen ? Icons.expand_less : Icons.expand_more,
-                      size: 14,
-                    ),
-                  ],
-                ),
-              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import '../application/workspace_agent_catalog.dart';
 import 'workspace_agents_page.dart';
 
+const workspaceAgentIcon = FlowySvgData('assets/images/icons/sidebar_agent.svg');
+
 class WorkspaceAgentsPluginBuilder extends PluginBuilder {
   @override
   Plugin build(dynamic data) =>
@@ -14,7 +16,7 @@ class WorkspaceAgentsPluginBuilder extends PluginBuilder {
   @override
   String get menuName => '智能体';
   @override
-  FlowySvgData get icon => FlowySvgs.icon_file_library_s;
+  FlowySvgData get icon => workspaceAgentIcon;
   @override
   PluginType get pluginType => PluginType.workspaceAgents;
   @override

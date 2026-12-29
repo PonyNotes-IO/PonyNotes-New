@@ -11,6 +11,24 @@ import 'package:uuid/uuid.dart';
 
 enum _Action { favorite, rename, duplicate, icon, settings, delete }
 
+Future<void> showKnowledgeBaseSettings(
+  BuildContext context,
+  KnowledgeBase base,
+) async {
+  final cubit = context.read<KnowledgeBaseCubit>();
+  final changed = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => KnowledgeBaseSettings(
+      base: base,
+      service: cubit.service,
+      onVisibility: () =>
+          showKnowledgeBaseVisibility(dialogContext, base, cubit.service),
+    ),
+  );
+  if (changed == true && !cubit.isClosed) await cubit.load();
+}
+
 Future<bool> showKnowledgeBaseVisibility(
   BuildContext context,
   KnowledgeBase base,
@@ -31,13 +49,16 @@ class KnowledgeBaseIcon extends StatelessWidget {
   const KnowledgeBaseIcon({
     super.key,
     required this.base,
-    required this.fallback,
+    this.fallback,
     required this.size,
     this.color,
   });
 
+  static const defaultIcon =
+      FlowySvgData('assets/images/icons/sidebar_knowledge_base.svg');
+
   final KnowledgeBase base;
-  final IconData fallback;
+  final IconData? fallback;
   final double size;
   final Color? color;
 
@@ -52,7 +73,9 @@ class KnowledgeBaseIcon extends StatelessWidget {
         color: Color(iconColor),
       );
     }
-    return Icon(fallback, size: size, color: color);
+    return fallback == null
+        ? FlowySvg(defaultIcon, size: Size.square(size), color: color)
+        : Icon(fallback, size: size, color: color);
   }
 }
 
@@ -88,19 +111,7 @@ class KnowledgeBaseActions extends StatelessWidget {
         return;
       }
     } else if (action == _Action.settings) {
-      final changed = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => KnowledgeBaseSettings(
-          base: base,
-          service: cubit.service,
-          onVisibility: () =>
-              showKnowledgeBaseVisibility(dialogContext, base, cubit.service),
-        ),
-      );
-      if (changed != true) {
-        return;
-      }
+      return showKnowledgeBaseSettings(context, base);
     } else {
       final result = await showDialog<Map<String, dynamic>>(
         context: context,

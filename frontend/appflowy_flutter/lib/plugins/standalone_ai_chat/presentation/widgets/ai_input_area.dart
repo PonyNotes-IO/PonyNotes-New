@@ -50,6 +50,7 @@ class AIInputArea extends StatefulWidget {
     this.onMessageSent,
     this.onChatHistoryTap,
     this.customWidth,
+    this.backgroundColor,
     this.customMargin,
     this.customToolbarPadding,
     this.customToolbarWidth,
@@ -65,6 +66,7 @@ class AIInputArea extends StatefulWidget {
   /// 点击聊天记录按钮的回调（若提供，则在工具栏显示图标按钮）
   final VoidCallback? onChatHistoryTap;
   final double? customWidth; // 可选的自定义宽度
+  final Color? backgroundColor;
   final EdgeInsets? customMargin; // 可选的自定义边距
   final EdgeInsets? customToolbarPadding; // 可选的自定义工具栏边距
   final double? customToolbarWidth; // 可选的自定义工具栏宽度
@@ -426,6 +428,8 @@ class _AIInputAreaState extends State<AIInputArea> {
                     widget.customMargin ?? AIWelcomeTheme.inputContainerPadding,
                 width: widget.customWidth ?? AIWelcomeTheme.inputContainerWidth,
                 child: AgentComposer(
+                  // The toolbar buttons already leave space below their icons.
+                  bottomPadding: 8,
                   input: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -460,6 +464,7 @@ class _AIInputAreaState extends State<AIInputArea> {
                       ),
                   ],
                   modelSelector: const AgentModelSettingsButton(),
+                  backgroundColor: widget.backgroundColor,
                   actions: [
                     IconButton(
                       tooltip: '发送',

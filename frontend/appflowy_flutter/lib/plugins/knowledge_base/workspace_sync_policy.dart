@@ -109,30 +109,43 @@ extension on _KnowledgeBaseDataSourceEditorState {
         (value) => _updateWorkspace(() => _conflict = value),
       ),
       const SizedBox(height: 16),
-      CheckboxListTile(
-        contentPadding: EdgeInsets.zero,
-        visualDensity: VisualDensity.compact,
-        controlAffinity: ListTileControlAffinity.leading,
-        activeColor: _accent,
-        checkColor: Colors.white,
-        checkboxShape: const CircleBorder(),
-        value: _deletions,
-        onChanged: _busy || !_forWorkspace
-            ? null
-            : (value) => _updateWorkspace(() => _deletions = value!),
-        title: Text(
-          _forWorkspace
-              ? text(
-                  '同步删除（源端确认删除后，将未改动的同步副本移到回收站）',
-                  'Sync deletions (move unchanged copies to Trash after confirmed source deletion)',
-                )
-              : text(
-                  '同步删除（知识库没有回收站，保留已同步的文档）',
-                  'Sync deletions (this knowledge base has no Trash; synced documents are kept)',
+      if (_forWorkspace)
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          visualDensity: VisualDensity.compact,
+          controlAffinity: ListTileControlAffinity.leading,
+          activeColor: _accent,
+          checkColor: Colors.white,
+          checkboxShape: const CircleBorder(),
+          value: _deletions,
+          onChanged: _busy
+              ? null
+              : (value) => _updateWorkspace(() => _deletions = value!),
+          title: Text(
+            text(
+              '同步删除（源端确认删除后，将未改动的同步副本移到回收站）',
+              'Sync deletions (move unchanged copies to Trash after confirmed source deletion)',
+            ),
+            style: _typeStyle(12, color: _muted),
+          ),
+        )
+      else
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.info_outline, size: 16, color: _muted),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                text(
+                  '源端文档删除后，知识库将保留已同步的文档。',
+                  'The knowledge base keeps synced documents even if they are deleted at the source.',
                 ),
-          style: _typeStyle(12, color: _muted),
+                style: _typeStyle(12, color: _muted),
+              ),
+            ),
+          ],
         ),
-      ),
     ];
   }
 

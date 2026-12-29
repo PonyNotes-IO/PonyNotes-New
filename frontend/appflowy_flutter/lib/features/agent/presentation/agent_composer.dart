@@ -57,18 +57,22 @@ class AgentComposer extends StatefulWidget {
     required this.leading,
     required this.modelSelector,
     required this.actions,
+    this.backgroundColor,
     this.inputFocus,
     this.footer,
     this.compact = false,
+    this.bottomPadding,
   });
 
   final Widget input;
   final List<Widget> leading;
   final Widget modelSelector;
   final List<Widget> actions;
+  final Color? backgroundColor;
   final FocusNode? inputFocus;
   final Widget? footer;
   final bool compact;
+  final double? bottomPadding;
 
   @override
   State<AgentComposer> createState() => _AgentComposerState();
@@ -87,6 +91,7 @@ class _AgentComposerState extends State<AgentComposer> {
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
     final compact = widget.compact;
+    final padding = compact ? 12.0 : 16.0;
     final inputFocus = widget.inputFocus;
     final idleBorderColor = compact
         ? theme.textColorScheme.primary.withValues(alpha: .07)
@@ -94,9 +99,14 @@ class _AgentComposerState extends State<AgentComposer> {
     return ListenableBuilder(
       listenable: Listenable.merge([inputFocus]),
       builder: (context, child) => Container(
-        padding: EdgeInsets.all(compact ? 12 : 16),
+        padding: EdgeInsets.fromLTRB(
+          padding,
+          padding,
+          padding,
+          widget.bottomPadding ?? padding,
+        ),
         decoration: BoxDecoration(
-          color: theme.surfaceColorScheme.layer01,
+          color: widget.backgroundColor ?? theme.surfaceColorScheme.layer01,
           border: Border.all(
             color: inputFocus?.hasFocus == true || _toolbarSelected
                 ? const Color(0xFFFEA58C)

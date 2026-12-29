@@ -1,5 +1,6 @@
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_page.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
@@ -26,7 +27,7 @@ class KnowledgeBasePluginBuilder extends PluginBuilder {
   String get menuName => '知识库';
 
   @override
-  FlowySvgData get icon => FlowySvgs.icon_share_m;
+  FlowySvgData get icon => KnowledgeBaseIcon.defaultIcon;
 
   @override
   PluginType get pluginType => PluginType.knowledgeBase;

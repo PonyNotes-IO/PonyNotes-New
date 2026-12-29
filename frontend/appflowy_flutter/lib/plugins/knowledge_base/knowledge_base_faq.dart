@@ -17,7 +17,6 @@ import 'knowledge_base_actions.dart';
 import 'knowledge_base_contents.dart' show KnowledgeBaseSearchField;
 import 'knowledge_base_cubit.dart';
 import 'knowledge_base_service.dart';
-import 'knowledge_base_settings.dart';
 import 'knowledge_base_style.dart';
 
 part 'knowledge_base_faq_batch.dart';
@@ -156,22 +155,6 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _settings() async {
-    final cubit = context.read<KnowledgeBaseCubit>();
-    final base = widget.base;
-    final changed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => KnowledgeBaseSettings(
-        base: base,
-        service: cubit.service,
-        onVisibility: () =>
-            showKnowledgeBaseVisibility(context, base, cubit.service),
-      ),
-    );
-    if (changed == true && mounted) await cubit.load();
   }
 
   @override
@@ -478,7 +461,9 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
             if (widget.base.canManage)
               IconButton.filledTonal(
                 tooltip: _t('知识库设置', 'Knowledge base settings'),
-                onPressed: widget.base.ready ? _settings : null,
+                onPressed: widget.base.ready
+                    ? () => showKnowledgeBaseSettings(context, widget.base)
+                    : null,
                 icon: const Icon(Icons.settings_outlined, size: 18),
               ),
           ],
