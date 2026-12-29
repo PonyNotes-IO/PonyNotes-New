@@ -417,7 +417,7 @@ class _MobileSignInScreenState extends State<MobileSignInScreen> {
             return;
           }
 
-          if (PlatformInfo.isAndroidOrIOS &&
+          if (PlatformInfo.isMobilePhone &&
               state.accessToken != null &&
               Validator.isValidPhone(state.email ?? '')) {
             if (_isNavigatingToHome) return;
@@ -577,8 +577,20 @@ class _MobileSignInScreenState extends State<MobileSignInScreen> {
           if (rootContext == null || !rootContext.mounted) {
             return;
           }
-          if (rootContext.mounted) {
-            unawaited(runAppFlowy());
+          if (_isNavigatingToHome) {
+            return;
+          }
+          _isNavigatingToHome = true;
+          try {
+            if (ModalRoute.of(context)?.isFirst == true) {
+              // 登录页是首路由时直接进入主界面，避免与验证码页等
+              // listener 的导航竞争，也避免 runAppFlowy 重启导致黑屏。
+              await getIt<AuthRouter>().goHomeScreen(rootContext, userProfile);
+            } else {
+              unawaited(runAppFlowy());
+            }
+          } finally {
+            _isNavigatingToHome = false;
           }
         });
       } else {

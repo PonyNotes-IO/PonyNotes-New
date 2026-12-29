@@ -306,7 +306,7 @@ class _MobilePhoneLoginFormState extends State<MobilePhoneLoginForm> {
               }
             },
             onEnterPasscode:
-                PlatformInfo.isAndroidOrIOS && Validator.isValidPhone(email)
+                PlatformInfo.isMobilePhone && Validator.isValidPhone(email)
                     ? null
                     : (passcode) {
                         // 重置SignInBloc状态，确保没有进行中的操作阻止新的请求

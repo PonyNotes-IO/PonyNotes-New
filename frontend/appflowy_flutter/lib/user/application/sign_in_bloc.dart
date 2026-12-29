@@ -565,9 +565,7 @@ class SignInBloc extends Bloc<SignInEvent, SignInState> {
 
     final newState = await result.fold(
       (gotrueTokenResponse) async {
-        if (PlatformInfo.isAndroidOrIOS &&
-            !PlatformInfo.isTablet &&
-            _isValidPhone(email)) {
+        if (PlatformInfo.isMobilePhone && _isValidPhone(email)) {
           final deepLink = getIt<AppFlowyCloudDeepLink>();
           final completion =
               Completer<FlowyResult<UserProfilePB, FlowyError>>();
@@ -1350,7 +1348,7 @@ Future<SignInState> waitSignInBlocSubmittingCycle(
   SignInBloc bloc,
   void Function() dispatch,
 ) async {
-  if (PlatformInfo.isAndroidOrIOS) {
+  if (PlatformInfo.isAndroidOrIOS || PlatformInfo.isOhosPhone) {
     // Keep one subscription so completion cannot fall between two waits.
     var started = false;
     final completion = bloc.stream.firstWhere((state) {

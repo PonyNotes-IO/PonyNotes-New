@@ -369,6 +369,19 @@ class PlatformInfo {
         defaultTargetPlatform == TargetPlatform.iOS;
   }
 
+  /// 是否为手机形态的移动平台（Android/iOS 手机 + 鸿蒙手机）。
+  /// 平板（含鸿蒙平板、展开态折叠屏）和桌面端返回 false。
+  /// 用于登录等需要按手机形态分流的逻辑。
+  static bool get isMobilePhone {
+    if (kIsWeb) {
+      return false;
+    }
+    if (isOhos) {
+      return isOhosPhone;
+    }
+    return isAndroidOrIOS && !isTablet;
+  }
+
   static bool _isIOSTablet() {
     try {
       final views = WidgetsBinding.instance.platformDispatcher.views;

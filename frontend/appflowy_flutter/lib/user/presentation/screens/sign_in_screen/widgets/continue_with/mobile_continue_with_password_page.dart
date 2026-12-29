@@ -161,7 +161,7 @@ class _MobileContinueWithPasswordPageState
         const Spacer(),
         OutlinedButton(
           onPressed: _isSendingCode ||
-                  (PlatformInfo.isAndroidOrIOS &&
+                  (PlatformInfo.isMobilePhone &&
                       Validator.isValidPhone(widget.email) &&
                       isSubmitting)
               ? null
@@ -180,7 +180,7 @@ class _MobileContinueWithPasswordPageState
   Future<void> _switchToVerificationLogin() async {
     final signInBloc = context.read<SignInBloc>();
     final sendCode =
-        PlatformInfo.isAndroidOrIOS && Validator.isValidPhone(widget.email);
+        PlatformInfo.isMobilePhone && Validator.isValidPhone(widget.email);
     if (sendCode) {
       setState(() => _isSendingCode = true);
       try {

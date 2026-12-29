@@ -57,8 +57,7 @@ class _ContinueWithMagicLinkOrPasscodePageState
   bool _isEnteringWorkspace = false;
 
   bool get _isMobilePhoneLogin =>
-      PlatformInfo.isAndroidOrIOS &&
-      !PlatformInfo.isTablet &&
+      PlatformInfo.isMobilePhone &&
       Validator.isValidPhone(widget.email);
   int _countdown = 60;
   Timer? _timer;
