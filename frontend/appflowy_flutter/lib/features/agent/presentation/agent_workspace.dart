@@ -1424,6 +1424,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           return KeyEventResult.ignored;
         },
         child: AgentReferenceField(
+          useAskAIIcon: agent.independent,
           controller: input,
           selected: selectedReferences,
           hasUnavailableAgent: agent.hasUnavailableAgent,

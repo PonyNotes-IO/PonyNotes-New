@@ -489,6 +489,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
               child: Focus(
                 onKeyEvent: _submitKey,
                 child: AgentReferenceField(
+                  useAskAIIcon: true,
                   controller: input,
                   selected: selectedReferences,
                   hasUnavailableAgent: _blockedAgentDraft,
