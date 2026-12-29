@@ -54,6 +54,7 @@ Map<String?, List<SelectionMenuItem>> slashMenuItemsBuilder({
     LocaleKeys.document_slashMenu_group_mediaBlocks.tr(): [
       imageSlashMenuItem,
       fileSlashMenuItem,
+      videoFileSlashMenuItem,
       subPageSlashMenuItem,
     ],
     if (!isInTable)

@@ -5,6 +5,29 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('FileBlock:', () {
+    test('video presentation survives file upload and document reload',
+        () async {
+      final editor = EditorState.blank();
+      addTearDown(editor.dispose);
+      editor.selection = Selection.single(path: [0], startOffset: 0);
+      await editor.insertEmptyFileBlock(GlobalKey(), asVideo: true);
+      final node = editor.getNodeAtPath([0])!;
+      await editor.apply(
+        editor.transaction
+          ..updateNode(node, {
+            FileBlockKeys.url: 'https://example.org/movie.mp4',
+            FileBlockKeys.urlType: FileUrlType.network.toIntValue(),
+          }),
+      );
+      final saved =
+          Document.fromJson(editor.document.toJson()).root.children.single;
+      expect(saved.type, FileBlockKeys.type);
+      expect(saved.attributes[FileBlockKeys.display], 'video');
+      expect(
+        saved.attributes[FileBlockKeys.url],
+        'https://example.org/movie.mp4',
+      );
+    });
     test('insert file block in non-empty paragraph', () async {
       final document = Document.blank()
         ..insert(

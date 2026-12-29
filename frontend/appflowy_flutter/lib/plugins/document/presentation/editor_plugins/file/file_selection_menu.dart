@@ -3,7 +3,15 @@ import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
 
 extension InsertFile on EditorState {
-  Future<void> insertEmptyFileBlock(GlobalKey key) async {
+  Future<void> insertFileWithPicker({bool asVideo = false}) async {
+    final key = GlobalKey<FileBlockComponentState>();
+    await insertEmptyFileBlock(key, asVideo: asVideo);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      key.currentState?.openUploadMenu();
+    });
+  }
+
+  Future<void> insertEmptyFileBlock(GlobalKey key, {bool asVideo = false}) async {
     final selection = this.selection;
     if (selection == null || !selection.isCollapsed) {
       return;
@@ -14,7 +22,10 @@ extension InsertFile on EditorState {
     if (node == null || delta == null) {
       return;
     }
-    final file = fileNode(url: '')..extraInfos = {'global_key': key};
+    final file = fileNode(url: '')..extraInfos = {FileBlockKeys.globalKey: key};
+    if (asVideo) {
+      file.updateAttributes({FileBlockKeys.display: 'video'});
+    }
 
     final transaction = this.transaction;
 

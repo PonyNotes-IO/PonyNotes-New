@@ -101,6 +101,7 @@ MobileSelectionMenuItem fileAndMediaMobileSlashMenuItem =
     buildImageSlashMenuItem(svg: FlowySvgs.slash_menu_image_m),
     photoGallerySlashMenuItem,
     fileSlashMenuItem,
+    videoFileSlashMenuItem,
   ],
 );
 

@@ -1,5 +1,6 @@
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/file/file_util.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/video/video_attachment.dart';
 import 'package:appflowy/shared/patterns/common_patterns.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/presentation/home/toast.dart';
@@ -24,11 +25,13 @@ class FileUploadMenu extends StatefulWidget {
     super.key,
     required this.onInsertLocalFile,
     required this.onInsertNetworkFile,
+    this.videoOnly = false,
     this.allowMultipleFiles = false,
   });
 
   final void Function(List<XFile> files) onInsertLocalFile;
   final void Function(String url) onInsertNetworkFile;
+  final bool videoOnly;
   final bool allowMultipleFiles;
 
   @override
@@ -58,7 +61,9 @@ class _FileUploadMenuState extends State<FileUploadMenu> {
               padding: EdgeInsets.zero,
               overlayColor: WidgetStatePropertyAll(
                 PlatformInfo.isDesktopOrTablet
-                    ? Theme.of(context).colorScheme.secondary
+                    ? Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF383838)
+                        : Theme.of(context).colorScheme.secondary
                     : Colors.transparent,
               ),
               tabs: [
@@ -75,6 +80,7 @@ class _FileUploadMenuState extends State<FileUploadMenu> {
             const Divider(height: 0),
             if (currentTab == 0) ...[
               _FileUploadLocal(
+                videoOnly: widget.videoOnly,
                 allowMultipleFiles: widget.allowMultipleFiles,
                 onFilesPicked: (files) {
                   if (files.isNotEmpty) {
@@ -120,10 +126,12 @@ class _Tab extends StatelessWidget {
 class _FileUploadLocal extends StatefulWidget {
   const _FileUploadLocal({
     required this.onFilesPicked,
+    required this.videoOnly,
     this.allowMultipleFiles = false,
   });
 
   final void Function(List<XFile>) onFilesPicked;
+  final bool videoOnly;
   final bool allowMultipleFiles;
 
   @override
@@ -182,8 +190,11 @@ class _FileUploadLocalState extends State<_FileUploadLocal> {
               isSelected: () => isDragging,
               style: HoverStyle(
                 borderRadius: BorderRadius.circular(10),
-                hoverColor:
-                    isDragging ? AFThemeExtension.of(context).tint9 : null,
+                hoverColor: isDragging
+                    ? AFThemeExtension.of(context).tint9
+                    : Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF383838)
+                        : null,
               ),
               child: Container(
                 height: 172,
@@ -256,6 +267,9 @@ class _FileUploadLocalState extends State<_FileUploadLocal> {
     try {
       final result = await getIt<FilePickerService>().pickFiles(
         dialogTitle: '',
+        type: widget.videoOnly ? FileType.custom : FileType.any,
+        allowedExtensions: widget.videoOnly ? videoExtensions : null,
+        allowCompression: !widget.videoOnly,
         allowMultiple: widget.allowMultipleFiles,
       );
 

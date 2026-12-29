@@ -277,19 +277,20 @@ class AddBlockMenuItemBuilder {
     Map<String, Color> colorMap,
   ) {
     return [
-      TypeOptionMenuItemValue(
-        value: FileBlockKeys.type,
-        backgroundColor: colorMap[ImageBlockKeys.type]!,
-        text: LocaleKeys.document_plugins_file_name.tr(),
-        icon: FlowySvgs.media_s,
-        onTap: (_, __) async {
-          AppGlobals.rootNavKey.currentContext?.pop(true);
-          Future.delayed(const Duration(milliseconds: 400), () async {
-            final fileGlobalKey = GlobalKey<FileBlockComponentState>();
-            await editorState.insertEmptyFileBlock(fileGlobalKey);
-          });
-        },
-      ),
+      for (final asVideo in const [false, true])
+        TypeOptionMenuItemValue(
+          value: asVideo ? 'video' : FileBlockKeys.type,
+          backgroundColor: colorMap[ImageBlockKeys.type]!,
+          text: asVideo
+              ? LocaleKeys.document_plugins_video_label.tr()
+              : LocaleKeys.document_plugins_file_name.tr(),
+          icon: asVideo ? FlowySvgs.m_add_block_video_s : FlowySvgs.media_s,
+          onTap: (_, __) async {
+            AppGlobals.rootNavKey.currentContext?.pop(true);
+            await Future.delayed(const Duration(milliseconds: 400));
+            await editorState.insertFileWithPicker(asVideo: asVideo);
+          },
+        ),
     ];
   }
 

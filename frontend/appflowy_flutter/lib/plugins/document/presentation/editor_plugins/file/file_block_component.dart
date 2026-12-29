@@ -13,6 +13,7 @@ import 'package:appflowy/plugins/document/presentation/editor_drop_manager.dart'
 import 'package:appflowy/plugins/document/presentation/editor_plugins/actions/mobile_block_action_buttons.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/copy_and_paste/clipboard_service.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/file/file_util.dart';
+import 'package:appflowy/plugins/document/presentation/editor_plugins/video/video_attachment.dart';
 import 'package:appflowy/plugins/file_library/application/local_cloud_copies.dart';
 import 'package:appflowy/startup/tasks/file_storage_task.dart';
 import 'package:appflowy/startup/startup.dart';
@@ -38,6 +39,7 @@ class FileBlockKeys {
   const FileBlockKeys._();
 
   static const String type = 'file';
+  static const String display = 'display';
 
   /// The src of the file.
   ///
@@ -207,6 +209,8 @@ class FileBlockComponentState extends State<FileBlockComponent>
 
   FileProgress? get _uploadProgress => _uploadProgressNotifier?.value;
 
+  bool get _isVideo => node.attributes[FileBlockKeys.display] == 'video';
+
   bool get _canOpenFile => _uploadProgress?.isReady ?? true;
 
   bool get _awaitingRemoteUpload =>
@@ -362,85 +366,98 @@ class FileBlockComponentState extends State<FileBlockComponent>
     _settlePendingUpload();
     final canChooseFile = _canChooseFile && !_isUploadingFromLocal;
 
-    Widget child = MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) {
-        setState(() => isHovering = true);
-        showActionsNotifier.value = true;
-      },
-      onExit: (_) {
-        setState(() => isHovering = false);
-        if (!alwaysShowMenu) {
-          showActionsNotifier.value = false;
-        }
-      },
-      opaque: false,
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onTap: _isUploadingFromLocal
-            ? null
-            : url != null && url.isNotEmpty
-                ? () => _openFile(context, url)
-                : canChooseFile
-                    ? _openMenu
-                    : null,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: isHovering
-                ? Theme.of(context).colorScheme.secondary
-                : Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(4),
-            border: isDragging
-                ? Border.all(
-                    color: Theme.of(context).colorScheme.primary,
-                    width: 2,
-                  )
-                : null,
-          ),
-          child: SizedBox(
-            height: 52,
-            child: Row(
-              children: [
-                const HSpace(10),
-                SizedBox.square(
-                  dimension: 36,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      FlowySvg(
-                        FlowySvgs.slash_menu_icon_file_s,
-                        color: Theme.of(context).hintColor,
-                        size: const Size.square(24),
-                      ),
-                      if (_isUploadingFromLocal ||
-                          (uploadProgress != null &&
-                              uploadProgress.error == null &&
-                              !uploadProgress.isWaitingForNetwork &&
-                              uploadProgress.progress >= 0 &&
-                              !uploadProgress.isReady))
-                        SizedBox.square(
-                          dimension: 34,
-                          child: CircularProgressIndicator(
-                            value: _isUploadingFromLocal
-                                ? null
-                                : uploadProgress?.progress,
-                            strokeWidth: 3,
-                            backgroundColor: Theme.of(
-                              context,
-                            ).colorScheme.outline.withValues(alpha: 0.25),
-                          ),
+    Widget child;
+    if (_isVideo && url is String && url.isNotEmpty && _canOpenFile) {
+      final type =
+          FileUrlType.fromIntValue(node.attributes[FileBlockKeys.urlType] ?? 0);
+      child = VideoAttachment(
+        key: ValueKey((type, url)),
+        url: url,
+        type: type,
+      );
+    } else {
+      child = MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) {
+          setState(() => isHovering = true);
+          showActionsNotifier.value = true;
+        },
+        onExit: (_) {
+          setState(() => isHovering = false);
+          if (!alwaysShowMenu) {
+            showActionsNotifier.value = false;
+          }
+        },
+        opaque: false,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: _isUploadingFromLocal
+              ? null
+              : url != null && url.isNotEmpty
+                  ? () => _openFile(context, url)
+                  : canChooseFile
+                      ? openUploadMenu
+                      : null,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: isHovering
+                  ? Theme.of(context).colorScheme.secondary
+                  : Theme.of(context).colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(4),
+              border: isDragging
+                  ? Border.all(
+                      color: Theme.of(context).colorScheme.primary,
+                      width: 2,
+                    )
+                  : null,
+            ),
+            child: SizedBox(
+              height: 52,
+              child: Row(
+                children: [
+                  const HSpace(10),
+                  SizedBox.square(
+                    dimension: 36,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        FlowySvg(
+                          _isVideo
+                              ? FlowySvgs.dl_video_s
+                              : FlowySvgs.slash_menu_icon_file_s,
+                          color: Theme.of(context).hintColor,
+                          size: const Size.square(24),
                         ),
-                    ],
+                        if (_isUploadingFromLocal ||
+                            (uploadProgress != null &&
+                                uploadProgress.error == null &&
+                                !uploadProgress.isWaitingForNetwork &&
+                                uploadProgress.progress >= 0 &&
+                                !uploadProgress.isReady))
+                          SizedBox.square(
+                            dimension: 34,
+                            child: CircularProgressIndicator(
+                              value: _isUploadingFromLocal
+                                  ? null
+                                  : uploadProgress?.progress,
+                              strokeWidth: 3,
+                              backgroundColor: Theme.of(
+                                context,
+                              ).colorScheme.outline.withValues(alpha: 0.25),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                const HSpace(10),
-                ..._buildTrailing(context),
-              ],
+                  const HSpace(10),
+                  ..._buildTrailing(context),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
+    }
 
     if (PlatformInfo.isDesktopOrTabletOrWeb) {
       if (canChooseFile) {
@@ -466,6 +483,16 @@ class FileBlockComponentState extends State<FileBlockComponent>
           child: AppFlowyPopover(
             controller: controller,
             direction: PopoverDirection.bottomWithCenterAligned,
+            popoverDecoration: Theme.of(context).brightness == Brightness.dark
+                ? ShapeDecoration(
+                    color: const Color(0xFF202020),
+                    shadows: context.getPopoverDecoration().shadows,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: const BorderSide(color: Color(0x0DFFFFFF)),
+                    ),
+                  )
+                : null,
             constraints: const BoxConstraints(
               maxWidth: 480,
               maxHeight: 340,
@@ -479,6 +506,7 @@ class FileBlockComponentState extends State<FileBlockComponent>
               FileBlockComponent.uploadDragKey,
             ),
             popupBuilder: (_) => FileUploadMenu(
+              videoOnly: _isVideo,
               onInsertLocalFile: (files) {
                 insertFileFromLocal(files);
                 controller.close();
@@ -551,7 +579,7 @@ class FileBlockComponentState extends State<FileBlockComponent>
         return;
       }
       if (_canChooseFile) {
-        _openMenu();
+        openUploadMenu();
         return;
       }
     }
@@ -575,7 +603,7 @@ class FileBlockComponentState extends State<FileBlockComponent>
     await afLaunchUrlString(url, context: context);
   }
 
-  void _openMenu() {
+  void openUploadMenu() {
     if (!_canChooseFile || _isUploadingFromLocal) return;
     if (PlatformInfo.isDesktopOrTabletOrWeb) {
       controller.show();
@@ -667,7 +695,9 @@ class FileBlockComponentState extends State<FileBlockComponent>
           child: FlowyText(
             isDragging
                 ? LocaleKeys.document_plugins_file_placeholderDragging.tr()
-                : LocaleKeys.document_plugins_file_placeholderText.tr(),
+                : _isVideo
+                    ? LocaleKeys.document_plugins_video_emptyLabel.tr()
+                    : LocaleKeys.document_plugins_file_placeholderText.tr(),
             overflow: TextOverflow.ellipsis,
             color: Theme.of(context).hintColor,
           ),
@@ -712,7 +742,9 @@ class FileBlockComponentState extends State<FileBlockComponent>
   void showUploadFileMobileMenu() {
     showMobileBottomSheet(
       context,
-      title: LocaleKeys.document_plugins_file_name.tr(),
+      title: _isVideo
+          ? LocaleKeys.document_plugins_video_label.tr()
+          : LocaleKeys.document_plugins_file_name.tr(),
       showHeader: true,
       showCloseButton: true,
       showDragHandle: true,
@@ -724,6 +756,7 @@ class FileBlockComponentState extends State<FileBlockComponent>
             minHeight: 80,
           ),
           child: FileUploadMenu(
+            videoOnly: _isVideo,
             onInsertLocalFile: (file) async {
               context.pop();
               await insertFileFromLocal(file);
@@ -744,6 +777,15 @@ class FileBlockComponentState extends State<FileBlockComponent>
     }
 
     final file = files.first;
+    if (_isVideo &&
+        !videoExtensions.contains(file.name.split('.').last.toLowerCase())) {
+      setState(() => isDragging = false);
+      showToastNotification(
+        message: LocaleKeys.document_plugins_video_supportedFormats.tr(),
+        type: ToastificationType.error,
+      );
+      return;
+    }
     final documentBloc = context.read<DocumentBloc>();
     final isLocalMode = documentBloc.isLocalMode;
     final editor = editorState;
@@ -823,7 +865,7 @@ class FileBlockComponentState extends State<FileBlockComponent>
 
   Future<void> insertNetworkFile(String url) async {
     if (!_canChooseFile || _isUploadingFromLocal) return;
-    if (url.isEmpty || !isURL(url)) {
+    if (url.isEmpty || !isURL(url) || (_isVideo && !isVideoSourceUrl(url))) {
       // show error
       showToastNotification(
         message: LocaleKeys.document_plugins_file_networkUrlInvalid.tr(),
