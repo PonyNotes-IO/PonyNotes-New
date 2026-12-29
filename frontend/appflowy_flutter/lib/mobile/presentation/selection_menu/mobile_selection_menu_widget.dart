@@ -192,6 +192,9 @@ class _MobileSelectionMenuWidgetState extends State<MobileSelectionMenuWidget> {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: widget.selectionMenuStyle.selectionMenuBackgroundColor,
+                border: Theme.of(context).brightness == Brightness.dark
+                    ? Border.all(color: const Color(0x0DFFFFFF))
+                    : null,
                 boxShadow: [
                   BoxShadow(
                     blurRadius: 5,
