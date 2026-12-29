@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
@@ -2211,6 +2212,15 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     final style = KnowledgeBaseStyle.of(context);
     final buttonShape =
         RoundedRectangleBorder(borderRadius: BorderRadius.circular(8));
+    const designSize = Size(1261, 800);
+    final viewport = MediaQuery.sizeOf(context);
+    // The prototype has a 1440-wide canvas and about 90 px of dialog margin.
+    final constraints = _creating || _editingFaq
+        ? const BoxConstraints(maxWidth: 1080, maxHeight: 810)
+        : BoxConstraints(
+            maxWidth: designSize.width * math.min(1.0, viewport.width / 1440),
+            maxHeight: designSize.height * math.min(1.0, viewport.height / 980),
+          );
     return PopScope(
       canPop: !_saving && !_changed && _created == null,
       onPopInvokedWithResult: (didPop, result) {
@@ -2224,7 +2234,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1080, maxHeight: 810),
+          constraints: constraints,
           child: LayoutBuilder(
             builder: (_, box) => AbsorbPointer(
               absorbing: _saving,
