@@ -120,6 +120,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
     required bool compact,
   }) {
     final style = KnowledgeBaseStyle.of(context);
+    const buttonLabelStyle = TextStyle(fontSize: 14, height: 20 / 14);
     final title = _text(data?['title']) ?? entry['title'] as String;
     final tags = (data?['tags'] as List? ?? const []).whereType<String>();
     final type = _text(data?['type']) ?? entry['type'];
@@ -171,7 +172,8 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                             extension ?? (note ? 'MD' : 'DOC'),
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 10,
+                              fontSize: 7,
+                              height: 8 / 7,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -221,7 +223,7 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                             icon: const Icon(Icons.add, size: 14),
                             label: Text(
                               kbText(context, '添加标签', 'Add tag'),
-                              style: const TextStyle(fontSize: 13),
+                              style: buttonLabelStyle,
                             ),
                           ),
                         ),
@@ -257,7 +259,10 @@ class KnowledgeBaseDocumentDetail extends StatelessWidget {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.file_download_outlined, size: 18),
-              label: Text(kbText(context, '下载', 'Download')),
+              label: Text(
+                kbText(context, '下载', 'Download'),
+                style: buttonLabelStyle,
+              ),
             ),
         ],
       ),
