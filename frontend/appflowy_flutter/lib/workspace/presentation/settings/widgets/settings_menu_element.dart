@@ -70,6 +70,7 @@ class SettingsMenuElement extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final labelStyle = _menuTextStyle(
       theme,
       color: theme.textColorScheme.primary,
@@ -95,9 +96,14 @@ class SettingsMenuElement extends StatelessWidget {
         borderColor: (_, __, ___, ____) => Colors.transparent,
         backgroundColor: (_, isHovering, __) {
           if (isHovering && isEnabled) {
-            return theme.fillColorScheme.contentHover;
-          } else if (page == selectedPage) {
-            return theme.fillColorScheme.themeSelect;
+            return isDark
+                ? const Color(0xFF2C2C2C)
+                : theme.fillColorScheme.contentHover;
+          }
+          if (page == selectedPage) {
+            return isDark
+                ? const Color(0xFF383838)
+                : theme.fillColorScheme.themeSelect;
           }
           return Colors.transparent;
         },
