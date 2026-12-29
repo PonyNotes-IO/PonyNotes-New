@@ -2267,14 +2267,15 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
               kbText(context, '此知识库暂无文件', 'This library has no files'),
             );
           }
+          final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
           return GridView.builder(
             key: ValueKey('knowledge-base-file-cards-${widget.base.id}'),
             padding: const EdgeInsets.all(20),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 320,
-              mainAxisExtent: 136,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
+              mainAxisExtent: 114 * (scale > 1 ? scale : 1),
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
             ),
             itemCount: files.length,
             itemBuilder: (_, index) => _fileCard(files[index]),
@@ -2295,99 +2296,194 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       'failed' || 'error' => kbText(context, '解析失败', 'Parsing failed'),
       _ => null,
     };
-    return MouseHoverBuilder(
-        key: ValueKey(entry['id']),
-        builder: (_, hovered) => Material(
-              color: style.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: _highlighted.contains(id) ? style.accent : style.border,
-                ),
+    final declared = (entry['file_type'] as String?)?.trim() ?? '';
+    final extension = path.extension(title);
+    final type = declared.isNotEmpty && declared != 'manual'
+        ? declared
+        : extension.isNotEmpty
+            ? extension.substring(1)
+            : 'DOC';
+
+    Widget tag(String label) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+          decoration: BoxDecoration(
+            color: style.isDark ? style.fill : const Color(0xFFF9F9F9),
+            border: Border.all(color: style.border),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style.caption.copyWith(color: style.secondary),
+          ),
+        );
+
+    Widget tagArea(bool compact) {
+      if (tags.isEmpty) {
+        if (!widget.base.canWrite) return const SizedBox.shrink();
+        return AFGhostButton.normal(
+          padding: EdgeInsets.zero,
+          onTap: () => _addDocumentTag(id),
+          builder: (_, __, ___) => Text(
+            kbText(context, '＋ 添加标签', '+ Add tag'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style.caption,
+          ),
+        );
+      }
+      if (tags.length == 1 || compact) return tag(tags.first);
+      return Row(
+        children: [
+          Flexible(child: tag(tags.first)),
+          const SizedBox(width: 4),
+          tag('+${tags.length - 1}'),
+        ],
+      );
+    }
+
+    Widget statusOrDate() {
+      if (failed && widget.base.canWrite) {
+        return AFGhostButton.normal(
+          padding: EdgeInsets.zero,
+          onTap: () =>
+              _runDocumentAction(entry, KnowledgeDocumentAction.rebuild),
+          builder: (_, __, ___) => Text(
+            kbText(context, '重新解析', 'Retry parsing'),
+            style: style.caption.copyWith(color: style.accent),
+          ),
+        );
+      }
+      if (progress != null) {
+        return Text(
+          progress,
+          style: style.caption.copyWith(
+            color: failed ? Theme.of(context).colorScheme.error : style.accent,
+          ),
+        );
+      }
+      if (created == null) return const SizedBox.shrink();
+      return Text(
+        DateFormat('yy-MM-dd HH:mm').format(created.toLocal()),
+        style: style.caption,
+      );
+    }
+
+    return Material(
+      key: ValueKey(entry['id']),
+      color: style.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(
+          color: _highlighted.contains(id) ? style.accent : style.border,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _open(entry),
+        overlayColor: _cardOverlay(context),
+        splashFactory: NoSplash.splashFactory,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  SizedBox(
+                    width: 24,
+                    height: 28,
+                    child: Stack(
+                      children: [
+                        SvgPicture.asset(
+                          'assets/images/icons/knowledge_card_file.svg',
+                          width: 24,
+                          height: 28,
+                        ),
+                        Positioned(
+                          left: 4,
+                          top: 18,
+                          width: 17,
+                          height: 6,
+                          child: FittedBox(
+                            child: Text(
+                              type.toUpperCase(),
+                              style: const TextStyle(
+                                fontSize: 6,
+                                height: 1,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: style.body.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  DocumentMoreButton(
+                    entry: entry,
+                    base: widget.base,
+                    onCard: true,
+                    onSelected: (action) => _runDocumentAction(entry, action),
+                  ),
+                ],
               ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => _open(entry),
-                overlayColor: _cardOverlay(context),
-                splashFactory: NoSplash.splashFactory,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [
-                        const Icon(Icons.description_outlined,
-                            size: 22, color: Colors.deepPurple),
-                        const SizedBox(width: 7),
-                        Expanded(
-                            child: Text(title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: style.body
-                                    .copyWith(fontWeight: FontWeight.w600))),
-                        _documentMenu(entry, hovered, reserveSpace: true),
-                      ]),
-                      const SizedBox(height: 6),
-                      Expanded(
-                          child: Text(failed && widget.base.canWrite
-                                  ? kbText(context, '解析失败', 'Parsing failed')
-                                  : entry['summary'] as String? ?? '',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: failed
-                                  ? style.label.copyWith(color: Theme.of(context).colorScheme.error)
-                                  : style.label)),
-                      Row(children: [
-                        Expanded(
-                            child: tags.isEmpty && widget.base.canWrite
-                                ? AFGhostButton.normal(
-                                    padding: EdgeInsets.zero,
-                                    onTap: () => _addDocumentTag(id),
-                                    builder: (_, __, ___) => Text(
-                                        kbText(context, '＋ 添加标签', '+ Add tag'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: style.caption))
-                                : Text(
-                                    [
-                                      if (tags.isNotEmpty) tags.first,
-                                      if (tags.length > 1) '+${tags.length - 1}'
-                                    ].join('  '),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: style.caption)),
-                        if (failed && widget.base.canWrite)
-                          AFGhostButton.normal(
-                            padding: EdgeInsets.zero,
-                            onTap: () => _runDocumentAction(
-                              entry,
-                              KnowledgeDocumentAction.rebuild,
-                            ),
-                            builder: (_, __, ___) => Text(
-                              kbText(context, '重新解析', 'Retry parsing'),
-                              style: style.caption.copyWith(color: style.accent),
-                            ),
-                          )
-                        else if (progress != null)
-                          Text(
-                            progress,
-                            style: style.caption.copyWith(
-                              color: failed
-                                  ? Theme.of(context).colorScheme.error
-                                  : style.accent,
-                            ),
-                          )
-                        else if (created != null)
-                          Text(
-                              DateFormat('yy-MM-dd HH:mm')
-                                  .format(created.toLocal()),
-                              style: style.caption),
-                      ]),
-                    ],
+              const SizedBox(height: 10),
+              Expanded(
+                child: Text(
+                  failed && widget.base.canWrite
+                      ? kbText(context, '解析失败', 'Parsing failed')
+                      : entry['summary'] as String? ?? '',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: style.caption.copyWith(
+                    color: failed
+                        ? Theme.of(context).colorScheme.error
+                        : style.secondary,
                   ),
                 ),
               ),
-            ));
+              LayoutBuilder(
+                builder: (context, bounds) {
+                  final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+                  final compact = bounds.maxWidth < 200 * scale;
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: tagArea(compact),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      ConstrainedBox(
+                        constraints:
+                            BoxConstraints(maxWidth: bounds.maxWidth * .6),
+                        child: DefaultTextStyle.merge(
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          child: statusOrDate(),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _fileView() {
