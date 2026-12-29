@@ -6,8 +6,11 @@ use collab_folder::{FolderData, View};
 use flowy_folder::entities::icon::UpdateViewIconPayloadPB;
 use flowy_folder::event_map::FolderEvent;
 use flowy_folder::event_map::FolderEvent::*;
+use flowy_folder::publish_util::{generate_publish_name, view_pb_to_publish_view};
 use flowy_folder::{entities::*, ViewLayout};
-use flowy_folder_pub::entities::PublishPayload;
+use flowy_folder_pub::entities::{
+  PublishDocumentPayload, PublishPayload, PublishViewMeta, PublishViewMetaData,
+};
 use flowy_search::services::manager::{SearchHandler, SearchType};
 use flowy_user::entities::{
   AcceptWorkspaceInvitationPB, QueryWorkspacePB, RemoveWorkspaceMemberPB,
@@ -196,21 +199,43 @@ impl EventIntegrationTest {
       .unwrap()
   }
 
-  pub async fn get_publish_payload(
-    &self,
-    view_id: &str,
-    include_children: bool,
-  ) -> Vec<PublishPayload> {
-    let manager = self.folder_manager.clone();
-    let payload = manager
-      .get_batch_publish_payload(view_id, None, include_children)
-      .await;
+  pub async fn get_publish_payload(&self, view_id: &str) -> Vec<PublishPayload> {
+    let manager = &self.folder_manager;
+    let view = manager.get_view_pb(view_id).await.unwrap();
+    let layout: ViewLayout = view.layout.clone().into();
+    let encoded = manager
+      .gather_publish_encode_collab(&Uuid::from_str(view_id).unwrap(), &layout)
+      .await
+      .unwrap();
+    let data = match encoded {
+      GatherEncodedCollab::Document(doc) => doc.doc_state.to_vec(),
+      _ => panic!("Expected document collab"),
+    };
+    let child_views = view
+      .child_views
+      .iter()
+      .map(view_pb_to_publish_view)
+      .collect::<Vec<_>>();
+    let ancestor_views = manager
+      .get_view_ancestors_pb(view_id)
+      .await
+      .unwrap()
+      .iter()
+      .map(view_pb_to_publish_view)
+      .collect::<Vec<_>>();
 
-    if payload.is_err() {
-      panic!("Get publish payload failed")
-    }
-
-    payload.unwrap()
+    vec![PublishPayload::Document(PublishDocumentPayload {
+      meta: PublishViewMeta {
+        view_id: view.id.clone(),
+        publish_name: generate_publish_name(&view.id, &view.name),
+        metadata: PublishViewMetaData {
+          view: view_pb_to_publish_view(&view),
+          child_views,
+          ancestor_views,
+        },
+      },
+      data,
+    })]
   }
 
   pub async fn gather_encode_collab_from_disk(
