@@ -25,6 +25,9 @@ class KnowledgeBaseStyle {
       isDark ? _theme.fillColorScheme.contentVisible : const Color(0xFFF4F3F3);
   Color get border =>
       isDark ? _theme.borderColorScheme.primary : const Color(0xFFE9E9E9);
+  BorderRadius get menuBorderRadius =>
+      BorderRadius.circular(_theme.borderRadius.l);
+  Color get menuBackground => _theme.surfaceColorScheme.primary;
 
   TextStyle get title => _text(18, 25, primary);
   TextStyle get body => _text(16, 22, primary);

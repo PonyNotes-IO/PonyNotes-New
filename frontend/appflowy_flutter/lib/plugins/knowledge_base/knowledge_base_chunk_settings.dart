@@ -3,7 +3,6 @@ part of 'knowledge_base_settings.dart';
 extension _ChunkSettings on _KnowledgeBaseSettingsState {
   List<Widget> _chunkFields() {
     final style = KnowledgeBaseStyle.of(context);
-    final theme = AppFlowyTheme.of(context);
     final defaults = <String, dynamic>{
       'strategy': '',
       'chunk_size': 512,
@@ -186,8 +185,8 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
                 DropdownButtonFormField<String>(
                   initialValue: strategy,
                   isExpanded: true,
-                  borderRadius: BorderRadius.circular(theme.borderRadius.l),
-                  dropdownColor: theme.surfaceColorScheme.primary,
+                  borderRadius: style.menuBorderRadius,
+                  dropdownColor: style.menuBackground,
                   decoration: _decoration.copyWith(
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,

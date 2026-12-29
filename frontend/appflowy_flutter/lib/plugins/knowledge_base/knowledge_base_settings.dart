@@ -585,7 +585,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     String? help,
     bool inline = false,
     String? placeholder,
+    bool roundedMenu = false,
   }) {
+    final menuStyle = roundedMenu ? KnowledgeBaseStyle.of(context) : null;
     final selected = value(path, fallback) as String;
     final items = {
       ...options,
@@ -598,6 +600,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       initialValue: placeholder != null && selected.isEmpty ? null : selected,
       hint: placeholder == null ? null : Text(placeholder),
       decoration: _decoration,
+      borderRadius: menuStyle?.menuBorderRadius,
+      dropdownColor: menuStyle?.menuBackground,
       items: [
         for (final e in items.entries)
           DropdownMenuItem(
@@ -685,6 +689,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               : null,
           help: help,
           inline: inline,
+          roundedMenu: true,
         ),
       );
   Widget _segments(
@@ -1789,6 +1794,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                 isExpanded: true,
                 initialValue: selected.isEmpty ? null : selected,
                 decoration: _decoration,
+                borderRadius: style.menuBorderRadius,
+                dropdownColor: style.menuBackground,
                 hint: Text(
                   options.isEmpty
                       ? t('暂无可用 ASR 模型', 'No ASR models available')
