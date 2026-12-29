@@ -426,7 +426,6 @@ class _SidebarKnowledgeBaseButtonState
                         iconTextGap: _entryIconGap,
                         iconBuilder: (_, __, ___) => KnowledgeBaseIcon(
                           base: base,
-                          fallback: Icons.auto_stories_outlined,
                           size: _entryIconSize,
                           color: style.color,
                         ),

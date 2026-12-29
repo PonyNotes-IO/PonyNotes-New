@@ -91,13 +91,7 @@ class _SidebarAgentsState extends State<SidebarAgents> {
               borderRadius: theme.borderRadius.s,
               textStyle: style,
               iconTextGap: sidebarEntryIconTextGap,
-              iconBuilder: (_, __, ___) => Icon(
-                group.key == 'shared'
-                    ? Icons.group_outlined
-                    : Icons.smart_toy_outlined,
-                size: 18,
-                color: sidebarIconColor(context),
-              ),
+              iconBuilder: sidebarEntryIcon(workspaceAgentIcon),
               showExpandArrow: privateOnly && group.key == 'shared',
               isExpanded:
                   privateOnly && group.key == 'shared' && _emptySharedExpanded,
