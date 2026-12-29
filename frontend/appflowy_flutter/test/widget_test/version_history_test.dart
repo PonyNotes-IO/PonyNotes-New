@@ -7,9 +7,15 @@ import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc
 import 'package:appflowy/features/share_tab/data/models/share_access_level.dart';
 import 'package:appflowy/features/version_history/save_snapshot_button.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
+import 'package:appflowy/plugins/document/application/document_collaborators_bloc.dart'
+    show
+        DocumentCollaboratorsBloc,
+        DocumentCollaboratorsEvent,
+        DocumentCollaboratorsState;
 import 'package:appflowy/plugins/shared/share/share_bloc.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/startup/startup.dart';
+import 'package:appflowy/user/application/auth/auth_service.dart';
 import 'package:appflowy/util/int64_extension.dart';
 import 'package:appflowy/workspace/application/favorite/favorite_bloc.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
@@ -18,6 +24,7 @@ import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy/workspace/presentation/widgets/more_view_actions/more_view_actions.dart';
 import 'package:appflowy/workspace/presentation/widgets/more_view_actions/widgets/export_action.dart';
 import 'package:appflowy/workspace/presentation/widgets/unified_view_top_right_actions.dart';
+import 'package:appflowy/workspace/presentation/widgets/user_avatar.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/dart-ffi/protobuf.dart';
@@ -37,6 +44,7 @@ import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
+import 'package:appflowy_result/appflowy_result.dart' show FlowyResult;
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:easy_localization/easy_localization.dart';
@@ -52,6 +60,8 @@ import 'package:protobuf/protobuf.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'test_asset_bundle.dart';
+
+class _Auth extends Mock implements AuthService {}
 
 class _Appearance extends Mock implements AppearanceSettingsCubit {}
 
@@ -522,6 +532,9 @@ void main() {
       name: '谷润文',
       workspaceType: WorkspaceTypePB.ServerW,
     );
+    final auth = _Auth();
+    when(auth.getUser).thenAnswer((_) async => FlowyResult.success(user));
+    getIt.registerSingleton<AuthService>(auth);
     final workspace = _Workspace();
     when(() => workspace.state).thenReturn(
       UserWorkspaceState(
@@ -594,6 +607,7 @@ void main() {
       locale: const Locale('zh', 'CN'),
       size: const Size(1953, 1332),
       density: 1.5,
+      brightness: Brightness.dark,
       home: Scaffold(
         body: MultiBlocProvider(
           providers: [
@@ -606,6 +620,7 @@ void main() {
               view: view,
               viewInfoBloc: info,
               pageAccessLevelBloc: access,
+              showCollaborators: true,
               useFloatingSurface: true,
             ),
           ),
@@ -614,20 +629,60 @@ void main() {
     );
     final button = find.byTooltip('保存快照');
     expect(button, findsOneWidget);
-    expect(
-      tester.getCenter(button).dx,
-      lessThan(
-        tester
-            .getCenter(find.byKey(const ValueKey('favorite_button_document')))
-            .dx,
-      ),
-    );
+    final toolbar = find.byType(UnifiedViewTopRightActions);
+    final bounds = tester.getRect(toolbar);
+    final collaborators = tester
+        .element(
+          find.byType(
+            BlocBuilder<DocumentCollaboratorsBloc, DocumentCollaboratorsState>,
+          ),
+        )
+        .read<DocumentCollaboratorsBloc>();
+    await tester.runAsync(() async {
+      final visible = collaborators.stream.firstWhere(
+        (state) => state.shouldShowIndicator && state.collaborators.isNotEmpty,
+      );
+      collaborators.add(
+        DocumentCollaboratorsEvent.update(
+          user,
+          'device',
+          DocumentAwarenessStatesPB(value: {
+            'device': DocumentAwarenessStatePB(
+              version: Int64.ONE,
+              metadata: '{"user_name":"谷","user_avatar":"",'
+                  '"cursor_color":"","selection_color":""}',
+            ),
+          }),
+        ),
+      );
+      await visible.timeout(const Duration(seconds: 2));
+    });
+    await tester.pumpAndSettle();
+    await capture(tester, 'toolbar-dark');
+    final centers = [
+      find.byType(UserAvatar),
+      button,
+      find.byKey(const ValueKey('favorite_button_document')),
+      find.byKey(const ValueKey('share_button_document')),
+      find.byTooltip('应用内全屏'),
+      find.byType(MoreViewActions),
+    ].map(tester.getCenter).toList();
+    final pitch = centers[2].dx - centers[1].dx;
+    expect(pitch, greaterThan(0));
+    for (var i = 0; i < centers.length; i++) {
+      expect(centers[i].dy, closeTo(bounds.center.dy, 0.01));
+      expect(centers[i].dx, closeTo(centers.first.dx + i * pitch, 0.01));
+    }
+    expect(bounds.right - centers.last.dx, closeTo(bounds.height / 2, 0.01));
+    expect(bounds.left + bounds.height / 2, closeTo(centers[1].dx, 0.01));
     final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
     await mouse.addPointer();
-    await mouse.moveTo(tester.getCenter(button));
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
-    await capture(tester, 'toolbar');
+    for (var i = 1; i < centers.length; i++) {
+      await mouse.moveTo(centers[i]);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      await capture(tester, i == 1 ? 'toolbar' : 'toolbar-hover-$i');
+    }
     await mouse.removePointer();
     await tester.tap(button);
     await tester.pump();
