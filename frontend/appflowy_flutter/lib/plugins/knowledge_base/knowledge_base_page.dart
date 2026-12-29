@@ -6,6 +6,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_faq.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
@@ -145,7 +146,7 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
                                           KnowledgeBaseStyle.of(context).title,
                                     ),
                                   ),
-                                  PopupMenuButton<KnowledgeBaseCategory>(
+                                  AFPopupMenuButton<KnowledgeBaseCategory>(
                                     position: PopupMenuPosition.under,
                                     tooltip: kbText(
                                       context,
@@ -170,7 +171,7 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
                                           ),
                                     ],
                                   ),
-                                  IconButton(
+                                  AFIconButton(
                                     visualDensity: VisualDensity.compact,
                                     tooltip: kbText(context, '刷新', 'Refresh'),
                                     onPressed: () => _cubit.load(),
@@ -308,7 +309,7 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
+          AFIconButton(
             constraints: const BoxConstraints.tightFor(width: 30, height: 32),
             padding: EdgeInsets.zero,
             iconSize: 18,
@@ -328,7 +329,7 @@ class _KnowledgeBaseViewState extends State<KnowledgeBaseView> {
             ),
           ),
           if (base.canChangeVisibility)
-            PopupMenuButton<String>(
+            AFPopupMenuButton<String>(
               constraints: const BoxConstraints(minWidth: 200),
               padding: EdgeInsets.zero,
               iconSize: 18,

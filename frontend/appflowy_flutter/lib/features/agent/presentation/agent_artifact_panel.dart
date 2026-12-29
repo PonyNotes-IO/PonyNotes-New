@@ -1,5 +1,6 @@
 import 'package:appflowy/core/helpers/url_launcher.dart';
 import 'package:appflowy/plugins/file_library/presentation/library_file.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
@@ -35,7 +36,7 @@ class _ArtifactCloudButtonState extends State<ArtifactCloudButton> {
     final busy = _pending.contains(key);
     final synced = widget.item.cloudUrl != null;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return IconButton(
+    return AFIconButton(
       tooltip: synced
           ? '已同步至云端'
           : widget.item.shared
@@ -137,13 +138,13 @@ class _AgentArtifactPanelState extends State<AgentArtifactPanel> {
                   ),
                 ),
                 if (widget.onRefresh != null)
-                  IconButton(
+                  AFIconButton(
                     tooltip: '刷新产物',
                     onPressed: widget.onRefresh,
                     icon: const Icon(Icons.refresh, size: 20),
                   ),
                 if (widget.onClose != null)
-                  IconButton(
+                  AFIconButton(
                     tooltip: '关闭产物侧边栏',
                     onPressed: widget.onClose,
                     icon: const Icon(Icons.close, size: 20),
@@ -364,7 +365,7 @@ class _AgentArtifactPreviewState extends State<AgentArtifactPreview> {
                 ),
               ),
               if (widget.onClose != null)
-                IconButton(
+                AFIconButton(
                   tooltip: '关闭预览',
                   onPressed: widget.onClose,
                   icon: const Icon(Icons.close),

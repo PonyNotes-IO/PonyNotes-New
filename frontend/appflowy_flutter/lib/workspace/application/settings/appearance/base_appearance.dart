@@ -4,7 +4,7 @@ import 'package:flowy_infra/size.dart';
 import 'package:flowy_infra/theme.dart';
 import 'package:flutter/material.dart';
 
-// An empty setting follows the bundled UI font without overriding user choices.
+// An empty setting follows the platform default without overriding user choices.
 const defaultFontFamily = '';
 
 const builtInCodeFontFamily = 'RobotoMono';
@@ -87,8 +87,9 @@ abstract class BaseAppearance {
     fontWeight = fontWeight ?? FontWeight.w400;
     letterSpacing = fontSize * (letterSpacing ?? 0.005);
 
+    final resolvedFamily = resolvePlatformFontFamily(fontFamily);
     final textStyle = TextStyle(
-      fontFamily: resolvePlatformFontFamily(fontFamily),
+      fontFamily: resolvedFamily.isEmpty ? null : resolvedFamily,
       fontFamilyFallback: platformFontFamilyFallback,
       fontSize: fontSize,
       color: fontColor,

@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 
 import '../../third_party/saber_core/data/editor/editor_core_info.dart';
@@ -87,7 +88,7 @@ class _EditorPageManagerState extends State<EditorPageManager> {
                 ),
                 const Spacer(),
                 // 添加页面按钮
-                IconButton(
+                AFIconButton(
                   icon: Icon(
                     Icons.add_circle_outline,
                     size: 20,
@@ -369,7 +370,7 @@ class _ActionButton extends StatelessWidget {
         ? (isDestructive ? colorScheme.error : colorScheme.onSurfaceVariant)
         : colorScheme.onSurfaceVariant.withValues(alpha: 0.3);
     
-    return IconButton(
+    return AFIconButton(
       icon: Icon(icon, size: 16, color: color),
       tooltip: tooltip,
       onPressed: onPressed,

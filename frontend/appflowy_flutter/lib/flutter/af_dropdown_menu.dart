@@ -8,6 +8,7 @@
 
 import 'dart:math' as math;
 
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/application/settings/shortcuts/shortcut_registry.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -690,7 +691,7 @@ class _AFDropdownMenuState<T> extends State<AFDropdownMenu<T>> {
         assert(_initialMenu != null);
         final Widget trailingButton = Padding(
           padding: const EdgeInsets.all(4.0),
-          child: IconButton(
+          child: AFIconButton(
             splashRadius: 1,
             isSelected: controller.isOpen,
             icon: widget.trailingIcon ?? const Icon(Icons.arrow_drop_down),

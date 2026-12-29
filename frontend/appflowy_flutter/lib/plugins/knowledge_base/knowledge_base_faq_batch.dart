@@ -159,7 +159,7 @@ class _FaqBatchDialogState extends State<_FaqBatchDialog> {
                         style: style.title,
                       ),
                     ),
-                    IconButton(
+                    AFIconButton(
                       tooltip: _t('关闭', 'Close'),
                       onPressed: _busy ? null : () => Navigator.pop(context),
                       icon: const Icon(Icons.close, size: 18),
@@ -246,13 +246,13 @@ class _FaqBatchDialogState extends State<_FaqBatchDialog> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              IconButton(
+              AFIconButton(
                 tooltip: _t('上一页', 'Previous page'),
                 onPressed: _page > 1 ? () => _goTo(_page - 1) : null,
                 icon: const Icon(Icons.chevron_left),
               ),
               Text('$_page / $lastPage', style: style.caption),
-              IconButton(
+              AFIconButton(
                 tooltip: _t('下一页', 'Next page'),
                 onPressed: _page < lastPage ? () => _goTo(_page + 1) : null,
                 icon: const Icon(Icons.chevron_right),

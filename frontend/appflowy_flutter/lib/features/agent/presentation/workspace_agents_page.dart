@@ -1,5 +1,6 @@
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
@@ -282,7 +283,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                   width: 36,
                   height: 36,
                   child: workspace != null || group != null
-                      ? IconButton(
+                      ? AFIconButton(
                           tooltip: workspace != null ? '在此工作区创建智能体' : '创建智能体',
                           icon: const Icon(Icons.add, size: 20),
                           onPressed: () => showWorkspaceAgentSettings(
@@ -292,7 +293,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                             agentWorkspaceId: workspace?.id,
                           ),
                         )
-                      : PopupMenuButton<String>(
+                      : AFPopupMenuButton<String>(
                           tooltip: '创建智能体',
                           icon: const Icon(Icons.add, size: 20),
                           onSelected: (group) => showWorkspaceAgentSettings(
@@ -630,7 +631,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
   }
 
   Widget _smallAction(String tooltip, IconData icon, VoidCallback onPressed) =>
-      IconButton(
+      AFIconButton(
         tooltip: tooltip,
         icon: Icon(icon, size: 16),
         onPressed: onPressed,
@@ -656,7 +657,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             (workspaces.isEmpty && agent.agentWorkspaceId == null)) {
           return const SizedBox.shrink();
         }
-        return PopupMenuButton<String>(
+        return AFPopupMenuButton<String>(
           tooltip: '移动到智能体工作区',
           icon: const Icon(Icons.drive_file_move_outline, size: 18),
           itemBuilder: (_) => [
@@ -695,6 +696,20 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     Widget? tabs,
   }) {
     final inset = compact ? 18.0 : 39.0;
+    final defaultButtonStyle = TextButton.styleFrom(
+      foregroundColor: _accent(context),
+    );
+    final newConversationStyle = Theme.of(context).brightness == Brightness.dark
+        ? defaultButtonStyle.copyWith(
+            overlayColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.hovered) &&
+                  !states.contains(WidgetState.pressed)) {
+                return const Color(0xFF373737);
+              }
+              return defaultButtonStyle.overlayColor?.resolve(states);
+            }),
+          )
+        : defaultButtonStyle;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -727,9 +742,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                       ),
                       icon: const Icon(Icons.add_comment_outlined, size: 17),
                       label: const Text('新建对话'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: _accent(context),
-                      ),
+                      style: newConversationStyle,
                     ),
                   ],
                 ),
@@ -965,7 +978,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                   ),
                 ),
               if (_canEdit(agent) && agent.canDelete && !agent.isBuiltin)
-                IconButton(
+                AFIconButton(
                   tooltip: '删除智能体',
                   onPressed: () =>
                       deleteWorkspaceAgent(context, catalog, agent),

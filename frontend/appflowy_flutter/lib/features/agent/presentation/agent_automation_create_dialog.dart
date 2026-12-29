@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -51,7 +52,7 @@ class _AgentAutomationCreateDialogState
                               .titleMedium
                               ?.copyWith(fontWeight: FontWeight.w700)),
                     ),
-                    IconButton(
+                    AFIconButton(
                       tooltip: '关闭',
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.close, size: 20),

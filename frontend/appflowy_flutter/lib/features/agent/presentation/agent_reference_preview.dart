@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:markdown_widget/markdown_widget.dart';
 import '../application/agent_controller.dart';
@@ -76,7 +77,7 @@ class _AgentReferencePreviewState extends State<AgentReferencePreview> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
-                  IconButton(
+                  AFIconButton(
                     tooltip: '关闭文件预览',
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close),

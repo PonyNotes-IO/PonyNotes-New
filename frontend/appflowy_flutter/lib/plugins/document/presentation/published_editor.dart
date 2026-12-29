@@ -1,6 +1,7 @@
 import 'package:appflowy/plugins/database/grid/presentation/layout/published_grid.dart';
 import 'package:appflowy/plugins/database/widgets/published_board_calendar.dart';
 import 'package:appflowy/plugins/database/widgets/published_table_gallery.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
 import 'package:appflowy_editor/appflowy_editor.dart'
     hide QuoteBlockComponentBuilder, QuoteBlockKeys;
@@ -338,7 +339,7 @@ class _ToggleState extends State<_Toggle>
                 ? null
                 : Semantics(
                     expanded: !collapsed,
-                    child: IconButton(
+                    child: AFIconButton(
                       padding: EdgeInsets.zero,
                       tooltip: collapsed ? '展开' : '收起',
                       icon: Icon(

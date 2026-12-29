@@ -1,6 +1,7 @@
 import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
 import 'package:appflowy/features/version_history/save_snapshot_button.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/presentation/document_collaborators.dart';
 import 'package:appflowy/plugins/shared/share/share_button.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
@@ -12,11 +13,13 @@ import 'package:appflowy/workspace/presentation/home/home_sizes.dart';
 import 'package:appflowy/workspace/presentation/widgets/favorite_button.dart';
 import 'package:appflowy/workspace/presentation/widgets/more_view_actions/more_view_actions.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
-import 'package:universal_platform/universal_platform.dart';
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra/platform_extension.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
+import 'package:flowy_infra_ui/style_widget/hover.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:universal_platform/universal_platform.dart';
 
 const _floatingActionIconColorLight = Color(0xFF111111);
 const _floatingActionIconColorDark = Color(0xFFF3F4F6);
@@ -183,16 +186,40 @@ class _UnifiedViewTopRightActionsContentState
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final iconColor = widget.iconColorOverride ??
         (widget.useFloatingSurface
             ? _floatingActionIconColor(context)
-            : Theme.of(context).colorScheme.onSurface);
+            : theme.colorScheme.onSurface);
     final themedChild = Theme(
-      data: Theme.of(context).copyWith(
-        colorScheme: Theme.of(context).colorScheme.copyWith(
-              onSurface: iconColor,
-            ),
-        iconTheme: Theme.of(context).iconTheme.copyWith(color: iconColor),
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(
+          onSurface: iconColor,
+          secondary: theme.brightness == Brightness.dark
+              ? const Color(0xFF383838)
+              : theme.colorScheme.secondary,
+        ),
+        // FlowyHover paints the rounded background instead of IconButton's circle.
+        hoverColor: Colors.transparent,
+        iconTheme: theme.iconTheme.copyWith(color: iconColor),
+        tooltipTheme: TooltipThemeData(
+          preferBelow: true,
+          verticalOffset: HomeSizes.topActionBarItemExtent / 2 + 4,
+          waitDuration: const Duration(milliseconds: 300),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x18000000),
+                blurRadius: 9,
+                offset: Offset(0, 2),
+              ),
+            ],
+          ),
+          textStyle: theme.textTheme.bodyMedium?.copyWith(fontSize: 13),
+        ),
       ),
       child: IconTheme(
         data: IconThemeData(color: iconColor),
@@ -210,16 +237,9 @@ class _UnifiedViewTopRightActionsContentState
       return themedChild;
     }
 
-    // Fake-delete the floating frame while preserving hit areas and icons.
-    // 假删除悬浮外框/背景/阴影，只保留图标和原有点击区域。
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        minHeight: HomeSizes.topActionBarHeight,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-        child: themedChild,
-      ),
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 4, top: 4, bottom: 4),
+      child: themedChild,
     );
   }
 
@@ -229,11 +249,17 @@ class _UnifiedViewTopRightActionsContentState
     bool isPrivateSpace,
   ) {
     final note = isHistoryDocument(widget.view);
+    final extent = HomeSizes.topActionBarItemExtent;
     final share = [
       if (widget.showShareButton && !isPrivateSpace) ...[
-        ShareButton(
-          key: ValueKey('share_button_${widget.view.id}'),
-          view: widget.view,
+        SizedBox.square(
+          dimension: extent,
+          child: FlowyHover(
+            child: ShareButton(
+              key: ValueKey('share_button_${widget.view.id}'),
+              view: widget.view,
+            ),
+          ),
         ),
         const HSpace(4),
       ],
@@ -241,16 +267,14 @@ class _UnifiedViewTopRightActionsContentState
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.showCollaborators) ...[
+        if (widget.showCollaborators)
           DocumentCollaborators(
             key: ValueKey('collaborators_${widget.view.id}'),
             width: 120,
-            height: HomeSizes.topActionBarItemExtent,
+            height: extent - 8,
+            padding: const EdgeInsets.only(right: 8),
             view: widget.view,
           ),
-          const HSpace(8),
-        ] else
-          const HSpace(2),
         if (note)
           SaveSnapshotButton(
             key: ValueKey('snapshot_button_${widget.view.id}'),
@@ -259,10 +283,14 @@ class _UnifiedViewTopRightActionsContentState
         else
           ...share,
         if (widget.showFavoriteButton) ...[
-          ViewFavoriteButton(
-            key: ValueKey('favorite_button_${widget.view.id}'),
-            view: widget.view,
-            inactiveColor: iconColor,
+          SizedBox.square(
+            dimension: extent,
+            child: ViewFavoriteButton(
+              key: ValueKey('favorite_button_${widget.view.id}'),
+              view: widget.view,
+              inactiveColor: iconColor,
+              useThemedTooltip: true,
+            ),
           ),
           const HSpace(4),
         ],
@@ -271,19 +299,20 @@ class _UnifiedViewTopRightActionsContentState
           ValueListenableBuilder<bool>(
             valueListenable: FullWindowController.isFullWindow,
             builder: (context, isFullWindow, _) {
-              return FlowyTooltip(
+              return Tooltip(
                 message: isFullWindow
                     ? '\u9000\u51fa\u5e94\u7528\u5185\u5168\u5c4f'
                     : '\u5e94\u7528\u5185\u5168\u5c4f',
                 child: SizedBox.square(
-                  dimension: HomeSizes.topActionBarItemExtent,
+                  dimension: extent,
                   child: FlowyButton(
                     margin: EdgeInsets.zero,
+                    expandText: false,
                     text: FlowySvg(
                       isFullWindow
                           ? FlowySvgs.app_exit_full_window_m
                           : FlowySvgs.app_full_window_m,
-                      size: const Size.square(20),
+                      size: const Size.square(22),
                       color: iconColor,
                     ),
                     onTap: () {
@@ -300,13 +329,16 @@ class _UnifiedViewTopRightActionsContentState
           ),
           const HSpace(4),
         ],
-        MoreViewActions(
-          view: widget.view,
-          viewInfoBloc: widget.viewInfoBloc ?? _maybeReadViewInfoBloc(context),
-          pageAccessLevelBloc: widget.pageAccessLevelBloc ??
-              _maybeReadPageAccessLevelBloc(context),
-          iconColor: iconColor,
-          customActions: widget.customActions ?? const [],
+        Tooltip(
+          message: LocaleKeys.button_more.tr(),
+          child: MoreViewActions(
+            view: widget.view,
+            viewInfoBloc: widget.viewInfoBloc ?? _maybeReadViewInfoBloc(context),
+            pageAccessLevelBloc: widget.pageAccessLevelBloc ??
+                _maybeReadPageAccessLevelBloc(context),
+            iconColor: iconColor,
+            customActions: widget.customActions ?? const [],
+          ),
         ),
         HSpace(widget.trailingSpacing),
       ],

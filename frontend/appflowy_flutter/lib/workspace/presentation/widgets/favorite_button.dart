@@ -13,36 +13,43 @@ class ViewFavoriteButton extends StatelessWidget {
     super.key,
     required this.view,
     this.inactiveColor,
+    this.useThemedTooltip = false,
   });
 
   final ViewPB view;
   final Color? inactiveColor;
+  final bool useThemedTooltip;
 
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<FavoriteBloc, FavoriteState>(
       builder: (context, state) {
         final isFavorite = state.views.any((v) => v.item.id == view.id);
-        return Listener(
-          onPointerDown: (_) =>
-              context.read<FavoriteBloc>().add(FavoriteEvent.toggle(view)),
-          child: FlowyTooltip(
-            message: isFavorite
-                ? LocaleKeys.button_removeFromFavorites.tr()
-                : LocaleKeys.button_addToFavorites.tr(),
-            child: FlowyHover(
-              resetHoverOnRebuild: false,
-              child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: FlowySvg(
-                  isFavorite ? FlowySvgs.favorited_s : FlowySvgs.favorite_s,
-                  size: const Size.square(18),
-                  color: isFavorite ? null : inactiveColor,
-                  blendMode: isFavorite ? null : BlendMode.srcIn,
-                ),
+        final message = isFavorite
+            ? LocaleKeys.button_removeFromFavorites.tr()
+            : LocaleKeys.button_addToFavorites.tr();
+        final button = FlowyHover(
+          resetHoverOnRebuild: false,
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: FlowySvg(
+                isFavorite ? FlowySvgs.favorited_s : FlowySvgs.favorite_s,
+                size: const Size.square(18),
+                color: isFavorite ? null : inactiveColor,
+                blendMode: isFavorite ? null : BlendMode.srcIn,
               ),
             ),
           ),
+        );
+        return Listener(
+          onPointerDown: (_) =>
+              context.read<FavoriteBloc>().add(FavoriteEvent.toggle(view)),
+          child: useThemedTooltip
+              ? Tooltip(message: message, child: button)
+              : FlowyTooltip(message: message, child: button),
         );
       },
     );

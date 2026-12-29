@@ -10,6 +10,7 @@ import 'package:appflowy/workspace/application/settings/appearance/base_appearan
 import 'package:appflowy/workspace/presentation/settings/shared/setting_list_tile.dart';
 import 'package:appflowy/workspace/presentation/settings/shared/setting_value_dropdown.dart';
 import 'package:appflowy_popover/appflowy_popover.dart';
+import 'package:appflowy_ui/platform_font.dart';
 import 'package:collection/collection.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra_ui/style_widget/button.dart';
@@ -223,7 +224,8 @@ class _FontFamilyDropDownState extends State<FontFamilyDropDown> {
           onHover: (_) => FocusScope.of(context).unfocus(),
           text: FlowyText(
             displayName,
-            fontFamily: style.fontFamily ?? defaultFontFamily.fontFamilyName,
+            fontFamily: style.fontFamily ??
+                (isNativeWindows ? defaultFontFamily.fontFamilyName : null),
             figmaLineHeight: 20,
             fontWeight: FontWeight.w400,
           ),

@@ -5,6 +5,7 @@ import 'package:appflowy/user/presentation/screens/sign_in_screen/widgets/contin
 import 'package:appflowy/user/presentation/screens/legal_document_screen.dart';
 import 'package:appflowy/util/validator.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:appflowy_ui/platform_font.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flutter/gestures.dart';
@@ -49,6 +50,7 @@ class _ContinueWithEmailAndPasswordState
     final agreementPlainTextStyle =
         Theme.of(context).textTheme.bodyMedium?.copyWith(
               fontSize: 12,
+              fontFamily: isNativeWindows ? null : 'PingFangSC-Regular',
             );
     final theme = AppFlowyTheme.of(context);
 
@@ -383,6 +385,9 @@ class _ContinueWithEmailAndPasswordState
                               style: TextStyle(
                                 color: primaryColor,
                                 fontSize: 12,
+                                fontFamily: isNativeWindows
+                                    ? null
+                                    : 'PingFangSC-Regular',
                               ),
                             );
                           },
@@ -405,6 +410,9 @@ class _ContinueWithEmailAndPasswordState
                               style: TextStyle(
                                 color: primaryColor,
                                 fontSize: 12,
+                                fontFamily: isNativeWindows
+                                    ? null
+                                    : 'PingFangSC-Regular',
                               ),
                             );
                           },

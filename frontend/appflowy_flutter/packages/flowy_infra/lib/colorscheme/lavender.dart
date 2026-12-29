@@ -88,7 +88,7 @@ class LavenderColorScheme extends FlowyColorScheme {
   const LavenderColorScheme.dark()
       : super(
           surface: _darkShader1,
-          hover: _darkMain1,
+          hover: ColorSchemeConstants.darkHoverBackground,
           selector: _darkShader2,
           red: const Color(0xfffb006d),
           yellow: const Color(0xffffd667),
@@ -127,10 +127,10 @@ class LavenderColorScheme extends FlowyColorScheme {
           hint: _darkShader5,
           primary: _darkMain1,
           onPrimary: _darkShader1,
-          hoverBG1: _darkMain1,
-          hoverBG2: _darkMain1,
+          hoverBG1: ColorSchemeConstants.darkHoverBackground,
+          hoverBG2: ColorSchemeConstants.darkHoverBackground,
           hoverBG3: _darkShader3,
-          hoverFG: _darkShader1,
+          hoverFG: ColorSchemeConstants.darkHoverForeground,
           questionBubbleBG: _darkShader3,
           progressBarBGColor: _darkShader3,
           toolbarColor: _darkInput,

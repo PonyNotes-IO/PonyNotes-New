@@ -20,6 +20,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki_history.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_manual_editor.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_note_editor.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_graph.dart';
@@ -147,7 +148,7 @@ class _KnowledgeBaseSearchFieldState extends State<KnowledgeBaseSearchField> {
           valueListenable: _controller,
           builder: (_, value, __) => value.text.isEmpty
               ? const SizedBox.shrink()
-              : IconButton(
+              : AFIconButton(
                   tooltip: kbText(context, '清除搜索', 'Clear search'),
                   onPressed: () {
                     _controller.clear();
@@ -871,7 +872,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
 
   Widget _fileSettings(String documentId) {
     final style = KnowledgeBaseStyle.of(context);
-    return PopupMenuButton<_FileAction>(
+    return AFPopupMenuButton<_FileAction>(
       tooltip: kbText(context, '文件设置', 'File settings'),
       padding: EdgeInsets.zero,
       position: PopupMenuPosition.under,
@@ -936,7 +937,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final chinese = Localizations.localeOf(context).languageCode == 'zh';
     final actions = [
       if (widget.base.canManage && widget.base.ready)
-        IconButton(
+        AFIconButton(
           tooltip: kbText(context, '知识库设置', 'Knowledge base settings'),
           onPressed: () => showKnowledgeBaseSettings(context, widget.base),
           icon: Icon(Icons.settings_outlined, size: 19, color: style.secondary),
@@ -1372,7 +1373,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final style = KnowledgeBaseStyle.of(context);
     return SizedBox.square(
       dimension: 36,
-      child: PopupMenuButton<VoidCallback>(
+      child: AFPopupMenuButton<VoidCallback>(
         tooltip: kbText(context, 'Wiki 更多操作', 'More Wiki actions'),
         icon: Icon(Icons.more_horiz, size: 18, color: style.secondary),
         padding: EdgeInsets.zero,
@@ -2138,7 +2139,13 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       _fileSettings(id),
-                      const CloseButton(),
+                      AFIconButton(
+                        key: StandardComponentType.closeButton.key,
+                        tooltip: MaterialLocalizations.of(context)
+                            .closeButtonTooltip,
+                        icon: const CloseButtonIcon(),
+                        onPressed: () => Navigator.of(context).maybePop(),
+                      ),
                     ],
                   ),
                   Expanded(child: _documentDetail(_selected ?? entry, id)),
@@ -2898,7 +2905,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             padding: const EdgeInsets.fromLTRB(12, 12, 24, 12),
             child: Row(
               children: [
-                IconButton(
+                AFIconButton(
                   tooltip: kbText(context, '返回', 'Back'),
                   onPressed: _closeDetail,
                   icon: const Icon(Icons.arrow_back, size: 20),

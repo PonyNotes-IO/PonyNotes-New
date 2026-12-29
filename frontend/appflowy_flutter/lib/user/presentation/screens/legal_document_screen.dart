@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:appflowy/startup/tasks/webview2_task.dart';
@@ -62,7 +63,7 @@ class _LegalDocumentScreenState extends State<LegalDocumentScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title),
-        leading: IconButton(
+        leading: AFIconButton(
           icon: FlowySvg(
             FlowySvgs.mobile_return_s,
             size: const Size(7, 12),

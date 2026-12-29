@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 
@@ -171,7 +172,7 @@ class _KnowledgeAudioPlayerState extends State<KnowledgeAudioPlayer> {
       children: [
         Row(
           children: [
-            IconButton.filled(
+            AFIconButton.filled(
               tooltip: _loading
                   ? kbText(context, '正在加载音频', 'Loading audio')
                   : action,

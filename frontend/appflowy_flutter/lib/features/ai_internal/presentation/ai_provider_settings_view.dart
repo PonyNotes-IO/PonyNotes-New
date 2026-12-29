@@ -6,6 +6,7 @@ import 'package:appflowy/features/ai_internal/application/knowledge_model_servic
 import 'package:appflowy/features/ai_internal/presentation/custom_chat_model_form.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_form.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_widgets.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -510,7 +511,7 @@ class _AiProviderSettingsViewState extends State<AiProviderSettingsView> {
   }
 
   Widget _action(String label, IconData icon, VoidCallback? onPressed) =>
-      IconButton(
+      AFIconButton(
         tooltip: label,
         onPressed: onPressed,
         icon: Icon(icon, size: 16, weight: 350),

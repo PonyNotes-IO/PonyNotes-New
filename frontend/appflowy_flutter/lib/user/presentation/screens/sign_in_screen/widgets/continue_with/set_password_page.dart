@@ -1,4 +1,5 @@
 import 'package:appflowy/env/cloud_env.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/user/application/password/password_http_service.dart';
 import 'package:appflowy/user/presentation/router.dart';
@@ -162,7 +163,7 @@ class _SetPasswordPageState extends State<SetPasswordPage> {
       child: Row(
         children: [
           // 返回按钮
-          IconButton(
+          AFIconButton(
             icon: Icon(
               Icons.arrow_back,
               size: 24,
@@ -272,7 +273,7 @@ class _SetPasswordPageState extends State<SetPasswordPage> {
                   },
                 ),
               ),
-              IconButton(
+              AFIconButton(
                 icon: Icon(
                   _isNewPasswordVisible
                       ? Icons.visibility_off
@@ -350,7 +351,7 @@ class _SetPasswordPageState extends State<SetPasswordPage> {
                   },
                 ),
               ),
-              IconButton(
+              AFIconButton(
                 icon: Icon(
                   _isConfirmPasswordVisible
                       ? Icons.visibility_off

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:appflowy/features/version_history/version_history_page.dart';
 import 'package:appflowy/features/version_history/version_history_service.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart';
 import 'package:appflowy_backend/protobuf/flowy-error/code.pbenum.dart';
 import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
@@ -235,7 +236,7 @@ class _VersionHistoryIndexPageState extends State<VersionHistoryIndexPage> {
               ),
             ),
           ),
-          IconButton(
+          AFIconButton(
             tooltip: 'versionHistory.close'.tr(),
             onPressed: close,
             icon: const Icon(Icons.close, size: 21),
@@ -271,7 +272,7 @@ class _VersionHistoryIndexPageState extends State<VersionHistoryIndexPage> {
         prefixIcon: Icon(Icons.search, size: 20, color: secondary),
         suffixIcon: search.isEmpty
             ? null
-            : IconButton(
+            : AFIconButton(
                 tooltip: LocaleKeys.commandPalette_clearSearchTooltip.tr(),
                 onPressed: clearSearch,
                 icon: const Icon(Icons.close, size: 18),

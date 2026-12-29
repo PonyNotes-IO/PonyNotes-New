@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:diffutil_dart/diffutil.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -115,7 +116,7 @@ class _WikiHistoryState extends State<KnowledgeBaseWikiHistory> {
                             style.title.copyWith(fontWeight: FontWeight.w600),
                       ),
                     ),
-                    IconButton(
+                    AFIconButton(
                       tooltip: kbText(context, '关闭', 'Close'),
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(Icons.close, size: 18, color: style.muted),

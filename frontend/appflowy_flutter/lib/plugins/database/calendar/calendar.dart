@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/database/calendar/presentation/widgets/calendar_content_widget.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/permission/permission_checker.dart';
 import 'package:appflowy/plugins/database/tab_bar/tab_bar_view.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
@@ -1429,6 +1430,7 @@ class _CalendarMainPanelState extends State<CalendarMainPanel> {
   }
 
   Widget _buildExpandedSidebar() {
+    final theme = Theme.of(context);
     return Column(
       children: [
         // 日历标题区域
@@ -1459,7 +1461,7 @@ class _CalendarMainPanelState extends State<CalendarMainPanel> {
                 child: AppFlowyPopover(
                   controller: _addPopoverController,
                   direction: PopoverDirection.bottomWithCenterAligned,
-                  child: IconButton(
+                  child: AFIconButton(
                     icon: Icon(Icons.add, size: 18),
                     onPressed: () => _addPopoverController.show(),
                     tooltip: '添加新内容',
@@ -1490,7 +1492,7 @@ class _CalendarMainPanelState extends State<CalendarMainPanel> {
               SizedBox(
                 width: 28,
                 height: 28,
-                child: IconButton(
+                child: AFIconButton(
                   padding: EdgeInsets.zero,
                   constraints: BoxConstraints.tightFor(width: 28, height: 28),
                   icon: Icon(Icons.chevron_left, size: 18),
@@ -1502,7 +1504,7 @@ class _CalendarMainPanelState extends State<CalendarMainPanel> {
               SizedBox(
                 width: 28,
                 height: 28,
-                child: IconButton(
+                child: AFIconButton(
                   padding: EdgeInsets.zero,
                   constraints: BoxConstraints.tightFor(width: 28, height: 28),
                   icon: Icon(Icons.chevron_right, size: 18),
@@ -1520,13 +1522,16 @@ class _CalendarMainPanelState extends State<CalendarMainPanel> {
           padding: EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           child: ClipRect(
             child: Theme(
-              // Scope the date bubble background to the calendar sidebar only.
-              // 只在日历中间栏内覆盖日期圆点底色，避免影响其它日期选择器。
-              data: Theme.of(context).copyWith(
-                cardColor: Theme.of(context).brightness == Brightness.dark
-                    ? _calendarDarkDayBackgroundColor
-                    : Theme.of(context).cardColor,
-              ),
+              // DatePicker uses surface for the selected day's text.
+              data: theme.brightness == Brightness.dark
+                  ? theme.copyWith(
+                      cardColor: _calendarDarkDayBackgroundColor,
+                      colorScheme: theme.colorScheme.copyWith(
+                        primary: const Color(0xFFCCCCCC),
+                        surface: const Color(0xFF191919),
+                      ),
+                    )
+                  : theme,
               child: DatePicker(
                 isRange: false,
                 focusedDay: _focusedDay,
@@ -2551,7 +2556,7 @@ class _CalendarMainPanelState extends State<CalendarMainPanel> {
                     child: AppFlowyPopover(
                       controller: _addPopoverController,
                       direction: PopoverDirection.bottomWithCenterAligned,
-                      child: IconButton(
+                      child: AFIconButton(
                         icon: Icon(Icons.add, size: 18),
                         onPressed: () => _addPopoverController.show(),
                         tooltip: '添加新内容',

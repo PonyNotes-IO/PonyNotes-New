@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:appflowy/plugins/inbox/application/inbox_bloc.dart';
@@ -64,7 +65,7 @@ class _InboxMainPanelState extends State<InboxMainPanel> {
                           ),
                         ),
                         BlocBuilder<InboxBloc, InboxState>(
-                          builder: (context, state) => IconButton(
+                          builder: (context, state) => AFIconButton(
                             icon: state.isLoading
                                 ? const SizedBox(
                                     width: 16,

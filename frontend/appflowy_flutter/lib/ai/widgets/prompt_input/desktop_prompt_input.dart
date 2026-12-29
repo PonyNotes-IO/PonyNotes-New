@@ -18,6 +18,7 @@ import 'package:appflowy_backend/protobuf/flowy-folder/protobuf.dart';
 // PonyNotes: 添加使用次数相关的protobuf导入
 import 'package:appflowy_backend/protobuf/flowy-user/workspace.pb.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:appflowy_ui/platform_font.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart';
 import 'package:flowy_infra/platform_extension.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
@@ -982,6 +983,7 @@ class _PromptBottomActions extends StatelessWidget {
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
                 color: textColor,
+                fontFamily: isNativeWindows ? null : 'PingFangSC-Medium',
               ),
             ),
           ),
@@ -1050,6 +1052,7 @@ class _PromptBottomActions extends StatelessWidget {
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
                 color: textColor,
+                fontFamily: isNativeWindows ? null : 'PingFangSC-Medium',
               ),
             ),
           ),

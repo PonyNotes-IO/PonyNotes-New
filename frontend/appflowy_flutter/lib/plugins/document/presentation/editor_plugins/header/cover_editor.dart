@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:appflowy/mobile/application/page_style/document_page_style_bloc.dart';
 import 'package:appflowy_editor/appflowy_editor.dart';
+import 'package:flowy_infra/size.dart';
 import 'package:flutter/material.dart';
 
 const String kLocalImagesKey = 'local_images';
@@ -114,7 +115,7 @@ class ColorItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(right: 10.0),
       child: InkWell(
-        customBorder: const CircleBorder(),
+        borderRadius: Corners.s8Border,
         hoverColor: hoverColor,
         onTap: () => onTap(option.colorHex),
         child: SizedBox.square(

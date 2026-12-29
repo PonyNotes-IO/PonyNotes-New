@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -58,7 +59,7 @@ class InboxToolbar extends StatelessWidget {
   }
 
   Widget _buildSortDropdown(BuildContext context, SortOption currentSort) {
-    return PopupMenuButton<SortOption>(
+    return AFPopupMenuButton<SortOption>(
       initialValue: currentSort,
       onSelected: (sortOption) {
         context.read<InboxBloc>().add(InboxEvent.sortChanged(sortOption));

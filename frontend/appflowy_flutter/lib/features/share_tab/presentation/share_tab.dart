@@ -168,7 +168,7 @@ class _ShareTabState extends State<ShareTab> {
                   primary: false,
                   shrinkWrap: true,
                   padding:
-                      EdgeInsets.only(top: 12, bottom: rows.isEmpty ? 0 : 32),
+                      EdgeInsets.only(top: 8, bottom: rows.isEmpty ? 0 : 12),
                   children: [
                     if (state.isLoading ||
                         (searching && state.isSearchingUsers))
@@ -219,13 +219,13 @@ class _ShareTabState extends State<ShareTab> {
                 );
               }
               return Padding(
-                padding: const EdgeInsets.fromLTRB(16, 18, 16, 19),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     input,
                     if (list != null) Flexible(child: list),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                     footer,
                   ],
                 ),
@@ -587,7 +587,7 @@ class _ShareTabState extends State<ShareTab> {
     final colors = Theme.of(context).colorScheme;
     final accent = colors.primary;
     return Container(
-      constraints: const BoxConstraints(minHeight: 70),
+      constraints: const BoxConstraints(minHeight: 60),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: _subtleShareSurface(context),
@@ -597,8 +597,8 @@ class _ShareTabState extends State<ShareTab> {
         children: [
           if (MediaQuery.sizeOf(context).width >= 380) ...[
             Container(
-              width: 52,
-              height: 52,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
                 color: theme.surfaceContainerColorScheme.layer01,
                 borderRadius: BorderRadius.circular(10),

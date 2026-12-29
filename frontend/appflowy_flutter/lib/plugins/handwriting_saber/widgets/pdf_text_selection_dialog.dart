@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:flutter/services.dart';
@@ -159,7 +160,7 @@ class _PdfTextSelectionDialogState extends State<PdfTextSelectionDialog> {
                   ),
                 ),
                 const Spacer(),
-                IconButton(
+                AFIconButton(
                   icon: const Icon(Icons.close),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
@@ -189,7 +190,7 @@ class _PdfTextSelectionDialogState extends State<PdfTextSelectionDialog> {
                   label: const Text('复制选中'),
                 ),
                 const Spacer(),
-                IconButton(
+                AFIconButton(
                   icon: const Icon(Icons.refresh),
                   onPressed: _isLoading ? null : _extractText,
                   tooltip: '重新提取',

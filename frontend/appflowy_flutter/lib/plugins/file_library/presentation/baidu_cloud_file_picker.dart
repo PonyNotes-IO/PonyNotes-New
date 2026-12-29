@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -248,7 +249,7 @@ class _BaiduCloudFilePickerDialogState extends State<BaiduCloudFilePickerDialog>
             if (_isAuthorized) ...[
               Row(
                 children: [
-                  IconButton(
+                  AFIconButton(
                     onPressed: _currentPath != '/' ? _navigateUp : null,
                     icon: const Icon(Icons.arrow_upward),
                   ),

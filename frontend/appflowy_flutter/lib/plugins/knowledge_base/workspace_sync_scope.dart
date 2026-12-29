@@ -286,7 +286,7 @@ extension on _KnowledgeBaseDataSourceEditorState {
             SizedBox(
               width: 16,
               child: expandable
-                  ? IconButton(
+                  ? AFIconButton(
                       tooltip: expanded
                           ? text('收起 $name', 'Collapse $name')
                           : text('展开 $name', 'Expand $name'),

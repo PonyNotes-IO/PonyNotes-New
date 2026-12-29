@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
@@ -530,7 +531,7 @@ class _KnowledgeBaseDataSourceEditorState
               ),
             ),
             if (resource['has_children'] == true)
-              IconButton(
+              AFIconButton(
                 tooltip: text('展开或收起', 'Expand or collapse'),
                 icon: Icon(
                   _expanded.contains(id)

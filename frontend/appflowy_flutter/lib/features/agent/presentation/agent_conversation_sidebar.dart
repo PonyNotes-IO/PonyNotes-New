@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flowy_infra/colorscheme/default_colorscheme.dart';
 import 'package:flutter/material.dart';
@@ -312,7 +313,7 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
                             semanticsLabel: '正在删除对话',
                           ),
                         )
-                      : PopupMenuButton<String>(
+                      : AFPopupMenuButton<String>(
                           position: PopupMenuPosition.under,
                           color: theme.surfaceColorScheme.primary,
                           surfaceTintColor: Colors.transparent,
@@ -389,7 +390,7 @@ class _AgentConversationSidebarState extends State<AgentConversationSidebar> {
     required VoidCallback? onPressed,
     required Color color,
   }) =>
-      IconButton(
+      AFIconButton(
         tooltip: tooltip,
         onPressed: onPressed,
         constraints: const BoxConstraints.tightFor(width: 24, height: 24),

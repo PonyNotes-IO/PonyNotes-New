@@ -1,5 +1,6 @@
 import 'package:appflowy/env/cloud_env.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:uuid/uuid.dart';
 import '../application/handwriting_pdf_cache_service.dart';
@@ -51,7 +52,7 @@ class HandwritingExportAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (mobile) {
-      return IconButton(
+      return AFIconButton(
         tooltip: '更多',
         icon: const Icon(Icons.more_horiz),
         onPressed: () => _showMobileActionSheet(context),

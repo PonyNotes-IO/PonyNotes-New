@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -753,7 +754,7 @@ class _SpaceRowState extends State<_SpaceRow> {
                                                     ),
                                                   ),
                                                   const SizedBox(width: 8),
-                                                  IconButton(
+                                                  AFIconButton(
                                                     tooltip: '搜索',
                                                     icon: isSearching
                                                         ? const CircularProgressIndicator(
@@ -882,7 +883,7 @@ class _SpaceRowState extends State<_SpaceRow> {
                                                       BorderRadius.circular(6),
                                                 ),
                                                 child:
-                                                    PopupMenuButton<AFRolePB>(
+                                                    AFPopupMenuButton<AFRolePB>(
                                                   padding: EdgeInsets.zero,
                                                   color: Theme.of(context)
                                                       .cardColor,

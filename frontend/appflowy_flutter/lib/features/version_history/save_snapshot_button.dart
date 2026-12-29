@@ -1,15 +1,17 @@
 import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
 import 'package:appflowy/features/version_history/version_history_service.dart';
+import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/space_hub/space_hub_selection.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/workspace/application/view_info/view_info_bloc.dart';
+import 'package:appflowy/workspace/presentation/home/home_sizes.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flowy_infra_ui/style_widget/hover.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:material_symbols_icons/symbols.dart';
 
 bool isHistoryDocument(ViewPB view) =>
     view.layout == ViewLayoutPB.Document &&
@@ -67,39 +69,27 @@ class _SaveSnapshotButtonState extends State<SaveSnapshotButton> {
         !access!.isEditable) {
       return const SizedBox.shrink();
     }
-    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 4),
       child: Tooltip(
         message: 'versionHistory.saveSnapshot'.tr(),
-        preferBelow: true,
-        verticalOffset: 16,
-        waitDuration: const Duration(milliseconds: 300),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x18000000),
-              blurRadius: 9,
-              offset: Offset(0, 2),
+        child: SizedBox.square(
+          dimension: HomeSizes.topActionBarItemExtent,
+          child: FlowyHover(
+            child: IconButton(
+              padding: EdgeInsets.zero,
+              onPressed: saving ? null : save,
+              icon: saving
+                  ? const SizedBox.square(
+                      dimension: 15,
+                      child: CircularProgressIndicator(strokeWidth: 1.5),
+                    )
+                  : const FlowySvg(
+                      FlowySvgs.save_snapshot_m,
+                      size: Size.square(21),
+                    ),
             ),
-          ],
-        ),
-        textStyle: theme.textTheme.bodyMedium?.copyWith(fontSize: 13),
-        child: IconButton(
-          padding: EdgeInsets.zero,
-          hoverColor: Colors.transparent,
-          splashRadius: 15,
-          constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-          onPressed: saving ? null : save,
-          icon: saving
-              ? const SizedBox.square(
-                  dimension: 15,
-                  child: CircularProgressIndicator(strokeWidth: 1.5),
-                )
-              : const Icon(Symbols.save_rounded, size: 21, weight: 300),
+          ),
         ),
       ),
     );

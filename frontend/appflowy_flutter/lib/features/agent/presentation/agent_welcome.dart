@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -88,7 +89,7 @@ class AgentWelcome extends StatelessWidget {
                         ),
                       ),
                       if (onRefresh != null || loading)
-                        IconButton(
+                        AFIconButton(
                           tooltip:
                               failed || empty ? '重试加载推荐问题' : '换一组问题',
                           constraints: const BoxConstraints.tightFor(

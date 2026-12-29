@@ -1,6 +1,7 @@
 import 'package:appflowy/plugins/document/application/document_bloc.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/document/application/note_relations_controller.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'dart:convert';
@@ -338,7 +339,7 @@ class _NoteReferencePickerState extends State<NoteReferencePicker> {
             ListTile(
               leading: _view == null
                   ? const Icon(Icons.format_quote)
-                  : IconButton(
+                  : AFIconButton(
                       tooltip: text('选择其他笔记', 'Choose another note'),
                       icon: const Icon(Icons.arrow_back),
                       onPressed: () {
@@ -360,7 +361,7 @@ class _NoteReferencePickerState extends State<NoteReferencePicker> {
                   'Choose a passage. Backlinks appear automatically.',
                 ),
               ),
-              trailing: IconButton(
+              trailing: AFIconButton(
                 tooltip: text('关闭', 'Close'),
                 icon: const Icon(Icons.close),
                 onPressed: () => Navigator.pop(context),

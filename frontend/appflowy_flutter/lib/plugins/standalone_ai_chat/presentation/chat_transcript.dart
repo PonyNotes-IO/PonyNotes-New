@@ -1,6 +1,7 @@
 import 'package:appflowy/features/agent/application/agent_error.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer_input.dart';
+import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -156,7 +157,7 @@ class _ChatTranscriptState extends State<ChatTranscript> {
         leading: const [],
         modelSelector: selected == null
             ? const SizedBox.shrink()
-            : PopupMenuButton<String>(
+            : AFPopupMenuButton<String>(
                 tooltip: '选择模型',
                 enabled: !_sending,
                 onSelected: (value) => setState(() => _model = value),
@@ -220,7 +221,7 @@ class _ChatTranscriptState extends State<ChatTranscript> {
           padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
           child: Row(
             children: [
-              IconButton(
+              AFIconButton(
                 tooltip: '返回问 AI',
                 icon: const Icon(Icons.arrow_back, size: 20),
                 onPressed: widget.onBack,
