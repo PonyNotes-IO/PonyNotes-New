@@ -31,13 +31,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_graph.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:collection/collection.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart'
-    show
-        AppFlowyPopover,
-        FlowyText,
-        FlowyTooltip,
-        PopoverClickHandler,
-        PopoverContainer,
-        PopoverDirection;
+    show FlowyText, FlowyTooltip;
 import 'package:flowy_infra_ui/widget/mouse_hover_builder.dart';
 import 'package:flowy_svg/flowy_svg.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_document_menu.dart';
@@ -2430,11 +2424,16 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       style: style.body.copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
-                  DocumentMoreButton(
-                    entry: entry,
-                    base: widget.base,
-                    onCard: true,
-                    onSelected: (action) => _runDocumentAction(entry, action),
+                  DocumentQuickMenu(
+                    onOpen: () => _open(entry),
+                    onAddTag:
+                        widget.base.canWrite ? () => _addDocumentTag(id) : null,
+                    icon: Icon(
+                      Icons.more_vert,
+                      size: 19,
+                      color:
+                          Theme.of(context).colorScheme.onSurface.withAlpha(70),
+                    ),
                   ),
                 ],
               ),
@@ -2847,37 +2846,14 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       ),
                     ),
                     if (onOpen != null)
-                      AppFlowyPopover(
-                        clickHandler: PopoverClickHandler.gestureDetector,
-                        direction: PopoverDirection.bottomWithRightAligned,
-                        constraints: const BoxConstraints.tightFor(width: 156),
-                        popupBuilder: (menuContext) => Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AFTextMenuItem(
-                              title: kbText(context, '打开文档', 'Open document'),
-                              onTap: () {
-                                PopoverContainer.of(menuContext).closeAll();
-                                onOpen();
-                              },
-                            ),
-                            if (canTag)
-                              AFTextMenuItem(
-                                title: addTagLabel,
-                                onTap: () {
-                                  PopoverContainer.of(menuContext).closeAll();
-                                  _addDocumentTag(documentId);
-                                },
-                              ),
-                          ],
-                        ),
-                        child: FlowyTooltip(
-                          message: kbText(context, '更多操作', 'More actions'),
-                          child: Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: Icon(Icons.more_horiz,
-                                size: 18, color: style.secondary),
-                          ),
+                      DocumentQuickMenu(
+                        onOpen: onOpen,
+                        onAddTag:
+                            canTag ? () => _addDocumentTag(documentId) : null,
+                        icon: Icon(
+                          Icons.more_horiz,
+                          size: 18,
+                          color: style.secondary,
                         ),
                       ),
                   ],
