@@ -175,39 +175,57 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
           '选择文档的切分方式，或让引擎根据内容自动选择。',
           'Choose a method or let the engine decide based on the content.',
         ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            DropdownButtonFormField<String>(
-              initialValue: strategy,
-              isExpanded: true,
-              decoration: _decoration,
-              items: [
-                for (final e in {
-                  ...labels,
-                  if (!labels.containsKey(strategy)) strategy: strategy,
-                }.entries)
-                  DropdownMenuItem(value: e.key, child: Text(e.value)),
-              ],
-              onChanged: (v) {
-                if (v != null) change('strategy', v);
-              },
-            ),
-            TextButton.icon(
-              style: TextButton.styleFrom(foregroundColor: style.accent),
-              icon: const Icon(Icons.play_circle_outline, size: 17),
-              label: Text(t('测试分块效果', 'Test chunking')),
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (_) => _ChunkPreview(
-                  run: (sample) => _request(
-                    'preview_chunking',
-                    {'text': sample, 'chunking_config': config},
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: SizedBox(
+            width: 304,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: strategy,
+                  isExpanded: true,
+                  borderRadius: style.menuBorderRadius,
+                  dropdownColor: style.menuBackground,
+                  decoration: _decoration.copyWith(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                  ),
+                  items: [
+                    for (final e in {
+                      ...labels,
+                      if (!labels.containsKey(strategy)) strategy: strategy,
+                    }.entries)
+                      DropdownMenuItem(value: e.key, child: Text(e.value)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) change('strategy', v);
+                  },
+                ),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: style.accent,
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    textStyle: const TextStyle(fontSize: 13),
+                  ),
+                  icon: const Icon(Icons.play_circle_outline, size: 16),
+                  label: Text(t('测试分块效果', 'Test chunking')),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => _ChunkPreview(
+                      run: (sample) => _request(
+                        'preview_chunking',
+                        {'text': sample, 'chunking_config': config},
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
       Padding(
