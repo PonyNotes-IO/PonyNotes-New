@@ -406,49 +406,56 @@ class _SidebarKnowledgeBaseButtonState
           child: Row(
             children: [
               Expanded(
-                child: KnowledgeBaseActions(
-                  base: base,
-                  onOpenChanged: menuChanged,
-                  onDuplicated: (copy) {
-                    if (!mounted) return;
-                    setState(() {
-                      _expandedCategories.add(KnowledgeBaseCategory.private);
-                    });
-                    _open(copy);
-                  },
-                  child: SizedBox(
-                    height: HomeSpaceViewSizes.viewHeight,
-                    child: Semantics(
-                      selected: selected,
-                      child: Tooltip(
-                        message: base.name,
-                        child: AFGhostIconTextButton(
-                          key: ValueKey(
-                            'knowledge-base-${category.name}-${base.id}',
-                          ),
-                          text: base.name,
-                          mainAxisAlignment: MainAxisAlignment.start,
-                          padding: const EdgeInsetsDirectional.only(
-                            start: _entryInset,
-                            end: 4,
-                          ),
-                          textStyle: style,
-                          borderRadius: theme.borderRadius.s,
-                          iconTextGap: _entryIconGap,
-                          iconBuilder: (_, __, ___) => KnowledgeBaseIcon(
-                            base: base,
-                            size: _entryIconSize,
-                            color: style.color,
-                          ),
-                          onTap: () => _open(base),
+                child: SizedBox(
+                  height: HomeSpaceViewSizes.viewHeight,
+                  child: Semantics(
+                    selected: selected,
+                    child: Tooltip(
+                      message: base.name,
+                      child: AFGhostIconTextButton(
+                        key: ValueKey(
+                          'knowledge-base-${category.name}-${base.id}',
                         ),
+                        text: base.name,
+                        mainAxisAlignment: MainAxisAlignment.start,
+                        padding: const EdgeInsetsDirectional.only(
+                          start: _entryInset,
+                          end: 4,
+                        ),
+                        textStyle: style,
+                        borderRadius: theme.borderRadius.s,
+                        iconTextGap: _entryIconGap,
+                        iconBuilder: (_, __, ___) => KnowledgeBaseIcon(
+                          base: base,
+                          size: _entryIconSize,
+                          color: style.color,
+                        ),
+                        onTap: () => _open(base),
                       ),
                     ),
                   ),
                 ),
               ),
-              if (base.canWrite)
-                if (showActions)
+              if (showActions) ...[
+                SizedBox.square(
+                  dimension: 26,
+                  child: KnowledgeBaseActions(
+                    key: ValueKey(
+                      'knowledge-base-more-${category.name}-${base.id}',
+                    ),
+                    base: base,
+                    iconColor: appearance.muted,
+                    onOpenChanged: menuChanged,
+                    onDuplicated: (copy) {
+                      if (!mounted) return;
+                      setState(() {
+                        _expandedCategories.add(KnowledgeBaseCategory.private);
+                      });
+                      _open(copy);
+                    },
+                  ),
+                ),
+                if (base.canWrite)
                   SizedBox.square(
                     dimension: 28,
                     child: base.isFaq
@@ -470,17 +477,15 @@ class _SidebarKnowledgeBaseButtonState
                             ),
                             canManage: base.canManage,
                             canAddContent: base.canWrite && base.ready,
-                            onAddContent: (addition) =>
-                                _addContent(base, addition),
+                            onAddContent: (addition) => _addContent(base, addition),
                             iconColor: appearance.muted,
                             onOpenChanged: menuChanged,
                             onImportWebPage: () => _importWebPage(base),
-                            onLinkDataSource: () =>
-                                _open(base, dataSources: true),
+                            onLinkDataSource: () => _open(base, dataSources: true),
                           ),
-                  )
-                else
-                  const SizedBox(width: 28),
+                  ),
+              ] else
+                SizedBox(width: base.canWrite ? 54 : 26),
             ],
           ),
         );

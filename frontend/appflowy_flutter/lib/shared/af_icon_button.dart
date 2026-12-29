@@ -94,6 +94,7 @@ class AFIconButton extends IconButton {
         mouseCursor: mouseCursor ??
             (enabled ? SystemMouseCursors.click : SystemMouseCursors.basic),
         enableFeedback: enableFeedback ?? true,
+        overlayColor: style?.overlayColor,
         focusColor: focusColor,
         hoverColor: hoverColor,
         highlightColor: highlightColor,
