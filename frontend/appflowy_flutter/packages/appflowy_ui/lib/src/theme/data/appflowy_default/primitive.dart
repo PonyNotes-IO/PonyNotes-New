@@ -44,8 +44,8 @@ class AppFlowyPrimitiveTokens {
   /// #32343f
   static Color get neutral850 => Color(0xFF32343F);
 
-  /// #272930
-  static Color get neutral900 => Color(0xFF272930);
+  /// #262626
+  static Color get neutral900 => Color(0xFF262626);
 
   /// #21232a
   static Color get neutral1000 => Color(0xFF21232A);
