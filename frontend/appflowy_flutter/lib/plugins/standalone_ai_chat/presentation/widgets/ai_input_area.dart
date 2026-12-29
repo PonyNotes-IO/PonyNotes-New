@@ -426,6 +426,8 @@ class _AIInputAreaState extends State<AIInputArea> {
                     widget.customMargin ?? AIWelcomeTheme.inputContainerPadding,
                 width: widget.customWidth ?? AIWelcomeTheme.inputContainerWidth,
                 child: AgentComposer(
+                  // The toolbar buttons already leave space below their icons.
+                  bottomPadding: 8,
                   input: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,

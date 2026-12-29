@@ -1867,9 +1867,16 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             ));
   }
 
-  Widget _documentMenu(Map<String, dynamic> entry, bool hovered) => Visibility(
+  Widget _documentMenu(
+    Map<String, dynamic> entry,
+    bool hovered, {
+    bool reserveSpace = false,
+  }) =>
+      Visibility(
         visible: hovered,
         maintainState: true,
+        maintainAnimation: reserveSpace,
+        maintainSize: reserveSpace,
         child: DocumentMoreButton(
           entry: entry,
           base: widget.base,
@@ -2253,7 +2260,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                                 overflow: TextOverflow.ellipsis,
                                 style: style.body
                                     .copyWith(fontWeight: FontWeight.w600))),
-                        _documentMenu(entry, hovered),
+                        _documentMenu(entry, hovered, reserveSpace: true),
                       ]),
                       const SizedBox(height: 6),
                       Expanded(
