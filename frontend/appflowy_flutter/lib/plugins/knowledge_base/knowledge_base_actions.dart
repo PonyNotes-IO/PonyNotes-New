@@ -2,11 +2,12 @@ import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_settings.dart';
-import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_icon_popup.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uuid/uuid.dart';
 
@@ -84,15 +85,15 @@ class KnowledgeBaseActions extends StatelessWidget {
   const KnowledgeBaseActions({
     super.key,
     required this.base,
-    required this.iconColor,
     required this.onOpenChanged,
     required this.onDuplicated,
+    required this.child,
   });
 
   final KnowledgeBase base;
-  final Color iconColor;
   final ValueChanged<bool> onOpenChanged;
   final ValueChanged<KnowledgeBase> onDuplicated;
+  final Widget child;
 
   Future<void> _select(BuildContext context, _Action action) async {
     final cubit = context.read<KnowledgeBaseCubit>();
@@ -138,12 +139,43 @@ class KnowledgeBaseActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showActions = CustomSemanticsAction(
+      label: kbText(context, '管理知识库', 'Manage knowledge base'),
+    );
+    void openFromRow() {
+      final row = context.findRenderObject()! as RenderBox;
+      _showMenu(context, row.localToGlobal(row.size.bottomLeft(Offset.zero)));
+    }
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.contextMenu): openFromRow,
+        const SingleActivator(LogicalKeyboardKey.f10, shift: true): openFromRow,
+      },
+      child: Semantics(
+        customSemanticsActions: {showActions: openFromRow},
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onSecondaryTapUp: (details) =>
+              _showMenu(context, details.globalPosition),
+          onLongPressStart: (details) =>
+              _showMenu(context, details.globalPosition),
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showMenu(BuildContext context, Offset globalPosition) async {
     final theme = Theme.of(context);
     final colors = AppFlowyTheme.of(context);
-    return AFPopupMenuButton<_Action>(
-      tooltip: kbText(context, '管理知识库', 'Manage knowledge base'),
-      padding: EdgeInsets.zero,
-      position: PopupMenuPosition.under,
+    final overlay =
+        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final position = overlay.globalToLocal(globalPosition);
+    onOpenChanged(true);
+    final action = await showMenu<_Action>(
+      context: context,
+      position: RelativeRect.fromSize(position & Size.zero, overlay.size),
       color: colors.surfaceColorScheme.layer01,
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.black.withValues(alpha: 0.14),
@@ -156,14 +188,7 @@ class KnowledgeBaseActions extends StatelessWidget {
           color: theme.colorScheme.onSurface.withValues(alpha: 0.06),
         ),
       ),
-      icon: Icon(Icons.more_horiz, size: 17, color: iconColor),
-      onOpened: () => onOpenChanged(true),
-      onCanceled: () => onOpenChanged(false),
-      onSelected: (action) {
-        _select(context, action);
-        onOpenChanged(false);
-      },
-      itemBuilder: (context) => [
+      items: [
         for (final (action, icon, label, enabled) in [
           (
             _Action.favorite,
@@ -245,6 +270,9 @@ class KnowledgeBaseActions extends StatelessWidget {
         ],
       ],
     );
+    if (!context.mounted) return;
+    onOpenChanged(false);
+    if (action != null) await _select(context, action);
   }
 }
 
