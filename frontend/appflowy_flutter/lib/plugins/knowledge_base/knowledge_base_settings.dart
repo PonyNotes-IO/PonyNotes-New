@@ -2313,7 +2313,16 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                               },
                             ),
                           ),
-                        Expanded(child: _body()),
+                        Expanded(
+                          child: ListTileTheme.merge(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppFlowyTheme.of(context).borderRadius.m,
+                              ),
+                            ),
+                            child: _body(),
+                          ),
+                        ),
                         if (_panel != _Panel.sources &&
                             _panel != _Panel.activity) ...[
                           if (_error != null && _original != null)
