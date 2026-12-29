@@ -1401,9 +1401,6 @@ class _PonyNotesHeaderState extends State<_PonyNotesHeader> {
               margin: EdgeInsets.zero,
               radius: BorderRadius.circular(8),
               backgroundColor: Colors.transparent,
-              hoverColor: Theme.of(context).brightness == Brightness.dark
-                  ? AppFlowyPrimitiveTokens.neutralBlack2b
-                  : null,
               text: FlowySvg(
                 FlowySvgs.three_dots_s,
                 color: sidebarIconColor(context),
