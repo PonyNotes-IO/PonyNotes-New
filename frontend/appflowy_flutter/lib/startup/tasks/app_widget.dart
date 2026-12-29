@@ -13,6 +13,7 @@ import 'package:appflowy/shared/icon_emoji_picker/icon.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/user/application/user_settings_service.dart';
 import 'package:appflowy/util/font_family_extension.dart';
+import 'package:appflowy/util/ohos_form_navigator.dart';
 import 'package:appflowy/util/performance_trace.dart';
 import 'package:appflowy/util/string_extension.dart';
 import 'package:appflowy/workspace/application/action_navigation/action_navigation_bloc.dart';
@@ -28,6 +29,7 @@ import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/workspace/presentation/command_palette/command_palette.dart';
 import 'package:appflowy_backend/appflowy_backend.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
+import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -43,6 +45,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ohos_native_bridge/ohos_native_bridge.dart';
 import 'package:provider/provider.dart';
 import 'package:toastification/toastification.dart';
 import 'package:universal_platform/universal_platform.dart';
@@ -216,10 +219,13 @@ class _ApplicationWidgetState extends State<ApplicationWidget>
     WidgetsBinding.instance.addObserver(this);
     // Avoid rebuild routerConfig when the appTheme is changed.
     routerConfig = generateRouter(widget.child);
+    // 鸿蒙折叠屏：监听形态变化，运行期在手机端/桌面端 UI 间切换。
+    OhosFormNavigator.initialize();
   }
 
   @override
   void dispose() {
+    OhosFormNavigator.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _commandPaletteNotifier.dispose();
     super.dispose();
@@ -231,6 +237,33 @@ class _ApplicationWidgetState extends State<ApplicationWidget>
             state == AppLifecycleState.detached) &&
         getIt.isRegistered<FlowySDK>()) {
       getIt<FlowySDK>().forceSync();
+    }
+    if (state == AppLifecycleState.resumed && PlatformInfo.isOhos) {
+      unawaited(_refreshOhosFoldStatus());
+    }
+  }
+
+  Future<void> _refreshOhosFoldStatus() async {
+    try {
+      final info = await OhosNativeBridge.instance.getFoldStatus();
+      if (info == null) {
+        return;
+      }
+      PlatformInfo.setOhosDeviceInfo(
+        isFoldable: info['isFoldable'] as bool?,
+        foldStatus: info['foldStatus'] as String?,
+      );
+    } catch (e) {
+      Log.warn('refresh ohos fold status failed: $e');
+    }
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (PlatformInfo.isOhos) {
+      // 折叠/展开、分屏、旋转等窗口尺寸变化时重算兜底形态。
+      PlatformInfo.notifyOhosWindowMetricsChanged();
     }
   }
 

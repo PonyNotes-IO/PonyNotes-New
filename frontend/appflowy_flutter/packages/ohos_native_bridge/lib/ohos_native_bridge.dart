@@ -19,6 +19,9 @@ import 'package:flutter/services.dart';
 /// 统一原生通道名。
 const String kOhosNativeChannel = 'ponynotes/ohos_native';
 
+/// 折叠状态变化事件通道（ArkTS 侧通过 display.on('foldStatusChange') 推送）。
+const String kOhosFoldEventChannel = 'ponynotes/ohos_native/fold_events';
+
 /// 鸿蒙原生桥接的 Dart 门面。
 class OhosNativeBridge {
   OhosNativeBridge._();
@@ -26,6 +29,12 @@ class OhosNativeBridge {
   static final OhosNativeBridge instance = OhosNativeBridge._();
 
   final MethodChannel channel = const MethodChannel(kOhosNativeChannel);
+
+  /// 折叠状态变化流，元素取值：expanded / folded / half_folded / unknown。
+  /// 订阅时会立即收到当前状态。
+  Stream<String> get foldStatusStream => const EventChannel(kOhosFoldEventChannel)
+      .receiveBroadcastStream()
+      .map((event) => event?.toString() ?? 'unknown');
 
   /// 是否运行在鸿蒙系统。
   ///
@@ -77,9 +86,15 @@ class OhosNativeBridge {
   Future<String?> getTemporaryDir() =>
       channel.invokeMethod<String>('getTemporaryDir');
 
-  /// 获取设备信息（os / architecture / model / brand 等）。
+  /// 获取设备信息（os / architecture / model / brand / isFoldable / foldStatus 等）。
   Future<Map<String, dynamic>?> getDeviceInfo() async {
     final map = await channel.invokeMapMethod<String, dynamic>('getDeviceInfo');
+    return map?.cast<String, dynamic>();
+  }
+
+  /// 获取折叠屏状态：{ isFoldable: bool, foldStatus: expanded|folded|half_folded|unknown }。
+  Future<Map<String, dynamic>?> getFoldStatus() async {
+    final map = await channel.invokeMapMethod<String, dynamic>('getFoldStatus');
     return map?.cast<String, dynamic>();
   }
 

@@ -16,6 +16,7 @@ import deviceInfo from '@ohos.deviceInfo';
 import promptAction from '@ohos.promptAction';
 import preferences from '@ohos.data.preferences';
 import filePicker from '@ohos.file.picker';
+import display from '@ohos.display';
 
 const TAG = 'OhosNativeBridgePlugin';
 
@@ -31,6 +32,8 @@ export default class OhosNativeBridgePlugin implements FlutterPlugin {
   private channels: MethodChannel[] = [];
   private eventChannels: EventChannel[] = [];
   private prefs: preferences.Preferences | null = null;
+  private foldEventSink: EventSink | null = null;
+  private foldCallback: ((status: display.FoldStatus) => void) | null = null;
 
   getUniqueClassName(): string {
     return 'OhosNativeBridgePlugin';
@@ -139,6 +142,81 @@ export default class OhosNativeBridgePlugin implements FlutterPlugin {
       },
       onCancel: (_args: Object) => {},
     });
+
+    // 折叠状态变化事件（折叠屏手机展开/合上/半折叠时推送）
+    this.registerEvent(messenger, 'ponynotes/ohos_native/fold_events', {
+      onListen: (_args: Object, sink: EventSink) => {
+        this.startFoldStatusListener(sink);
+      },
+      onCancel: (_args: Object) => {
+        this.stopFoldStatusListener();
+      },
+    });
+  }
+
+  private startFoldStatusListener(sink: EventSink): void {
+    this.foldEventSink = sink;
+    if (this.foldCallback == null) {
+      this.foldCallback = (status: display.FoldStatus) => {
+        if (this.foldEventSink != null) {
+          this.foldEventSink.success(this.foldStatusToString(status));
+        }
+      };
+      try {
+        display.on('foldStatusChange', this.foldCallback);
+      } catch (_e) {
+        // 非折叠屏或系统不支持时忽略。
+      }
+    }
+    // 首次订阅立即推送当前状态，避免 Dart 侧等待。
+    sink.success(this.currentFoldStatusString());
+  }
+
+  private stopFoldStatusListener(): void {
+    this.foldEventSink = null;
+    if (this.foldCallback != null) {
+      try {
+        display.off('foldStatusChange', this.foldCallback);
+      } catch (_e) {
+        // ignore
+      }
+      this.foldCallback = null;
+    }
+  }
+
+  private isFoldableSafe(): boolean {
+    try {
+      return display.isFoldable();
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  private currentFoldStatusString(): string {
+    try {
+      return this.foldStatusToString(display.getFoldStatus());
+    } catch (_e) {
+      return 'unknown';
+    }
+  }
+
+  private foldStatusToString(status: display.FoldStatus): string {
+    switch (status) {
+      case display.FoldStatus.FOLD_STATUS_EXPANDED:
+      case display.FoldStatus.FOLD_STATUS_EXPANDED_WITH_SECOND_EXPANDED:
+        return 'expanded';
+      case display.FoldStatus.FOLD_STATUS_FOLDED:
+        return 'folded';
+      case display.FoldStatus.FOLD_STATUS_HALF_FOLDED:
+      case display.FoldStatus.FOLD_STATUS_EXPANDED_WITH_SECOND_HALF_FOLDED:
+      case display.FoldStatus.FOLD_STATUS_FOLDED_WITH_SECOND_HALF_FOLDED:
+      case display.FoldStatus.FOLD_STATUS_HALF_FOLDED_WITH_SECOND_HALF_FOLDED:
+      case display.FoldStatus.FOLD_STATUS_FOLDED_WITH_SECOND_EXPANDED:
+      case display.FoldStatus.FOLD_STATUS_HALF_FOLDED_WITH_SECOND_EXPANDED:
+        return 'half_folded';
+      default:
+        return 'unknown';
+    }
   }
 
   onDetachedFromEngine(_binding: FlutterPluginBinding): void {
@@ -147,6 +225,7 @@ export default class OhosNativeBridgePlugin implements FlutterPlugin {
     }
     this.channels = [];
     this.eventChannels = [];
+    this.stopFoldStatusListener();
     this.context = null;
   }
 
@@ -190,6 +269,12 @@ export default class OhosNativeBridgePlugin implements FlutterPlugin {
         break;
       case 'getDeviceInfo':
         this.handleDeviceInfo(result);
+        break;
+      case 'getFoldStatus':
+        result.success({
+          isFoldable: this.isFoldableSafe(),
+          foldStatus: this.currentFoldStatusString(),
+        });
         break;
       case 'showToast':
         try {
@@ -250,6 +335,10 @@ export default class OhosNativeBridgePlugin implements FlutterPlugin {
         product: deviceInfo.productSeries,
         // 设备形态：phone / tablet / 2in1 / pc，供 Dart 侧区分鸿蒙手机/平板/桌面端。
         deviceType: deviceInfo.deviceType,
+        // 折叠屏相关：deviceType 是静态品类，折叠屏仍上报 phone；
+        // 展开/折叠状态需要通过 display 接口实时获取。
+        isFoldable: this.isFoldableSafe(),
+        foldStatus: this.currentFoldStatusString(),
         isPhysicalDevice: true,
       });
     } catch (e) {

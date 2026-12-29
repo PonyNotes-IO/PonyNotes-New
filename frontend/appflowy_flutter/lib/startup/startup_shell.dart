@@ -1,6 +1,5 @@
-import 'dart:io' show Platform;
-
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:flowy_infra/platform_extension.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -21,7 +20,9 @@ class _StartupShellState extends State<StartupShell>
   static bool get _isMobileTarget =>
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS ||
-      Platform.operatingSystem == 'ohos';
+      // 鸿蒙仅手机形态（含折叠屏合上/半折叠）走移动启动壳；
+      // 平板/PC/展开态折叠屏按大屏处理。
+      PlatformInfo.isOhosPhone;
 
   static String _launchAsset(BuildContext context, {required bool isDark}) {
     final size = MediaQuery.sizeOf(context);

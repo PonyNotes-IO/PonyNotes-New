@@ -73,10 +73,12 @@ GoRouter generateRouter(Widget child) {
       _signInScreenRoute(),
       _skipLogInScreenRoute(),
       _workspaceErrorScreenRoute(),
-      // Desktop and tablet only
-      if (PlatformInfo.isDesktopOrTablet) _desktopHomeScreenRoute(),
-      // Mobile only
-      if (PlatformInfo.isMobile) ...[
+      // Desktop and tablet.
+      // 鸿蒙折叠屏会在运行期于手机端/桌面端形态间切换，两类路由必须同时注册，
+      // 否则展开/合上后导航会找不到目标路由（GoException）。
+      _desktopHomeScreenRoute(),
+      // Mobile
+      ...[
         // settings
         _mobileHomeSettingPageRoute(),
         _mobileCloudSettingAppFlowyCloudPageRoute(),

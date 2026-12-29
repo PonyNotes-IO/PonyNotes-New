@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:appflowy_backend/log.dart';
@@ -6,6 +7,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flowy_infra/platform_extension.dart' show PlatformInfo;
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:ohos_native_bridge/ohos_native_bridge.dart';
 import 'package:version/version.dart';
 
 import '../startup.dart';
@@ -58,6 +60,19 @@ class ApplicationInfo {
 class ApplicationInfoTask extends LaunchTask {
   const ApplicationInfoTask();
 
+  static StreamSubscription<String>? _ohosFoldSubscription;
+
+  static void _startOhosFoldListener() {
+    if (_ohosFoldSubscription != null) {
+      return;
+    }
+    _ohosFoldSubscription =
+        OhosNativeBridge.instance.foldStatusStream.listen(
+      (status) => PlatformInfo.setOhosFoldStatus(status),
+      onError: (Object e) => Log.warn('ohos fold status stream error: $e'),
+    );
+  }
+
   @override
   Future<void> initialize(LaunchContext context) async {
     await super.initialize(context);
@@ -108,17 +123,21 @@ class ApplicationInfoTask extends LaunchTask {
           architecture = 'x86_64';
           os = 'linux';
         } else if (PlatformInfo.isOhos) {
+          // 折叠状态变化事件：启动即订阅，持续更新 PlatformInfo 以驱动 UI 切换。
+          _startOhosFoldListener();
           // 鸿蒙：device_info_plus 默认 MethodChannel 的 getDeviceInfo 已由
-          // ohos_native_bridge 实现，返回包含 os/architecture/model/deviceType 的 map。
+          // ohos_native_bridge 实现，返回包含 os/architecture/model/deviceType/
+          // isFoldable/foldStatus 的 map。
           final BaseDeviceInfo info = await deviceInfoPlugin.deviceInfo;
           final data = info.data;
           architecture = (data['architecture'] as String?) ?? 'arm64';
           os = (data['os'] as String?) ?? 'ohos';
-          // 采集设备形态，供 PlatformInfo 区分手机/平板/桌面端。
-          final deviceType = data['deviceType'] as String?;
-          if (deviceType != null && deviceType.isNotEmpty) {
-            PlatformInfo.setOhosDeviceType(deviceType);
-          }
+          // 采集设备品类与折叠信息，供 PlatformInfo 区分手机/平板/桌面端/折叠屏。
+          PlatformInfo.setOhosDeviceInfo(
+            deviceType: data['deviceType'] as String?,
+            isFoldable: data['isFoldable'] as bool?,
+            foldStatus: data['foldStatus'] as String?,
+          );
         } else {
           architecture = null;
           os = null;

@@ -10,6 +10,28 @@ import 'package:flutter/widgets.dart' show WidgetsBinding;
 /// - desktop：2in1 / PC，走桌面 UI（DesktopHomeScreen）
 enum OhosDeviceForm { phone, tablet, desktop }
 
+/// 鸿蒙折叠屏折叠状态，取值与原生 display.FoldStatus 映射一致。
+enum OhosFoldStatus {
+  unknown,
+  expanded,
+  folded,
+  halfFolded;
+
+  static OhosFoldStatus parse(String? value) {
+    switch (value?.toLowerCase().trim()) {
+      case 'expanded':
+        return OhosFoldStatus.expanded;
+      case 'folded':
+        return OhosFoldStatus.folded;
+      case 'half_folded':
+      case 'halffolded':
+        return OhosFoldStatus.halfFolded;
+      default:
+        return OhosFoldStatus.unknown;
+    }
+  }
+}
+
 /// 应用运行的操作系统类别。统一判断入口，避免各业务处散落 isXXX。
 /// 鸿蒙（含华为 HarmonyOS）单独归为 [AppOsType.harmonyos]。
 enum AppOsType {
@@ -70,42 +92,137 @@ class PlatformInfo {
     return AppOsType.unknown;
   }
 
-  /// 鸿蒙设备形态，由 ApplicationInfoTask 从 device_info 的 deviceType 采集后写入。
-  /// 可能值：phone / tablet / 2in1 / pc。
+  /// 鸿蒙设备静态品类，由 ApplicationInfoTask 从 device_info 的 deviceType 采集后写入。
+  /// 可能值：phone / tablet / 2in1 / pc / default。
   static String? _ohosDeviceType;
   static String? get ohosDeviceType => _ohosDeviceType;
+
+  /// 是否为折叠屏设备（来自 @ohos.display.isFoldable）。
+  static bool? _ohosFoldable;
+  static bool? get ohosFoldable => _ohosFoldable;
+
+  /// 当前折叠状态（来自 @ohos.display.getFoldStatus 与 foldStatusChange 事件）。
+  static OhosFoldStatus _ohosFoldStatus = OhosFoldStatus.unknown;
+  static OhosFoldStatus get ohosFoldStatus => _ohosFoldStatus;
+
+  /// 当前鸿蒙有效 UI 形态变化通知（折叠屏展开/合上时驱动 UI 切换）。
+  static final ValueNotifier<OhosDeviceForm> ohosFormNotifier =
+      ValueNotifier<OhosDeviceForm>(OhosDeviceForm.phone);
+
+  /// 当前有效 UI 形态（动态，会随折叠状态与窗口尺寸重算）。
+  static OhosDeviceForm get ohosForm => _ohosForm;
+
   static void setOhosDeviceType(String? value) {
-    _ohosDeviceType = value;
-    _cachedOhosForm = null;
+    setOhosDeviceInfo(deviceType: value);
+  }
+
+  /// 一次性写入设备品类与折叠信息，避免启动阶段多次通知产生短暂错误形态。
+  static void setOhosDeviceInfo({
+    String? deviceType,
+    bool? isFoldable,
+    String? foldStatus,
+  }) {
+    var changed = false;
+    if (deviceType != null && _ohosDeviceType != deviceType) {
+      _ohosDeviceType = deviceType;
+      changed = true;
+    }
+    if (isFoldable != null && _ohosFoldable != isFoldable) {
+      _ohosFoldable = isFoldable;
+      changed = true;
+    }
+    if (foldStatus != null) {
+      final parsed = OhosFoldStatus.parse(foldStatus);
+      if (_ohosFoldStatus != parsed) {
+        _ohosFoldStatus = parsed;
+        changed = true;
+      }
+    }
+    if (changed) {
+      _invalidateOhosFormCache();
+    }
+  }
+
+  /// 更新折叠状态（折叠事件回调使用）。
+  static void setOhosFoldStatus(String? foldStatus) {
+    final parsed = OhosFoldStatus.parse(foldStatus);
+    if (_ohosFoldStatus == parsed) {
+      return;
+    }
+    _ohosFoldStatus = parsed;
+    _invalidateOhosFormCache();
+  }
+
+  /// 窗口尺寸变化（折叠/展开、分屏、旋转）时调用，重算兜底形态。
+  static void notifyOhosWindowMetricsChanged() {
+    _invalidateOhosFormCache();
   }
 
   static OhosDeviceForm? _cachedOhosForm;
 
-  /// 解析鸿蒙设备形态：
-  /// 1) 优先使用原生上报的 deviceType；
-  /// 2) 未采集到时（如早期 Task 早于 ApplicationInfoTask）用屏幕最短边兜底：
-  ///    shortestSide >= 600dp 视为平板，否则视为手机。
-  /// 这样即便形态数据还没就绪，路由注册与跳转也能用同一个判定，避免 GoException。
+  static void _invalidateOhosFormCache() {
+    _cachedOhosForm = null;
+    if (!isOhos) {
+      return;
+    }
+    final form = _ohosForm;
+    if (ohosFormNotifier.value != form) {
+      ohosFormNotifier.value = form;
+    }
+  }
+
+  /// 解析鸿蒙设备形态与当前 UI 形态：
+  /// 1) 折叠屏手机：以 foldStatus 为准（展开→大屏/桌面 UI，折叠/半折叠→手机 UI）；
+  ///    折叠状态未知时按窗口最短边兜底。
+  /// 2) 平板 / 2in1 / PC：使用桌面 UI。
+  /// 3) 普通手机：使用手机 UI。
+  /// 4) 未采集到静态品类时按窗口最短边兜底（shortestSide >= 600dp 视为平板）。
   static OhosDeviceForm get _ohosForm {
     if (_cachedOhosForm != null) {
       return _cachedOhosForm!;
     }
-    final dt = _ohosDeviceType?.toLowerCase().trim();
-    OhosDeviceForm? form;
-    if (dt == 'phone') {
-      form = OhosDeviceForm.phone;
-    } else if (dt == 'tablet') {
-      form = OhosDeviceForm.tablet;
-    } else if (dt == '2in1' || dt == 'pc' || dt == 'desktop') {
-      form = OhosDeviceForm.desktop;
-    } else {
-      final shortestSideInDp = _shortestSideInDp();
-      form = (shortestSideInDp != null && shortestSideInDp >= 600)
-          ? OhosDeviceForm.tablet
-          : OhosDeviceForm.phone;
-    }
+    final form = _computeOhosForm();
     _cachedOhosForm = form;
     return form;
+  }
+
+  static OhosDeviceForm _computeOhosForm() {
+    // 1) 折叠屏优先以 foldStatus 为准：deviceType 对折叠屏是静态 phone，无法表达折叠态。
+    if (_ohosFoldable == true) {
+      switch (_ohosFoldStatus) {
+        case OhosFoldStatus.expanded:
+          // 展开态与平板一致，走桌面/大屏 UI。
+          return OhosDeviceForm.tablet;
+        case OhosFoldStatus.folded:
+        case OhosFoldStatus.halfFolded:
+          // 合上与半折叠均走手机端 UI。
+          return OhosDeviceForm.phone;
+        case OhosFoldStatus.unknown:
+          return _formByWindowSize();
+      }
+    }
+
+    // 2) 静态设备品类。
+    final dt = _ohosDeviceType?.toLowerCase().trim();
+    if (dt == 'tablet') {
+      return OhosDeviceForm.tablet;
+    }
+    if (dt == '2in1' || dt == 'pc' || dt == 'desktop') {
+      return OhosDeviceForm.desktop;
+    }
+    if (dt == 'phone') {
+      return OhosDeviceForm.phone;
+    }
+
+    // 3) 兜底：按窗口最短边判断。
+    return _formByWindowSize();
+  }
+
+  static OhosDeviceForm _formByWindowSize() {
+    final shortestSideInDp = _shortestSideInDp();
+    return (shortestSideInDp != null && shortestSideInDp >= 600)
+        ? OhosDeviceForm.tablet
+        : OhosDeviceForm.phone;
   }
 
   static double? _shortestSideInDp() {
