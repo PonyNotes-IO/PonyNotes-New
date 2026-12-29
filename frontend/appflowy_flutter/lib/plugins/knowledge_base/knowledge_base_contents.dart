@@ -1871,7 +1871,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         : _selectedFolderName == folderName;
     final titleStyle = sidebarEntryTextStyle(context).copyWith(
       color: selected ? rowStyle.selectedTextColor : null,
-      height: 1.35,
     );
     final iconColor = Theme.of(context).iconTheme.color?.withValues(alpha: 0.6);
     final metadataStyle = sidebarTextStyle(context).copyWith(
@@ -1987,15 +1986,13 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: titleStyle,
+            strutStyle: StrutStyle.fromTextStyle(
+              titleStyle,
+              forceStrutHeight: true,
+              height: 1.35,
+              leadingDistribution: TextLeadingDistribution.even,
+            ),
           ),
-          subtitle: folder.isEmpty
-              ? null
-              : Text(
-                  folder,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: metadataStyle,
-                ),
           trailing: source || folderName != null
               ? badge
               : Stack(
