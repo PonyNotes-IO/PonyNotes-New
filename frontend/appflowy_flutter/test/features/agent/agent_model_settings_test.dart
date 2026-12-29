@@ -739,6 +739,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      late final Size modelRowSize;
       for (final menu in ['model', 'thinking']) {
         await tester.tap(
           menu == 'model' ? find.byTooltip('选择模型') : find.byTooltip('思考强度'),
@@ -751,6 +752,7 @@ void main() {
           expect(find.byIcon(Icons.check), findsOneWidget);
           final lastItem =
               tester.getRect(find.widgetWithText(MenuItemButton, '管理我的模型'));
+          modelRowSize = lastItem.size;
           expect(lastItem.left, greaterThanOrEqualTo(0));
           expect(lastItem.right, lessThanOrEqualTo(variant.size.width));
           final triggerRight = tester.getTopRight(find.byTooltip('选择模型')).dx;
@@ -764,9 +766,8 @@ void main() {
             lessThan(tester.getTopLeft(find.byTooltip('选择模型')).dy),
           );
         } else {
-          final firstItem = tester.getRect(
-            find.byKey(const ValueKey('agent-thinking-off')),
-          );
+          final firstRow = find.byKey(const ValueKey('agent-thinking-off'));
+          final firstItem = tester.getRect(firstRow);
           final lastItem = tester.getRect(
             find.byKey(const ValueKey('agent-thinking-max')),
           );
@@ -779,8 +780,13 @@ void main() {
           expect(find.text('按任务难度选择思考深度'), findsNothing);
           expect(find.text('思考越深入，通常耗时越长'), findsNothing);
           expect(find.byIcon(Icons.check), findsOneWidget);
-          expect(lastItem.width, closeTo(78, 1));
-          expect(lastItem.bottom - firstItem.top, lessThanOrEqualTo(186));
+          expect(firstItem.size, modelRowSize);
+          expect(lastItem.size, modelRowSize);
+          final label = tester.widget<RichText>(
+            find.descendant(of: firstRow, matching: find.byType(RichText)),
+          );
+          expect(label.text.style?.fontSize, 12);
+          expect(tester.widget<Text>(find.text('思考强度')).style?.fontSize, 11);
           final trigger = tester.getRect(find.byTooltip('思考强度'));
           expect(lastItem.bottom, lessThan(trigger.top));
           expect(lastItem.right, closeTo(trigger.right - 6, 1));
