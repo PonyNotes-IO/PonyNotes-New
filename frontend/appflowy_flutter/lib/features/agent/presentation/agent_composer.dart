@@ -62,6 +62,7 @@ class AgentComposer extends StatefulWidget {
     this.inputFocus,
     this.footer,
     this.compact = false,
+    this.toolbarSpacing = 8,
     this.bottomPadding,
   });
 
@@ -73,6 +74,7 @@ class AgentComposer extends StatefulWidget {
   final FocusNode? inputFocus;
   final Widget? footer;
   final bool compact;
+  final double toolbarSpacing;
   final double? bottomPadding;
 
   @override
@@ -134,7 +136,7 @@ class _AgentComposerState extends State<AgentComposer> {
             constraints: BoxConstraints(minHeight: compact ? 40 : 72),
             child: widget.input,
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: widget.toolbarSpacing),
           TapRegion(
             enabled: inputFocus != null,
             behavior: HitTestBehavior.translucent,
