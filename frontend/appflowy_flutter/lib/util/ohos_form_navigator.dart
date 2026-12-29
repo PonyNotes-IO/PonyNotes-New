@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:appflowy/mobile/application/mobile_router.dart';
 import 'package:appflowy/mobile/presentation/chat/mobile_chat_screen.dart';
 import 'package:appflowy/mobile/presentation/database/board/mobile_board_screen.dart';
@@ -6,6 +8,7 @@ import 'package:appflowy/mobile/presentation/database/mobile_grid_screen.dart';
 import 'package:appflowy/mobile/presentation/editor/mobile_editor_screen.dart';
 import 'package:appflowy/mobile/presentation/home/mobile_home_page.dart';
 import 'package:appflowy/mobile/presentation/whiteboard/mobile_whiteboard_screen.dart';
+import 'package:appflowy/plugins/space_hub/space_hub.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/startup/tasks/app_widget.dart' show AppGlobals;
@@ -13,11 +16,13 @@ import 'package:appflowy/user/presentation/screens/sign_in_screen/sign_in_screen
 import 'package:appflowy/user/presentation/screens/skip_log_in_screen.dart';
 import 'package:appflowy/user/presentation/screens/workspace_error_screen.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
+import 'package:appflowy/workspace/application/view/view_ext.dart';
 import 'package:appflowy/workspace/presentation/home/desktop_home_screen.dart';
 import 'package:appflowy/workspace/presentation/home/menu/menu_shared_state.dart';
 import 'package:appflowy_backend/log.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:flowy_infra/platform_extension.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
@@ -54,8 +59,14 @@ class OhosFormNavigator {
       return;
     }
     _lastForm = form;
-    // 避免在 build / metrics 回调中直接导航。
-    WidgetsBinding.instance.addPostFrameCallback((_) => _switchUi(form));
+    // 形态变化后必须尽快切换路由：不能等到 post-frame，否则旧页面会在
+    // PlatformInfo 已翻转为新形态后仍重建（例如桌面文档树按移动分支重建，
+    // 缺少 MobileViewPage 提供的 DocumentPageStyleBloc 等 Provider）。
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      _switchUi(form);
+    } else {
+      scheduleMicrotask(() => _switchUi(form));
+    }
   }
 
   static void _switchUi(OhosDeviceForm form) {
@@ -134,17 +145,27 @@ class OhosFormNavigator {
       return null;
     }
     if (!getIt.isRegistered<TabsBloc>()) {
-      return latest;
+      return latest.isSpace ? null : latest;
     }
     final tabs = getIt<TabsBloc>();
     final plugin = tabs.state.currentPageManager.plugin;
     if (plugin.pluginType == PluginType.blank) {
       return null;
     }
+    // 桌面端 SpaceHub 是空间统一容器，移动端没有它依赖的
+    // HomeSettingBloc / DocumentPageStyleBloc 等 Provider，不能直接
+    // 把 Space 父视图推到移动端；改为保留当前选中的子视图。
+    if (plugin is SpaceHubPlugin) {
+      final selected = plugin.currentSelectedView;
+      if (selected == null || selected.id.isEmpty || selected.isSpace) {
+        return null;
+      }
+      return selected;
+    }
     if (plugin.id != latest.id) {
       return null;
     }
-    return latest;
+    return latest.isSpace ? null : latest;
   }
 
   /// 移动端视图类路由（打开具体文档/数据库/白板等）。

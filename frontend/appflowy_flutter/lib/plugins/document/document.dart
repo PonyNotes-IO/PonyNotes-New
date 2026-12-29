@@ -3,6 +3,7 @@ library;
 import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
+import 'package:appflowy/mobile/application/page_style/document_page_style_bloc.dart';
 import 'package:appflowy/mobile/presentation/presentation.dart';
 import 'package:appflowy/plugins/document/application/document_appearance_cubit.dart';
 import 'package:appflowy/plugins/document/document_page.dart';
@@ -161,7 +162,7 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
           PickerTabType.custom,
         ];
 
-    final widget = Provider<ViewPluginNotifier>.value(
+    final content = Provider<ViewPluginNotifier>.value(
       value: notifier,
       child: MultiBlocProvider(
         providers: [
@@ -188,6 +189,25 @@ class DocumentPluginWidgetBuilder extends PluginWidgetBuilder
           ),
         ),
       ),
+    );
+    // 移动端由 MobileViewPage 在外层提供 DocumentPageStyleBloc；
+    // 桌面端正常情况下没有该 Provider。折叠屏从桌面切到手机时，
+    // PlatformInfo 会先于路由切换生效，旧桌面文档树可能按移动分支重建，
+    // 这里惰性补一个兜底 Provider，避免 ProviderNotFoundException。
+    // BlocProvider 默认 lazy，正常桌面不读取时不会创建实例。
+    final widget = Builder(
+      builder: (context) {
+        try {
+          context.read<DocumentPageStyleBloc>();
+          return content;
+        } on ProviderNotFoundException {
+          return BlocProvider(
+            create: (_) => DocumentPageStyleBloc(view: view)
+              ..add(const DocumentPageStyleEvent.initial()),
+            child: content,
+          );
+        }
+      },
     );
     return PluginDeletionListener(
       notifier: notifier,
