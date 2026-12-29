@@ -305,6 +305,20 @@ void main() {
     expect(links, isNot(contains('无效链接')));
   });
 
+  testWidgets('both page margins scroll the centered article', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1600, 600);
+    addTearDown(tester.view.reset);
+    await _show(tester, [for (var i = 0; i < 80; i++) _paragraph('段落 $i。')]);
+    final line = find.textContaining('段落 12。', findRichText: true).first;
+    expect(tester.getTopLeft(line).dx, closeTo(248, 1));
+    for (final x in [40.0, 1560.0]) {
+      final before = tester.getTopLeft(line).dy;
+      await tester.dragFrom(Offset(x, 300), const Offset(0, -100));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(line).dy, lessThan(before));
+    }
+  });
   testWidgets('a long article scrolls inside the editor viewport',
       (tester) async {
     await _show(tester, [for (var i = 0; i < 80; i++) _paragraph('段落 $i。')]);
@@ -317,5 +331,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(last, findsWidgets);
     expect(first, findsNothing);
+    await tester.drag(find.byType(AppFlowyEditor), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(last.first).dy, closeTo(480, 12));
+    await tester.binding.setSurfaceSize(const Size(800, 400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+      last,
+      find.byType(AppFlowyEditor),
+      const Offset(0, -240),
+    );
+    await tester.drag(find.byType(AppFlowyEditor), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(last.first).dy, closeTo(320, 12));
+  });
+
+  testWidgets('a fitting article does not gain a scrollable footer',
+      (tester) async {
+    await _show(tester, [for (var i = 0; i < 15; i++) _paragraph('段落 $i。')]);
+    final first = find.textContaining('段落 0。', findRichText: true).first;
+    final start = tester.getTopLeft(first);
+    await tester.drag(find.byType(AppFlowyEditor), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(first), start);
   });
 }

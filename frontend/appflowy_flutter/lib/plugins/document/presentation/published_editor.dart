@@ -38,6 +38,7 @@ class PublishedEditor extends StatefulWidget {
 class _PublishedEditorState extends State<PublishedEditor> {
   final _links = <Uri, TapGestureRecognizer>{};
   final _focus = FocusNode();
+  double _endSpace = 0;
   final _collapsed = <Node, bool>{};
   late EditorState _editor = _createEditor();
 
@@ -118,17 +119,23 @@ class _PublishedEditorState extends State<PublishedEditor> {
       indentPadding: (_, direction) =>
           const EdgeInsetsDirectional.only(start: 26).resolve(direction),
     );
+    // Match the share header without constraining the scroll viewport.
+    final width = MediaQuery.sizeOf(context).width;
+    final gutter = (width * .03).clamp(12.0, 24.0).toDouble();
     // The editor keyboard service attaches a text input even when read-only.
     final reader = AppFlowyEditor(
       key: ObjectKey(_editor),
       editorState: _editor,
       editable: false,
       disableKeyboardService: true,
+      footer: SizedBox(height: _endSpace),
       contextMenuItems: [
         [ContextMenuItem(getName: () => '复制', onPressed: _copy)],
       ],
       editorStyle: EditorStyle.desktop(
-        padding: EdgeInsets.zero,
+        maxWidth:
+            width >= 1024 ? (width * .8).clamp(0.0, 1152.0).toDouble() : width,
+        padding: EdgeInsets.symmetric(horizontal: gutter),
         cursorColor: Colors.transparent,
         textStyleConfiguration: TextStyleConfiguration(
           lineHeight: 1.4,
@@ -248,7 +255,21 @@ class _PublishedEditorState extends State<PublishedEditor> {
         }
         return KeyEventResult.ignored;
       },
-      child: reader,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) {
+          final metrics = notification.metrics;
+          if (notification.depth != 0 || metrics.axis != Axis.vertical) {
+            return false;
+          }
+          // Exclude the footer itself when deciding whether the article fits.
+          final overflow = metrics.maxScrollExtent - metrics.minScrollExtent;
+          final space =
+              overflow > _endSpace + 0.5 ? metrics.viewportDimension * .2 : 0.0;
+          if (space != _endSpace) setState(() => _endSpace = space);
+          return false;
+        },
+        child: reader,
+      ),
     );
   }
 }
