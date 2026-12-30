@@ -2641,7 +2641,8 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
 
     return Material(
       key: ValueKey(entry['id']),
-      color: style.surface,
+      color:
+          style.isDark ? AppFlowyPrimitiveTokens.neutralBlack19 : style.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(
