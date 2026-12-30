@@ -38,6 +38,9 @@ class WorkspaceAgentsPage extends StatefulWidget {
 }
 
 class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
+  static const _filterTabHeight = 32.0;
+  static const _filterTabsPadding = 3.0;
+
   FeatureRole? _role;
   bool get _admin => _role == FeatureRole.admin;
   bool _canEdit(AgentDefinition agent) =>
@@ -243,7 +246,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
           : theme.colorScheme.onSurface.withValues(alpha: 0.055),
       borderRadius: BorderRadius.circular(8),
       child: Padding(
-        padding: const EdgeInsets.all(3),
+        padding: const EdgeInsets.all(_filterTabsPadding),
         child: Wrap(
           children: [
             (WorkspaceAgentFilter.all, '全部', all),
@@ -265,7 +268,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                       ? const BorderSide(color: Color(0x1AE9E9E9), width: 0.5)
                       : null,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  minimumSize: const Size(76, 32),
+                  minimumSize: const Size(76, _filterTabHeight),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(dark ? 8 : 6),
@@ -329,7 +332,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
           onTap: _sortPopover.toggle,
           borderRadius: border,
           child: Ink(
-            height: 42,
+            height: _filterTabHeight + 2 * _filterTabsPadding,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               color: dark
