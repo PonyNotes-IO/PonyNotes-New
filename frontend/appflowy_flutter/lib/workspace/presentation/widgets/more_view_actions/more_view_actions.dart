@@ -88,7 +88,7 @@ class _MoreViewActionsState extends State<MoreViewActions> {
           mutex: popoverMutex,
           constraints: const BoxConstraints(maxWidth: 264),
           decorationColor: useDarkDocumentMenu
-              ? AppFlowyPrimitiveTokens.neutralBlack20
+              ? AppFlowyPrimitiveTokens.neutral900
               : null,
           direction: PopoverDirection.bottomWithRightAligned,
           offset: const Offset(0, 14),
