@@ -60,6 +60,8 @@ class WorkspaceAgentSettingsDialog extends StatefulWidget {
 class _WorkspaceAgentSettingsDialogState
     extends State<WorkspaceAgentSettingsDialog> {
   static const _accent = Color(0xFFFF3800);
+  static const _controlTextStyle = TextStyle(fontSize: 16, height: 22 / 16);
+  static const _descriptionTextStyle = TextStyle(fontSize: 14, height: 20 / 14);
   static const _quick = 'quick-answer';
   static const _smart = 'smart-reasoning';
 
@@ -488,7 +490,7 @@ class _WorkspaceAgentSettingsDialogState
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
-                  child: const Text('取消'),
+                  child: const Text('取消', style: _controlTextStyle),
                 ),
                 FilledButton(
                   onPressed: saving ||
@@ -514,6 +516,7 @@ class _WorkspaceAgentSettingsDialogState
                         : agent == null
                             ? '创建智能体'
                             : '保存',
+                    style: _controlTextStyle,
                   ),
                 ),
               ],
@@ -531,7 +534,7 @@ class _WorkspaceAgentSettingsDialogState
               section == _Section.questions ? '对话问题推荐' : section.label,
               style: TextStyle(
                 fontSize: 24,
-                height: 32 / 24,
+                height: 33 / 24,
                 fontWeight: FontWeight.w600,
                 color: _ink,
               ),
@@ -1061,6 +1064,7 @@ class _WorkspaceAgentSettingsDialogState
     Widget control, {
     required double height,
     double? controlWidth,
+    String? titleSuffix,
     bool requiredField = false,
     bool divider = true,
   }) =>
@@ -1080,12 +1084,17 @@ class _WorkspaceAgentSettingsDialogState
                         text: ' *',
                         style: TextStyle(color: _accent),
                       ),
+                    if (titleSuffix != null)
+                      TextSpan(
+                        text: '  $titleSuffix',
+                        style: const TextStyle(fontSize: 12, height: 17 / 12),
+                      ),
                   ],
                 ),
                 style: TextStyle(
                   color: _ink,
-                  fontSize: 18,
-                  height: 25 / 18,
+                  fontSize: titleSuffix == null ? 18 : 16,
+                  height: titleSuffix == null ? 25 / 18 : 22 / 16,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1093,8 +1102,7 @@ class _WorkspaceAgentSettingsDialogState
                 const SizedBox(height: 8),
                 Text(
                   subtitle.trimRight(),
-                  style:
-                      TextStyle(color: _muted, fontSize: 14, height: 20 / 14),
+                  style: _descriptionTextStyle.copyWith(color: _muted),
                 ),
               ],
             ],
@@ -1213,7 +1221,7 @@ class _WorkspaceAgentSettingsDialogState
           maxLines: lines,
           minLines: lines,
           onChanged: controller == name ? (_) => setState(() {}) : null,
-          style: TextStyle(color: _ink, fontSize: 16, height: 22 / 16),
+          style: _controlTextStyle.copyWith(color: _ink),
           decoration: InputDecoration(
             hintText: hint ?? label,
             counterText: '',
@@ -1254,10 +1262,11 @@ class _WorkspaceAgentSettingsDialogState
               hint: hint == null ? null : Text(hint),
               icon: Icon(Icons.keyboard_arrow_down, size: 20, color: _muted),
               borderRadius: BorderRadius.circular(12),
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    fontSize: 16,
-                    color: _ink,
-                  ),
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyLarge
+                  ?.merge(_controlTextStyle)
+                  .copyWith(color: _ink),
               items: [
                 for (final entry in choices.entries)
                   DropdownMenuItem(value: entry.key, child: Text(entry.value)),

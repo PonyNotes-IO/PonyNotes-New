@@ -7,8 +7,16 @@ extension on _WorkspaceAgentSettingsDialogState {
     Widget control, {
     double width = 423,
     double height = 115,
+    String? titleSuffix,
   }) =>
-      _row(title, description, control, height: height, controlWidth: width);
+      _row(
+        title,
+        description,
+        control,
+        height: height,
+        controlWidth: width,
+        titleSuffix: titleSuffix,
+      );
 
   Widget _switchSetting(
     String title,
@@ -35,6 +43,7 @@ extension on _WorkspaceAgentSettingsDialogState {
         child: TextFormField(
           key: ValueKey('workspace-agent-$title'),
           initialValue: '$value',
+          style: _WorkspaceAgentSettingsDialogState._controlTextStyle,
           enabled: !saving,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -1152,7 +1161,11 @@ extension on _WorkspaceAgentSettingsDialogState {
         const SizedBox(height: 18),
         _heading('聊天附件解析策略'),
         const SizedBox(height: 8),
-        Text('按文件类型选择解析引擎，仅用于当前智能体的聊天附件。', style: TextStyle(color: _muted)),
+        Text(
+          '按文件类型选择解析引擎，仅用于当前智能体的聊天附件。',
+          style: _WorkspaceAgentSettingsDialogState._descriptionTextStyle
+              .copyWith(color: _muted),
+        ),
         _catalog('parsers', _parserRules),
       ];
 
@@ -1189,7 +1202,7 @@ extension on _WorkspaceAgentSettingsDialogState {
           ('odt', 'ODT'),
         ])
           _setting(
-            '$title  .$ext',
+            title,
             '',
             _dropdown('解析 .$ext', byExtension[ext] ?? '', {
               '': '系统默认',
@@ -1216,6 +1229,7 @@ extension on _WorkspaceAgentSettingsDialogState {
               _change('chat_parser_engine_rules', kept);
             }),
             height: 88,
+            titleSuffix: '.$ext',
           ),
       ],
     );
