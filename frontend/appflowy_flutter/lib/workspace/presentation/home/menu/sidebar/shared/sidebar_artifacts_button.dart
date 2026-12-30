@@ -66,10 +66,10 @@ class _SidebarArtifactsButtonState extends State<SidebarArtifactsButton> {
               borderRadius: theme.borderRadius.s,
               textStyle: style,
               iconTextGap: sidebarEntryIconTextGap,
-              iconBuilder: (_, __, ___) => Icon(
-                members ? Icons.group_outlined : Icons.folder_open_outlined,
-                size: 18,
-                color: sidebarIconColor(context),
+              iconBuilder: sidebarArtworkIcon(
+                members
+                    ? 'assets/images/icons/sidebar_member_artifacts.svg'
+                    : 'assets/images/icons/sidebar_my_artifacts.svg',
               ),
               onTap: () => _open(members),
             ),

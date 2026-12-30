@@ -163,47 +163,54 @@ class _FlowyIconEmojiPickerState extends State<FlowyIconEmojiPicker>
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          height: 46,
-          padding: const EdgeInsets.only(left: 4.0, right: 12.0),
-          child: Row(
-            children: [
-              Expanded(
-                child: PickerTab(
-                  controller: controller,
-                  tabs: widget.tabs,
-                  onTap: (index) => currentIndex = index,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF202020) : Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            height: 46,
+            padding: const EdgeInsets.only(left: 4.0, right: 12.0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: PickerTab(
+                    controller: controller,
+                    tabs: widget.tabs,
+                    onTap: (index) => currentIndex = index,
+                  ),
                 ),
-              ),
-              _RemoveIconButton(
-                onTap: () {
-                  widget.onSelectedEmoji
-                      ?.call(EmojiIconData.none().toSelectedResult());
-                },
-              ),
-            ],
+                _RemoveIconButton(
+                  onTap: () {
+                    widget.onSelectedEmoji
+                        ?.call(EmojiIconData.none().toSelectedResult());
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
-        const FlowyDivider(),
-        Expanded(
-          child: TabBarView(
-            controller: controller,
-            children: widget.tabs.map((tab) {
-              switch (tab) {
-                case PickerTabType.emoji:
-                  return _buildEmojiPicker();
-                case PickerTabType.icon:
-                  return _buildIconPicker();
-                case PickerTabType.custom:
-                  return _buildIconUploader();
-              }
-            }).toList(),
+          const FlowyDivider(),
+          Expanded(
+            child: TabBarView(
+              controller: controller,
+              children: widget.tabs.map((tab) {
+                switch (tab) {
+                  case PickerTabType.emoji:
+                    return _buildEmojiPicker();
+                  case PickerTabType.icon:
+                    return _buildIconPicker();
+                  case PickerTabType.custom:
+                    return _buildIconUploader();
+                }
+              }).toList(),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

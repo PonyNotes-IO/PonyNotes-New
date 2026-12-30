@@ -8,6 +8,7 @@ import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy_backend/dispatch/dispatch.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/protobuf.dart' show ViewPB;
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 // MediaType is part of the public MultipartFile API.
@@ -388,6 +389,8 @@ String kbError(BuildContext context, Object? error) {
   };
 }
 
+enum DocumentDeletionResult { completed, failed, pending, unavailable, cancelled }
+
 class KnowledgeBaseService {
   KnowledgeBaseService(this.credentials, {http.Client? client})
       : _client = client ?? http.Client();
@@ -434,6 +437,57 @@ class KnowledgeBaseService {
         jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     if (result['success'] != true) throw const KnowledgeBaseException(503);
     return result['data'] as Map<String, dynamic>;
+  }
+
+  Future<void> deleteDocuments(KnowledgeBase base, List<String> ids) async {
+    final result = await post('manage_documents', {
+      ...base.target,
+      'operation': 'delete',
+      'document_ids': ids,
+    });
+    if (result['submitted'] != true) {
+      throw const KnowledgeBaseException(503, action: 'manage_documents');
+    }
+  }
+
+  // The normal list can hide a document while the worker is still deleting it.
+  Future<DocumentDeletionResult> waitForDocumentDeletion(
+    KnowledgeBase base,
+    List<String> ids, {
+    required bool Function() isActive,
+  }) async {
+    final deleting = <String>{};
+    const attempts = 30;
+    for (var attempt = 0; attempt < attempts; attempt++) {
+      if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 1));
+      var remaining = false;
+      for (final batch in ids.slices(50)) {
+        if (!isActive()) return DocumentDeletionResult.cancelled;
+        final data = await post('documents', {
+          ...base.target,
+          'document_ids': batch,
+        });
+        if (!isActive()) return DocumentDeletionResult.cancelled;
+        final rows = data['documents'];
+        if (data['status'] != 'ready' || rows is! List) {
+          return DocumentDeletionResult.unavailable;
+        }
+        for (final row in rows) {
+          if (row is! Map || !batch.contains(row['id'])) {
+            return DocumentDeletionResult.unavailable;
+          }
+          remaining = true;
+          final id = row['id'] as String;
+          if (row['status'] == 'deleting') deleting.add(id);
+          // An earlier parse failure can still be visible before the job starts.
+          if (row['status'] == 'failed' && deleting.contains(id)) {
+            return DocumentDeletionResult.failed;
+          }
+        }
+      }
+      if (!remaining) return DocumentDeletionResult.completed;
+    }
+    return DocumentDeletionResult.pending;
   }
 
   Future<String> uploadFile(

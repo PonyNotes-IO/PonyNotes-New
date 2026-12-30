@@ -124,30 +124,42 @@ class AgentAutomation {
   String get scheduleSummary {
     if (triggerType != 'cron') return scheduleLabel;
     final fields = triggerExpr.trim().split(RegExp(r'\s+'));
-    if (fields.length != 5 || fields[2] != '*' || fields[3] != '*') {
-      return scheduleLabel;
-    }
+    if (fields.length != 5 || fields[3] != '*') return scheduleLabel;
     final minute = int.tryParse(fields[0]);
-    final hour = int.tryParse(fields[1]);
-    if (minute == null ||
-        minute < 0 ||
-        minute > 59 ||
-        hour == null ||
-        hour < 0 ||
-        hour > 23) {
-      return scheduleLabel;
+    if (minute == null || minute < 0 || minute > 59) return scheduleLabel;
+    if (fields[1] == '*' && fields[2] == '*' && fields[4] == '*') {
+      return switch (minute) {
+        0 => '每小时整点',
+        30 => '每小时半点',
+        _ => '每小时第 $minute 分钟',
+      };
     }
-    final frequency = switch (fields[4]) {
-      '*' => '每天',
-      '1-5' => '工作日',
-      _ => null,
-    };
-    if (frequency == null) return scheduleLabel;
+    final hour = int.tryParse(fields[1]);
+    if (hour == null || hour < 0 || hour > 23) return scheduleLabel;
+    final String frequency;
+    if (fields[2] != '*') {
+      final day = int.tryParse(fields[2]);
+      if (fields[4] != '*' || day == null || day < 1 || day > 31) {
+        return scheduleLabel;
+      }
+      frequency = '每月 $day 日';
+    } else if (fields[4] == '*') {
+      frequency = '每天';
+    } else if (fields[4] == '1-5') {
+      frequency = '工作日';
+    } else {
+      if (!RegExp(r'^[0-7](,[0-7])*$').hasMatch(fields[4])) return scheduleLabel;
+      final days = fields[4].split(',').map(int.parse).toSet();
+      if (days.remove(0)) days.add(7);
+      const names = '一二三四五六日';
+      final labels = [
+        for (var i = 1; i <= 7; i++)
+          if (days.contains(i)) names[i - 1],
+      ];
+      frequency = days.length == 7 ? '每天' : '每周${labels.join('、')}';
+    }
     return '$frequency ${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
   }
-
-  String get nextRunLabel =>
-      nextRunAt == null ? '尚未排期' : '下次 ${_local(nextRunAt!)}';
 
   String get lastRunLabel =>
       lastRunAt == null ? '从未运行' : '上次 ${_local(lastRunAt!)}';

@@ -154,8 +154,7 @@ class _AiProviderSettingsViewState extends State<AiProviderSettingsView> {
         children: [
           _header(context),
           const SizedBox(height: 24),
-          KnowledgeModelTypes(
-            spread: true,
+          KnowledgeModelFilters(
             selected: _filter,
             models: _displayModels,
             onSelected: (type) => setState(() => _filter = type),

@@ -2299,6 +2299,9 @@ class AgentController extends ChangeNotifier {
     final workspace = _workspaceId!;
     final clientId = _clientId;
     final tools = noteTools;
+    final automationClock = call['name'] == McpTools.createAutomationTool
+        ? (Stopwatch()..start())
+        : null;
     String? snapshotPage;
     String? before;
     String? after;
@@ -2322,12 +2325,9 @@ class AgentController extends ChangeNotifier {
             !await _isCurrent()) {
           return false;
         }
-        final pending = await service.request(
-          'GET',
-          workspace,
-          chatId,
-          '/tools?client_id=$clientId',
-        );
+        final pending = await service
+            .request('GET', workspace, chatId, '/tools?client_id=$clientId')
+            .timeout(const Duration(seconds: 10));
         return epoch == _epoch &&
             toolEpoch == _toolEpoch &&
             connected &&
@@ -2336,12 +2336,12 @@ class AgentController extends ChangeNotifier {
                 .any((value) => value['id'] == call['id']);
       },
       approve: (spec, args, proposed) async {
-        // Creation shows its own approval with the validated next run.
-        if (spec.name == McpTools.createAutomationTool) return true;
+        final automation = spec.name == McpTools.createAutomationTool;
         preview = proposed;
-        final needsApproval = permissions.mode != 'full' &&
-            !(permissions.mode == 'auto' &&
-                noteAccess(spec, args) == AgentNoteAccess.edit);
+        final needsApproval = automation ||
+            (permissions.mode != 'full' &&
+                !(permissions.mode == 'auto' &&
+                    noteAccess(spec, args) == AgentNoteAccess.edit));
         if (proposed != null) {
           before = jsonEncode(proposed.before);
         } else if (args['page_id'] is String &&
@@ -2357,16 +2357,27 @@ class AgentController extends ChangeNotifier {
         if (epoch != _epoch || toolEpoch != _toolEpoch || !connected) {
           return false;
         }
+        const approvalWindow = Duration(seconds: 110);
+        final remaining = approvalWindow - (automationClock?.elapsed ?? Duration.zero);
+        if (remaining <= Duration.zero) return false;
+        final trigger = args['trigger'];
         final confirmation = Completer<bool>();
         final approval = <String, dynamic>{
           ...call,
           'name': spec.name,
           'arguments': args,
-          'title': proposed != null
-              ? '批量编辑 · ${(args['edits'] as List).length} 项'
-              : spec.name,
+          'title': automation
+              ? '创建并启用自动化'
+              : proposed != null
+                  ? '批量编辑 · ${(args['edits'] as List).length} 项'
+                  : spec.name,
           'confirmation': confirmation,
-          if (proposed != null)
+          if (automation)
+            'preview': '下次运行：${args['next_run_at']}\n'
+                '时区：${trigger['timezone']}\n'
+                '${trigger['type'] == 'once' ? '仅一次' : '重复执行（cron）：${trigger['expr']}'}\n'
+                '工作区：$workspace\n名称：${args['name']}\n\n${args['instruction']}'
+          else if (proposed != null)
             'preview': proposed.summary
           else
             'before': before,
@@ -2375,7 +2386,7 @@ class AgentController extends ChangeNotifier {
         activity.status = 'waiting';
         changed();
         final allowed = await confirmation.future
-            .timeout(const Duration(seconds: 110), onTimeout: () => false);
+            .timeout(remaining, onTimeout: () => false);
         interactions.remove(approval);
         activity.status = 'running';
         changed();

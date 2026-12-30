@@ -14,6 +14,14 @@ import 'package:http/http.dart' as http;
 
 /// Uses the same sent + received endpoints as the desktop shared section.
 class HttpSharedPagesRepositoryImpl implements SharedPagesRepository {
+  bool _usingRustFallback = false;
+  bool get usingRustFallback => _usingRustFallback;
+
+  Future<FlowyResult<SharedPages, FlowyError>> _loadRustPages() {
+    _usingRustFallback = true;
+    return RustSharePagesRepositoryImpl().getSharedPages();
+  }
+
   @override
   Future<FlowyResult<SharedPages, FlowyError>> getSharedPages() async {
     try {
@@ -21,7 +29,7 @@ class HttpSharedPagesRepositoryImpl implements SharedPagesRepository {
       final user = profile.fold((value) => value, (error) => throw error);
       final token = _accessToken(user.token);
       if (token == null) {
-        return RustSharePagesRepositoryImpl().getSharedPages();
+        return _loadRustPages();
       }
 
       final cloudEnv = getIt<AppFlowyCloudSharedEnv>();
@@ -55,7 +63,7 @@ class HttpSharedPagesRepositoryImpl implements SharedPagesRepository {
       }
 
       if (successfulResponses == 0) {
-        return RustSharePagesRepositoryImpl().getSharedPages();
+        return _loadRustPages();
       }
 
       final pages = combined.values
@@ -67,9 +75,10 @@ class HttpSharedPagesRepositoryImpl implements SharedPagesRepository {
           )
           .toList()
         ..sort((a, b) => b.view.createTime.compareTo(a.view.createTime));
+      _usingRustFallback = false;
       return FlowyResult.success(pages);
     } catch (error) {
-      final fallback = await RustSharePagesRepositoryImpl().getSharedPages();
+      final fallback = await _loadRustPages();
       return fallback.fold(
         (pages) => FlowyResult.success(pages),
         (_) => FlowyResult.failure(

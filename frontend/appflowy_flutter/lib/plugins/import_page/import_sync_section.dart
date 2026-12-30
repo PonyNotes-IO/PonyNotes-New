@@ -782,7 +782,6 @@ class _SyncCard extends StatelessWidget {
         disabledColor: color.withValues(alpha: 0.3),
         hoverColor: color.withValues(alpha: 0.08),
         focusColor: color.withValues(alpha: 0.16),
-        highlightColor: color.withValues(alpha: 0.12),
         splashColor: Colors.transparent,
         splashRadius: 13,
         padding: EdgeInsets.zero,

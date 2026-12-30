@@ -1,4 +1,5 @@
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_widgets.dart';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -158,6 +159,8 @@ class _ModelSelectState extends State<ModelSelect> {
     final hint = widget.hint;
     final theme = AppFlowyTheme.of(context);
     final foreground = theme.textColorScheme.primary;
+    final darkFilled =
+        widget.filled && Theme.of(context).brightness == Brightness.dark;
     final selected = entries.where((entry) => entry.value == value).firstOrNull;
     final scale = _scale;
     final menuTextScaler = TextScaler.linear(
@@ -235,11 +238,7 @@ class _ModelSelectState extends State<ModelSelect> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(7 * scale),
                   ),
-                ).copyWith(
-                  overlayColor: WidgetStatePropertyAll(
-                    foreground.withValues(alpha: .02),
-                  ),
-                ),
+                ).copyWith(overlayColor: dropdownOverlay),
                 child: scaledText(
                   Row(
                     children: [
@@ -257,7 +256,7 @@ class _ModelSelectState extends State<ModelSelect> {
                       ),
                       if (value == entry.value) ...[
                         SizedBox(width: 10 * scale),
-                        Icon(Icons.check, size: 16 * scale, color: modelAccent),
+                        Icon(Icons.check, size: 16 * scale, color: foreground),
                       ],
                     ],
                   ),
@@ -280,18 +279,15 @@ class _ModelSelectState extends State<ModelSelect> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   minimumSize: Size(double.infinity, widget.filled ? 42 : 36),
+                  foregroundColor: foreground,
                   tapTargetSize: MediaQuery.sizeOf(context).width >= 480
                       ? MaterialTapTargetSize.shrinkWrap
                       : MaterialTapTargetSize.padded,
-                  backgroundColor: widget.filled && !controller.isOpen
+                  backgroundColor: widget.filled
                       ? theme.fillColorScheme.contentVisible
                       : null,
                   side: widget.filled
-                      ? BorderSide(
-                          color: controller.isOpen
-                              ? modelAccent
-                              : Colors.transparent,
-                        )
+                      ? const BorderSide(color: Colors.transparent)
                       : BorderSide(
                           color: controller.isOpen
                               ? foreground.withValues(alpha: .45)
@@ -307,6 +303,9 @@ class _ModelSelectState extends State<ModelSelect> {
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
+                ).dropdownTrigger(
+                  controller.isOpen,
+                  hoverColor: darkFilled ? const Color(0xFF383838) : null,
                 ),
                 child: Row(
                   children: [
@@ -319,10 +318,13 @@ class _ModelSelectState extends State<ModelSelect> {
                           ),
                     ),
                     const SizedBox(width: 10),
-                    Icon(
-                      controller.isOpen ? Icons.expand_less : Icons.expand_more,
-                      size: 16,
-                      color: foreground.withValues(alpha: .45),
+                    DropdownArrow(
+                      open: controller.isOpen,
+                      child: Icon(
+                        Icons.expand_more,
+                        size: 16,
+                        color: foreground.withValues(alpha: .45),
+                      ),
                     ),
                   ],
                 ),

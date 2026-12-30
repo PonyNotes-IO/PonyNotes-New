@@ -359,7 +359,9 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
     return AppFlowyTheme(
       data: tokens,
       child: Scaffold(
-        backgroundColor: tokens.surfaceColorScheme.primary,
+        backgroundColor: Theme.of(context).brightness == Brightness.dark
+            ? tokens.backgroundColorScheme.primary
+            : tokens.surfaceColorScheme.primary,
         body: SafeArea(
           child: ValueListenableBuilder<int>(
             valueListenable: AgentController.accountClearance,
@@ -488,6 +490,8 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
                         : DropdownButtonHideUnderline(
                             child: DropdownButton<bool>(
                               value: members,
+                              dropdownColor:
+                                  style.isDark ? style.surface : null,
                               items: const [
                                 DropdownMenuItem(
                                   value: false,
@@ -552,7 +556,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
                           contentPadding:
                               const EdgeInsets.symmetric(horizontal: 8),
                           selected: wide && item == current,
-                          selectedTileColor: style.fill,
+                          selectedTileColor: style.controlFill,
                           leading: LibraryFileIcon(item.name),
                           subtitle: members && item.member.isNotEmpty
                               ? Text(
@@ -696,7 +700,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
           alignment: Alignment.centerLeft,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: style.fill,
+              color: style.controlFill,
               borderRadius: BorderRadius.circular(5),
             ),
             child: Padding(
@@ -712,7 +716,7 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
           children: [
             CircleAvatar(
               radius: 11,
-              backgroundColor: style.fill,
+              backgroundColor: style.controlFill,
               child: item.mine
                   ? Icon(Icons.person_rounded, size: 16, color: style.secondary)
                   : Text(

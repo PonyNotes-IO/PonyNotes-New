@@ -415,7 +415,7 @@ class _FaqEditorState extends State<_FaqEditor> {
               padding: const EdgeInsets.only(top: 6),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: style.fill,
+                  color: style.controlFill,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Row(
@@ -515,7 +515,8 @@ class _FaqSearchState extends State<_FaqSearch> {
       alignment: Alignment.centerRight,
       insetPadding: const EdgeInsets.all(16),
       clipBehavior: Clip.antiAlias,
-      backgroundColor: style.surface,
+      backgroundColor: style.dialogSurface,
+      surfaceTintColor: style.isDark ? Colors.transparent : null,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 390, maxHeight: 825),
         child: Column(
@@ -670,8 +671,8 @@ class _FaqSearchState extends State<_FaqSearch> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         collapsedShape:
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        backgroundColor: style.fill,
-        collapsedBackgroundColor: style.fill,
+        backgroundColor: style.controlFill,
+        collapsedBackgroundColor: style.controlFill,
         tilePadding: const EdgeInsets.symmetric(horizontal: 10),
         childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
         title: Row(
@@ -883,17 +884,21 @@ class _FaqImportState extends State<_FaqImport> {
   }
 }
 
-InputDecoration _faqInput(KnowledgeBaseStyle style, String hint) =>
-    InputDecoration(
-      hintText: hint,
-      filled: true,
-      fillColor: style.fill,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(9),
-        borderSide: BorderSide.none,
-      ),
-    );
+InputDecoration _faqInput(KnowledgeBaseStyle style, String hint) {
+  final border = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(9),
+    borderSide:
+        style.isDark ? BorderSide(color: style.controlBorder) : BorderSide.none,
+  );
+  return InputDecoration(
+    hintText: hint,
+    filled: true,
+    fillColor: style.controlFill,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    border: border,
+    enabledBorder: style.isDark ? border : null,
+  );
+}
 
 ButtonStyle _faqButton(KnowledgeBaseStyle style) => FilledButton.styleFrom(
       backgroundColor: style.accent,

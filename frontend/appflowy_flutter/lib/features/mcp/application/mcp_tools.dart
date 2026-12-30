@@ -1051,6 +1051,23 @@ class McpTools {
     return _instrument(name, args, spec.handler);
   }
 
+  Future<CallToolResult> executeAgentAutomation(
+    Map<String, dynamic> args, {
+    required Future<bool> Function(Map<String, dynamic>) approve,
+    required Future<bool> Function() isCurrent,
+  }) =>
+      _instrument(
+        createAutomationTool,
+        args,
+        (input) => _createScheduledAutomation(
+          input,
+          approve: approve,
+          isCurrent: isCurrent,
+        ),
+        // Cloud waits 140s: 10s for the initial grant check, 125s here, 5s to reply.
+        timeout: const Duration(seconds: 125),
+      );
+
   /// 把 [toolSpecs] 注册到 MCP Server。新增工具只改 [toolSpecs]，
   /// 这里不需要再逐条登记，避免两处定义漂移。
   ///
@@ -1071,8 +1088,9 @@ class McpTools {
   Future<CallToolResult> _instrument(
     String name,
     Map<String, dynamic> args,
-    Future<CallToolResult> Function(Map<String, dynamic> args) handler,
-  ) async {
+    Future<CallToolResult> Function(Map<String, dynamic> args) handler, {
+    Duration timeout = _toolTimeout,
+  }) async {
     final stopwatch = Stopwatch()..start();
     final target = _targetIds(args);
     try {
@@ -1096,9 +1114,8 @@ class McpTools {
         );
         if (check != null) return check;
       }
-      final timeout = name == 'knowledge_upload'
-          ? const Duration(minutes: 16)
-          : _toolTimeout;
+      if (name == 'knowledge_upload') timeout = const Duration(minutes: 16);
+      var expired = false;
       final result = isAgentChannel && !_allowed(name)
           ? _error('permission_denied', '该工具的权限已关闭：$name。')
           : await runZoned(
@@ -1106,10 +1123,13 @@ class McpTools {
               zoneValues: {
                 _mcpExecutionScope: (
                   name: name,
-                  deadline: DateTime.now().add(timeout)
+                  active: () => !expired && stopwatch.elapsed < timeout,
                 ),
               },
-            ).timeout(timeout);
+            ).timeout(timeout, onTimeout: () {
+              expired = true;
+              throw TimeoutException(name);
+            });
       Log.info(
         '[MCP] tool=$name target=[$target] ok=${!result.isError} '
         'ms=${stopwatch.elapsedMilliseconds}',

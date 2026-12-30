@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart'
     show FilePickerService;
@@ -173,7 +174,12 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
                 SizedBox(
                   key: const ValueKey('knowledge-base-middle-pane'),
                   width: narrow ? bounds.maxWidth : 228,
-                  child: _navigation(style, narrow),
+                  child: ColoredBox(
+                    color: style.isDark
+                        ? AppFlowyPrimitiveTokens.neutralBlack20
+                        : Colors.transparent,
+                    child: _navigation(style, narrow),
+                  ),
                 ),
                 if (showDetail)
                   VerticalDivider(width: 1, thickness: 1, color: style.border),
@@ -369,7 +375,11 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
-        color: selected ? style.surface : style.fill,
+        color: selected
+            ? style.isDark
+                ? style.controlHighlight
+                : style.surface
+            : style.controlFill,
         shape: RoundedRectangleBorder(
           borderRadius: radius,
           side: BorderSide(
@@ -473,7 +483,7 @@ class _KnowledgeBaseFaqState extends State<KnowledgeBaseFaq> {
 
   Widget _toolbarActions(KnowledgeBaseStyle style) => DecoratedBox(
         decoration: BoxDecoration(
-          color: style.fill,
+          color: style.controlFill,
           borderRadius: BorderRadius.circular(9),
         ),
         child: Row(
@@ -701,9 +711,8 @@ ButtonStyle _menuItemStyle(BuildContext context, KnowledgeBaseStyle style) {
   ).copyWith(
     overlayColor: WidgetStateProperty.resolveWith((states) {
       if (states.contains(WidgetState.hovered) ||
-          states.contains(WidgetState.focused) ||
-          states.contains(WidgetState.pressed)) {
-        return style.fill;
+          states.contains(WidgetState.focused)) {
+        return style.controlHighlight;
       }
       return Colors.transparent;
     }),

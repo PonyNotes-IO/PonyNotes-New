@@ -105,12 +105,11 @@ extension _McpExtendedTools on McpTools {
       _ok({'data': message.toProto3Json()});
 
   bool _executionIsActive() {
-    final scope =
-        Zone.current[_mcpExecutionScope] as ({String name, DateTime deadline})?;
+    final scope = Zone.current[_mcpExecutionScope]
+        as ({String name, bool Function() active})?;
     return !(isAuthorizationCurrent?.call() == false) &&
         (scope == null ||
-            (DateTime.now().isBefore(scope.deadline) &&
-                (!isAgentChannel || _allowed(scope.name))));
+            (scope.active() && (!isAgentChannel || _allowed(scope.name))));
   }
 
   Future<bool> _confirm(String tool, Map<String, dynamic> args) async {

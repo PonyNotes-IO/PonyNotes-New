@@ -9,10 +9,10 @@ class AgentComposerFrame extends StatelessWidget {
 
   final Widget child;
 
-  static const double toolbarSpacing = 10;
+  static const double toolbarSpacing = 15;
 
-  // The composer's 1 px border brings the toolbar-to-edge gap to 8 px.
-  static const double composerBottomPadding = 7;
+  // The composer's 1 px border brings the toolbar-to-edge gap to 3 px.
+  static const double composerBottomPadding = 2;
 
   static double horizontalInset(double width) => width < 600 ? 16 : 52;
 
@@ -118,7 +118,7 @@ class _AgentComposerState extends State<AgentComposer> {
           color: widget.backgroundColor ?? theme.surfaceColorScheme.layer01,
           border: Border.all(
             color: inputFocus?.hasFocus == true || _toolbarSelected
-                ? const Color(0xFFFEA58C)
+                ? const Color(0xFFFE3800)
                 : idleBorderColor,
           ),
           borderRadius: BorderRadius.circular(20),

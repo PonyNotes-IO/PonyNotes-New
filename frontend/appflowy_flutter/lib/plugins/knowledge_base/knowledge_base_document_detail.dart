@@ -519,7 +519,7 @@ class _DocumentSummaryState extends State<_DocumentSummary> {
                   readOnly: _saving,
                   minLines: 4,
                   maxLines: 10,
-                  style: style.body,
+                  style: style.readingBody,
                   decoration: InputDecoration(
                     labelText: title,
                     border: const OutlineInputBorder(),
@@ -574,6 +574,10 @@ class _DocumentSummaryState extends State<_DocumentSummary> {
                     ),
                 ],
               ),
+              // Markdown adds 8 px above and below each block.
+              padding: summary != null && message == null
+                  ? const EdgeInsets.fromLTRB(15, 7, 15, 9)
+                  : const EdgeInsets.all(16),
             ),
       actions: [
         if (!editing && widget.onSave != null)
@@ -743,6 +747,8 @@ class _DocumentContentState extends State<_DocumentContent> {
                       extension: widget.extension!,
                       size: widget.data['file_size'] as int?,
                       load: widget.loadOriginal!,
+                      literalTextStyle:
+                          KnowledgeBaseStyle.of(context).readingBody,
                       fallback: _showChunks
                           ? const SizedBox.shrink()
                           : _textPreview(context, snapshot),
@@ -818,7 +824,12 @@ class _DocumentContentState extends State<_DocumentContent> {
     if (widget.isAudio ||
         widget.extension == 'txt' ||
         widget.extension == 'json') {
-      return _literalText(context, text, widget.extension!);
+      return _literalText(
+        context,
+        text,
+        widget.extension!,
+        textStyle: KnowledgeBaseStyle.of(context).readingBody,
+      );
     }
     if (!_showChunks && _spreadsheetTypes.contains(widget.extension)) {
       final table = _parsedSheet(context, text);
@@ -1153,10 +1164,14 @@ Widget knowledgeDocumentSection(
   );
 }
 
-Widget _panel(BuildContext context, Widget child) {
+Widget _panel(
+  BuildContext context,
+  Widget child, {
+  EdgeInsetsGeometry padding = const EdgeInsets.all(16),
+}) {
   final style = KnowledgeBaseStyle.of(context);
   return Container(
-    padding: const EdgeInsets.all(16),
+    padding: padding,
     decoration: BoxDecoration(
       color: style.surface,
       border: Border.all(color: style.border),
@@ -1245,9 +1260,7 @@ Widget knowledgeBaseMarkdown(
               : MarkdownConfig.defaultConfig)
           .copy(
         configs: [
-          PConfig(
-            textStyle: style.body.copyWith(height: 28 / 16),
-          ),
+          PConfig(textStyle: style.readingBody),
           H1Config(
             style:
                 style.title.copyWith(fontSize: 24, fontWeight: FontWeight.w600),

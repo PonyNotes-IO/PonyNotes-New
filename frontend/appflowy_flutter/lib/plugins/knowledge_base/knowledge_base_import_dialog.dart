@@ -2,6 +2,7 @@ import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -205,9 +206,6 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
   }) {
     final label = Theme.of(context).textTheme.labelLarge?.merge(style.label) ??
         style.label;
-    final accentFill =
-        style.accent.withValues(alpha: style.isDark ? 0.18 : 0.09);
-    final accentBorder = style.accent.withValues(alpha: 0.45);
     final itemShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(8),
     );
@@ -249,19 +247,19 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   visualDensity: VisualDensity.standard,
-                  backgroundColor: scope == _filter ? accentFill : null,
+                  backgroundColor:
+                      scope == _filter ? style.controlHighlight : null,
                   foregroundColor: style.primary,
-                  overlayColor: style.secondary,
                   textStyle: label.copyWith(
                     fontWeight:
                         scope == _filter ? FontWeight.w600 : FontWeight.w400,
                   ),
                   shape: itemShape,
-                ),
+                ).copyWith(overlayColor: dropdownOverlay),
                 trailingIcon: SizedBox(
                   width: 16,
                   child: scope == _filter
-                      ? Icon(Icons.check_rounded, size: 16, color: style.accent)
+                      ? Icon(Icons.check_rounded, size: 16, color: style.primary)
                       : null,
                 ),
                 child: Text(_scopeLabel(scope)),
@@ -270,7 +268,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
         ],
         builder: (context, controller, _) {
           final open = controller.isOpen;
-          final active = enabled && (open || _filter != _NoteScope.all);
+          final active = enabled && _filter != _NoteScope.all;
           return Tooltip(
             message: text('筛选笔记', 'Filter notes'),
             child: Semantics(
@@ -289,14 +287,13 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                     visualDensity: VisualDensity.standard,
                     foregroundColor: style.primary,
                     disabledForegroundColor: style.muted,
-                    backgroundColor: active ? accentFill : style.surface,
+                    backgroundColor:
+                        active ? style.controlHighlight : style.surface,
                     disabledBackgroundColor: Colors.transparent,
-                    overlayColor: active ? style.accent : style.secondary,
                     textStyle: label.copyWith(fontWeight: FontWeight.w600),
-                    side:
-                        BorderSide(color: active ? accentBorder : style.border),
+                    side: BorderSide(color: active ? style.muted : style.border),
                     shape: itemShape,
-                  ),
+                  ).dropdownTrigger(open),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -308,12 +305,13 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      Icon(
-                        open
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        size: 16,
-                        color: active ? style.accent : style.muted,
+                      DropdownArrow(
+                        open: open,
+                        child: Icon(
+                          Icons.expand_more_rounded,
+                          size: 16,
+                          color: active ? style.primary : style.muted,
+                        ),
                       ),
                     ],
                   ),
@@ -339,7 +337,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                   item.matches(_query),
             )
             .toList();
-    final panel = style.isDark ? style.fill : const Color(0xFFF7F7F7);
+    final panel = style.isDark ? style.controlFill : const Color(0xFFF7F7F7);
     final accent = style.accent;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(10),
@@ -348,7 +346,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
     return PopScope(
       canPop: false,
       child: Dialog(
-        backgroundColor: style.surface,
+        backgroundColor: style.dialogSurface,
         surfaceTintColor: Colors.transparent,
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),

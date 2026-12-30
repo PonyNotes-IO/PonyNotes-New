@@ -414,8 +414,6 @@ class ImportCard extends StatelessWidget {
                 borderRadius: radius,
                 hoverColor: colors.onSurface.withValues(alpha: 0.05),
                 focusColor: colors.onSurface.withValues(alpha: 0.15),
-                highlightColor: colors.onSurface.withValues(alpha: 0.08),
-                splashColor: colors.onSurface.withValues(alpha: 0.10),
                 child: content,
               ),
             ),

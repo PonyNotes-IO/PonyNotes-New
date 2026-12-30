@@ -93,7 +93,10 @@ class _SettingsDropdownState<T> extends State<SettingsDropdown<T>> {
               ),
               focusedBorder: OutlineInputBorder(
                 borderSide: BorderSide(
-                  color: Theme.of(context).colorScheme.primary,
+                  color: Theme.of(context)
+                      .colorScheme
+                      .onSurface
+                      .withValues(alpha: .55),
                 ),
                 borderRadius: Corners.s8Border,
               ),

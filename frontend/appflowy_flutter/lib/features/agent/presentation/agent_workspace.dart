@@ -282,7 +282,9 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           final artifactWide = constraints.maxWidth >= 960;
           _artifactWide = artifactWide;
           return ColoredBox(
-            color: theme.surfaceColorScheme.primary,
+            color: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xFF191919)
+                : Colors.white,
             child: Row(
               children: [
                 Expanded(
@@ -1424,6 +1426,7 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
           return KeyEventResult.ignored;
         },
         child: AgentReferenceField(
+          useAskAIIcon: agent.independent,
           controller: input,
           selected: selectedReferences,
           hasUnavailableAgent: agent.hasUnavailableAgent,

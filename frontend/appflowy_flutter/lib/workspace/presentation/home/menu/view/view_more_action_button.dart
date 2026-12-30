@@ -48,15 +48,16 @@ class ViewMoreActionPopover extends StatelessWidget {
   Widget build(BuildContext context) {
     final wrappers = _buildActionTypeWrappers(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final useNeutralBackground =
+        isDark && (view.isSpace || view.layout == ViewLayoutPB.Document);
     return PopoverActionList<ViewMoreActionTypeWrapper>(
       controller: controller,
       direction: PopoverDirection.bottomWithLeftAligned,
       offset: const Offset(0, 8),
       actions: wrappers,
       constraints: const BoxConstraints(minWidth: 260),
-      decorationColor: view.isSpace && isDark
-          ? AppFlowyPrimitiveTokens.neutralBlack20
-          : null,
+      decorationColor:
+          useNeutralBackground ? AppFlowyPrimitiveTokens.neutralBlack20 : null,
       onPopupBuilder: () => onEditing(true),
       buildChild: buildChild,
       onSelected: (_, __) {},

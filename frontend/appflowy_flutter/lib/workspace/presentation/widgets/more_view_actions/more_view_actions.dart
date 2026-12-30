@@ -63,6 +63,7 @@ class _MoreViewActionsState extends State<MoreViewActions> {
   ViewInfoBloc? _fallbackViewInfoBloc;
   PageAccessLevelBloc? _fallbackPageAccessLevelBloc;
   bool _showPopoverWhenAccessReady = false;
+  bool _isMenuOpen = false;
 
   @override
   void dispose() {
@@ -88,18 +89,22 @@ class _MoreViewActionsState extends State<MoreViewActions> {
           mutex: popoverMutex,
           constraints: const BoxConstraints(maxWidth: 264),
           decorationColor: useDarkDocumentMenu
-              ? AppFlowyPrimitiveTokens.neutralBlack20
+              ? AppFlowyPrimitiveTokens.neutral900
               : null,
           direction: PopoverDirection.bottomWithRightAligned,
           offset: const Offset(0, 14),
           triggerActions: PopoverTriggerFlags.none,
+          onClose: () => _setMenuOpen(false),
           popupBuilder: (_) => _buildPopup(state, pageAccessLevelBloc),
           child: SizedBox.square(
             dimension: HomeSizes.topActionBarItemExtent,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _handleOpenRequest(pageAccessLevelBloc),
-              child: _ThreeDots(iconColor: widget.iconColor),
+              child: _ThreeDots(
+                iconColor: widget.iconColor,
+                selected: useDarkDocumentMenu && _isMenuOpen,
+              ),
             ),
           ),
         );
@@ -121,7 +126,7 @@ class _MoreViewActionsState extends State<MoreViewActions> {
         _showPopoverWhenAccessReady = false;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
-            _popoverController.show();
+            _showPopover();
           }
         });
       },
@@ -173,7 +178,18 @@ class _MoreViewActionsState extends State<MoreViewActions> {
     }
 
     _showPopoverWhenAccessReady = false;
+    _showPopover();
+  }
+
+  void _showPopover() {
     _popoverController.show();
+    _setMenuOpen(true);
+  }
+
+  void _setMenuOpen(bool isOpen) {
+    if (mounted && _isMenuOpen != isOpen) {
+      setState(() => _isMenuOpen = isOpen);
+    }
   }
 
   Widget _buildPopup(
@@ -480,24 +496,30 @@ class _NoteAction extends StatelessWidget {
 }
 
 class _ThreeDots extends StatelessWidget {
-  const _ThreeDots({this.iconColor});
+  const _ThreeDots({this.iconColor, required this.selected});
 
   final Color? iconColor;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return FlowyHover(
       style: HoverStyle(
-        foregroundColorOnHover: Theme.of(context).colorScheme.onPrimary,
+        hoverColor: selected ? Colors.transparent : null,
+        foregroundColorOnHover: theme.colorScheme.onPrimary,
       ),
       builder: (context, isHovering) => Padding(
         padding: const EdgeInsets.all(8),
         child: FlowySvg(
           FlowySvgs.three_dots_s,
           size: const Size.square(18),
-          color: isHovering
-              ? (iconColor ?? Theme.of(context).colorScheme.onSurface)
-              : (iconColor ?? Theme.of(context).iconTheme.color),
+          color: selected
+              ? AppFlowyPrimitiveTokens.neutralWhite
+              : iconColor ??
+                  (isHovering
+                      ? theme.colorScheme.onSurface
+                      : theme.iconTheme.color),
         ),
       ),
     );

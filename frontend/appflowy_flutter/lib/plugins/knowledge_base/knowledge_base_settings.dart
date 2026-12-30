@@ -1,6 +1,10 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
+import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
@@ -14,83 +18,80 @@ import 'knowledge_base_style.dart';
 part 'knowledge_base_chunk_settings.dart';
 
 enum _Panel {
-  basic('基础', 'General', '基本信息', 'Basic information', Icons.info_outline),
+  basic('基础', 'General', '基本信息', 'Basic information'),
   models(
     '基础',
     'General',
     '模型配置',
     'Model configuration',
-    Icons.view_in_ar_outlined,
   ),
-  faq('基础', 'General', 'FAQ 设置', 'FAQ settings', Icons.help_outline),
-  vector('基础', 'General', '向量存储', 'Vector storage', Icons.storage_outlined),
+  faq('基础', 'General', 'FAQ 设置', 'FAQ settings'),
+  vector('基础', 'General', '向量存储', 'Vector storage'),
   parser(
     '索引与解析',
     'Indexing & parsing',
     '解析引擎',
     'Parser engines',
-    Icons.find_in_page_outlined,
   ),
   chunk(
     '索引与解析',
     'Indexing & parsing',
     '分块设置',
     'Chunk settings',
-    Icons.content_copy_outlined,
   ),
   image(
     '索引与解析',
     'Indexing & parsing',
     '图像处理',
     'Image processing',
-    Icons.image_outlined,
   ),
   audio(
     '索引与解析',
     'Indexing & parsing',
     '音频处理',
     'Audio processing',
-    Icons.volume_up_outlined,
   ),
   graph(
     '索引与解析',
     'Indexing & parsing',
     '关系图谱',
     'Relationship graph',
-    Icons.schema_outlined,
   ),
   advanced(
     '索引与解析',
     'Indexing & parsing',
     '高级设置',
     'Advanced settings',
-    Icons.tune,
   ),
   storage(
     '存储与数据',
     'Storage & data',
     '存储引擎',
     'Storage engine',
-    Icons.cloud_outlined,
   ),
   sources(
     '存储与数据',
     'Storage & data',
     '数据源同步',
     'Data source sync',
-    Icons.cloud_sync_outlined,
   ),
   activity(
     '管理与审计',
     'Management & audit',
     '活动记录',
     'Activity log',
-    Icons.history,
   );
 
-  const _Panel(this.group, this.groupEn, this.zh, this.en, this.icon);
+  const _Panel(this.group, this.groupEn, this.zh, this.en);
   final String group, groupEn, zh, en;
-  final IconData icon;
+
+  Widget icon(BuildContext context) => this == faq
+      ? const Icon(Icons.help_outline, size: 17)
+      : FlowySvg(
+          FlowySvgData('assets/flowy_icons/16x/kb_$name.svg'),
+          size: const Size.square(17),
+          color: IconTheme.of(context).color,
+        );
 }
 
 class _ParserEnginePicker extends StatefulWidget {
@@ -121,7 +122,6 @@ class _ParserEnginePickerState extends State<_ParserEnginePicker> {
   @override
   Widget build(BuildContext context) {
     final style = KnowledgeBaseStyle.of(context);
-    const accent = Color(0xFFFF3800);
     final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
           fontSize: 14,
           fontWeight: FontWeight.w400,
@@ -158,12 +158,11 @@ class _ParserEnginePickerState extends State<_ParserEnginePicker> {
                 foregroundColor: style.primary,
                 backgroundColor:
                     entry.key == widget.selected ? style.fill : null,
-                overlayColor: style.secondary,
                 textStyle: textStyle,
                 shape: shape,
-              ),
+              ).copyWith(overlayColor: dropdownOverlay),
               trailingIcon: entry.key == widget.selected
-                  ? const Icon(Icons.check, color: accent, size: 18)
+                  ? Icon(Icons.check, color: style.primary, size: 18)
                   : null,
               child: Text(entry.value,
                   maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -181,18 +180,20 @@ class _ParserEnginePickerState extends State<_ParserEnginePicker> {
               padding: const EdgeInsets.symmetric(horizontal: 14),
               foregroundColor: style.primary,
               disabledForegroundColor: style.muted,
-              backgroundColor: open ? style.surface : style.fill,
+              backgroundColor: style.fill,
               disabledBackgroundColor: style.fill,
               textStyle: textStyle,
-              side: BorderSide(color: open ? accent : Colors.transparent),
+              side: const BorderSide(color: Colors.transparent),
               shape: shape,
-            ),
+            ).dropdownTrigger(open),
             child: Row(children: [
               Expanded(
                   child: Text(widget.labels[widget.selected]!,
                       maxLines: 1, overflow: TextOverflow.ellipsis)),
-              Icon(open ? Icons.expand_less : Icons.expand_more,
-                  size: 18, color: open ? accent : style.muted),
+              DropdownArrow(
+                open: open,
+                child: Icon(Icons.expand_more, size: 18, color: style.muted),
+              ),
             ]),
           );
         },
@@ -442,7 +443,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   InputDecoration get _decoration => InputDecoration(
         isDense: true,
         filled: true,
-        fillColor: KnowledgeBaseStyle.of(context).fill,
+        fillColor: KnowledgeBaseStyle.of(context).controlFill,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide.none,
@@ -583,7 +584,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     String? help,
     bool inline = false,
     String? placeholder,
+    bool roundedMenu = false,
   }) {
+    final menuStyle = roundedMenu ? KnowledgeBaseStyle.of(context) : null;
     final selected = value(path, fallback) as String;
     final items = {
       ...options,
@@ -596,6 +599,10 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       initialValue: placeholder != null && selected.isEmpty ? null : selected,
       hint: placeholder == null ? null : Text(placeholder),
       decoration: _decoration,
+      borderRadius: menuStyle?.menuBorderRadius,
+      dropdownColor: menuStyle?.isDark == true
+          ? menuStyle?.surface
+          : menuStyle?.menuBackground,
       items: [
         for (final e in items.entries)
           DropdownMenuItem(
@@ -683,6 +690,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               : null,
           help: help,
           inline: inline,
+          roundedMenu: true,
         ),
       );
   Widget _segments(
@@ -695,6 +703,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   }) {
     final style = KnowledgeBaseStyle.of(context);
     final radius = BorderRadius.circular(6);
+    final selectedFill = style.isDark ? style.controlHighlight : style.surface;
+    final selectedText = style.isDark ? Colors.white : style.accent;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -702,7 +712,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         Container(
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
-            color: style.fill,
+            color: style.controlFill,
             borderRadius: BorderRadius.circular(9),
           ),
           child: Wrap(
@@ -714,7 +724,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                   enabled: onChanged != null,
                   child: Material(
                     color: selected == entry.key
-                        ? style.surface
+                        ? selectedFill
                         : Colors.transparent,
                     borderRadius: radius,
                     child: InkWell(
@@ -730,7 +740,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                           entry.value,
                           style: style.label.copyWith(
                             color: selected == entry.key
-                                ? style.accent
+                                ? selectedText
                                 : style.secondary,
                             fontWeight: selected == entry.key
                                 ? FontWeight.w600
@@ -756,15 +766,20 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     ValueChanged<bool> onChange,
   ) {
     final style = KnowledgeBaseStyle.of(context);
+    final selectedFill = style.isDark
+        ? const Color(0xFF262626)
+        : style.accent.withValues(alpha: .05);
+    final selectedBorder = style.isDark ? const Color(0xFF666666) : style.accent;
     return Material(
-      color: checked ? style.accent.withValues(alpha: .05) : style.surface,
+      color: checked ? selectedFill : style.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: checked ? style.accent : style.border),
+        side: BorderSide(color: checked ? selectedBorder : style.border),
       ),
       child: CheckboxListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        activeColor: style.accent,
+        activeColor: style.isDark ? style.primary : style.accent,
+        checkColor: style.isDark ? const Color(0xFF282828) : null,
         controlAffinity: ListTileControlAffinity.leading,
         title: Text(title),
         subtitle: Text(description, style: style.caption),
@@ -778,16 +793,10 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     if (await widget.onVisibility!() && mounted) _changed = true;
   }
 
-  List<Widget> _faqBasic() {
+  List<Widget> _idSection() {
     final style = KnowledgeBaseStyle.of(context);
     final id = value('id', widget.base.id) as String;
     return [
-      _hint(
-        t(
-          '设置知识库的名称和描述信息',
-          'Set the name and description of this knowledge base.',
-        ),
-      ),
       _label(t('知识库 ID', 'Knowledge base ID')),
       _hint(
         t('API 集成时可使用此 ID 指定知识库', 'Use this ID in WeKnora API requests.'),
@@ -818,9 +827,12 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                   ),
                   AFIconButton(
                     tooltip: t('复制 ID', 'Copy ID'),
-                    color: style.secondary,
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.copy_outlined, size: 17),
+                    icon: FlowySvg(
+                      FlowySvgs.copy_s,
+                      size: const Size.square(16),
+                      color: style.muted,
+                    ),
                     onPressed: () => Clipboard.setData(ClipboardData(text: id)),
                   ),
                 ],
@@ -830,6 +842,18 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         ),
       ),
       const SizedBox(height: 6),
+    ];
+  }
+
+  List<Widget> _faqBasic() {
+    return [
+      _hint(
+        t(
+          '设置知识库的名称和描述信息',
+          'Set the name and description of this knowledge base.',
+        ),
+      ),
+      ..._idSection(),
       _segments(
         t('知识库类型', 'Knowledge base type'),
         'faq',
@@ -904,7 +928,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       const SizedBox(height: 32),
       DecoratedBox(
         decoration: BoxDecoration(
-          color: style.fill,
+          color: style.controlFill,
+          border: style.isDark ? Border.all(color: style.controlBorder) : null,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Padding(
@@ -939,19 +964,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             trailing: const Icon(Icons.chevron_right, size: 18),
             onTap: _changeVisibility,
           ),
-      _label(t('知识库 ID', 'Knowledge base ID')),
-      _hint(t('API 集成时可使用此 ID 指定知识库', 'Use this ID in WeKnora API requests.')),
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: SelectableText(value('id') as String),
-        trailing: AFIconButton(
-          tooltip: t('复制 ID', 'Copy ID'),
-          icon: const Icon(Icons.copy_outlined, size: 18),
-          onPressed: () => Clipboard.setData(
-            ClipboardData(text: value('id') as String),
-          ),
-        ),
-      ),
+        ..._idSection(),
       ],
       _segments(
         t('知识库类型', 'Knowledge base type'),
@@ -1527,7 +1540,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             enabledBorder: outline,
             disabledBorder: outline,
-            focusedBorder: outline.copyWith(borderSide: BorderSide(color: style.accent)),
+            focusedBorder: outline.copyWith(
+              borderSide: BorderSide(color: style.secondary),
+            ),
           ),
           items: [
             if (!names.containsKey(original))
@@ -1576,7 +1591,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                       title: Text(instance['name'] as String),
                       subtitle: Text((instance['provider'] as String? ?? '').toUpperCase()),
                       trailing: instance['id'] == selected
-                          ? Icon(Icons.check, color: style.accent)
+                          ? Icon(Icons.check, color: style.primary)
                           : null,
                       onTap: _locked ? null : () => Navigator.pop(dialogContext, instance['id']),
                     ),
@@ -1787,6 +1802,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                 isExpanded: true,
                 initialValue: selected.isEmpty ? null : selected,
                 decoration: _decoration,
+                borderRadius: style.menuBorderRadius,
+                dropdownColor: style.menuBackground,
                 hint: Text(
                   options.isEmpty
                       ? t('暂无可用 ASR 模型', 'No ASR models available')
@@ -2140,77 +2157,105 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               (!_creating ||
                   (panel != _Panel.sources && panel != _Panel.activity)),
         );
-  Widget _nav(KnowledgeBaseStyle style) => Material(
-        color: style.fill,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+  Widget _nav(KnowledgeBaseStyle style, Color backgroundColor) {
+    final editingDocument = !_creating && !_editingFaq;
+    final fills = AppFlowyTheme.of(context).fillColorScheme;
+    final panels = ListView(
+      padding: _editingFaq
+          ? const EdgeInsets.fromLTRB(10, 2, 10, 8)
+          : editingDocument
+              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
+              : const EdgeInsets.all(8),
+      children: [
+        for (final panel in _panels) ...[
+          if (panel.index == 0 ||
+              _Panel.values[panel.index - 1].group != panel.group)
             Padding(
-              padding: _editingFaq
-                  ? const EdgeInsets.symmetric(horizontal: 20, vertical: 14)
-                  : const EdgeInsets.all(16),
-              child: Text(
-                _title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
+              padding: EdgeInsets.fromLTRB(8, _editingFaq ? 8 : 12, 4, 4),
+              child: _hint(t(panel.group, panel.groupEn)),
+            ),
+          ListTile(
+            key: ValueKey('settings-${panel.name}'),
+            dense: true,
+            minTileHeight: _editingFaq ? 34 : (editingDocument ? 36 : null),
+            visualDensity:
+                _creating ? VisualDensity.compact : VisualDensity.standard,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            horizontalTitleGap: editingDocument ? 8 : 6,
+            minLeadingWidth: 18,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+            ),
+            selected: panel == _panel,
+            selectedColor: style.isDark ? Colors.white : style.primary,
+            selectedTileColor: style.isDark
+                ? const Color(0xFF313131)
+                : fills.contentVisibleHover,
+            hoverColor: fills.contentHover,
+            focusColor: fills.contentVisibleHover,
+            splashColor: Colors.transparent,
+            leading: Builder(builder: panel.icon),
+            title: Text(t(panel.zh, panel.en)),
+            onTap: () => _select(panel),
+          ),
+        ],
+      ],
+    );
+
+    return Material(
+      color: backgroundColor,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: _editingFaq
+                ? const EdgeInsets.symmetric(horizontal: 20, vertical: 14)
+                : editingDocument
+                    ? const EdgeInsets.fromLTRB(18, 16, 18, 12)
+                    : const EdgeInsets.all(16),
+            child: Text(
+              _title,
+              style: TextStyle(
+                color: style.primary,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
               ),
             ),
-            Divider(height: 1, color: _editingFaq ? style.border : null),
-            Expanded(
-              child: ListView(
-                padding: _editingFaq
-                    ? const EdgeInsets.fromLTRB(10, 2, 10, 8)
-                    : const EdgeInsets.all(8),
-                children: [
-                  for (final panel in _panels) ...[
-                    if (panel.index == 0 ||
-                        _Panel.values[panel.index - 1].group != panel.group)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          8,
-                          _editingFaq ? 8 : 12,
-                          4,
-                          4,
-                        ),
-                        child: _hint(t(panel.group, panel.groupEn)),
-                      ),
-                    ListTile(
-                      key: ValueKey('settings-${panel.name}'),
-                      dense: true,
-                      minTileHeight: _editingFaq ? 34 : null,
-                      visualDensity: _editingFaq
-                          ? VisualDensity.standard
-                          : VisualDensity.compact,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                      horizontalTitleGap: 6,
-                      minLeadingWidth: 18,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      selected: panel == _panel,
-                      selectedColor: _editingFaq || panel == _Panel.storage
-                          ? style.accent
-                          : style.primary,
-                      selectedTileColor: style.border,
-                      leading: Icon(panel.icon, size: 17),
-                      title: Text(t(panel.zh, panel.en)),
-                      onTap: () => _select(panel),
-                    ),
-                  ],
-                ],
-              ),
+          ),
+          Divider(
+            height: 1,
+            indent: editingDocument ? 10 : null,
+            endIndent: editingDocument ? 10 : null,
+            color: fills.contentVisibleHover,
+          ),
+          Expanded(
+            // Keep scrolling ink effects below the fixed header.
+            child: Material(
+              type: MaterialType.transparency,
+              clipBehavior: Clip.hardEdge,
+              child: panels,
             ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final style = KnowledgeBaseStyle.of(context);
+    final useDarkSettingsColors = style.isDark && !_creating;
     final buttonShape =
         RoundedRectangleBorder(borderRadius: BorderRadius.circular(8));
+    const designSize = Size(1261, 800);
+    final viewport = MediaQuery.sizeOf(context);
+    // The prototype has a 1440-wide canvas and about 90 px of dialog margin.
+    final constraints = _creating || _editingFaq
+        ? const BoxConstraints(maxWidth: 1080, maxHeight: 810)
+        : BoxConstraints(
+            maxWidth: designSize.width * math.min(1.0, viewport.width / 1440),
+            maxHeight: designSize.height * math.min(1.0, viewport.height / 980),
+          );
     return PopScope(
       canPop: !_saving && !_changed && _created == null,
       onPopInvokedWithResult: (didPop, result) {
@@ -2218,20 +2263,30 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       },
       child: Dialog(
         clipBehavior: Clip.antiAlias,
-        backgroundColor: style.surface,
+        backgroundColor:
+            useDarkSettingsColors ? style.dialogSurface : style.surface,
+        surfaceTintColor: useDarkSettingsColors ? Colors.transparent : null,
         insetPadding: _editingFaq
             ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)
             : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1080, maxHeight: 810),
+          constraints: constraints,
           child: LayoutBuilder(
             builder: (_, box) => AbsorbPointer(
               absorbing: _saving,
               child: Row(
                 children: [
                   if (box.maxWidth >= 650)
-                    SizedBox(width: _editingFaq ? 194 : 178, child: _nav(style)),
+                    SizedBox(
+                      width: _editingFaq ? 194 : 178,
+                      child: _nav(
+                        style,
+                        useDarkSettingsColors
+                            ? const Color(0xFF202020)
+                            : style.fill,
+                      ),
+                    ),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2256,7 +2311,16 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                               },
                             ),
                           ),
-                        Expanded(child: _body()),
+                        Expanded(
+                          child: ListTileTheme.merge(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppFlowyTheme.of(context).borderRadius.m,
+                              ),
+                            ),
+                            child: _body(),
+                          ),
+                        ),
                         if (_panel != _Panel.sources &&
                             _panel != _Panel.activity) ...[
                           if (_error != null && _original != null)
@@ -2301,10 +2365,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                                 ),
                                 FilledButton(
                                   style: FilledButton.styleFrom(
-                                    backgroundColor: style.accent,
-                                    foregroundColor: style.isDark
-                                        ? Colors.black
-                                        : Colors.white,
+                                    backgroundColor: KnowledgeBaseStyle.orange,
+                                    foregroundColor: Colors.white,
                                     shape: buttonShape,
                                     minimumSize: const Size(136, 36),
                                   ),

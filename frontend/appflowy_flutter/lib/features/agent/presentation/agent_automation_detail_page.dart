@@ -16,6 +16,7 @@ class AgentAutomationDetailPage extends StatefulWidget {
     required this.service,
     required this.workspace,
     required this.automation,
+    required this.nextRunBuilder,
     required this.onEdit,
     required this.onChanged,
     required this.onActingChanged,
@@ -26,6 +27,7 @@ class AgentAutomationDetailPage extends StatefulWidget {
   final AgentAutomationService service;
   final Future<String> Function() workspace;
   final AgentAutomation automation;
+  final Widget Function(AgentAutomation, TextStyle) nextRunBuilder;
   final Future<bool> Function(BuildContext, AgentAutomation) onEdit;
   final VoidCallback onChanged;
   final ValueChanged<bool> onActingChanged;
@@ -136,15 +138,14 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
     final muted = Theme.of(context).brightness == Brightness.light
         ? const Color(0xFF666666)
         : theme.textColorScheme.secondary;
-    final surface = theme.surfaceColorScheme.primary;
+    final surface = Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFF191919)
+        : theme.surfaceColorScheme.primary;
     final line = foreground.withValues(alpha: .07);
     final supporting = TextStyle(fontSize: 13, color: muted);
     final timezone =
         automation.timezone == 'Asia/Shanghai' ? '亚洲/上海' : automation.timezone;
     final schedule = '${automation.scheduleSummary} · $timezone';
-    final next = automation.nextRunAt == null
-        ? null
-        : automation.nextRunLabel.replaceFirst('下次 ', '下次运行 ');
     final statusColor =
         automation.enabled ? theme.textColorScheme.success : muted;
 
@@ -303,7 +304,7 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
                                           fontWeight: FontWeight.w400)),
                               ],
                             )),
-                            if (next != null) Text(next, style: supporting),
+                            widget.nextRunBuilder(automation, supporting),
                           ],
                         ),
                       ),
@@ -350,7 +351,6 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
         foregroundColor: foreground,
         hoverColor: foreground.withValues(alpha: .05),
         focusColor: foreground.withValues(alpha: .18),
-        highlightColor: foreground.withValues(alpha: .09),
       ),
       icon: Icon(icon, size: 21),
     );
@@ -369,10 +369,10 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
         color: foreground,
         height: 1.5,
         fontWeight: FontWeight.w500);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Color.alphaBlend(foreground.withValues(alpha: .04),
-            theme.surfaceColorScheme.primary),
+        color: dark ? const Color(0xFF282828) : const Color(0xFFF7F7F7),
         borderRadius: const BorderRadius.all(Radius.circular(12)),
       ),
       child: Padding(
@@ -519,12 +519,15 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
           Padding(
             padding: const EdgeInsets.only(left: 24, top: 8),
             child: Material(
-              color: Color.alphaBlend(colors.primary.withValues(alpha: .04),
-                  theme.surfaceColorScheme.primary),
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xFF282828)
+                  : const Color(0xFFF7F7F7),
               borderRadius: BorderRadius.circular(12),
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
-                hoverColor: colors.primary.withValues(alpha: .04),
+                hoverColor: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF333333)
+                    : colors.primary.withValues(alpha: .04),
                 focusColor: colors.primary.withValues(alpha: .12),
                 onTap: () => showDialog<void>(
                   context: context,

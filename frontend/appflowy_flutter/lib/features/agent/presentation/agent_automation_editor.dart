@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:table_calendar/table_calendar.dart';
 
 import '../application/agent_automation.dart';
 import '../application/agent_automation_service.dart';
@@ -364,7 +365,6 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = AppFlowyTheme.of(context);
     final material = Theme.of(context);
     final colors = material.colorScheme;
     final inputBorder = OutlineInputBorder(
@@ -375,21 +375,12 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
       canPop: !saving,
       child: Dialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        backgroundColor: theme.surfaceColorScheme.primary,
+        backgroundColor: _dark ? const Color(0xFF191919) : Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
-          width: 1260,
-          height: switch (section) {
-            _Section.details => 800,
-            _Section.schedule when frequency == _Frequency.monthly => 914,
-            _Section.schedule
-                when const [_Frequency.daily, _Frequency.weekdays]
-                    .contains(frequency) =>
-              800,
-            _Section.schedule => 886,
-            _ => 852,
-          },
+          width: 1024,
+          height: 640,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 900;
@@ -401,7 +392,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                     child: ListView(
                       key: ValueKey(section),
                       padding: EdgeInsets.fromLTRB(
-                          wide ? 40 : 20, wide ? 30 : 16, wide ? 40 : 20, 24),
+                          wide ? 32 : 20, wide ? 18 : 16, wide ? 32 : 20, 24),
                       children: [
                         Text(section.label,
                             style: _text(24, 32, FontWeight.w600)),
@@ -418,7 +409,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                   Divider(height: 1, color: _line),
                   Padding(
                     padding: EdgeInsets.symmetric(
-                        horizontal: wide ? 40 : 16, vertical: 19),
+                        horizontal: wide ? 32 : 16, vertical: 12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -443,7 +434,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                                       ? '下次运行 · 未确定'
                                       : '下次运行 · ${_formatPreview(preview.first)}',
                               style:
-                                  _text(16, 22, FontWeight.w400, color: _muted),
+                                  _text(14, 20, FontWeight.w400, color: _muted),
                             ),
                             Row(
                               mainAxisSize: MainAxisSize.min,
@@ -496,7 +487,6 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                         colors.copyWith(primary: _accent, secondary: _accent),
                     hoverColor: _hover,
                     focusColor: _focus,
-                    highlightColor: _hover,
                     splashColor: Colors.transparent,
                     splashFactory: NoSplash.splashFactory,
                     textSelectionTheme: TextSelectionThemeData(
@@ -509,8 +499,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                         overlayColor: WidgetStateProperty.resolveWith(
                             (states) => states.contains(WidgetState.focused)
                                 ? _focus
-                                : states.contains(WidgetState.hovered) ||
-                                        states.contains(WidgetState.pressed)
+                                : states.contains(WidgetState.hovered)
                                     ? _hover
                                     : Colors.transparent),
                       ),
@@ -524,15 +513,15 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                       collapsedShape: const Border(),
                     ),
                     textTheme: material.textTheme.copyWith(
-                      bodyLarge: _text(16, 24, FontWeight.w400),
+                      bodyLarge: _text(14, 20, FontWeight.w400),
                     ),
                     inputDecorationTheme: InputDecorationTheme(
                       filled: true,
                       fillColor: _fieldSurface,
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 12),
-                      hintStyle: _text(16, 24, FontWeight.w400, color: _muted),
+                          horizontal: 14, vertical: 10),
+                      hintStyle: _text(14, 20, FontWeight.w400, color: _muted),
                       border: inputBorder,
                       enabledBorder: inputBorder,
                       focusedBorder: inputBorder.copyWith(
@@ -545,7 +534,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                     child: wide
                         ? Row(
                             children: [
-                              SizedBox(width: 230, child: navigation),
+                              SizedBox(width: 204, child: navigation),
                               Expanded(child: content),
                             ],
                           )
@@ -568,7 +557,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
   Color get _muted =>
       _dark ? _theme.textColorScheme.secondary : const Color(0xFF666666);
   Color get _fieldSurface =>
-      _dark ? _theme.surfaceColorScheme.layer01 : const Color(0xFFF7F7F7);
+      _dark ? const Color(0xFF282828) : const Color(0xFFF7F7F7);
   Color get _line =>
       _dark ? _theme.borderColorScheme.primary : const Color(0xFFF2F2F2);
   Color get _hover => _theme.fillColorScheme.contentHover;
@@ -619,7 +608,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                   const SizedBox(width: 8),
                   Expanded(
                       child: Text(target.label,
-                          style: _text(16, 22,
+                          style: _text(14, 20,
                               selected ? FontWeight.w600 : FontWeight.w400))),
                 ],
               ),
@@ -635,7 +624,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
         );
 
     return ColoredBox(
-      color: _dark ? _fieldSurface : const Color(0xFFF5F5F5),
+      color: _dark ? const Color(0xFF202020) : const Color(0xFFF5F5F5),
       child: wide
           ? ListView(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -726,7 +715,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                 onChanged: loadingModels
                     ? null
                     : (value) => setState(() => model = value),
-                textStyle: _text(16, 24, FontWeight.w400),
+                textStyle: _text(14, 20, FontWeight.w400),
                 fill: _fieldSurface,
                 border: _line,
               ),
@@ -750,8 +739,8 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                 children: [
                   TextField(
                     controller: instruction,
-                    maxLines: 6,
-                    style: _text(16, 24, FontWeight.w400),
+                    maxLines: 5,
+                    style: _text(14, 20, FontWeight.w400),
                     maxLength: 20000,
                     decoration: const InputDecoration(
                         contentPadding: EdgeInsets.fromLTRB(18, 14, 18, 34),
@@ -822,7 +811,6 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
           ),
           requiredField: true,
           separator: false,
-          verticalPadding: wide ? 30 : 16,
           hint: '运行时助手不能向你提问，需要审批的操作会暂停等待确认。',
         ),
         ExpansionTile(
@@ -862,7 +850,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
             ],
           ),
           requiredField: true,
-          verticalPadding: 24,
+          verticalPadding: 18,
         ),
         if (frequency == _Frequency.weekly)
           _field(
@@ -900,7 +888,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                           semanticLabel: _weekdays[i - 1],
                         ),
                         Text(_weekdays[i - 1],
-                            style: _text(16, 24, FontWeight.w400)),
+                            style: _text(14, 20, FontWeight.w400)),
                       ],
                     ),
                   ),
@@ -930,9 +918,15 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
         else if (once)
           _field(
             '运行时间',
-            _timeControl(
-                onceAt == null ? '选择日期和时间' : _format(onceAt!), _pickOnce,
-                placeholder: onceAt == null),
+            _AutomationTimePopover(
+              date: onceAt,
+              onDateChanged: (value) => _changeSchedule(() => onceAt = value),
+              builder: (onTap, date, _) => _timeControl(
+                date == null ? '选择日期和时间' : _format(date),
+                onTap,
+                placeholder: date == null,
+              ),
+            ),
             wide: wide,
           )
         else if (frequency != _Frequency.hourly)
@@ -941,7 +935,8 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
             _AutomationTimePopover(
               time: runTime,
               onChanged: (time) => _changeSchedule(() => runTime = time),
-              builder: (onTap) => _timeControl(_timeLabel(runTime), onTap),
+              builder: (onTap, _, time) =>
+                  _timeControl(_timeLabel(time ?? runTime), onTap),
             ),
             wide: wide,
           ),
@@ -998,14 +993,13 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                           const SizedBox(width: 12),
                           Expanded(
                               child: Text(_formatPreview(value),
-                                  style: _text(16, 24, FontWeight.w400))),
+                                  style: _text(14, 20, FontWeight.w400))),
                         ],
                       ),
                     ),
               ],
             ),
           ),
-          verticalPadding: wide ? 30 : 16,
           separator: false,
         ),
       ];
@@ -1048,9 +1042,14 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
               children: [
                 Expanded(
                     child: Text(label,
-                        style: _text(16, 24, FontWeight.w400,
+                        style: _text(14, 20, FontWeight.w400,
                             color: placeholder ? _muted : _ink))),
-                Icon(Icons.schedule_outlined, size: 20, color: _muted),
+                Icon(
+                    once
+                        ? Icons.calendar_today_outlined
+                        : Icons.schedule_outlined,
+                    size: 18,
+                    color: _muted),
               ],
             ),
           ),
@@ -1064,7 +1063,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
           '执行权限',
           InputDecorator(
             decoration: const InputDecoration(),
-            child: Text('修改前确认', style: _text(16, 24, FontWeight.w400)),
+            child: Text('修改前确认', style: _text(14, 20, FontWeight.w400)),
           ),
           hint: '需要审批的操作会暂停并通知你。',
           wide: wide,
@@ -1163,7 +1162,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
             _stepButton(
                 '增加$label', Icons.add, number >= max ? null : () => step(1)),
             const SizedBox(width: 16),
-            Text('分钟', style: _text(16, 24, FontWeight.w400)),
+            Text('分钟', style: _text(14, 20, FontWeight.w400)),
           ],
         );
       },
@@ -1182,7 +1181,6 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
           hoverColor: _hover,
           focusColor: _focus,
-          highlightColor: _hover,
         ),
       );
 
@@ -1207,7 +1205,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
         value: value,
         options: options,
         onChanged: onChanged,
-        textStyle: _text(16, 24, FontWeight.w400),
+        textStyle: _text(14, 20, FontWeight.w400),
         fill: _fieldSurface,
         border: _line,
       );
@@ -1226,7 +1224,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
     double? verticalPadding,
     VoidCallback? onLabelTap,
   }) {
-    final style = _text(18, 24, FontWeight.w600);
+    final style = _text(16, 22, FontWeight.w600);
     Widget heading = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1255,7 +1253,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
       children: [
         Padding(
           padding: EdgeInsets.symmetric(
-              vertical: verticalPadding ?? (wide ? 30 : 16)),
+              vertical: verticalPadding ?? (wide ? 18 : 16)),
           child: wide
               ? Row(
                   children: [
@@ -1272,55 +1270,6 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
         if (separator) Divider(height: 1, color: _line),
       ],
     );
-  }
-
-  Widget _pickerTheme(BuildContext context, Widget? child) {
-    final material = Theme.of(context);
-    return Theme(
-      data: material.copyWith(
-        colorScheme: material.colorScheme.copyWith(
-          primary: _accent,
-          secondary: _accent,
-          surfaceTint: Colors.transparent,
-        ),
-        hoverColor: _hover,
-        focusColor: _focus,
-        highlightColor: _hover,
-        splashFactory: NoSplash.splashFactory,
-      ),
-      child: child!,
-    );
-  }
-
-  Future<void> _pickOnce() async {
-    final now = DateTime.now();
-    final last = now.add(const Duration(days: 365));
-    final date = await showDatePicker(
-      context: context,
-      initialDate:
-          onceAt != null && onceAt!.isAfter(now) && onceAt!.isBefore(last)
-              ? onceAt!
-              : now,
-      firstDate: now,
-      lastDate: last,
-      builder: _pickerTheme,
-    );
-    if (date == null || !mounted) return;
-    final time = await showDialog<TimeOfDay>(
-      context: context,
-      builder: (context) => Dialog(
-        backgroundColor: AppFlowyTheme.of(context).surfaceColorScheme.primary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        child: _AutomationTimePanel(
-          time: TimeOfDay.fromDateTime(onceAt ?? now),
-          onCancel: () => Navigator.of(context).pop(),
-          onConfirm: (time) => Navigator.of(context).pop(time),
-        ),
-      ),
-    );
-    if (time == null || !mounted) return;
-    _changeSchedule(() => onceAt =
-        DateTime(date.year, date.month, date.day, time.hour, time.minute));
   }
 
   String _format(DateTime value) =>
@@ -1412,7 +1361,10 @@ class _EditorSelectState<T> extends State<_EditorSelect<T>> {
                             borderRadius: 6,
                             borderColor: (_, __, ___, ____) =>
                                 Colors.transparent,
-                            ringColor: (_, __, ___, ____) => focus,
+                            ringColor: (_, __, ___, ____) =>
+                                entry.key == widget.value
+                                    ? Colors.transparent
+                                    : focus,
                             backgroundColor: (_, hovering, __) =>
                                 hovering || entry.key == widget.value
                                     ? hover
@@ -1450,7 +1402,7 @@ class _EditorSelectState<T> extends State<_EditorSelect<T>> {
                 }
               },
               disabled: widget.onChanged == null,
-              padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
               borderRadius: 12,
               borderColor: (_, hovering, disabled, focused) =>
                   !disabled && (hovering || focused || controller.isOpen)
@@ -1492,14 +1444,18 @@ String _timeLabel(TimeOfDay time) =>
 
 class _AutomationTimePopover extends StatefulWidget {
   const _AutomationTimePopover({
-    required this.time,
-    required this.onChanged,
+    this.time,
+    this.onChanged,
+    this.date,
+    this.onDateChanged,
     required this.builder,
-  });
+  }) : assert((onDateChanged != null) != (time != null && onChanged != null));
 
-  final TimeOfDay time;
-  final ValueChanged<TimeOfDay> onChanged;
-  final Widget Function(VoidCallback) builder;
+  final TimeOfDay? time;
+  final ValueChanged<TimeOfDay>? onChanged;
+  final DateTime? date;
+  final ValueChanged<DateTime>? onDateChanged;
+  final Widget Function(VoidCallback, DateTime?, TimeOfDay?) builder;
 
   @override
   State<_AutomationTimePopover> createState() => _AutomationTimePopoverState();
@@ -1507,6 +1463,10 @@ class _AutomationTimePopover extends StatefulWidget {
 
 class _AutomationTimePopoverState extends State<_AutomationTimePopover> {
   final controller = AFPopoverController();
+  late double gap;
+  late double centerY;
+  DateTime? draftDate;
+  TimeOfDay? draftTime;
 
   @override
   void dispose() {
@@ -1517,34 +1477,73 @@ class _AutomationTimePopoverState extends State<_AutomationTimePopover> {
   @override
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
+    final withDate = widget.onDateChanged != null;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return AFPopover(
       controller: controller,
-      anchor: const AFAnchorAuto(offset: Offset(0, 6)),
+      anchor: const AFAnchorAuto(targetAnchor: Alignment.center),
       padding: EdgeInsets.zero,
-      decoration: BoxDecoration(
-        color: theme.surfaceColorScheme.primary,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: theme.textColorScheme.primary.withValues(alpha: .12),
-        ),
-        boxShadow: theme.shadow.small,
+      decoration: const BoxDecoration(),
+      popover: (_) {
+        final initial =
+            widget.date ?? DateTime.now().add(const Duration(hours: 1));
+        // Reserve half the field plus the gap on either side when the menu flips.
+        final viewport = MediaQuery.of(context);
+        final below =
+            viewport.size.height - viewport.viewInsets.bottom - centerY;
+        return ConstrainedBox(
+            constraints:
+                BoxConstraints(maxHeight: centerY > below ? centerY : below),
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: gap),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: dark ? const Color(0xFF202020) : Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: theme.textColorScheme.primary.withValues(alpha: .12),
+                  ),
+                  boxShadow: theme.shadow.small,
+                ),
+                child: SingleChildScrollView(
+                  child: _AutomationTimePanel(
+                    time: widget.time ?? TimeOfDay.fromDateTime(initial),
+                    date: withDate ? initial : null,
+                    onCancel: controller.hide,
+                    onPreview: (date, time) => setState(() {
+                      draftDate = date;
+                      draftTime = time;
+                    }),
+                    onConfirm: (date, time) {
+                      controller.hide();
+                      if (date == null) {
+                        widget.onChanged!(time);
+                      } else {
+                        widget.onDateChanged!(date);
+                      }
+                    },
+                  ),
+                ),
+              ),
+            ));
+      },
+      child: ListenableBuilder(
+        listenable: controller,
+        builder: (_, __) => widget.builder(() {
+          if (controller.isOpen) {
+            controller.hide();
+          } else {
+            final box = context.findRenderObject()! as RenderBox;
+            gap = box.size.height / 2 + 6;
+            centerY = box.localToGlobal(box.size.center(Offset.zero)).dy;
+            FocusManager.instance.primaryFocus?.unfocus();
+            draftDate = null;
+            draftTime = null;
+            controller.show();
+          }
+        }, controller.isOpen ? draftDate ?? widget.date : widget.date,
+            controller.isOpen ? draftTime : null),
       ),
-      popover: (_) => _AutomationTimePanel(
-        time: widget.time,
-        onCancel: controller.hide,
-        onConfirm: (time) {
-          controller.hide();
-          widget.onChanged(time);
-        },
-      ),
-      child: widget.builder(() {
-        if (controller.isOpen) {
-          controller.hide();
-        } else {
-          FocusManager.instance.primaryFocus?.unfocus();
-          controller.show();
-        }
-      }),
     );
   }
 }
@@ -1552,13 +1551,17 @@ class _AutomationTimePopoverState extends State<_AutomationTimePopover> {
 class _AutomationTimePanel extends StatefulWidget {
   const _AutomationTimePanel({
     required this.time,
+    required this.date,
     required this.onCancel,
+    required this.onPreview,
     required this.onConfirm,
   });
 
   final TimeOfDay time;
   final VoidCallback onCancel;
-  final ValueChanged<TimeOfDay> onConfirm;
+  final DateTime? date;
+  final void Function(DateTime?, TimeOfDay) onPreview;
+  final void Function(DateTime?, TimeOfDay) onConfirm;
 
   @override
   State<_AutomationTimePanel> createState() => _AutomationTimePanelState();
@@ -1567,6 +1570,17 @@ class _AutomationTimePanel extends StatefulWidget {
 class _AutomationTimePanelState extends State<_AutomationTimePanel> {
   static const _itemHeight = 32.0;
   static const _listHeight = 160.0;
+  late final today = DateUtils.dateOnly(DateTime.now());
+  late final last = DateUtils.addDaysToDate(today, 365);
+  late DateTime? date =
+      widget.date == null ? null : _inRange(DateUtils.dateOnly(widget.date!));
+
+  DateTime _inRange(DateTime value) => value.isBefore(today)
+      ? today
+      : value.isAfter(last)
+          ? last
+          : value;
+  late DateTime month = date!;
   late final hour = TextEditingController(text: _two(widget.time.hour));
   late final minute = TextEditingController(text: _two(widget.time.minute));
   late final hourScroll = _scroll(widget.time.hour, 24);
@@ -1590,10 +1604,20 @@ class _AutomationTimePanelState extends State<_AutomationTimePanel> {
     return h == null || m == null ? null : TimeOfDay(hour: h, minute: m);
   }
 
-  void _confirm() {
+  void _emit(void Function(DateTime?, TimeOfDay) callback) {
     final time = _time;
-    if (time != null) widget.onConfirm(time);
+    if (time == null) return;
+    final day = date;
+    callback(
+        day == null
+            ? null
+            : DateTime(day.year, day.month, day.day, time.hour, time.minute),
+        time);
   }
+
+  void _confirm() => _emit(widget.onConfirm);
+
+  void _preview() => _emit(widget.onPreview);
 
   @override
   void dispose() {
@@ -1629,11 +1653,14 @@ class _AutomationTimePanelState extends State<_AutomationTimePanel> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('选择时间',
-                    style: text.copyWith(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: primary)),
+                if (date != null)
+                  _calendar(text, primary, muted, border)
+                else
+                  Text('选择时间',
+                      style: text.copyWith(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: primary)),
                 const SizedBox(height: 14),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1691,6 +1718,89 @@ class _AutomationTimePanelState extends State<_AutomationTimePanel> {
     );
   }
 
+  Widget _calendar(TextStyle text, Color primary, Color muted, Color border) {
+    final accent = Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFFFF8A69)
+        : const Color(0xFFD83308);
+    final normal = text.copyWith(fontSize: 14, color: primary);
+    final quiet = text.copyWith(fontSize: 12, color: muted);
+    final faded = normal.copyWith(color: primary.withValues(alpha: .3));
+    final highlighted =
+        normal.copyWith(color: accent, fontWeight: FontWeight.w600);
+    Widget step(int delta, IconData icon, String label) {
+      final target = _inRange(DateUtils.addMonthsToMonthDate(month, delta));
+      return IconButton(
+        tooltip: label,
+        icon: Icon(icon, size: 18),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+        onPressed: DateUtils.isSameMonth(target, month)
+            ? null
+            : () => setState(() => month = target),
+      );
+    }
+
+    return Column(
+      children: [
+        Row(children: [
+          step(-12, Icons.keyboard_double_arrow_left, '上一年'),
+          step(-1, Icons.chevron_left, '上个月'),
+          Expanded(
+            child: Text('${month.year}年${month.month}月',
+                textAlign: TextAlign.center,
+                style: normal.copyWith(fontWeight: FontWeight.w600)),
+          ),
+          step(1, Icons.chevron_right, '下个月'),
+          step(12, Icons.keyboard_double_arrow_right, '下一年'),
+        ]),
+        const SizedBox(height: 6),
+        TableCalendar<void>(
+          firstDay: today,
+          lastDay: last,
+          focusedDay: month,
+          headerVisible: false,
+          availableGestures: AvailableGestures.horizontalSwipe,
+          sixWeekMonthsEnforced: true,
+          rowHeight: 31,
+          daysOfWeekHeight: 28,
+          daysOfWeekStyle: DaysOfWeekStyle(
+            dowTextFormatter: (day, _) => '日一二三四五六'[day.weekday % 7],
+            weekdayStyle: quiet,
+            weekendStyle: quiet,
+            decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: border))),
+          ),
+          calendarStyle: CalendarStyle(
+            cellMargin: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            defaultTextStyle: normal,
+            weekendTextStyle: normal,
+            outsideTextStyle: faded,
+            disabledTextStyle: faded,
+            todayTextStyle: highlighted,
+            // AnimatedContainer cannot interpolate a circle into a rounded box.
+            defaultDecoration: const BoxDecoration(),
+            weekendDecoration: const BoxDecoration(),
+            outsideDecoration: const BoxDecoration(),
+            disabledDecoration: const BoxDecoration(),
+            todayDecoration: const BoxDecoration(),
+            selectedTextStyle: highlighted,
+            selectedDecoration: BoxDecoration(
+              color: accent.withValues(alpha: .14),
+              borderRadius: BorderRadius.circular(7),
+            ),
+          ),
+          selectedDayPredicate: (day) => isSameDay(day, date),
+          onPageChanged: (day) =>
+              setState(() => month = DateUtils.dateOnly(day)),
+          onDaySelected: (day, _) => setState(() {
+            date = month = DateUtils.dateOnly(day);
+            _preview();
+          }),
+        ),
+      ],
+    );
+  }
+
   Widget _column(
     String label,
     TextEditingController controller,
@@ -1728,7 +1838,9 @@ class _AutomationTimePanelState extends State<_AutomationTimePanel> {
               color: primary),
           decoration: InputDecoration(
             filled: true,
-            fillColor: hover,
+            fillColor: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xFF282828)
+                : const Color(0xFFF7F7F7),
             contentPadding:
                 const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
             isDense: true,
@@ -1739,6 +1851,7 @@ class _AutomationTimePanelState extends State<_AutomationTimePanel> {
           ),
           onChanged: (_) {
             setState(() {});
+            _preview();
             final value = _value(controller, count);
             if (value != null && scroll.hasClients) {
               scroll.jumpTo(((value - 2) * _itemHeight)
@@ -1747,75 +1860,78 @@ class _AutomationTimePanelState extends State<_AutomationTimePanel> {
           },
           onSubmitted: (_) => _confirm(),
         ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: _listHeight,
-          child: ScrollConfiguration(
-            behavior:
-                ScrollConfiguration.of(context).copyWith(scrollbars: false),
-            child: RawScrollbar(
-              controller: scroll,
-              thumbVisibility: true,
-              thumbColor: primary.withValues(alpha: .20),
-              radius: const Radius.circular(3),
-              thickness: 3,
-              child: ListView.builder(
+        if (date == null) const SizedBox(height: 8),
+        if (date == null)
+          SizedBox(
+            height: _listHeight,
+            child: ScrollConfiguration(
+              behavior:
+                  ScrollConfiguration.of(context).copyWith(scrollbars: false),
+              child: RawScrollbar(
                 controller: scroll,
-                primary: false,
-                padding: const EdgeInsets.only(right: 7),
-                itemExtent: _itemHeight,
-                itemCount: count,
-                itemBuilder: (context, index) {
-                  final active = index == selected;
-                  return Semantics(
-                    label: '$label ${_two(index)}',
-                    selected: active,
-                    button: true,
-                    child: AFBaseButton(
-                      key: ValueKey('automation-time-$label-$index'),
-                      borderRadius: 6,
-                      padding: EdgeInsets.zero,
-                      borderColor: (_, __, ___, ____) => Colors.transparent,
-                      ringColor: (_, __, ___, ____) =>
-                          primary.withValues(alpha: .16),
-                      backgroundColor: (_, hovering, __) => active
-                          ? primary.withValues(alpha: .095)
-                          : hovering
-                              ? hover
-                              : Colors.transparent,
-                      onTap: () => setState(() {
-                        controller.text = _two(index);
-                      }),
-                      builder: (_, __, ___) => Row(
-                        children: [
-                          const SizedBox(width: 20),
-                          Expanded(
-                            child: Text(
-                              _two(index),
-                              textAlign: TextAlign.center,
-                              style: text.copyWith(
-                                fontSize: 14,
-                                color: primary,
-                                fontWeight:
-                                    active ? FontWeight.w600 : FontWeight.w400,
+                thumbVisibility: true,
+                thumbColor: primary.withValues(alpha: .20),
+                radius: const Radius.circular(3),
+                thickness: 3,
+                child: ListView.builder(
+                  controller: scroll,
+                  primary: false,
+                  padding: const EdgeInsets.only(right: 7),
+                  itemExtent: _itemHeight,
+                  itemCount: count,
+                  itemBuilder: (context, index) {
+                    final active = index == selected;
+                    return Semantics(
+                      label: '$label ${_two(index)}',
+                      selected: active,
+                      button: true,
+                      child: AFBaseButton(
+                        key: ValueKey('automation-time-$label-$index'),
+                        borderRadius: 6,
+                        padding: EdgeInsets.zero,
+                        borderColor: (_, __, ___, ____) => Colors.transparent,
+                        ringColor: (_, __, ___, ____) =>
+                            primary.withValues(alpha: .16),
+                        backgroundColor: (_, hovering, __) => active
+                            ? primary.withValues(alpha: .095)
+                            : hovering
+                                ? hover
+                                : Colors.transparent,
+                        onTap: () => setState(() {
+                          controller.text = _two(index);
+                          _preview();
+                        }),
+                        builder: (_, __, ___) => Row(
+                          children: [
+                            const SizedBox(width: 20),
+                            Expanded(
+                              child: Text(
+                                _two(index),
+                                textAlign: TextAlign.center,
+                                style: text.copyWith(
+                                  fontSize: 14,
+                                  color: primary,
+                                  fontWeight: active
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                ),
                               ),
                             ),
-                          ),
-                          SizedBox(
-                            width: 20,
-                            child: active
-                                ? Icon(Icons.check, size: 14, color: muted)
-                                : null,
-                          ),
-                        ],
+                            SizedBox(
+                              width: 20,
+                              child: active
+                                  ? Icon(Icons.check, size: 14, color: muted)
+                                  : null,
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }

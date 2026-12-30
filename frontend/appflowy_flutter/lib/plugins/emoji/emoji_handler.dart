@@ -77,7 +77,7 @@ class _EmojiHandlerState extends State<EmojiHandler> {
     if (kCachedEmojiData != null) {
       loadEmojis(kCachedEmojiData!);
     } else {
-      EmojiData.builtIn().then(
+      loadEmojiData().then(
         (value) {
           kCachedEmojiData = value;
           loadEmojis(value);

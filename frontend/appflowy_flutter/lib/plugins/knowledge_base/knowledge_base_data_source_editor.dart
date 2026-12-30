@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
@@ -905,7 +906,11 @@ class _KnowledgeBaseDataSourceEditorState
                         key: ValueKey('source-schedule-$_schedule'),
                         initialValue: _schedule,
                         isExpanded: true,
-                        decoration: _decoration(text('同步计划', 'Schedule')),
+                        decoration: dropdownDecoration(
+                          context,
+                          text('同步计划', 'Schedule'),
+                          outlined: true,
+                        ),
                         items: [
                           DropdownMenuItem(
                             value: '',
@@ -945,7 +950,11 @@ class _KnowledgeBaseDataSourceEditorState
                       DropdownButtonFormField<String>(
                         key: ValueKey('source-mode-$_mode'),
                         initialValue: _mode,
-                        decoration: _decoration(text('同步方式', 'Sync mode')),
+                        decoration: dropdownDecoration(
+                          context,
+                          text('同步方式', 'Sync mode'),
+                          outlined: true,
+                        ),
                         items: [
                           DropdownMenuItem(
                             value: 'incremental',
@@ -967,8 +976,11 @@ class _KnowledgeBaseDataSourceEditorState
                       DropdownButtonFormField<String>(
                         key: ValueKey('source-conflict-$_conflict'),
                         initialValue: _conflict,
-                        decoration:
-                            _decoration(text('内容冲突处理', 'Conflict handling')),
+                        decoration: dropdownDecoration(
+                          context,
+                          text('内容冲突处理', 'Conflict handling'),
+                          outlined: true,
+                        ),
                         items: [
                           DropdownMenuItem(
                             value: 'overwrite',

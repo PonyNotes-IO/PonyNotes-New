@@ -623,7 +623,7 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
       if (widget.route.initialValue != null &&
           widget.route.items[i].represents(widget.route.initialValue)) {
         item = ColoredBox(
-          color: Theme.of(context).highlightColor,
+          color: Theme.of(context).indicatorColor,
           child: item,
         );
       }

@@ -1,5 +1,6 @@
 // ThemeData in mobile
 import 'package:appflowy/plugins/document/presentation/editor_plugins/mobile_toolbar_v3/aa_menu/_toolbar_theme.dart';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
 import 'package:appflowy_ui/platform_font.dart';
 import 'package:flowy_infra/size.dart';
@@ -77,6 +78,10 @@ class MobileAppearance extends BaseAppearance {
 
     return ThemeData(
       useMaterial3: false,
+      // Pressing must not paint over hover, focus or selection.
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
       primaryColor: colorTheme.primary, //primary 100
       primaryColorLight: const Color(0xFF57B5F8), //primary 80
       dividerColor: colorTheme.outline, //caption
@@ -105,9 +110,13 @@ class MobileAppearance extends BaseAppearance {
           return colorTheme.outline;
         }),
       ),
-      // button
+      menuButtonTheme: const MenuButtonThemeData(
+        style: ButtonStyle(overlayColor: dropdownOverlay),
+      ),
+      // Material 2 buttons default to InkRipple even with ThemeData.splashFactory.
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ButtonStyle(
+          splashFactory: NoSplash.splashFactory,
           fixedSize: WidgetStateProperty.all(const Size.fromHeight(48)),
           elevation: WidgetStateProperty.all(0),
           textStyle: WidgetStateProperty.all(
@@ -131,6 +140,7 @@ class MobileAppearance extends BaseAppearance {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: ButtonStyle(
+          splashFactory: NoSplash.splashFactory,
           textStyle: WidgetStateProperty.all(
             TextStyle(
               fontSize: 14,
@@ -153,6 +163,7 @@ class MobileAppearance extends BaseAppearance {
       ),
       textButtonTheme: TextButtonThemeData(
         style: ButtonStyle(
+          splashFactory: NoSplash.splashFactory,
           textStyle: WidgetStateProperty.all(fontStyle),
         ),
       ),

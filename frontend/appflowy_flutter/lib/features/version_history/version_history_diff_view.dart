@@ -24,9 +24,9 @@ Color historyMark(BuildContext context, HistoryChange change) {
   final dark = Theme.of(context).brightness == Brightness.dark;
   return switch (change) {
     HistoryChange.added =>
-      dark ? const Color(0xFF21483E) : const Color(0xFFD9F0E6),
+      dark ? const Color(0xFF425E51) : const Color(0xFFD9F0E6),
     HistoryChange.removed =>
-      dark ? const Color(0xFF592F34) : const Color(0xFFFFE0E0),
+      dark ? const Color(0xFF5E2D2D) : const Color(0xFFFFE0E0),
     HistoryChange.unchanged => Colors.transparent,
   };
 }
@@ -244,7 +244,7 @@ class HistoryDiffView extends StatelessWidget {
       disableSelectionService: true,
       editorStyle: base.copyWith(
         textStyleConfiguration: text.copyWith(
-          text: text.text.copyWith(fontSize: 14.25),
+          text: text.text.copyWith(fontSize: 14),
           lineHeight: 1.65,
           applyHeightToFirstAscent: true,
         ),
@@ -256,7 +256,7 @@ class HistoryDiffView extends StatelessWidget {
             : Text(
                 view.name.isEmpty ? 'versionHistory.untitled'.tr() : view.name,
                 style: const TextStyle(
-                  fontSize: 32,
+                  fontSize: 27,
                   height: 1.4,
                   fontWeight: FontWeight.w600,
                 ),
@@ -318,7 +318,7 @@ class _PreviewBlock extends BlockComponentStatelessWidget {
         : 1;
     final face = heading
         ? base.copyWith(
-            fontSize: [32.0, 28.0, 24.0, 20.0, 18.0, 16.0][level - 1],
+            fontSize: [27.0, 24.0, 20.0, 17.0, 15.0, 14.0][level - 1],
             height: 1.4,
             fontWeight: FontWeight.w700,
           )

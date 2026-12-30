@@ -40,8 +40,8 @@ class AFTextMenuItem extends StatelessWidget {
   /// Whether to show the selected background color.
   final bool showSelectedBackground;
 
-  /// Called when the menu item is tapped.
-  final VoidCallback onTap;
+  /// Called when the menu item is tapped. Null disables the item.
+  final VoidCallback? onTap;
 
   /// Widget to display after the title (e.g., a trailing icon).
   final Widget? trailing;
@@ -49,11 +49,15 @@ class AFTextMenuItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
-    return AFMenuItem(
+    final enabled = onTap != null;
+    final item = AFMenuItem(
       title: Text(
         title,
         style: theme.textStyle.body.standard(
-          color: titleColor ?? theme.textColorScheme.primary,
+          color: titleColor ??
+              (enabled
+                  ? theme.textColorScheme.primary
+                  : theme.textColorScheme.tertiary),
         ),
       ),
       subtitle: subtitle != null
@@ -70,5 +74,12 @@ class AFTextMenuItem extends StatelessWidget {
       showSelectedBackground: showSelectedBackground,
       onTap: onTap,
     );
+    return enabled
+        ? item
+        : Semantics(
+            button: true,
+            enabled: false,
+            child: ExcludeFocus(child: item),
+          );
   }
 }

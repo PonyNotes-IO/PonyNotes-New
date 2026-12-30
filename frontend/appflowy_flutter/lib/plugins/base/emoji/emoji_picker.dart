@@ -12,6 +12,25 @@ import 'package:flutter_emoji_mart/flutter_emoji_mart.dart';
 // use a global value to store the selected emoji to prevent reloading every time.
 EmojiData? kCachedEmojiData;
 const _kRecentEmojiCategoryId = 'Recent';
+const _kBlockedEmojiIds = {'flag-tw'};
+
+Future<EmojiData> loadEmojiData() async =>
+    filterEmojiData(await EmojiData.builtIn());
+
+EmojiData filterEmojiData(EmojiData data) {
+  return data.copyWith(
+    categories: [
+      for (final category in data.categories)
+        category.copyWith(
+          emojiIds: category.emojiIds
+              .where((id) => !_kBlockedEmojiIds.contains(id))
+              .toList(),
+        ),
+    ],
+    emojis: Map<String, Emoji>.of(data.emojis)
+      ..removeWhere((id, _) => _kBlockedEmojiIds.contains(id)),
+  );
+}
 
 class EmojiPickerResult {
   EmojiPickerResult({
@@ -53,7 +72,7 @@ class _FlowyEmojiPickerState extends State<FlowyEmojiPicker> {
     if (kCachedEmojiData != null) {
       loadEmojis(kCachedEmojiData!);
     } else {
-      EmojiData.builtIn().then(
+      loadEmojiData().then(
         (value) {
           kCachedEmojiData = value;
           loadEmojis(value);
@@ -134,7 +153,8 @@ class _FlowyEmojiPickerState extends State<FlowyEmojiPicker> {
 
   void loadEmojis(EmojiData data) {
     RecentIcons.getEmojiIds().then((v) {
-      if (v.isEmpty) {
+      final ids = v.where((id) => data.emojis.containsKey(id)).toList();
+      if (ids.isEmpty) {
         emojiData = data;
         if (mounted) setState(() => loaded = true);
         return;
@@ -144,7 +164,7 @@ class _FlowyEmojiPickerState extends State<FlowyEmojiPicker> {
         0,
         Category(
           id: _kRecentEmojiCategoryId,
-          emojiIds: v.sublist(0, min(widget.emojiPerLine, v.length)),
+          emojiIds: ids.sublist(0, min(widget.emojiPerLine, ids.length)),
         ),
       );
       emojiData = EmojiData(categories: categories, emojis: data.emojis);

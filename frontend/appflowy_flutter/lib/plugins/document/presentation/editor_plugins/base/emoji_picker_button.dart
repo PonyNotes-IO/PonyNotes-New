@@ -126,6 +126,9 @@ class _DesktopEmojiPickerButton extends StatelessWidget {
       offset: offset,
       margin: EdgeInsets.zero,
       direction: direction ?? PopoverDirection.rightWithTopAligned,
+      decorationColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF202020)
+          : null,
       popupBuilder: (_) => Container(
         width: emojiPickerSize.width,
         height: emojiPickerSize.height,

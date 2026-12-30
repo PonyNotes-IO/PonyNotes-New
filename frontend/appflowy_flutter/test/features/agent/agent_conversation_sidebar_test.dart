@@ -3,7 +3,10 @@ import 'dart:ui' as ui;
 
 import 'package:appflowy/features/agent/application/agent_conversations.dart';
 import 'package:appflowy/features/agent/presentation/agent_conversation_sidebar.dart';
+import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
+import 'package:appflowy/workspace/application/settings/appearance/desktop_appearance.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:flowy_infra/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -80,7 +83,14 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final capture = GlobalKey();
-      const entries = [
+      final entries = [
+        if (variant.size.height > 240)
+          const AgentConversation(
+            id: 'shared',
+            title: '空间共同讨论',
+            visibility: AgentConversationVisibility.shared,
+            creatorName: 'Model Member Test',
+          ),
         AgentConversation(id: 'first', title: 'OP考研笔记本'),
         AgentConversation(id: 'second', title: 'OP考研笔记本'),
         AgentConversation(id: 'third', title: '每日读书笔记本'),
@@ -114,9 +124,11 @@ void main() {
                 : AppFlowyDefaultTheme().light(),
             child: MaterialApp(
               debugShowCheckedModeBanner: false,
-              theme: ThemeData(
-                brightness: variant.dark ? Brightness.dark : Brightness.light,
-                fontFamily: 'SidebarTestFont',
+              theme: DesktopAppearance().getThemeData(
+                AppTheme.fallback,
+                variant.dark ? Brightness.dark : Brightness.light,
+                'SidebarTestFont',
+                builtInCodeFontFamily,
               ),
               home: StatefulBuilder(
                 builder: (_, setState) => AgentConversationSidebar(
@@ -138,28 +150,66 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byIcon(Icons.refresh), findsNothing);
 
+      final icons = find.byIcon(Icons.chat_bubble_outline);
       final output =
           Platform.environment['PONYNOTES_AGENT_SIDEBAR_SCREENSHOTS'];
-      if (output != null) {
-        await tester.runAsync(() async {
-          final image = await (capture.currentContext!.findRenderObject()!
-                  as RenderRepaintBoundary)
-              .toImage();
-          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-          await Directory(output).create(recursive: true);
-          await File('$output/sidebar-${variant.name}.png')
-              .writeAsBytes(bytes!.buffer.asUint8List());
-          image.dispose();
+      // Sample the painted gutter, not the declared color beneath the ink layers.
+      Future<int?> background(int index, [String? suffix]) {
+        final icon = tester.getRect(icons.at(index));
+        final boundary =
+            tester.renderObject<RenderRepaintBoundary>(find.byKey(capture));
+        return tester.runAsync(() async {
+          final image = await boundary.toImage();
+          try {
+            if (output != null && suffix != null) {
+              final png =
+                  await image.toByteData(format: ui.ImageByteFormat.png);
+              await Directory(output).create(recursive: true);
+              await File('$output/sidebar-${variant.name}$suffix.png')
+                  .writeAsBytes(png!.buffer.asUint8List());
+            }
+            final pixels = await image.toByteData();
+            final offset =
+                icon.center.dy.floor() * image.width + icon.left.floor() - 4;
+            return pixels!.getUint32(offset * 4);
+          } finally {
+            image.dispose();
+          }
         });
       }
 
+      final selectedColor = await background(0);
+      final mouse =
+          await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      for (final index in [2, if (variant.size.height > 240) 4]) {
+        final position = tester.getCenter(icons.at(index));
+        await mouse.moveTo(position);
+        await tester.pumpAndSettle();
+        final hovered = await background(index, index == 2 ? '' : null);
+        await mouse.down(position);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(await background(index, '-press-$index'), hovered);
+        await mouse.up();
+        await tester.pump();
+        expect(await background(index), selectedColor);
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(await background(index, '-selected-$index'), selectedColor);
+        await tester.pumpAndSettle();
+        expect(await background(index), selectedColor);
+        expect(selected, index == 2 ? 'third' : 'shared');
+      }
+      await mouse.removePointer();
+      final sharedLabel =
+          variant.size.height > 240 ? '创建者：Model Member Test' : '暂无协作对话';
       await tester.tap(find.text('私有对话'));
       await tester.pumpAndSettle();
       expect(find.text('每日读书笔记本'), findsNothing);
-      expect(find.text('暂无协作对话'), findsOneWidget);
+      expect(find.text(sharedLabel), findsOneWidget);
       await tester.tap(find.text('协作对话'));
       await tester.pumpAndSettle();
-      expect(find.text('暂无协作对话'), findsNothing);
+      expect(find.text(sharedLabel), findsNothing);
       await tester.tap(find.text('私有对话'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('每日读书笔记本'));
@@ -213,7 +263,9 @@ void main() {
     await tester.pump();
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.textContaining('还没有对话'), findsNothing);
-    final addButtons = find.widgetWithIcon(IconButton, Icons.add);
+    final addButtons = find.byWidgetPredicate(
+      (w) => w is IconButton && w.icon is Icon && (w.icon as Icon).icon == Icons.add,
+    );
     expect(addButtons, findsNWidgets(2));
     for (final button in tester.widgetList<IconButton>(addButtons)) {
       expect(button.onPressed, isNull);

@@ -805,7 +805,7 @@ class _SettingsSharingViewState extends State<SettingsSharingView> {
     ).copyWith(
       overlayColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.pressed)) {
-          return fills.contentVisibleHover;
+          return Colors.transparent;
         }
         if (states.contains(WidgetState.hovered) ||
             states.contains(WidgetState.focused)) {

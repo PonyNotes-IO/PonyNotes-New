@@ -23,7 +23,7 @@ ThemeData modelControlsTheme(BuildContext context) {
     ),
     overlayColor: WidgetStateProperty.resolveWith(
       (states) => states.contains(WidgetState.pressed)
-          ? text.withValues(alpha: .08)
+          ? Colors.transparent
           : feedback,
     ),
     side: WidgetStateProperty.resolveWith(
@@ -199,6 +199,86 @@ class KnowledgeProviderIcon extends StatelessWidget {
       Icons.code,
       size: size,
       color: AppFlowyTheme.of(context).iconColorScheme.secondary,
+    );
+  }
+}
+
+class KnowledgeModelFilters extends StatelessWidget {
+  const KnowledgeModelFilters({
+    super.key,
+    required this.selected,
+    required this.models,
+    required this.onSelected,
+  });
+
+  final KnowledgeModelType? selected;
+  final List<KnowledgeModel> models;
+  final ValueChanged<KnowledgeModelType?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppFlowyTheme.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final compact = MediaQuery.sizeOf(context).width < 480;
+    final selectedBackground = dark
+        ? theme.surfaceContainerColorScheme.layer01
+        : const Color(0xFFF4F3F3);
+    final selectedColor =
+        dark ? theme.textColorScheme.primary : const Color(0xFF333333);
+    final unselectedColor =
+        dark ? theme.textColorScheme.secondary : const Color(0xFF666666);
+    final style = TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      minimumSize: const Size(0, 32),
+      tapTargetSize: compact
+          ? MaterialTapTargetSize.padded
+          : MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.standard,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+      textStyle: DefaultTextStyle.of(context).style.copyWith(
+            fontSize: compact ? 14 : 16,
+            fontWeight: FontWeight.w400,
+            height: 22 / 16,
+          ),
+    );
+
+    return Wrap(
+      spacing: compact ? 12 : 24,
+      runSpacing: 8,
+      children: [
+        for (final type in [null, ...KnowledgeModelType.values])
+          Semantics(
+            selected: type == selected,
+            child: TextButton(
+              onPressed: () => onSelected(type),
+              style: style.copyWith(
+                foregroundColor: WidgetStatePropertyAll(
+                  type == selected ? selectedColor : unselectedColor,
+                ),
+                backgroundColor: WidgetStatePropertyAll(
+                  type == selected ? selectedBackground : Colors.transparent,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    knowledgeModelIcon(type),
+                    size: compact ? 16 : 20,
+                    weight: 350,
+                    color: type == selected ? modelAccent : unselectedColor,
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      '${type?.label ?? '全部'} (${type == null ? models.length : models.where((model) => model.type == type).length})',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

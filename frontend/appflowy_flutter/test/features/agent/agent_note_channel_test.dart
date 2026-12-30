@@ -41,7 +41,22 @@ class _Tools extends McpTools {
   _Tools() : super(endpoint: 'test', version: '1');
   int writes = 0;
   @override
+  Future<CallToolResult> executeAgentAutomation(
+    Map<String, dynamic> args, {
+    required Future<bool> Function(Map<String, dynamic>) approve,
+    required Future<bool> Function() isCurrent,
+  }) async {
+    final allowed =
+        await approve({...args, 'next_run_at': '2030-12-02T01:00:00Z'}) &&
+            await isCurrent();
+    if (allowed) writes++;
+    return CallToolResult(content: const [], isError: !allowed);
+  }
+
+  @override
   List<McpToolSpec> get toolSpecs => [
+        super.toolSpecs
+            .firstWhere((s) => s.name == McpTools.createAutomationTool),
         for (final name in ['read', 'delete'])
           McpToolSpec(
             name: name,
@@ -147,6 +162,50 @@ void main() {
       });
     }
   }
+  testWidgets('even full mode waits for validated automation approval and expires it',
+      (tester) async {
+    final service = _Service();
+    final controller = _Controller(service)
+      ..providerConfig = const AiProviderConfig(modelName: 'custom');
+    await controller.connect();
+    await controller.configurePermissions(mode: 'full');
+    for (final id in ['approved', 'expired']) {
+      service.call = {
+        'id': id,
+        'name': McpTools.createAutomationTool,
+        'arguments': {
+          'workspace_id': 'workspace',
+          'name': '摘要',
+          'instruction': '汇总项目笔记',
+          'trigger': {
+            'type': 'cron',
+            'expr': '0 9 * * *',
+            'timezone': 'Asia/Shanghai',
+          },
+        },
+      };
+      await tester.pump(const Duration(seconds: 1));
+      final request = controller.interactions.single;
+      expect(request['preview'], contains('2030-12-02T01:00:00Z'));
+      expect(request['preview'], contains('Asia/Shanghai'));
+      expect(request['preview'], contains('汇总项目笔记'));
+      await tester.pump(Duration(seconds: id == 'approved' ? 65 : 111));
+      if (id == 'approved') {
+        expect(controller.tools.writes, 0);
+        expect(controller.interactions.single, request);
+      } else {
+        expect(controller.interactions, isEmpty);
+      }
+      controller.respond(request, true);
+      await tester.pump();
+      expect(controller.tools.writes, 1);
+      expect(service.results.last['result']['isError'] == true, id == 'expired');
+    }
+    await controller.disconnect();
+    controller.dispose();
+    await tester.pump();
+  });
+
   testWidgets('invalid and in-flight mode changes retain the current policy',
       (tester) async {
     final controller = _Controller(_Service())

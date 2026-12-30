@@ -410,6 +410,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
       child: TextButtonTheme(
         data: TextButtonThemeData(
           style: TextButton.styleFrom(
+            splashFactory: NoSplash.splashFactory,
             foregroundColor: muted,
             textStyle:
                 Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12),
@@ -489,6 +490,7 @@ class _AgentConversationsPageState extends State<AgentConversationsPage> {
               child: Focus(
                 onKeyEvent: _submitKey,
                 child: AgentReferenceField(
+                  useAskAIIcon: true,
                   controller: input,
                   selected: selectedReferences,
                   hasUnavailableAgent: _blockedAgentDraft,

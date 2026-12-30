@@ -1089,6 +1089,42 @@ void main() {
       '/api/ai/agent/models',
       base,
     ]);
+
+    final agentTools = McpTools(
+      endpoint: account.baseUrl,
+      version: 'test',
+      cloudAccount: () async => account,
+      forAskAi: true,
+      isAgentChannel: true,
+      isToolAllowed: (_) => true,
+    );
+    for (final decision in ['deny', 'revoked', 'allow']) {
+      requests.clear();
+      saved = null;
+      var pending = true;
+      final previews = <Object?>[];
+      final bridge = AgentNoteBridge(
+        tools: agentTools,
+        workspaceId: workspace,
+        isCurrent: () async => pending,
+        approve: (_, validated, __) async {
+          previews.add(validated['next_run_at']);
+          pending = decision != 'revoked';
+          return decision != 'deny';
+        },
+      );
+      final response = await bridge.execute(tool, args);
+      expect(previews, ['2030-12-02T01:00:00Z']);
+      expect(response.isError, decision != 'allow', reason: '$response');
+      expect(
+        requests.where((path) => path == base),
+        decision == 'allow' ? [base] : isEmpty,
+      );
+      if (decision == 'allow') {
+        expect(saved?['instruction'], args['instruction']);
+        expect(saved?['enabled'], isTrue);
+      }
+    }
   });
 
   test('ZIP import rejects a target parent before contacting the cloud',

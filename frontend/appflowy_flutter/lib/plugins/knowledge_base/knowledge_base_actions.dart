@@ -3,6 +3,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_settings.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_icon_popup.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -140,9 +141,16 @@ class KnowledgeBaseActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = AppFlowyTheme.of(context);
+    final fills = colors.fillColorScheme;
     return AFPopupMenuButton<_Action>(
       tooltip: kbText(context, '管理知识库', 'Manage knowledge base'),
       padding: EdgeInsets.zero,
+      style: ButtonStyle(
+        overlayColor: WidgetStateProperty.fromMap({
+          WidgetState.pressed: Colors.transparent,
+          WidgetState.hovered | WidgetState.focused: fills.contentHover,
+        }),
+      ),
       position: PopupMenuPosition.under,
       color: colors.surfaceColorScheme.layer01,
       surfaceTintColor: Colors.transparent,
@@ -355,8 +363,9 @@ class _BaseActionDialogState extends State<_BaseActionDialog> {
         ),
       _Action.settings => DropdownButtonFormField<String>(
           initialValue: _visibility,
-          decoration: InputDecoration(
-            labelText: kbText(context, '可见性', 'Visibility'),
+          decoration: dropdownDecoration(
+            context,
+            kbText(context, '可见性', 'Visibility'),
           ),
           items: [
             DropdownMenuItem(

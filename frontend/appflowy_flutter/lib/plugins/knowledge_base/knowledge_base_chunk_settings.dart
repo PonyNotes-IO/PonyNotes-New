@@ -1,6 +1,57 @@
 part of 'knowledge_base_settings.dart';
 
 extension _ChunkSettings on _KnowledgeBaseSettingsState {
+  Widget _chunkStrategyField(
+    String strategy,
+    Map<String, String> labels,
+    ValueChanged<String> onChanged,
+  ) {
+    final style = KnowledgeBaseStyle.of(context);
+    final theme = Theme.of(context);
+    final options = {
+      ...labels,
+      if (!labels.containsKey(strategy)) strategy: strategy,
+    };
+    return Theme(
+      data: theme.copyWith(
+        // Each option paints its own rounded highlight.
+        hoverColor: Colors.transparent,
+        focusColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+      ),
+      child: DropdownButtonFormField<String>(
+        initialValue: strategy,
+        isExpanded: true,
+        borderRadius: style.menuBorderRadius,
+        dropdownColor: style.menuBackground,
+        decoration: _decoration.copyWith(
+          hoverColor: theme.hoverColor,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 8,
+          ),
+        ),
+        selectedItemBuilder: (_) => [
+          for (final option in options.entries)
+            DropdownMenuItem(value: option.key, child: Text(option.value)),
+        ],
+        items: [
+          for (final option in options.entries)
+            DropdownMenuItem(
+              value: option.key,
+              child: _ChunkStrategyMenuItem(
+                label: option.value,
+                selected: option.key == strategy,
+              ),
+            ),
+        ],
+        onChanged: (value) {
+          if (value != null) onChanged(value);
+        },
+      ),
+    );
+  }
+
   List<Widget> _chunkFields() {
     final style = KnowledgeBaseStyle.of(context);
     final defaults = <String, dynamic>{
@@ -175,39 +226,40 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
           '选择文档的切分方式，或让引擎根据内容自动选择。',
           'Choose a method or let the engine decide based on the content.',
         ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            DropdownButtonFormField<String>(
-              initialValue: strategy,
-              isExpanded: true,
-              decoration: _decoration,
-              items: [
-                for (final e in {
-                  ...labels,
-                  if (!labels.containsKey(strategy)) strategy: strategy,
-                }.entries)
-                  DropdownMenuItem(value: e.key, child: Text(e.value)),
-              ],
-              onChanged: (v) {
-                if (v != null) change('strategy', v);
-              },
-            ),
-            TextButton.icon(
-              style: TextButton.styleFrom(foregroundColor: style.accent),
-              icon: const Icon(Icons.play_circle_outline, size: 17),
-              label: Text(t('测试分块效果', 'Test chunking')),
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (_) => _ChunkPreview(
-                  run: (sample) => _request(
-                    'preview_chunking',
-                    {'text': sample, 'chunking_config': config},
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: SizedBox(
+            width: 304,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                _chunkStrategyField(
+                  strategy,
+                  labels,
+                  (value) => change('strategy', value),
+                ),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: style.accent,
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    textStyle: const TextStyle(fontSize: 13),
+                  ),
+                  icon: const Icon(Icons.play_circle_outline, size: 16),
+                  label: Text(t('测试分块效果', 'Test chunking')),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => _ChunkPreview(
+                      run: (sample) => _request(
+                        'preview_chunking',
+                        {'text': sample, 'chunking_config': config},
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
       Padding(
@@ -389,6 +441,47 @@ Map<String, String> knowledgeBaseChunkLanguageLabels(BuildContext context) => {
       'de': kbText(context, '德语', 'German'),
     };
 
+class _ChunkStrategyMenuItem extends StatefulWidget {
+  const _ChunkStrategyMenuItem({required this.label, required this.selected});
+
+  final String label;
+  final bool selected;
+
+  @override
+  State<_ChunkStrategyMenuItem> createState() => _ChunkStrategyMenuItemState();
+}
+
+class _ChunkStrategyMenuItemState extends State<_ChunkStrategyMenuItem> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppFlowyTheme.of(context);
+    final focused = Focus.maybeOf(context)?.hasFocus ?? false;
+    final fill = theme.fillColorScheme;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: theme.spacing.xs),
+        child: Container(
+          alignment: AlignmentDirectional.centerStart,
+          padding: EdgeInsets.symmetric(horizontal: theme.spacing.m),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? fill.contentVisibleHover
+                : _hovered || focused
+                    ? fill.contentHover
+                    : null,
+            borderRadius: BorderRadius.circular(theme.borderRadius.m),
+          ),
+          child: Text(widget.label),
+        ),
+      ),
+    );
+  }
+}
+
 class KnowledgeBaseChunkChoices extends StatefulWidget {
   const KnowledgeBaseChunkChoices({
     super.key,
@@ -493,16 +586,19 @@ class _ChunkChoicesState extends State<KnowledgeBaseChunkChoices> {
               foregroundColor: style.secondary,
               minimumSize: const Size(0, 30),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
+            ).dropdownTrigger(expanded),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (widget.selected.isEmpty)
                   Expanded(child: Text(widget.placeholder)),
-                Icon(
-                  expanded ? Icons.expand_less : Icons.expand_more,
-                  semanticLabel: widget.title,
-                  size: 16,
+                DropdownArrow(
+                  open: expanded,
+                  child: Icon(
+                    Icons.expand_more,
+                    semanticLabel: widget.title,
+                    size: 16,
+                  ),
                 ),
               ],
             ),

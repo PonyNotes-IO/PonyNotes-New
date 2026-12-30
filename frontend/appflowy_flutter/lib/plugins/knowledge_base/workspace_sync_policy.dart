@@ -51,7 +51,7 @@ extension on _KnowledgeBaseDataSourceEditorState {
                     ),
                   ),
                   trailingIcon: _intervalMinutes == entry.key
-                      ? Icon(Icons.check, size: 18, color: _accent)
+                      ? Icon(Icons.check, size: 18, color: _ink)
                       : null,
                   child: Text(entry.value, style: _typeStyle(14)),
                 ),
@@ -70,7 +70,7 @@ extension on _KnowledgeBaseDataSourceEditorState {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
-              ),
+              ).dropdownTrigger(controller.isOpen),
               child: Row(
                 children: [
                   Expanded(
@@ -79,7 +79,10 @@ extension on _KnowledgeBaseDataSourceEditorState {
                       style: _typeStyle(14),
                     ),
                   ),
-                  Icon(Icons.expand_more, size: 18, color: _muted),
+                  DropdownArrow(
+                    open: controller.isOpen,
+                    child: Icon(Icons.expand_more, size: 18, color: _muted),
+                  ),
                 ],
               ),
             ),

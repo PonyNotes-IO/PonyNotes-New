@@ -184,10 +184,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     );
   }
 
-  Color _accent(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? const Color(0xFFFF967A)
-          : const Color(0xFFFF3800);
+  Color _accent(BuildContext context) => const Color(0xFFFF3800);
 
   Color _border(BuildContext context) =>
       Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.09);
@@ -198,40 +195,51 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
           : const Color(0xFF666666);
 
   Widget _tabs(BuildContext context, int all, int favorites, int recent) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final selectedBackground =
+        dark ? const Color(0xFF313131) : homeContentBackgroundColor(context);
+    final selectedForeground = dark ? Colors.white : _accent(context);
+    final unselectedForeground =
+        dark ? const Color(0xFF999999) : _muted(context);
     return Material(
-      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.055),
+      color: dark
+          ? const Color(0xFF262626)
+          : theme.colorScheme.onSurface.withValues(alpha: 0.055),
       borderRadius: BorderRadius.circular(8),
       child: Padding(
         padding: const EdgeInsets.all(3),
         child: Wrap(
           children: [
-            for (final (filter, label, count) in [
-              (WorkspaceAgentFilter.all, '全部', all),
-              (WorkspaceAgentFilter.favorites, '收藏', favorites),
-              (WorkspaceAgentFilter.recent, '最近', recent),
-            ])
-              Semantics(
-                selected: catalog.filter == filter,
-                child: TextButton(
-                  onPressed: () => catalog.setFilter(filter),
-                  style: TextButton.styleFrom(
-                    foregroundColor: catalog.filter == filter
-                        ? _accent(context)
-                        : _muted(context),
-                    backgroundColor: catalog.filter == filter
-                        ? homeContentBackgroundColor(context)
-                        : Colors.transparent,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    minimumSize: const Size(76, 32),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(6),
-                    ),
+            (WorkspaceAgentFilter.all, '全部', all),
+            (WorkspaceAgentFilter.favorites, '收藏', favorites),
+            (WorkspaceAgentFilter.recent, '最近', recent),
+          ].map((tab) {
+            final (filter, label, count) = tab;
+            final selected = catalog.filter == filter;
+            return Semantics(
+              selected: selected,
+              child: TextButton(
+                onPressed: () => catalog.setFilter(filter),
+                style: TextButton.styleFrom(
+                  foregroundColor:
+                      selected ? selectedForeground : unselectedForeground,
+                  backgroundColor:
+                      selected ? selectedBackground : Colors.transparent,
+                  side: dark && selected
+                      ? const BorderSide(color: Color(0x1AE9E9E9), width: 0.5)
+                      : null,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  minimumSize: const Size(76, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(dark ? 8 : 6),
                   ),
-                  child: Text('$label $count'),
                 ),
+                child: Text('$label $count'),
               ),
-          ],
+            );
+          }).toList(),
         ),
       ),
     );
@@ -372,26 +380,27 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
   }
 
   Widget _card(BuildContext context, AgentDefinition agent, bool selected) {
-    final accent = _accent(context);
     final theme = Theme.of(context);
-    final color = selected
-        ? accent
-        : theme.brightness == Brightness.dark
-            ? theme.colorScheme.onSurface
-            : const Color(0xFF333333);
+    final dark = theme.brightness == Brightness.dark;
+    final selectedForeground = dark ? Colors.white : _accent(context);
+    final foreground =
+        dark ? theme.colorScheme.onSurface : const Color(0xFF333333);
+    final color = selected ? selectedForeground : foreground;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Material(
         key: ValueKey('workspace-agent-card:${agent.id}'),
-        color: selected
-            ? homeContentBackgroundColor(context)
-            : theme.brightness == Brightness.dark
-                ? theme.colorScheme.surfaceContainer
+        color: dark
+            ? const Color(0xFF262626)
+            : selected
+                ? homeContentBackgroundColor(context)
                 : const Color(0xFFF9F9F9),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
           side: BorderSide(
-            color: selected ? accent.withValues(alpha: 0.5) : _border(context),
+            color: selected
+                ? selectedForeground.withValues(alpha: dark ? 1 : 0.5)
+                : _border(context),
             width: 0.5,
           ),
         ),
@@ -510,7 +519,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
       style: MenuStyle(
         alignment: AlignmentDirectional.bottomEnd,
         backgroundColor: WidgetStatePropertyAll(
-          light ? Colors.white : colors.surfaceContainerHigh,
+          light ? Colors.white : AppFlowyPrimitiveTokens.neutral900,
         ),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         shadowColor: const WidgetStatePropertyAll(Color(0x26000000)),
@@ -702,8 +711,10 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     final newConversationStyle = Theme.of(context).brightness == Brightness.dark
         ? defaultButtonStyle.copyWith(
             overlayColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.hovered) &&
-                  !states.contains(WidgetState.pressed)) {
+              if (states.contains(WidgetState.pressed)) {
+                return Colors.transparent;
+              }
+              if (states.contains(WidgetState.hovered)) {
                 return const Color(0xFF373737);
               }
               return defaultButtonStyle.overlayColor?.resolve(states);

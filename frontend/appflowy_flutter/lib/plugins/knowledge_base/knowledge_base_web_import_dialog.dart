@@ -9,6 +9,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_settings.dart'
         knowledgeBaseChunkSeparatorLabels;
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart';
@@ -634,7 +635,11 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       initialValue: group(name)['model_id'] == ''
           ? null
           : group(name)['model_id'] as String,
-      decoration: decoration(label ?? text('模型', 'Model')),
+      decoration: dropdownDecoration(
+        context,
+        label ?? text('模型', 'Model'),
+        outlined: true,
+      ),
       items: [
         for (final m in models)
           DropdownMenuItem(
@@ -1008,7 +1013,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             .copyWith(color: style.primary),
         decoration: InputDecoration(
           filled: true,
-          fillColor: style.fill,
+          fillColor: style.controlFill,
           isDense: true,
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
@@ -1018,7 +1023,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: radius,
-            borderSide: BorderSide(color: style.accent),
+            borderSide: BorderSide(color: style.secondary),
           ),
           errorText: error,
           errorMaxLines: 4,
@@ -1134,7 +1139,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     final radius = BorderRadius.circular(11);
     return InputDecoration(
       filled: true,
-      fillColor: style.fill,
+      fillColor: style.controlFill,
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
@@ -1143,7 +1148,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: radius,
-        borderSide: BorderSide(color: style.accent),
+        borderSide: BorderSide(color: style.secondary),
       ),
     );
   }
@@ -1693,7 +1698,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
         key: ValueKey('$label/$current'),
         initialValue: current,
         isExpanded: true,
-        decoration: decoration(label).copyWith(
+        decoration: dropdownDecoration(context, label, outlined: true).copyWith(
           helperText: help,
           helperMaxLines: 3,
         ),
@@ -2095,7 +2100,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     final count = _fileMode ? _files.length : 1;
     final headingStyle = style.title.copyWith(fontWeight: FontWeight.w600);
     return ColoredBox(
-      color: style.fill,
+      color: style.isDark ? AppFlowyPrimitiveTokens.neutralBlack20 : style.fill,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2324,7 +2329,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                       borderRadius: BorderRadius.circular(11),
                     ),
                     selected: _section == section,
-                    selectedTileColor: style.fill,
+                    selectedTileColor: style.controlFill,
                     iconColor: style.primary,
                     selectedColor: style.accent,
                     leading: Icon(section.icon, size: 19),
@@ -2370,7 +2375,11 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
               child: DropdownButtonFormField<_Section>(
                 isExpanded: true,
                 initialValue: _section,
-                decoration: decoration(text('解析配置', 'Parsing settings')),
+                decoration: dropdownDecoration(
+                  context,
+                  text('解析配置', 'Parsing settings'),
+                  outlined: true,
+                ),
                 items: [
                   for (final section in _Section.values)
                     DropdownMenuItem(
@@ -2508,12 +2517,12 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     );
     final inputBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(10),
-      borderSide: BorderSide(color: style.border),
+      borderSide: BorderSide(color: style.controlBorder),
     );
     final addressLabel = text('URL 地址', 'URL address');
 
     return Dialog(
-      backgroundColor: style.surface,
+      backgroundColor: style.dialogSurface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       insetPadding: const EdgeInsets.all(16),
@@ -2565,7 +2574,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                         vertical: 10,
                       ),
                       filled: true,
-                      fillColor: style.fill,
+                      fillColor: style.controlFill,
                       border: inputBorder,
                       enabledBorder: inputBorder,
                       disabledBorder: inputBorder,
@@ -2690,10 +2699,12 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     final divider = VerticalDivider(
       width: 1,
       thickness: 1,
-      color: style.border.withValues(alpha: 0.55),
+      color: style.isDark
+          ? style.controlBorder
+          : style.border.withValues(alpha: 0.55),
     );
     return Dialog(
-      backgroundColor: style.surface,
+      backgroundColor: style.dialogSurface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       insetPadding: EdgeInsets.symmetric(

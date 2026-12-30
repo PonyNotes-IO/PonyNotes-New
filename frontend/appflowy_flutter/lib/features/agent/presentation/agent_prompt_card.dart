@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:flutter/material.dart';
 import '../application/agent_prompt.dart';
 
@@ -298,7 +299,7 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
     if (field['type'] == 'select') {
       return DropdownButtonFormField<String>(
         isExpanded: true,
-        decoration: InputDecoration(labelText: label),
+        decoration: dropdownDecoration(context, label),
         items: choices
             .map(
               (choice) => DropdownMenuItem(value: choice, child: Text(choice)),

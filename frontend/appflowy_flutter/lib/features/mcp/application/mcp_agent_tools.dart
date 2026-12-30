@@ -239,6 +239,10 @@ extension _McpAgentTools on McpTools {
         .where((item) => item['id'] == args['request_id'])
         .firstOrNull;
     if (request == null) return _error('not_found', '待审批请求不存在。');
+    if (request['name'] == McpTools.createAutomationTool &&
+        args['decision'] == 'allow') {
+      return _error('permission_denied', '请在 Agent 对话中确认创建自动化。');
+    }
     if (!await _confirm(
       'resolve_agent_approval',
       {...args, 'target_request': request['name']},

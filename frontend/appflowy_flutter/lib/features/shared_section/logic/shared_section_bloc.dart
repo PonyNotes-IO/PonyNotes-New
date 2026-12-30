@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:appflowy/core/notification/folder_notification.dart';
+import 'package:appflowy/features/shared_section/data/repositories/http_shared_pages_repository_impl.dart';
 import 'package:appflowy/features/shared_section/data/repositories/shared_pages_repository.dart';
 import 'package:appflowy/features/shared_section/logic/shared_section_event.dart';
 import 'package:appflowy/features/shared_section/logic/shared_section_state.dart';
@@ -46,6 +47,7 @@ class SharedSectionBloc extends Bloc<SharedSectionEvent, SharedSectionState> {
 
   // 防抖标志，避免重复触发刷新
   bool _isRefreshing = false;
+  int _snapshotVersion = 0;
 
   @override
   Future<void> close() async {
@@ -69,7 +71,12 @@ class SharedSectionBloc extends Bloc<SharedSectionEvent, SharedSectionState> {
         errorMessage: '',
       ),
     );
+    final version = _snapshotVersion;
     final result = await repository.getSharedPages();
+    if (version != _snapshotVersion) {
+      emit(state.copyWith(isLoading: false));
+      return;
+    }
     result.fold(
       (pages) {
         emit(
@@ -106,7 +113,9 @@ class SharedSectionBloc extends Bloc<SharedSectionEvent, SharedSectionState> {
     _isRefreshing = true;
 
     try {
+      final version = _snapshotVersion;
       final result = await repository.getSharedPages();
+      if (version != _snapshotVersion) return;
 
       result.fold(
         (pages) {
@@ -152,22 +161,31 @@ class SharedSectionBloc extends Bloc<SharedSectionEvent, SharedSectionState> {
   }
 
   void _initFolderNotificationListener() {
-    _folderNotificationListener = FolderNotificationListener(
+    _folderNotificationListener ??= FolderNotificationListener(
       objectId: workspaceId,
       handler: (notification, result) {
-        // 检查bloc是否已关闭，避免在dispose后调用add()
-        if (isClosed) {
+        if (isClosed ||
+            notification != FolderNotification.DidUpdateSharedViews) {
           return;
         }
 
-        if (notification == FolderNotification.DidUpdateSharedViews) {
-          if (!isClosed) {
-            // The notification payload comes from the legacy local cache and
-            // can be incomplete. Re-fetch through the repository so mobile
-            // keeps the same sent + received dataset as desktop.
-            add(const SharedSectionEvent.refresh());
-          }
-        }
+        result.fold(
+          (bytes) {
+            // Mobile's combined sent + received list is not a Rust snapshot.
+            final source = repository;
+            if (source is HttpSharedPagesRepositoryImpl &&
+                !source.usingRustFallback) {
+              add(const SharedSectionEvent.refresh());
+              return;
+            }
+            // Each Rust read schedules this cloud response. Reading again loops.
+            final pages =
+                RepeatedSharedViewResponsePB.fromBuffer(bytes).sharedPages;
+            _snapshotVersion++;
+            add(SharedSectionEvent.updateSharedPages(sharedPages: pages));
+          },
+          (_) {},
+        );
       },
     );
   }
