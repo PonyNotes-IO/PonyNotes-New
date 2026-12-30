@@ -2250,7 +2250,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     const designSize = Size(1261, 800);
     final viewport = MediaQuery.sizeOf(context);
     // The prototype has a 1440-wide canvas and about 90 px of dialog margin.
-    final constraints = _creating || _editingFaq
+    final constraints = _creating
         ? const BoxConstraints(maxWidth: 1080, maxHeight: 810)
         : BoxConstraints(
             maxWidth: designSize.width * math.min(1.0, viewport.width / 1440),
@@ -2266,9 +2266,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         backgroundColor:
             useDarkSettingsColors ? style.dialogSurface : style.surface,
         surfaceTintColor: useDarkSettingsColors ? Colors.transparent : null,
-        insetPadding: _editingFaq
-            ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)
-            : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        insetPadding: const EdgeInsets.all(24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         child: ConstrainedBox(
           constraints: constraints,
