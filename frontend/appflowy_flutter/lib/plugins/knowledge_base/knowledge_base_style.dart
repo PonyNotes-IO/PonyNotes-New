@@ -10,7 +10,7 @@ class KnowledgeBaseStyle {
   final bool isDark;
 
   static const orange = Color(0xFFFF3800);
-  Color get accent => isDark ? const Color(0xFFFF967A) : orange;
+  Color get accent => orange;
   Color get primary =>
       isDark ? _theme.textColorScheme.primary : const Color(0xFF333333);
   Color get secondary =>

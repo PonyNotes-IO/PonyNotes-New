@@ -184,10 +184,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     );
   }
 
-  Color _accent(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? const Color(0xFFFF967A)
-          : const Color(0xFFFF3800);
+  Color _accent(BuildContext context) => const Color(0xFFFF3800);
 
   Color _border(BuildContext context) =>
       Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.09);
