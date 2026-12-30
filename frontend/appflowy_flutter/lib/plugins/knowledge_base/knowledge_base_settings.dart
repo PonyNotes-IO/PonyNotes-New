@@ -700,6 +700,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   }) {
     final style = KnowledgeBaseStyle.of(context);
     final radius = BorderRadius.circular(6);
+    final selectedFill = style.isDark ? const Color(0xFF313131) : style.surface;
+    final selectedText = style.isDark ? Colors.white : style.accent;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -707,7 +709,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         Container(
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
-            color: style.fill,
+            color: style.isDark ? const Color(0xFF262626) : style.fill,
             borderRadius: BorderRadius.circular(9),
           ),
           child: Wrap(
@@ -719,7 +721,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                   enabled: onChanged != null,
                   child: Material(
                     color: selected == entry.key
-                        ? style.surface
+                        ? selectedFill
                         : Colors.transparent,
                     borderRadius: radius,
                     child: InkWell(
@@ -735,7 +737,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                           entry.value,
                           style: style.label.copyWith(
                             color: selected == entry.key
-                                ? style.accent
+                                ? selectedText
                                 : style.secondary,
                             fontWeight: selected == entry.key
                                 ? FontWeight.w600
@@ -761,15 +763,20 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     ValueChanged<bool> onChange,
   ) {
     final style = KnowledgeBaseStyle.of(context);
+    final selectedFill = style.isDark
+        ? const Color(0xFF262626)
+        : style.accent.withValues(alpha: .05);
+    final selectedBorder = style.isDark ? const Color(0xFF666666) : style.accent;
     return Material(
-      color: checked ? style.accent.withValues(alpha: .05) : style.surface,
+      color: checked ? selectedFill : style.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: checked ? style.accent : style.border),
+        side: BorderSide(color: checked ? selectedBorder : style.border),
       ),
       child: CheckboxListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        activeColor: style.accent,
+        activeColor: style.isDark ? style.primary : style.accent,
+        checkColor: style.isDark ? const Color(0xFF282828) : null,
         controlAffinity: ListTileControlAffinity.leading,
         title: Text(title),
         subtitle: Text(description, style: style.caption),
@@ -783,16 +790,10 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     if (await widget.onVisibility!() && mounted) _changed = true;
   }
 
-  List<Widget> _faqBasic() {
+  List<Widget> _idSection() {
     final style = KnowledgeBaseStyle.of(context);
     final id = value('id', widget.base.id) as String;
     return [
-      _hint(
-        t(
-          '设置知识库的名称和描述信息',
-          'Set the name and description of this knowledge base.',
-        ),
-      ),
       _label(t('知识库 ID', 'Knowledge base ID')),
       _hint(
         t('API 集成时可使用此 ID 指定知识库', 'Use this ID in WeKnora API requests.'),
@@ -804,7 +805,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           constraints: const BoxConstraints(maxWidth: 600),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: style.surface,
+              color: style.isDark ? const Color(0xFF262626) : style.surface,
               border: Border.all(color: style.border),
               borderRadius: BorderRadius.circular(10),
             ),
@@ -823,9 +824,12 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                   ),
                   AFIconButton(
                     tooltip: t('复制 ID', 'Copy ID'),
-                    color: style.secondary,
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.copy_outlined, size: 17),
+                    icon: FlowySvg(
+                      FlowySvgs.copy_s,
+                      size: const Size.square(16),
+                      color: style.muted,
+                    ),
                     onPressed: () => Clipboard.setData(ClipboardData(text: id)),
                   ),
                 ],
@@ -835,6 +839,18 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         ),
       ),
       const SizedBox(height: 6),
+    ];
+  }
+
+  List<Widget> _faqBasic() {
+    return [
+      _hint(
+        t(
+          '设置知识库的名称和描述信息',
+          'Set the name and description of this knowledge base.',
+        ),
+      ),
+      ..._idSection(),
       _segments(
         t('知识库类型', 'Knowledge base type'),
         'faq',
@@ -944,19 +960,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             trailing: const Icon(Icons.chevron_right, size: 18),
             onTap: _changeVisibility,
           ),
-      _label(t('知识库 ID', 'Knowledge base ID')),
-      _hint(t('API 集成时可使用此 ID 指定知识库', 'Use this ID in WeKnora API requests.')),
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: SelectableText(value('id') as String),
-        trailing: AFIconButton(
-          tooltip: t('复制 ID', 'Copy ID'),
-          icon: const Icon(Icons.copy_outlined, size: 18),
-          onPressed: () => Clipboard.setData(
-            ClipboardData(text: value('id') as String),
-          ),
-        ),
-      ),
+        ..._idSection(),
       ],
       _segments(
         t('知识库类型', 'Knowledge base type'),
