@@ -3,12 +3,30 @@ import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../application/agent_definition.dart';
 import '../application/workspace_agent_catalog.dart';
 import 'workspace_agent_actions.dart';
+
+enum _AgentUpdateSort {
+  newest('最近更新'),
+  oldest('最早更新');
+
+  const _AgentUpdateSort(this.label);
+
+  final String label;
+
+  int compare(AgentDefinition a, AgentDefinition b) {
+    final aDate = a.updatedAt;
+    final bDate = b.updatedAt;
+    if (aDate == null) return bDate == null ? 0 : 1;
+    if (bDate == null) return -1;
+    return this == newest ? bDate.compareTo(aDate) : aDate.compareTo(bDate);
+  }
+}
 
 class WorkspaceAgentsPage extends StatefulWidget {
   const WorkspaceAgentsPage({super.key, required this.catalog});
@@ -36,6 +54,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
 
   String _query = '';
   String? _queryDirectory;
+  _AgentUpdateSort _sort = _AgentUpdateSort.newest;
   WorkspaceAgentCatalog get catalog => widget.catalog;
 
   @override
@@ -138,13 +157,20 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                 };
                 final list =
                     _list(context, workspace, group, sections, selected);
-                final tabs =
-                    _tabs(context, all.length, favorites.length, recent.length);
+                final toolbar = Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _tabs(context, all.length, favorites.length, recent.length),
+                    _sortMenu(context),
+                  ],
+                );
                 final detail = _detail(
                   context,
                   selected,
                   compact,
-                  tabs: compact ? null : tabs,
+                  toolbar: compact ? null : toolbar,
                 );
                 if (compact) {
                   return explicitlySelected != null
@@ -154,7 +180,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                           children: [
                             Padding(
                               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                              child: tabs,
+                              child: toolbar,
                             ),
                             Expanded(child: list),
                           ],
@@ -245,6 +271,58 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     );
   }
 
+  Widget _sortMenu(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final foreground = dark ? Colors.white : theme.colorScheme.onSurface;
+    final border = BorderRadius.circular(8);
+    return AFPopupMenuButton<_AgentUpdateSort>(
+      tooltip: '排序',
+      borderRadius: border,
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 4),
+      color: dark ? const Color(0xFF262626) : null,
+      constraints: const BoxConstraints(minWidth: 180),
+      onSelected: (sort) => setState(() => _sort = sort),
+      itemBuilder: (_) => [
+        for (final sort in _AgentUpdateSort.values)
+          CheckedPopupMenuItem(
+            value: sort,
+            checked: sort == _sort,
+            child: Text(sort.label),
+          ),
+      ],
+      child: Ink(
+        height: 42,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: dark
+              ? const Color(0xFF262626)
+              : theme.colorScheme.onSurface.withValues(alpha: 0.055),
+          borderRadius: border,
+          border: Border.all(color: _border(context), width: 0.5),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.filter_alt_outlined, size: 18, color: foreground),
+            const SizedBox(width: 8),
+            Text(
+              '排序·${_sort.label}',
+              style: theme.textTheme.bodyLarge?.copyWith(color: foreground),
+            ),
+            const SizedBox(width: 10),
+            const Icon(
+              Icons.keyboard_arrow_down,
+              size: 18,
+              color: Color(0xFF767676),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _list(
     BuildContext context,
     AgentWorkspaceEntry? workspace,
@@ -258,9 +336,11 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
           agent.description.toLowerCase().contains(query);
     }
 
-    final sections = groups.map(
-      (label, agents) => MapEntry(label, agents.where(matches).toList()),
-    );
+    final sections = groups.map((label, agents) {
+      final matchesInGroup = agents.where(matches).toList();
+      mergeSort(matchesInGroup, compare: _sort.compare);
+      return MapEntry(label, matchesInGroup);
+    });
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(10),
       borderSide: BorderSide(color: _border(context), width: 0.5),
@@ -702,7 +782,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     BuildContext context,
     AgentDefinition? agent,
     bool compact, {
-    Widget? tabs,
+    Widget? toolbar,
   }) {
     final inset = compact ? 18.0 : 39.0;
     return Column(
@@ -716,7 +796,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (tabs != null) tabs,
+              if (toolbar != null) toolbar,
               if (compact)
                 TextButton.icon(
                   onPressed: () => catalog.select(null),

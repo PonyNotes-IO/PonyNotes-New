@@ -8,6 +8,7 @@ class AgentDefinition {
     this.avatar,
     this.instructions,
     this.group = 'builtin',
+    this.updatedAt,
     this.agentWorkspaceId,
     this.builtinScope,
     this.builtinConfigured = false,
@@ -43,6 +44,7 @@ class AgentDefinition {
             : builtins.where((a) => a.id == value['id']).firstOrNull?.avatar,
         instructions: value['instructions'] as String?,
         group: value['group'] as String? ?? 'private',
+        updatedAt: DateTime.tryParse('${value['updated_at'] ?? ''}'),
         agentWorkspaceId: value['folder_id'] as String?,
         builtinScope: value['builtin_scope'] as String?,
         builtinConfigured: value['builtin_configured'] == true,
@@ -80,6 +82,7 @@ class AgentDefinition {
   final String? avatar;
   final String? instructions;
   final String group;
+  final DateTime? updatedAt;
   final String? agentWorkspaceId;
   final String? builtinScope;
   final bool builtinConfigured;
@@ -136,6 +139,8 @@ class AgentDefinition {
         'description': description,
         if (avatar != null) 'avatar': avatar,
         'group': group,
+        if (updatedAt != null)
+          'updated_at': updatedAt!.toUtc().toIso8601String(),
         if (agentWorkspaceId != null) 'folder_id': agentWorkspaceId,
         if (sourceTenantId != null) 'source_tenant_id': sourceTenantId,
         'knowledge_scope': knowledgeScope,
