@@ -17,6 +17,7 @@ class AFTextMenuItem extends StatelessWidget {
     this.titleColor,
     this.subtitleColor,
     this.showSelectedBackground = true,
+    this.selectedBackgroundColor,
   });
 
   /// Widget to display before the title (e.g., an icon or avatar).
@@ -39,6 +40,9 @@ class AFTextMenuItem extends StatelessWidget {
 
   /// Whether to show the selected background color.
   final bool showSelectedBackground;
+
+  /// Overrides the theme's selected background color when shown.
+  final Color? selectedBackgroundColor;
 
   /// Called when the menu item is tapped. Null disables the item.
   final VoidCallback? onTap;
@@ -72,6 +76,7 @@ class AFTextMenuItem extends StatelessWidget {
       trailing: trailing,
       selected: selected,
       showSelectedBackground: showSelectedBackground,
+      selectedBackgroundColor: selectedBackgroundColor,
       onTap: onTap,
     );
     return enabled

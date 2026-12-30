@@ -231,8 +231,9 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
   Widget _tabs(BuildContext context, int all, int favorites, int recent) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final selectedBackground =
-        dark ? const Color(0xFF313131) : homeContentBackgroundColor(context);
+    final selectedBackground = dark
+        ? AppFlowyPrimitiveTokens.neutralBlack31
+        : homeContentBackgroundColor(context);
     final selectedForeground = dark ? Colors.white : _accent(context);
     final unselectedForeground =
         dark ? const Color(0xFF999999) : _muted(context);
@@ -283,6 +284,8 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final foreground = dark ? Colors.white : theme.colorScheme.onSurface;
+    final selectedBackground =
+        dark ? AppFlowyPrimitiveTokens.neutralBlack31 : const Color(0xFFF4F3F3);
     final border = BorderRadius.circular(8);
     return AFPopover(
       controller: _sortPopover,
@@ -304,6 +307,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                 child: AFTextMenuItem(
                   title: sort.label,
                   selected: sort == _sort,
+                  selectedBackgroundColor: selectedBackground,
                   leading: SizedBox(
                     width: 16,
                     child: sort == _sort
