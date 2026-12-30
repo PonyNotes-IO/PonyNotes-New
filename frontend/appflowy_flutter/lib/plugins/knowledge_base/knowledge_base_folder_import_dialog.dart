@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:appflowy/startup/startup.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
@@ -9,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import 'knowledge_base_folder_archive.dart';
 import 'knowledge_base_folder_task.dart';
 import 'knowledge_base_service.dart';
+import 'knowledge_base_style.dart';
 
 class KnowledgeBaseFolderImportDialog extends StatefulWidget {
   const KnowledgeBaseFolderImportDialog({
@@ -189,113 +191,162 @@ class _KnowledgeBaseFolderImportDialogState
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = AppFlowyTheme.maybeOf(context) == null
+        ? null
+        : KnowledgeBaseStyle.of(context);
     final base = widget.base;
     final workspace = widget.workspaceName ?? base.workspaceId;
     final archive = _archive;
     final busy = _preparing || _uploading;
-    final errorStyle = TextStyle(color: Theme.of(context).colorScheme.error);
+    final errorStyle = TextStyle(color: theme.colorScheme.error);
     final selectedCount = archive?.entries.length ?? 0;
+    final buttonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(9),
+    );
+    final secondaryButtonStyle = OutlinedButton.styleFrom(
+      foregroundColor: style?.primary,
+      side: style == null
+          ? null
+          : BorderSide(color: Color.lerp(style.border, style.muted, 0.2)!),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      minimumSize: const Size(84, 36),
+      shape: buttonShape,
+    );
     return PopScope(
       canPop: false,
       child: AlertDialog(
+        backgroundColor: style?.surface,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        constraints: const BoxConstraints.tightFor(width: 568),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        clipBehavior: Clip.antiAlias,
+        scrollable: true,
+        titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+        titleTextStyle: style == null
+            ? null
+            : theme.textTheme.titleMedium?.merge(
+                style.body.copyWith(fontWeight: FontWeight.w600),
+              ),
         title: Text(text('上传文件夹', 'Upload folder')),
-        content: SizedBox(
-          width: 520,
-          height: 310,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(text(
-                  '目标知识库：${base.name}', 'Target knowledge base: ${base.name}')),
-              Text(text('目标工作区：$workspace', 'Target workspace: $workspace')),
-              const SizedBox(height: 8),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: OutlinedButton(
-                        onPressed: busy || _manifest != null ? null : _pick,
-                        child: Text(text('选择文件夹', 'Choose folder')),
-                      ),
-                    ),
-                    Text(text(
-                      '压缩前后各最多 200 MiB，单文件最多 50 MiB，合计最多 1000 项。',
-                      'Up to 200 MiB each before and after compression, 50 MiB per file, and 1,000 entries.',
-                    )),
-                    if (_preparing)
-                      Text(text('正在准备压缩包…', 'Preparing archive…')),
-                    if (archive != null)
-                      Text(text(
-                        '${archive.name} · $selectedCount 项',
-                        '${archive.name} · $selectedCount entries',
-                      )),
-                    if (_loadingTags)
-                      Text(text('正在加载标签…', 'Loading tags…'))
-                    else if (_tagsError case final error?) ...[
-                      Text(kbError(context, error), style: errorStyle),
-                      TextButton(
-                        onPressed: busy ? null : _loadTags,
-                        child: Text(text('重新加载标签', 'Reload tags')),
-                      ),
-                    ] else if (_tags case final tags? when tags.isNotEmpty) ...[
-                      Text(text('标签（可选）', 'Tags (optional)')),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final tag in tags)
-                            FilterChip(
-                              label: Text(tag.name),
-                              selected: _selectedTags.contains(tag.id),
-                              onSelected: busy ||
-                                      widget.resume != null ||
-                                      _manifest != null ||
-                                      (_selectedTags.length >= 100 &&
-                                          !_selectedTags.contains(tag.id))
-                                  ? null
-                                  : (selected) => setState(() {
-                                        if (selected) {
-                                          _selectedTags.add(tag.id);
-                                        } else {
-                                          _selectedTags.remove(tag.id);
-                                        }
-                                      }),
-                            ),
-                        ],
-                      ),
-                    ],
-                    if (_error case final error?)
-                      Text(_errorText(error), style: errorStyle),
-                  ],
+        contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+        contentTextStyle: style == null
+            ? null
+            : theme.textTheme.bodyMedium?.merge(
+                style.label.copyWith(color: style.primary),
+              ),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          spacing: 8,
+          children: [
+            Text(
+              text(
+                '目标知识库：${base.name}',
+                'Target knowledge base: ${base.name}',
+              ),
+            ),
+            Text(text('目标工作区：$workspace', 'Target workspace: $workspace')),
+            OutlinedButton(
+              style: secondaryButtonStyle,
+              onPressed: busy || _manifest != null ? null : _pick,
+              child: Text(text('选择文件夹', 'Choose folder')),
+            ),
+            Text(
+              text(
+                '压缩前后各最多 200 MiB，单文件最多 50 MiB，合计最多 1000 项。',
+                'Up to 200 MiB each before and after compression, 50 MiB per file, and 1,000 entries.',
+              ),
+              style: style?.caption.copyWith(color: style.secondary),
+            ),
+            if (_preparing) Text(text('正在准备压缩包…', 'Preparing archive…')),
+            if (archive != null)
+              Text(
+                text(
+                  '${archive.name} · $selectedCount 项',
+                  '${archive.name} · $selectedCount entries',
                 ),
               ),
-              if (_preparing) const LinearProgressIndicator(),
-              if (_uploading) ...[
-                const SizedBox(height: 8),
-                LinearProgressIndicator(value: _progress),
-                Text(_progress == 1
-                    ? text('正在等待服务器确认…', 'Waiting for server confirmation…')
-                    : text('上传中 ${(100 * _progress).floor()}%',
-                        'Uploading ${(100 * _progress).floor()}%')),
-              ],
+            if (_loadingTags)
+              Text(text('正在加载标签…', 'Loading tags…'))
+            else if (_tagsError case final error?) ...[
+              Text(kbError(context, error), style: errorStyle),
+              OutlinedButton(
+                style: secondaryButtonStyle,
+                onPressed: busy ? null : _loadTags,
+                child: Text(text('重新加载标签', 'Reload tags')),
+              ),
+            ] else if (_tags case final tags? when tags.isNotEmpty) ...[
+              Text(text('标签（可选）', 'Tags (optional)')),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final tag in tags)
+                    FilterChip(
+                      label: Text(tag.name),
+                      selected: _selectedTags.contains(tag.id),
+                      onSelected: busy ||
+                              widget.resume != null ||
+                              _manifest != null ||
+                              (_selectedTags.length >= 100 &&
+                                  !_selectedTags.contains(tag.id))
+                          ? null
+                          : (selected) => setState(() {
+                                if (selected) {
+                                  _selectedTags.add(tag.id);
+                                } else {
+                                  _selectedTags.remove(tag.id);
+                                }
+                              }),
+                    ),
+                ],
+              ),
             ],
-          ),
+            if (_error case final error?)
+              Text(_errorText(error), style: errorStyle),
+            if (_preparing) LinearProgressIndicator(color: style?.accent),
+            if (_uploading) ...[
+              LinearProgressIndicator(color: style?.accent, value: _progress),
+              Text(
+                _progress == 1
+                    ? text('正在等待服务器确认…', 'Waiting for server confirmation…')
+                    : text(
+                        '上传中 ${(100 * _progress).floor()}%',
+                        'Uploading ${(100 * _progress).floor()}%',
+                      ),
+              ),
+            ],
+          ],
         ),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+        buttonPadding: const EdgeInsets.symmetric(horizontal: 12),
+        actionsOverflowButtonSpacing: 8,
         actions: [
-          TextButton(
+          OutlinedButton(
+            style: secondaryButtonStyle,
             onPressed: _uploading
                 ? null
                 : () => Navigator.of(context).pop(_manifest != null),
             child: Text(text('关闭', 'Close')),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: KnowledgeBaseStyle.orange,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              minimumSize: const Size(84, 36),
+              shape: buttonShape,
+            ),
             onPressed:
                 busy || archive == null || _tags == null ? null : _upload,
-            child: Text(_manifest != null && !_uploading
-                ? text('重试上传', 'Retry upload')
-                : text('上传目录', 'Upload folder archive')),
+            child: Text(
+              _manifest != null && !_uploading
+                  ? text('重试上传', 'Retry upload')
+                  : text('上传目录', 'Upload folder archive'),
+            ),
           ),
         ],
       ),
