@@ -141,7 +141,8 @@ class _FaqBatchDialogState extends State<_FaqBatchDialog> {
       canPop: !_busy,
       child: Dialog(
         insetPadding: const EdgeInsets.all(16),
-        backgroundColor: style.surface,
+        backgroundColor: style.dialogSurface,
+        surfaceTintColor: style.isDark ? Colors.transparent : null,
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
           width: 720,
@@ -277,8 +278,8 @@ class _FaqBatchDialogState extends State<_FaqBatchDialog> {
         key: PageStorageKey(id),
         shape: radius,
         collapsedShape: radius,
-        backgroundColor: style.fill,
-        collapsedBackgroundColor: style.fill,
+        backgroundColor: style.controlFill,
+        collapsedBackgroundColor: style.controlFill,
         tilePadding: const EdgeInsets.symmetric(horizontal: 8),
         leading: Checkbox(
           value: selected,
@@ -456,7 +457,8 @@ class _FaqBatchTagDialogState extends State<_FaqBatchTagDialog> {
     final style = KnowledgeBaseStyle.of(context);
     final count = widget.count;
     return AlertDialog(
-      backgroundColor: style.surface,
+      backgroundColor: style.dialogSurface,
+      surfaceTintColor: style.isDark ? Colors.transparent : null,
       scrollable: true,
       title: Text(t('批量设置标签', 'Set tags in bulk')),
       content: SizedBox(

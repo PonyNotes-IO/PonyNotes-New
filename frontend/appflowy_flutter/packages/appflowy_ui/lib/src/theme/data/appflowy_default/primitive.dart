@@ -62,6 +62,8 @@ class AppFlowyPrimitiveTokens {
   /// 2B2B2B
   static Color get neutralBlack2b => Color(0xFF2B2B2B);
 
+  static Color get neutralBlack31 => Color(0xFF313131);
+
   /// #00000099
   static Color get neutralAlphaBlack60 => Color(0x99000000);
 

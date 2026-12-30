@@ -8,6 +8,7 @@ import 'package:appflowy/workspace/presentation/home/home_sizes.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
 import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flowy_infra_ui/style_widget/hover.dart';
 import 'package:flutter/material.dart';
@@ -69,10 +70,24 @@ class _SaveSnapshotButtonState extends State<SaveSnapshotButton> {
         !access!.isEditable) {
       return const SizedBox.shrink();
     }
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 4),
       child: Tooltip(
         message: 'versionHistory.saveSnapshot'.tr(),
+        decoration: dark
+            ? BoxDecoration(
+                color: AppFlowyPrimitiveTokens.neutral900,
+                borderRadius: BorderRadius.circular(6),
+              )
+            : null,
+        textStyle: dark
+            ? theme.tooltipTheme.textStyle?.copyWith(
+                  color: theme.colorScheme.onSurface,
+                ) ??
+                TextStyle(color: theme.colorScheme.onSurface)
+            : null,
         child: SizedBox.square(
           dimension: HomeSizes.topActionBarItemExtent,
           child: FlowyHover(

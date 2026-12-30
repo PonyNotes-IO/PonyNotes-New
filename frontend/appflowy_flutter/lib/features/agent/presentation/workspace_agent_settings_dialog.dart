@@ -1,5 +1,6 @@
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -118,16 +119,14 @@ class _WorkspaceAgentSettingsDialogState
 
   bool get _light => Theme.of(context).brightness == Brightness.light;
   Color get _surface =>
-      _light ? Colors.white : Theme.of(context).colorScheme.surface;
-  Color get _sidebar => _light
-      ? const Color(0xFFF5F5F5)
-      : Theme.of(context).colorScheme.surfaceContainerLow;
-  Color get _field => _light
-      ? const Color(0xFFF7F7F7)
-      : Theme.of(context).colorScheme.surfaceContainer;
-  Color get _line => _light
-      ? const Color(0xFFF0F0F0)
-      : Theme.of(context).colorScheme.outlineVariant;
+      _light ? Colors.white : AppFlowyPrimitiveTokens.neutralBlack19;
+  Color get _sidebar =>
+      _light ? const Color(0xFFF5F5F5) : AppFlowyPrimitiveTokens.neutralBlack20;
+  Color get _field =>
+      _light ? const Color(0xFFF7F7F7) : AppFlowyPrimitiveTokens.neutral900;
+  Color get _line =>
+      _light ? const Color(0xFFF0F0F0) : AppFlowyPrimitiveTokens.neutralBlack31;
+  Color get _selectedFill => AppFlowyPrimitiveTokens.neutralBlack31;
   Color get _ink => _light
       ? const Color(0xFF333333)
       : Theme.of(context).colorScheme.onSurface;
@@ -319,7 +318,7 @@ class _WorkspaceAgentSettingsDialogState
         );
     Widget item(_Section target) {
       final selected = target == section;
-      final color = selected ? _accent : _muted;
+      final color = selected ? (_light ? _accent : _ink) : _muted;
       final button = TextButton.icon(
         key: ValueKey('workspace-agent-section-${target.name}'),
         onPressed: saving
@@ -341,8 +340,9 @@ class _WorkspaceAgentSettingsDialogState
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           foregroundColor: color,
           disabledForegroundColor: _muted,
-          backgroundColor:
-              selected ? (_light ? const Color(0xFFEEECEB) : _field) : null,
+          backgroundColor: selected
+              ? (_light ? const Color(0xFFEEECEB) : _selectedFill)
+              : null,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
@@ -719,7 +719,8 @@ class _WorkspaceAgentSettingsDialogState
             alignmentOffset: Offset(constraints.maxWidth - width, 10),
             style: MenuStyle(
               alignment: AlignmentDirectional.bottomStart,
-              backgroundColor: WidgetStatePropertyAll(_surface),
+              backgroundColor:
+                  WidgetStatePropertyAll(_light ? _surface : _field),
               elevation: const WidgetStatePropertyAll(2),
               shadowColor: WidgetStatePropertyAll(
                 Colors.black.withValues(alpha: .12),
@@ -907,7 +908,8 @@ class _WorkspaceAgentSettingsDialogState
           onPressed: onPressed,
           style: MenuItemButton.styleFrom(
             minimumSize: const Size(0, 42),
-            backgroundColor: selected ? _field : null,
+            backgroundColor:
+                selected ? (_light ? _field : _selectedFill) : null,
             padding: const EdgeInsets.symmetric(horizontal: 10),
           ),
           leadingIcon: SizedBox(
@@ -1154,8 +1156,11 @@ class _WorkspaceAgentSettingsDialogState
                     style: TextButton.styleFrom(
                       padding: EdgeInsets.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      backgroundColor: selected == value ? _surface : null,
-                      foregroundColor: selected == value ? _accent : _muted,
+                      backgroundColor: selected == value
+                          ? (_light ? _surface : _selectedFill)
+                          : null,
+                      foregroundColor:
+                          selected == value ? (_light ? _accent : _ink) : _muted,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                       ),

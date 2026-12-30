@@ -1013,7 +1013,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             .copyWith(color: style.primary),
         decoration: InputDecoration(
           filled: true,
-          fillColor: style.fill,
+          fillColor: style.controlFill,
           isDense: true,
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
@@ -1139,7 +1139,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     final radius = BorderRadius.circular(11);
     return InputDecoration(
       filled: true,
-      fillColor: style.fill,
+      fillColor: style.controlFill,
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
@@ -2100,7 +2100,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     final count = _fileMode ? _files.length : 1;
     final headingStyle = style.title.copyWith(fontWeight: FontWeight.w600);
     return ColoredBox(
-      color: style.fill,
+      color: style.isDark ? AppFlowyPrimitiveTokens.neutralBlack20 : style.fill,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2329,7 +2329,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                       borderRadius: BorderRadius.circular(11),
                     ),
                     selected: _section == section,
-                    selectedTileColor: style.fill,
+                    selectedTileColor: style.controlFill,
                     iconColor: style.primary,
                     selectedColor: style.accent,
                     leading: Icon(section.icon, size: 19),
@@ -2517,12 +2517,12 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     );
     final inputBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(10),
-      borderSide: BorderSide(color: style.border),
+      borderSide: BorderSide(color: style.controlBorder),
     );
     final addressLabel = text('URL 地址', 'URL address');
 
     return Dialog(
-      backgroundColor: style.surface,
+      backgroundColor: style.dialogSurface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       insetPadding: const EdgeInsets.all(16),
@@ -2574,7 +2574,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
                         vertical: 10,
                       ),
                       filled: true,
-                      fillColor: style.fill,
+                      fillColor: style.controlFill,
                       border: inputBorder,
                       enabledBorder: inputBorder,
                       disabledBorder: inputBorder,
@@ -2699,10 +2699,12 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     final divider = VerticalDivider(
       width: 1,
       thickness: 1,
-      color: style.border.withValues(alpha: 0.55),
+      color: style.isDark
+          ? style.controlBorder
+          : style.border.withValues(alpha: 0.55),
     );
     return Dialog(
-      backgroundColor: style.surface,
+      backgroundColor: style.dialogSurface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       insetPadding: EdgeInsets.symmetric(

@@ -469,7 +469,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
           visualDensity: VisualDensity.standard,
           foregroundColor: selected ? style.primary : style.secondary,
           backgroundColor: selected
-              ? (style.isDark ? style.fill : const Color(0xFFF5F5F5))
+              ? (style.isDark ? style.controlFill : const Color(0xFFF5F5F5))
               : Colors.transparent,
           textStyle: _label(style).copyWith(
             fontSize: 16,
@@ -510,7 +510,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
           ),
           prefixIconConstraints: const BoxConstraints(minWidth: 32),
           filled: true,
-          fillColor: style.isDark ? style.fill : const Color(0xFFF7F7F7),
+          fillColor: style.isDark ? style.controlFill : const Color(0xFFF7F7F7),
           border: border,
           enabledBorder: border,
           focusedBorder:
@@ -758,7 +758,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
       MenuItemButton.styleFrom(
         foregroundColor: color ?? style.primary,
         disabledForegroundColor: style.muted,
-        backgroundColor: selected ? style.fill : Colors.transparent,
+        backgroundColor: selected ? style.controlHighlight : Colors.transparent,
         minimumSize: Size(0, height),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -772,7 +772,7 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
         overlayColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.hovered) ||
                   states.contains(WidgetState.focused)
-              ? style.fill
+              ? style.controlHighlight
               : null,
         ),
       );

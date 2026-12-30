@@ -21,6 +21,13 @@ class KnowledgeBaseStyle {
       isDark ? _theme.textColorScheme.tertiary : const Color(0xFF999999);
   Color get surface =>
       isDark ? _theme.surfaceColorScheme.layer01 : Colors.white;
+  Color get dialogSurface =>
+      isDark ? AppFlowyPrimitiveTokens.neutralBlack19 : surface;
+  Color get controlFill => isDark ? AppFlowyPrimitiveTokens.neutral900 : fill;
+  Color get controlHighlight =>
+      isDark ? AppFlowyPrimitiveTokens.neutralBlack31 : fill;
+  Color get controlBorder =>
+      isDark ? AppFlowyPrimitiveTokens.neutralBlack31 : border;
   Color get fill =>
       isDark ? _theme.fillColorScheme.contentVisible : const Color(0xFFF4F3F3);
   Color get border =>

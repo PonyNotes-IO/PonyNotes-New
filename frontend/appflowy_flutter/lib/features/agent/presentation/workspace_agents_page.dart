@@ -519,7 +519,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
       style: MenuStyle(
         alignment: AlignmentDirectional.bottomEnd,
         backgroundColor: WidgetStatePropertyAll(
-          light ? Colors.white : colors.surfaceContainerHigh,
+          light ? Colors.white : AppFlowyPrimitiveTokens.neutral900,
         ),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         shadowColor: const WidgetStatePropertyAll(Color(0x26000000)),

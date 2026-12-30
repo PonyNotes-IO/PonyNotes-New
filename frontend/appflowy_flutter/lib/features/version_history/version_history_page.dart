@@ -11,6 +11,7 @@ import 'package:appflowy/util/int64_extension.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
+import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/foundation.dart';
@@ -402,6 +403,12 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
     final approved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        backgroundColor: Theme.of(context).brightness == Brightness.dark
+            ? AppFlowyPrimitiveTokens.neutralBlack19
+            : null,
+        surfaceTintColor: Theme.of(context).brightness == Brightness.dark
+            ? Colors.transparent
+            : null,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         title: Text(
           action,
@@ -912,7 +919,9 @@ class _VersionHistoryPageState extends State<VersionHistoryPage> {
   Widget content() => PopScope(
         canPop: !busy,
         child: Scaffold(
-          backgroundColor: Theme.of(context).colorScheme.surface,
+          backgroundColor: Theme.of(context).brightness == Brightness.dark
+              ? AppFlowyPrimitiveTokens.neutralBlack19
+              : Theme.of(context).colorScheme.surface,
           body: SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -964,7 +973,9 @@ class _DiffLegend extends StatelessWidget {
       verticalOffset: 18,
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: colors.brightness == Brightness.dark
+            ? AppFlowyPrimitiveTokens.neutral900
+            : colors.surface,
         border: Border.all(color: colors.onSurface.withValues(alpha: .055)),
         borderRadius: BorderRadius.circular(10),
         boxShadow: const [

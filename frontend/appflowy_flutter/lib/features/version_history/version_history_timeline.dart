@@ -70,7 +70,9 @@ class VersionTile extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
         color: active
-            ? colors.onSurface.withValues(alpha: expanded ? .05 : .035)
+            ? colors.brightness == Brightness.dark
+                ? AppFlowyPrimitiveTokens.neutral900
+                : colors.onSurface.withValues(alpha: expanded ? .05 : .035)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.antiAlias,
@@ -220,6 +222,15 @@ class SnapshotTimelineTile extends StatelessWidget {
     final title = editor == null ? fallback : _summary(author);
     return Stack(
       children: [
+        if (selected && colors.brightness == Brightness.dark)
+          Positioned.fill(
+            child: Ink(
+              decoration: BoxDecoration(
+                color: AppFlowyPrimitiveTokens.neutral900,
+                borderRadius: BorderRadius.circular(7),
+              ),
+            ),
+          ),
         PositionedDirectional(
           start: 21,
           top: 0,

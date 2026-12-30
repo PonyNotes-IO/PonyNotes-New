@@ -443,7 +443,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   InputDecoration get _decoration => InputDecoration(
         isDense: true,
         filled: true,
-        fillColor: KnowledgeBaseStyle.of(context).fill,
+        fillColor: KnowledgeBaseStyle.of(context).controlFill,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide.none,
@@ -600,7 +600,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       hint: placeholder == null ? null : Text(placeholder),
       decoration: _decoration,
       borderRadius: menuStyle?.menuBorderRadius,
-      dropdownColor: menuStyle?.menuBackground,
+      dropdownColor: menuStyle?.isDark == true
+          ? menuStyle?.surface
+          : menuStyle?.menuBackground,
       items: [
         for (final e in items.entries)
           DropdownMenuItem(
@@ -701,7 +703,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   }) {
     final style = KnowledgeBaseStyle.of(context);
     final radius = BorderRadius.circular(6);
-    final selectedFill = style.isDark ? const Color(0xFF313131) : style.surface;
+    final selectedFill = style.isDark ? style.controlHighlight : style.surface;
     final selectedText = style.isDark ? Colors.white : style.accent;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -710,7 +712,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         Container(
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
-            color: style.isDark ? const Color(0xFF262626) : style.fill,
+            color: style.controlFill,
             borderRadius: BorderRadius.circular(9),
           ),
           child: Wrap(
@@ -806,7 +808,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           constraints: const BoxConstraints(maxWidth: 600),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: style.isDark ? const Color(0xFF262626) : style.surface,
+              color: style.surface,
               border: Border.all(color: style.border),
               borderRadius: BorderRadius.circular(10),
             ),
@@ -926,7 +928,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       const SizedBox(height: 32),
       DecoratedBox(
         decoration: BoxDecoration(
-          color: style.fill,
+          color: style.controlFill,
+          border: style.isDark ? Border.all(color: style.controlBorder) : null,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Padding(
@@ -2261,7 +2264,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       child: Dialog(
         clipBehavior: Clip.antiAlias,
         backgroundColor:
-            useDarkSettingsColors ? const Color(0xFF191919) : style.surface,
+            useDarkSettingsColors ? style.dialogSurface : style.surface,
         surfaceTintColor: useDarkSettingsColors ? Colors.transparent : null,
         insetPadding: _editingFaq
             ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)

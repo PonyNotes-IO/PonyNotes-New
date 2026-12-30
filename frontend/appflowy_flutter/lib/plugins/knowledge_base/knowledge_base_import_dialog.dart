@@ -247,7 +247,8 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   visualDensity: VisualDensity.standard,
-                  backgroundColor: scope == _filter ? style.fill : null,
+                  backgroundColor:
+                      scope == _filter ? style.controlHighlight : null,
                   foregroundColor: style.primary,
                   textStyle: label.copyWith(
                     fontWeight:
@@ -286,7 +287,8 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                     visualDensity: VisualDensity.standard,
                     foregroundColor: style.primary,
                     disabledForegroundColor: style.muted,
-                    backgroundColor: active ? style.fill : style.surface,
+                    backgroundColor:
+                        active ? style.controlHighlight : style.surface,
                     disabledBackgroundColor: Colors.transparent,
                     textStyle: label.copyWith(fontWeight: FontWeight.w600),
                     side: BorderSide(color: active ? style.muted : style.border),
@@ -335,7 +337,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                   item.matches(_query),
             )
             .toList();
-    final panel = style.isDark ? style.fill : const Color(0xFFF7F7F7);
+    final panel = style.isDark ? style.controlFill : const Color(0xFFF7F7F7);
     final accent = style.accent;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(10),
@@ -344,7 +346,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
     return PopScope(
       canPop: false,
       child: Dialog(
-        backgroundColor: style.surface,
+        backgroundColor: style.dialogSurface,
         surfaceTintColor: Colors.transparent,
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),

@@ -24,9 +24,9 @@ Color historyMark(BuildContext context, HistoryChange change) {
   final dark = Theme.of(context).brightness == Brightness.dark;
   return switch (change) {
     HistoryChange.added =>
-      dark ? const Color(0xFF21483E) : const Color(0xFFD9F0E6),
+      dark ? const Color(0xFF425E51) : const Color(0xFFD9F0E6),
     HistoryChange.removed =>
-      dark ? const Color(0xFF592F34) : const Color(0xFFFFE0E0),
+      dark ? const Color(0xFF5E2D2D) : const Color(0xFFFFE0E0),
     HistoryChange.unchanged => Colors.transparent,
   };
 }
