@@ -1117,12 +1117,19 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                       children: [
                         _libraryHeader(),
                         Expanded(
-                          child: _showWiki
-                              ? _wikiNavigation()
-                              : FutureBuilder<Map<String, dynamic>>(
-                                  future: _sources,
-                                  builder: (_, sources) => _navigation(sources),
-                                ),
+                          child: Theme(
+                            data: Theme.of(context).copyWith(
+                              highlightColor: Colors.transparent,
+                              splashFactory: NoSplash.splashFactory,
+                            ),
+                            child: _showWiki
+                                ? _wikiNavigation()
+                                : FutureBuilder<Map<String, dynamic>>(
+                                    future: _sources,
+                                    builder: (_, sources) =>
+                                        _navigation(sources),
+                                  ),
+                          ),
                         ),
                       ],
                     ),
