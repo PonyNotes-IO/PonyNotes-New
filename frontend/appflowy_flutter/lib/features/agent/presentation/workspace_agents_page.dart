@@ -304,7 +304,9 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
         child: AFMenu(
           width: 180,
           children: [
-            for (final sort in _AgentUpdateSort.values)
+            for (final sort in _AgentUpdateSort.values) ...[
+              if (sort != _AgentUpdateSort.values.first)
+                SizedBox(height: AppFlowyTheme.of(context).spacing.xs),
               Semantics(
                 selected: sort == _sort,
                 child: AFTextMenuItem(
@@ -323,6 +325,7 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
                   },
                 ),
               ),
+            ],
           ],
         ),
       ),
