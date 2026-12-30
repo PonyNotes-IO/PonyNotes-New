@@ -351,7 +351,6 @@ class _AgentAutomationDetailPageState extends State<AgentAutomationDetailPage> {
         foregroundColor: foreground,
         hoverColor: foreground.withValues(alpha: .05),
         focusColor: foreground.withValues(alpha: .18),
-        highlightColor: foreground.withValues(alpha: .09),
       ),
       icon: Icon(icon, size: 21),
     );

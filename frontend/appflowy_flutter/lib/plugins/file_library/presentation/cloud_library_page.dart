@@ -794,7 +794,6 @@ class _CloudLibraryPageState extends State<CloudLibraryPage> {
       key: ObjectKey(file),
       type: MaterialType.transparency,
       child: InkWell(
-        highlightColor: style.fill,
         onTap:
             _deleting == null ? () => setState(() => _selected = file) : null,
         child: DecoratedBox(

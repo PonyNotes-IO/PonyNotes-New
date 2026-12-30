@@ -23,7 +23,7 @@ ThemeData modelControlsTheme(BuildContext context) {
     ),
     overlayColor: WidgetStateProperty.resolveWith(
       (states) => states.contains(WidgetState.pressed)
-          ? text.withValues(alpha: .08)
+          ? Colors.transparent
           : feedback,
     ),
     side: WidgetStateProperty.resolveWith(

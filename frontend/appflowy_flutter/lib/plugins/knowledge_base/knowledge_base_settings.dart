@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -121,7 +122,6 @@ class _ParserEnginePickerState extends State<_ParserEnginePicker> {
   @override
   Widget build(BuildContext context) {
     final style = KnowledgeBaseStyle.of(context);
-    const accent = Color(0xFFFF3800);
     final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
           fontSize: 14,
           fontWeight: FontWeight.w400,
@@ -158,12 +158,11 @@ class _ParserEnginePickerState extends State<_ParserEnginePicker> {
                 foregroundColor: style.primary,
                 backgroundColor:
                     entry.key == widget.selected ? style.fill : null,
-                overlayColor: style.secondary,
                 textStyle: textStyle,
                 shape: shape,
-              ),
+              ).copyWith(overlayColor: dropdownOverlay),
               trailingIcon: entry.key == widget.selected
-                  ? const Icon(Icons.check, color: accent, size: 18)
+                  ? Icon(Icons.check, color: style.primary, size: 18)
                   : null,
               child: Text(entry.value,
                   maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -184,15 +183,15 @@ class _ParserEnginePickerState extends State<_ParserEnginePicker> {
               backgroundColor: open ? style.surface : style.fill,
               disabledBackgroundColor: style.fill,
               textStyle: textStyle,
-              side: BorderSide(color: open ? accent : Colors.transparent),
+              side: BorderSide(color: open ? style.secondary : Colors.transparent),
               shape: shape,
-            ),
+            ).copyWith(overlayColor: dropdownOverlay),
             child: Row(children: [
               Expanded(
                   child: Text(widget.labels[widget.selected]!,
                       maxLines: 1, overflow: TextOverflow.ellipsis)),
               Icon(open ? Icons.expand_less : Icons.expand_more,
-                  size: 18, color: open ? accent : style.muted),
+                  size: 18, color: open ? style.primary : style.muted),
             ]),
           );
         },
@@ -1536,7 +1535,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             enabledBorder: outline,
             disabledBorder: outline,
-            focusedBorder: outline.copyWith(borderSide: BorderSide(color: style.accent)),
+            focusedBorder: outline.copyWith(
+              borderSide: BorderSide(color: style.secondary),
+            ),
           ),
           items: [
             if (!names.containsKey(original))
@@ -1585,7 +1586,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                       title: Text(instance['name'] as String),
                       subtitle: Text((instance['provider'] as String? ?? '').toUpperCase()),
                       trailing: instance['id'] == selected
-                          ? Icon(Icons.check, color: style.accent)
+                          ? Icon(Icons.check, color: style.primary)
                           : null,
                       onTap: _locked ? null : () => Navigator.pop(dialogContext, instance['id']),
                     ),
@@ -2181,13 +2182,13 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               borderRadius: BorderRadius.circular(6),
             ),
             selected: panel == _panel,
-            selectedColor: _editingFaq || panel == _Panel.storage
-                ? style.accent
-                : style.primary,
-            selectedTileColor:
-                editingDocument ? fills.contentVisibleHover : style.border,
-            hoverColor: editingDocument ? fills.contentHover : null,
-            focusColor: editingDocument ? fills.contentVisibleHover : null,
+            selectedColor: style.isDark ? Colors.white : style.primary,
+            selectedTileColor: style.isDark
+                ? const Color(0xFF313131)
+                : fills.contentVisibleHover,
+            hoverColor: fills.contentHover,
+            focusColor: fills.contentVisibleHover,
+            splashColor: Colors.transparent,
             leading: Builder(builder: panel.icon),
             title: Text(t(panel.zh, panel.en)),
             onTap: () => _select(panel),
@@ -2210,7 +2211,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             child: Text(
               _title,
               style: TextStyle(
-                color: editingDocument ? style.primary : null,
+                color: style.primary,
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
               ),
@@ -2220,25 +2221,15 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             height: 1,
             indent: editingDocument ? 10 : null,
             endIndent: editingDocument ? 10 : null,
-            color: _editingFaq
-                ? style.border
-                : (editingDocument ? fills.contentVisibleHover : null),
+            color: fills.contentVisibleHover,
           ),
           Expanded(
-            child: editingDocument
-                ? Theme(
-                    data: Theme.of(context).copyWith(
-                      highlightColor: Colors.transparent,
-                      splashFactory: NoSplash.splashFactory,
-                    ),
-                    // Keep scrolling ink effects below the fixed header.
-                    child: Material(
-                      type: MaterialType.transparency,
-                      clipBehavior: Clip.hardEdge,
-                      child: panels,
-                    ),
-                  )
-                : panels,
+            // Keep scrolling ink effects below the fixed header.
+            child: Material(
+              type: MaterialType.transparency,
+              clipBehavior: Clip.hardEdge,
+              child: panels,
+            ),
           ),
         ],
       ),
@@ -2248,7 +2239,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
   @override
   Widget build(BuildContext context) {
     final style = KnowledgeBaseStyle.of(context);
-    final useDarkSettingsColors = style.isDark && !_creating && !_editingFaq;
+    final useDarkSettingsColors = style.isDark && !_creating;
     final buttonShape =
         RoundedRectangleBorder(borderRadius: BorderRadius.circular(8));
     const designSize = Size(1261, 800);
@@ -2369,10 +2360,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                                 ),
                                 FilledButton(
                                   style: FilledButton.styleFrom(
-                                    backgroundColor: style.accent,
-                                    foregroundColor: style.isDark
-                                        ? Colors.black
-                                        : Colors.white,
+                                    backgroundColor: KnowledgeBaseStyle.orange,
+                                    foregroundColor: Colors.white,
                                     shape: buttonShape,
                                     minimumSize: const Size(136, 36),
                                   ),

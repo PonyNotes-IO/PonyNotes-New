@@ -376,7 +376,6 @@ class _VersionHistoryIndexPageState extends State<VersionHistoryIndexPage> {
       child: InkWell(
         key: ValueKey(item.documentId),
         borderRadius: Corners.s8Border,
-        highlightColor: Theme.of(context).hoverColor,
         onTap: () => openDocument(item),
         child: Padding(
           padding:

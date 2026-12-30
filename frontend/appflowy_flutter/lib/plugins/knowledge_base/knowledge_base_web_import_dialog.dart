@@ -9,6 +9,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_settings.dart'
         knowledgeBaseChunkSeparatorLabels;
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart';
@@ -634,7 +635,11 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       initialValue: group(name)['model_id'] == ''
           ? null
           : group(name)['model_id'] as String,
-      decoration: decoration(label ?? text('模型', 'Model')),
+      decoration: dropdownDecoration(
+        context,
+        label ?? text('模型', 'Model'),
+        outlined: true,
+      ),
       items: [
         for (final m in models)
           DropdownMenuItem(
@@ -1018,7 +1023,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: radius,
-            borderSide: BorderSide(color: style.accent),
+            borderSide: BorderSide(color: style.secondary),
           ),
           errorText: error,
           errorMaxLines: 4,
@@ -1143,7 +1148,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: radius,
-        borderSide: BorderSide(color: style.accent),
+        borderSide: BorderSide(color: style.secondary),
       ),
     );
   }
@@ -1693,7 +1698,7 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
         key: ValueKey('$label/$current'),
         initialValue: current,
         isExpanded: true,
-        decoration: decoration(label).copyWith(
+        decoration: dropdownDecoration(context, label, outlined: true).copyWith(
           helperText: help,
           helperMaxLines: 3,
         ),
@@ -2370,7 +2375,11 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
               child: DropdownButtonFormField<_Section>(
                 isExpanded: true,
                 initialValue: _section,
-                decoration: decoration(text('解析配置', 'Parsing settings')),
+                decoration: dropdownDecoration(
+                  context,
+                  text('解析配置', 'Parsing settings'),
+                  outlined: true,
+                ),
                 items: [
                   for (final section in _Section.values)
                     DropdownMenuItem(

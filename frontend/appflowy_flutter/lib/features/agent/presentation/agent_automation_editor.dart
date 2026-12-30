@@ -487,7 +487,6 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                         colors.copyWith(primary: _accent, secondary: _accent),
                     hoverColor: _hover,
                     focusColor: _focus,
-                    highlightColor: _hover,
                     splashColor: Colors.transparent,
                     splashFactory: NoSplash.splashFactory,
                     textSelectionTheme: TextSelectionThemeData(
@@ -500,8 +499,7 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
                         overlayColor: WidgetStateProperty.resolveWith(
                             (states) => states.contains(WidgetState.focused)
                                 ? _focus
-                                : states.contains(WidgetState.hovered) ||
-                                        states.contains(WidgetState.pressed)
+                                : states.contains(WidgetState.hovered)
                                     ? _hover
                                     : Colors.transparent),
                       ),
@@ -1183,7 +1181,6 @@ class _AgentAutomationEditorState extends State<AgentAutomationEditor> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
           hoverColor: _hover,
           focusColor: _focus,
-          highlightColor: _hover,
         ),
       );
 

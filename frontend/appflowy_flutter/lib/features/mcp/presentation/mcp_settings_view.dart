@@ -76,6 +76,7 @@ class _McpSettingsViewState extends State<McpSettingsView> {
           data: Theme.of(context).copyWith(
             textButtonTheme: TextButtonThemeData(
               style: TextButton.styleFrom(
+                splashFactory: NoSplash.splashFactory,
                 foregroundColor: theme.textColorScheme.primary,
                 textStyle: Theme.of(context)
                     .textTheme
@@ -85,6 +86,7 @@ class _McpSettingsViewState extends State<McpSettingsView> {
             ),
             outlinedButtonTheme: OutlinedButtonThemeData(
               style: OutlinedButton.styleFrom(
+                splashFactory: NoSplash.splashFactory,
                 foregroundColor: theme.textColorScheme.primary,
                 side: BorderSide(color: theme.borderColorScheme.primary),
                 shape: RoundedRectangleBorder(

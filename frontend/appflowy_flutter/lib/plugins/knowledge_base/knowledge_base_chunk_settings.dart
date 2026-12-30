@@ -586,7 +586,7 @@ class _ChunkChoicesState extends State<KnowledgeBaseChunkChoices> {
               foregroundColor: style.secondary,
               minimumSize: const Size(0, 30),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
+            ).copyWith(overlayColor: dropdownOverlay),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [

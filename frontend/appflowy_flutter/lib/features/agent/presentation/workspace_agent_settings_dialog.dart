@@ -1,4 +1,5 @@
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -769,7 +770,7 @@ class _WorkspaceAgentSettingsDialogState
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
-                  ),
+                  ).copyWith(overlayColor: dropdownOverlay),
                   child: Row(
                     children: [
                       Expanded(child: value),
@@ -909,7 +910,7 @@ class _WorkspaceAgentSettingsDialogState
           leadingIcon: SizedBox(
             width: 16,
             child: selected
-                ? const Icon(Icons.check_circle, color: _accent, size: 16)
+                ? Icon(Icons.check_circle, color: _ink, size: 16)
                 : null,
           ),
           child: Row(

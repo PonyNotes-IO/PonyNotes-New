@@ -701,8 +701,7 @@ ButtonStyle _menuItemStyle(BuildContext context, KnowledgeBaseStyle style) {
   ).copyWith(
     overlayColor: WidgetStateProperty.resolveWith((states) {
       if (states.contains(WidgetState.hovered) ||
-          states.contains(WidgetState.focused) ||
-          states.contains(WidgetState.pressed)) {
+          states.contains(WidgetState.focused)) {
         return style.fill;
       }
       return Colors.transparent;

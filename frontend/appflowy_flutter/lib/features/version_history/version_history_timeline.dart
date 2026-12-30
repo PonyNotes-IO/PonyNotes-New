@@ -35,8 +35,7 @@ WidgetStateProperty<Color?> _timelineOverlay(BuildContext context) {
       ? Colors.white
       : Colors.black;
   return WidgetStateProperty.resolveWith((states) {
-    if (states.contains(WidgetState.pressed) ||
-        states.contains(WidgetState.focused)) {
+    if (states.contains(WidgetState.focused)) {
       return ink.withValues(alpha: .10);
     }
     return states.contains(WidgetState.hovered)

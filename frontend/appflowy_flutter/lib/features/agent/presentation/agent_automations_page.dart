@@ -239,7 +239,6 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
       data: material.copyWith(
         hoverColor: _feedback(theme, .05),
         focusColor: _feedback(theme, .18),
-        highlightColor: _feedback(theme, .09),
         splashColor: Colors.transparent,
       ),
       child: ColoredBox(
@@ -529,7 +528,7 @@ class _AgentAutomationsPageState extends State<AgentAutomationsPage> {
               return _feedback(theme, .18);
             }
             if (states.contains(WidgetState.pressed)) {
-              return _feedback(theme, .09);
+              return Colors.transparent;
             }
             if (states.contains(WidgetState.hovered)) {
               return _feedback(theme, .05);

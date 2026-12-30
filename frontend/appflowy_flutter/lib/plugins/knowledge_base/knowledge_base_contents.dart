@@ -2917,7 +2917,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   WidgetStateProperty<Color> _cardOverlay(BuildContext context) {
     final fill = AppFlowyTheme.of(context).fillColorScheme;
     return WidgetStateProperty.resolveWith((states) {
-      if (states.contains(WidgetState.pressed)) return fill.contentVisible;
+      if (states.contains(WidgetState.pressed)) return Colors.transparent;
       if (states.contains(WidgetState.hovered) ||
           states.contains(WidgetState.focused)) {
         return fill.contentHover;

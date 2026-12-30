@@ -702,8 +702,10 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     final newConversationStyle = Theme.of(context).brightness == Brightness.dark
         ? defaultButtonStyle.copyWith(
             overlayColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.hovered) &&
-                  !states.contains(WidgetState.pressed)) {
+              if (states.contains(WidgetState.pressed)) {
+                return Colors.transparent;
+              }
+              if (states.contains(WidgetState.hovered)) {
                 return const Color(0xFF373737);
               }
               return defaultButtonStyle.overlayColor?.resolve(states);

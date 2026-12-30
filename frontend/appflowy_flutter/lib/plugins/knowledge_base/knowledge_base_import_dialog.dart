@@ -2,6 +2,7 @@ import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -205,9 +206,6 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
   }) {
     final label = Theme.of(context).textTheme.labelLarge?.merge(style.label) ??
         style.label;
-    final accentFill =
-        style.accent.withValues(alpha: style.isDark ? 0.18 : 0.09);
-    final accentBorder = style.accent.withValues(alpha: 0.45);
     final itemShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(8),
     );
@@ -249,19 +247,18 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   visualDensity: VisualDensity.standard,
-                  backgroundColor: scope == _filter ? accentFill : null,
+                  backgroundColor: scope == _filter ? style.fill : null,
                   foregroundColor: style.primary,
-                  overlayColor: style.secondary,
                   textStyle: label.copyWith(
                     fontWeight:
                         scope == _filter ? FontWeight.w600 : FontWeight.w400,
                   ),
                   shape: itemShape,
-                ),
+                ).copyWith(overlayColor: dropdownOverlay),
                 trailingIcon: SizedBox(
                   width: 16,
                   child: scope == _filter
-                      ? Icon(Icons.check_rounded, size: 16, color: style.accent)
+                      ? Icon(Icons.check_rounded, size: 16, color: style.primary)
                       : null,
                 ),
                 child: Text(_scopeLabel(scope)),
@@ -289,14 +286,12 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                     visualDensity: VisualDensity.standard,
                     foregroundColor: style.primary,
                     disabledForegroundColor: style.muted,
-                    backgroundColor: active ? accentFill : style.surface,
+                    backgroundColor: active ? style.fill : style.surface,
                     disabledBackgroundColor: Colors.transparent,
-                    overlayColor: active ? style.accent : style.secondary,
                     textStyle: label.copyWith(fontWeight: FontWeight.w600),
-                    side:
-                        BorderSide(color: active ? accentBorder : style.border),
+                    side: BorderSide(color: active ? style.muted : style.border),
                     shape: itemShape,
-                  ),
+                  ).copyWith(overlayColor: dropdownOverlay),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -313,7 +308,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                             ? Icons.expand_less_rounded
                             : Icons.expand_more_rounded,
                         size: 16,
-                        color: active ? style.accent : style.muted,
+                        color: active ? style.primary : style.muted,
                       ),
                     ],
                   ),

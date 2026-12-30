@@ -1,4 +1,5 @@
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_widgets.dart';
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -239,11 +240,7 @@ class _ModelSelectState extends State<ModelSelect> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(7 * scale),
                   ),
-                ).copyWith(
-                  overlayColor: WidgetStatePropertyAll(
-                    foreground.withValues(alpha: .02),
-                  ),
-                ),
+                ).copyWith(overlayColor: dropdownOverlay),
                 child: scaledText(
                   Row(
                     children: [
@@ -261,7 +258,7 @@ class _ModelSelectState extends State<ModelSelect> {
                       ),
                       if (value == entry.value) ...[
                         SizedBox(width: 10 * scale),
-                        Icon(Icons.check, size: 16 * scale, color: modelAccent),
+                        Icon(Icons.check, size: 16 * scale, color: foreground),
                       ],
                     ],
                   ),
@@ -284,6 +281,7 @@ class _ModelSelectState extends State<ModelSelect> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   minimumSize: Size(double.infinity, widget.filled ? 42 : 36),
+                  foregroundColor: foreground,
                   tapTargetSize: MediaQuery.sizeOf(context).width >= 480
                       ? MaterialTapTargetSize.shrinkWrap
                       : MaterialTapTargetSize.padded,
@@ -295,7 +293,7 @@ class _ModelSelectState extends State<ModelSelect> {
                   side: widget.filled
                       ? BorderSide(
                           color: controller.isOpen && !darkFilled
-                              ? modelAccent
+                              ? foreground.withValues(alpha: .45)
                               : Colors.transparent,
                         )
                       : BorderSide(
@@ -314,15 +312,13 @@ class _ModelSelectState extends State<ModelSelect> {
                         fontWeight: FontWeight.w600,
                       ),
                 ).copyWith(
-                  overlayColor: !darkFilled
-                      ? null
-                      : controller.isOpen
-                          ? const WidgetStatePropertyAll(_darkActiveFill)
-                          : const WidgetStateProperty<Color?>.fromMap({
-                              WidgetState.pressed: null,
-                              WidgetState.hovered: _darkActiveFill,
-                              WidgetState.focused: _darkActiveFill,
-                            }),
+                  overlayColor: darkFilled
+                      ? const WidgetStateProperty<Color?>.fromMap({
+                          WidgetState.pressed: Colors.transparent,
+                          WidgetState.hovered: _darkActiveFill,
+                          WidgetState.focused: _darkActiveFill,
+                        })
+                      : dropdownOverlay,
                 ),
                 child: Row(
                   children: [

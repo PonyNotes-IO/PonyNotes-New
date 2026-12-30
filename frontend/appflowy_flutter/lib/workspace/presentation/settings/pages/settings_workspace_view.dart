@@ -1066,7 +1066,10 @@ class _FontSelectorDropdownState extends State<_FontSelectorDropdown> {
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderSide: BorderSide(
-                          color: Theme.of(context).colorScheme.primary,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurface
+                              .withValues(alpha: .55),
                         ),
                         borderRadius: Corners.s8Border,
                       ),
@@ -1235,9 +1238,10 @@ class _FontListPopupState extends State<_FontListPopup> {
                         .colorScheme
                         .onSurface
                         .withValues(alpha: 0.12),
+                    selectedColor: Theme.of(context).colorScheme.onSurface,
                     selectedTileColor: Theme.of(context)
                         .colorScheme
-                        .primary
+                        .onSurface
                         .withValues(alpha: 0.12),
                     contentPadding:
                         const EdgeInsets.symmetric(horizontal: 6, vertical: 4),

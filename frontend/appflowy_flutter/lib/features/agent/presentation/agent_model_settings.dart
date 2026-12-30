@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy/shared/settings/show_settings.dart';
 import 'package:appflowy/workspace/application/settings/settings_dialog_bloc.dart';
 import 'package:appflowy/mobile/presentation/setting/ai_internal/mobile_internal_ai_provider_page.dart';
@@ -414,7 +415,7 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
           ),
           visualDensity: VisualDensity.standard,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
+        ).copyWith(overlayColor: dropdownOverlay),
       ),
       child: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -478,7 +479,7 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
                   minimumSize: const Size(0, 30),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
+                ).copyWith(overlayColor: dropdownOverlay),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -526,7 +527,7 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
                     minimumSize: const Size(0, 30),
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
+                  ).copyWith(overlayColor: dropdownOverlay),
                   onPressed: widget.enabled && !updating
                       ? () => controller.isOpen
                           ? controller.close()
