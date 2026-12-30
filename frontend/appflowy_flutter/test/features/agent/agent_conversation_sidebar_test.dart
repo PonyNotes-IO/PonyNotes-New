@@ -263,7 +263,9 @@ void main() {
     await tester.pump();
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.textContaining('还没有对话'), findsNothing);
-    final addButtons = find.widgetWithIcon(IconButton, Icons.add);
+    final addButtons = find.byWidgetPredicate(
+      (w) => w is IconButton && w.icon is Icon && (w.icon as Icon).icon == Icons.add,
+    );
     expect(addButtons, findsNWidgets(2));
     for (final button in tester.widgetList<IconButton>(addButtons)) {
       expect(button.onPressed, isNull);

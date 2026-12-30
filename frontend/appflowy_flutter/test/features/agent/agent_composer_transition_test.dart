@@ -290,8 +290,7 @@ void main() {
       final mode = tester.getRect(find.byType(AiModeButton));
       final referenceButton = find.byTooltip('引用知识库、文件或笔记');
       final reference = tester.getRect(referenceButton);
-      final attachmentButton =
-          find.widgetWithIcon(IconButton, Icons.attach_file);
+      final attachmentButton = find.byType(AIComposerAttachmentIcon);
       final attach = tester.getRect(attachmentButton);
       final send = tester.getRect(find.byTooltip('发送消息'));
 
@@ -398,7 +397,9 @@ void main() {
       expect(
         tester
             .widget<IconButton>(
-              find.widgetWithIcon(IconButton, Icons.attach_file),
+              find.byWidgetPredicate(
+                (w) => w is IconButton && w.icon is AIComposerAttachmentIcon,
+              ),
             )
             .onPressed,
         isNull,
@@ -427,7 +428,9 @@ void main() {
       expect(
         tester
             .widget<IconButton>(
-              find.widgetWithIcon(IconButton, Icons.arrow_upward),
+              find.byWidgetPredicate(
+                (w) => w is IconButton && w.tooltip == '发送',
+              ),
             )
             .onPressed,
         isNull,
@@ -441,7 +444,9 @@ void main() {
       expect(
         tester
             .widget<IconButton>(
-              find.widgetWithIcon(IconButton, Icons.stop_rounded),
+              find.byWidgetPredicate(
+                (w) => w is IconButton && w.tooltip == '停止任务',
+              ),
             )
             .onPressed,
         controller.stop,
