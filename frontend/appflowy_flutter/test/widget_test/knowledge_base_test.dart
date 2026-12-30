@@ -1817,7 +1817,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the toolbar switches views for the selected library file',
+  testWidgets('the toolbar switches library views and restores file details',
       (tester) async {
     tester.view.physicalSize = const Size(1180, 740);
     tester.view.devicePixelRatio = 1;
@@ -1826,6 +1826,10 @@ void main() {
     var sourceFails = true;
     var wikiEnabled = false;
     var boundWikiModel = false;
+    final pages = [
+      {'id': 'concept/product', 'title': '产品概览', 'page_type': 'concept'},
+      {'id': 'concept/research', 'title': '用户研究', 'page_type': 'concept'},
+    ];
     final calls = <(String, String?)>[];
     final service = KnowledgeBaseService(
       () async => ('https://notes.example', 'token'),
@@ -1894,6 +1898,12 @@ void main() {
                         'name': '飞书',
                         'type': 'feishu',
                         'status': 'active',
+                      },
+                      {
+                        'id': 'confluence',
+                        'name': 'Confluence',
+                        'type': 'confluence',
+                        'status': 'active',
                         'total_items_synced': 12,
                       },
                       {
@@ -1952,25 +1962,32 @@ void main() {
                   'has_chunks': true,
                 },
             };
+          case 'data_source':
+            data = switch (payload['operation']) {
+              'types' => {'types': []},
+              'list' => {'sources': []},
+              final op => throw StateError('Unexpected operation: $op'),
+            };
+          case 'wiki_graph':
+            expectSync(payload['base_id'], 'current');
+            data = {
+              'pages': pages,
+              'nodes': pages,
+              'edges': [
+                {'source': 'concept/product', 'target': 'concept/research'},
+              ],
+            };
           case 'wiki':
             expectSync(wid, 'current');
+            expectSync(payload['base_id'], 'current');
+            expectSync(payload.containsKey('document_id'), isFalse);
             data = {
-              'document_id': payload['document_id'],
               'status': wikiEnabled
                   ? 'ready'
                   : boundWikiModel
                       ? 'wiki_setup'
                       : 'wiki_model_required',
-              'pages': [
-                if (wikiEnabled && payload['document_id'] == 'roadmap') ...[
-                  {
-                    'id': 'concept/product',
-                    'title': '产品概览',
-                    'out_links': ['concept/research'],
-                  },
-                  {'id': 'concept/research', 'title': '用户研究', 'out_links': []},
-                ],
-              ],
+              'pages': wikiEnabled ? pages : [],
             };
           case 'wiki_enable':
             expectSync(wid, 'current');
@@ -1997,10 +2014,9 @@ void main() {
           case 'gallery':
             expectSync(wid, 'current');
             expectSync(payload['base_id'], 'current');
-            expectSync(payload['document_id'], 'roadmap');
+            expectSync(payload.containsKey('document_id'), isFalse);
             final firstPage = payload['page'] != 2;
             data = {
-              'document_id': 'roadmap',
               'images': [
                 if (firstPage)
                   {
@@ -2026,9 +2042,8 @@ void main() {
             );
           case 'wiki_page':
             expectSync(wid, 'current');
-            expectSync(payload['document_id'], 'roadmap');
+            expectSync(payload['base_id'], 'current');
             data = {
-              'document_id': 'roadmap',
               'content': switch (payload['slug']) {
                 'concept/product' => '产品概览的 Wiki 正文。',
                 'concept/research' => '用户研究的 Wiki 正文。',
@@ -2114,24 +2129,27 @@ void main() {
 
     expect(find.text('产品知识库'), findsOneWidget);
     expect(find.byType(TabBar), findsNothing);
-    for (final label in ['文档', 'Wiki', '图谱', '画廊', '文件设置']) {
+    expect(find.byTooltip('文件设置'), findsNothing);
+    for (final label in ['文档', 'Wiki', '图谱', '画廊']) {
       expect(find.byTooltip(label), findsOneWidget);
     }
     expect(find.byType(TextField), findsNothing);
-    expect(find.widgetWithText(ListTile, '产品路线图'), findsOneWidget);
+    final middle = find.byKey(const ValueKey('knowledge-base-middle-pane'));
+    Finder inPane(String text) =>
+        find.descendant(of: middle, matching: find.text(text));
+    final fileRow = find.widgetWithText(ListTile, '产品路线图');
+    expect(fileRow, findsOneWidget);
     for (final label in ['文件名', '笔记', '文件夹', '网页', '数据源']) {
-      expect(find.text(label), findsOneWidget);
+      expect(inPane(label), findsOneWidget);
     }
     expect(
-      tester.getTopLeft(find.text('产品资料夹')).dy,
-      lessThan(tester.getTopLeft(find.text('官网参考')).dy),
+      tester.getTopLeft(inPane('产品资料夹')).dy,
+      lessThan(tester.getTopLeft(inPane('官网参考')).dy),
     );
-    expect(find.text('已完成'), findsNothing);
-    expect(find.text('PDF'), findsOneWidget);
+    expect(inPane('已完成'), findsNothing);
+    expect(inPane('PDF'), findsOneWidget);
     expect(find.text('知识库暂时无法连接，请稍后重试。'), findsOneWidget);
     expect(tester.takeException(), isNull);
-    await tester.tap(find.byTooltip('Wiki'), warnIfMissed: false);
-    await tester.pumpAndSettle();
     expect(calls.where((call) => call.$1 == 'wiki'), isEmpty);
     sourceFails = false;
     await tester.tap(find.text('重试'));
@@ -2143,20 +2161,16 @@ void main() {
 
     await tester.tap(find.text('网页'));
     await tester.pumpAndSettle();
-    expect(find.text('官网参考'), findsNothing);
+    expect(inPane('官网参考'), findsNothing);
     await tester.tap(find.text('网页'));
     await tester.pumpAndSettle();
-    expect(find.text('官网参考'), findsOneWidget);
+    expect(inPane('官网参考'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(ListTile, '产品路线图'));
+    await tester.tap(fileRow);
     await tester.pumpAndSettle();
-    final middle = find.byKey(const ValueKey('knowledge-base-middle-pane'));
+    expect(find.byTooltip('文件设置'), findsOneWidget);
+    expect(tester.widget<ListTile>(fileRow).selected, isTrue);
     final documentText = find.text('第三季度产品规划与里程碑。', findRichText: true);
-    final fileRow = find.ancestor(
-      of: find.descendant(of: middle, matching: find.text('产品路线图')),
-      matching: find.byType(ListTile),
-    );
-    expect(tester.getSize(fileRow).height, 36);
     expect(
       tester.getRect(documentText).left,
       greaterThan(tester.getRect(middle).right),
@@ -2219,7 +2233,10 @@ void main() {
     expect(documentText, findsNothing);
     expect(find.text('官网正文由解析分块提供。', findRichText: true), findsOneWidget);
     expect(find.text('共 1 个分块'), findsOneWidget);
-    await tester.tap(find.text('飞书'));
+    await tester.tap(inPane('飞书'));
+    await tester.pumpAndSettle();
+    expect(find.byType(KnowledgeBaseDataSources), findsOneWidget);
+    await tester.tap(inPane('Confluence'));
     await tester.pumpAndSettle();
     expect(find.text('已同步条目：12'), findsOneWidget);
 
@@ -2233,6 +2250,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Wiki 对话模型').last);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('保存使用设置'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('保存使用设置'));
     await tester.pumpAndSettle();
     expect(boundWikiModel, isTrue);
@@ -2240,9 +2259,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('开启自动 Wiki'));
     await tester.pumpAndSettle();
-    expect(find.text('Wiki'), findsOneWidget);
-    expect(tester.widget<ListTile>(fileRow).selected, isTrue);
-    expect(find.text('产品概览的 Wiki 正文。'), findsOneWidget);
+    expect(inPane('产品概览'), findsOneWidget);
+    expect(find.text('产品概览的 Wiki 正文。', findRichText: true), findsOneWidget);
     expect(calls.where((call) => call.$1 == 'wiki_page'), hasLength(1));
 
     await tester.tap(find.byTooltip('图谱'));
@@ -2254,29 +2272,24 @@ void main() {
       ['concept/product', 'concept/research'],
     );
     expect(canvas.data.edges, hasLength(1));
-    expect(calls.where((call) => call.$1 == 'wiki'), hasLength(3));
-
-    await tester.tap(find.text('官网参考'));
+    expect(calls.where((call) => call.$1 == 'wiki_graph'), hasLength(1));
+    expect(middle, findsNothing);
+    await tester.tap(find.byTooltip('文档'));
     await tester.pumpAndSettle();
     expect(find.byType(KnowledgeGraphCanvas), findsNothing);
-    await tester.tap(find.byTooltip('Wiki'));
-    await tester.pumpAndSettle();
-    expect(find.text('此文件暂无 Wiki 页面。'), findsOneWidget);
-    expect(find.text('产品概览'), findsNothing);
-    expect(find.text('产品概览的 Wiki 正文。'), findsNothing);
-    await tester.tap(find.widgetWithText(ListTile, '产品路线图'));
-    await tester.pumpAndSettle();
     expect(tester.widget<ListTile>(fileRow).selected, isTrue);
+    await tester.tap(inPane('官网参考'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Wiki'));
     await tester.pumpAndSettle();
-    expect(find.text('产品概览的 Wiki 正文。'), findsOneWidget);
+    expect(find.text('产品概览的 Wiki 正文。', findRichText: true), findsOneWidget);
     await tester.tap(find.byTooltip('图谱'));
     await tester.pumpAndSettle();
     final restoredCanvas =
         tester.widget<KnowledgeGraphCanvas>(find.byType(KnowledgeGraphCanvas));
     restoredCanvas.onOpen(restoredCanvas.data.nodes.last);
     await tester.pumpAndSettle();
-    expect(find.text('用户研究的 Wiki 正文。'), findsOneWidget);
+    expect(find.text('用户研究的 Wiki 正文。', findRichText: true), findsOneWidget);
     expect(calls.where((call) => call.$1 == 'wiki_enable'), hasLength(1));
 
     await tester.tap(find.byTooltip('画廊'));
@@ -2284,11 +2297,7 @@ void main() {
     expect(find.text('路线图插图'), findsOneWidget);
     expect(find.text('图片无法预览'), findsNothing);
     expect(calls.where((call) => call.$1 == 'gallery_image'), hasLength(1));
-    await tester.tap(find.byTooltip('下一页'));
-    await tester.pumpAndSettle();
-    expect(find.text('本页暂无可预览的图片'), findsOneWidget);
-    await tester.tap(find.byTooltip('上一页'));
-    await tester.pumpAndSettle();
+    expect(calls.where((call) => call.$1 == 'gallery'), hasLength(2));
     await tester.tap(
       find.byWidgetPredicate(
         (widget) => widget is Image && widget.semanticLabel == '研发流程图',
@@ -2301,9 +2310,7 @@ void main() {
     expect(find.text('基本信息'), findsOneWidget);
     await tester.tap(find.byTooltip('文件设置'));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(CheckedPopupMenuItem<bool>, '显示文件属性'),
-    );
+    await tester.tap(find.text('显示文件属性'));
     await tester.pumpAndSettle();
     expect(find.text('基本信息'), findsNothing);
     expect(documentText, findsOneWidget);
@@ -2488,27 +2495,17 @@ void main() {
     optionsFail = false;
     await tester.tap(confirm);
     await tester.pumpAndSettle();
-    expect(find.text('上传文档确认'), findsOneWidget);
+    expect(find.text('上传确认'), findsOneWidget);
     expect(find.text('https://example.com/article'), findsOneWidget);
     expect(
       calls.map((call) => call.$1),
       ['web_import_options', 'web_import_options'],
     );
     await tester.tap(find.text('学习'));
-    var previousSection = 0;
     Future<void> section(String label) async {
-      final index = ['文档标签', '解析引擎', '分块设置', '图像处理', '音频处理', '文档摘要', 'AI 问题生成']
-          .indexOf(label);
       final tile = find.widgetWithText(ListTile, label);
-      await tester.scrollUntilVisible(
-        tile,
-        index >= previousSection ? 80 : -80,
-        scrollable: find.descendant(
-          of: find.byType(ListView),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      previousSection = index;
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
       await tester.tap(tile);
       await tester.pumpAndSettle();
     }
@@ -2522,13 +2519,16 @@ void main() {
       '640',
     );
     await capture('parse');
-    await tester.tap(find.byType(SwitchListTile));
+    final parentChild = find.byKey(const ValueKey('enable_parent_child'));
+    await tester.ensureVisible(parentChild);
+    await tester.tap(parentChild);
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('parent_chunk_size')),
       'invalid',
     );
-    await tester.tap(find.byType(SwitchListTile));
+    await tester.ensureVisible(parentChild);
+    await tester.tap(parentChild);
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('chunk_size')), '100');
     await tester.enterText(find.byKey(const ValueKey('chunk_overlap')), '100');
@@ -2540,7 +2540,7 @@ void main() {
     await section('解析引擎');
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('内置解析').last);
+    await tester.tap(find.text('内置').last);
     await tester.pumpAndSettle();
     await section('图像处理');
     await tester.tap(find.byType(SwitchListTile));
@@ -2555,13 +2555,13 @@ void main() {
     );
     await section('音频处理');
     expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).onChanged,
+      tester.widget<Switch>(find.byKey(const ValueKey('asr-enabled'))).onChanged,
       isNull,
     );
     await section('文档摘要');
-    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.byKey(const ValueKey('import-summary-switch')));
     await section('AI 问题生成');
-    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.byKey(const ValueKey('generate_questions')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('question_count')), '5');
     await section('分块设置');
@@ -2578,7 +2578,7 @@ void main() {
       expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
       expect(
         tester
-            .widget<TextButton>(find.widgetWithText(TextButton, '取消'))
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '取消'))
             .onPressed,
         isNull,
       );
@@ -2657,17 +2657,17 @@ void main() {
     // Settings remain usable on a narrow window, including validation navigation.
     tester.view.physicalSize = const Size(390, 740);
     await tester.pumpAndSettle();
-    expect(find.text('拆分策略'), findsOneWidget);
+    expect(find.text('分块策略'), findsOneWidget);
     await capture('narrow');
     expect(tester.takeException(), isNull);
-    await tester.tap(find.text('上一步'));
+    await tester.tap(find.byTooltip('修改网页地址'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('清空'));
     expect(
       tester.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
       isEmpty,
     );
-    await tester.tap(find.byTooltip('关闭'));
+    await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.byType(KnowledgeBaseWebImportDialog), findsNothing);
     expect(calls, hasLength(6));
@@ -2734,21 +2734,24 @@ void main() {
     addTearDown(service.close);
     bool? result;
     await tester.pumpWidget(
-      MaterialApp(
-        home: BlocProvider<UserWorkspaceBloc>.value(
-          value: workspace,
-          child: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () async {
-                  result = await showKnowledgeBaseAddition(
-                    context,
-                    additionBase,
-                    service,
-                    KnowledgeBaseAddition.notes,
-                  );
-                },
-                child: const Text('Open'),
+      AppFlowyTheme(
+        data: AppFlowyDefaultTheme().light(),
+        child: MaterialApp(
+          home: BlocProvider<UserWorkspaceBloc>.value(
+            value: workspace,
+            child: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () async {
+                    result = await showKnowledgeBaseAddition(
+                      context,
+                      additionBase,
+                      service,
+                      KnowledgeBaseAddition.notes,
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
               ),
             ),
           ),
@@ -2760,13 +2763,14 @@ void main() {
     final search = find.byType(TextField);
     await tester.enterText(search, '  每周计划  ');
     await tester.pumpAndSettle();
-    expect(find.text('Workspace / Alpha'), findsNothing);
-    expect(find.text('Workspace / Beta'), findsOneWidget);
+    expect(find.byTooltip('Workspace / Alpha'), findsNothing);
+    expect(find.byTooltip('Workspace / Beta'), findsOneWidget);
     await tester.enterText(search, 'WORKSPACE / BETA');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Workspace / Beta'));
+    expect(find.text('Alpha'), findsNothing);
+    await tester.tap(find.text('每周计划'));
     await tester.pump();
-    await tester.tap(find.text('Import (1)'));
+    await tester.tap(find.text('Import'));
     await tester.pumpAndSettle();
     expect(find.text('Submitted for indexing'), findsOneWidget);
     await tester.tap(find.text('Close'));
@@ -2775,19 +2779,19 @@ void main() {
 
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Workspace / Beta'));
+    await tester.tap(find.text('每周计划'));
     updates.add(workspace.state.copyWith(
       currentWorkspace: UserWorkspacePB(workspaceId: 'other'),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('Workspace / Beta'), findsNothing);
+    expect(find.byTooltip('Workspace / Beta'), findsNothing);
     expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
         isNull);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(Dialog), findsNothing);
     expect(result, isFalse);
     expect(optionRequests, 2);
     expect(submissions, 1);
@@ -2898,20 +2902,22 @@ void main() {
     await tester.pumpWidget(
       RepaintBoundary(
         key: boundary,
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: ThemeData(fontFamily: fonts.isEmpty ? null : 'Roboto'),
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () async =>
-                    changed = await showKnowledgeBaseAddition(
-                  context,
-                  additionBase,
-                  service,
-                  KnowledgeBaseAddition.files,
+        child: AppFlowyTheme(
+          data: AppFlowyDefaultTheme().light(),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: ThemeData(fontFamily: fonts.isEmpty ? null : 'Roboto'),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () async => changed = await showKnowledgeBaseAddition(
+                    context,
+                    additionBase,
+                    service,
+                    KnowledgeBaseAddition.files,
+                  ),
+                  child: const Text('Open'),
                 ),
-                child: const Text('Open'),
               ),
             ),
           ),
@@ -2935,7 +2941,7 @@ void main() {
     await tester.tap(find.byTooltip('Add more files'));
     await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(submit).onPressed, isNull);
-    await tester.tap(find.text('Enable audio processing'));
+    await tester.tap(find.byKey(const ValueKey('asr-enabled')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Document tags'));
     await tester.pumpAndSettle();

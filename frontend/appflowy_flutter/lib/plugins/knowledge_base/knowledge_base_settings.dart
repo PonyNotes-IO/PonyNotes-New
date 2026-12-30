@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
@@ -16,83 +17,80 @@ import 'knowledge_base_style.dart';
 part 'knowledge_base_chunk_settings.dart';
 
 enum _Panel {
-  basic('基础', 'General', '基本信息', 'Basic information', Icons.info_outline),
+  basic('基础', 'General', '基本信息', 'Basic information'),
   models(
     '基础',
     'General',
     '模型配置',
     'Model configuration',
-    Icons.view_in_ar_outlined,
   ),
-  faq('基础', 'General', 'FAQ 设置', 'FAQ settings', Icons.help_outline),
-  vector('基础', 'General', '向量存储', 'Vector storage', Icons.storage_outlined),
+  faq('基础', 'General', 'FAQ 设置', 'FAQ settings'),
+  vector('基础', 'General', '向量存储', 'Vector storage'),
   parser(
     '索引与解析',
     'Indexing & parsing',
     '解析引擎',
     'Parser engines',
-    Icons.find_in_page_outlined,
   ),
   chunk(
     '索引与解析',
     'Indexing & parsing',
     '分块设置',
     'Chunk settings',
-    Icons.content_copy_outlined,
   ),
   image(
     '索引与解析',
     'Indexing & parsing',
     '图像处理',
     'Image processing',
-    Icons.image_outlined,
   ),
   audio(
     '索引与解析',
     'Indexing & parsing',
     '音频处理',
     'Audio processing',
-    Icons.volume_up_outlined,
   ),
   graph(
     '索引与解析',
     'Indexing & parsing',
     '关系图谱',
     'Relationship graph',
-    Icons.schema_outlined,
   ),
   advanced(
     '索引与解析',
     'Indexing & parsing',
     '高级设置',
     'Advanced settings',
-    Icons.tune,
   ),
   storage(
     '存储与数据',
     'Storage & data',
     '存储引擎',
     'Storage engine',
-    Icons.cloud_outlined,
   ),
   sources(
     '存储与数据',
     'Storage & data',
     '数据源同步',
     'Data source sync',
-    Icons.cloud_sync_outlined,
   ),
   activity(
     '管理与审计',
     'Management & audit',
     '活动记录',
     'Activity log',
-    Icons.history,
   );
 
-  const _Panel(this.group, this.groupEn, this.zh, this.en, this.icon);
+  const _Panel(this.group, this.groupEn, this.zh, this.en);
   final String group, groupEn, zh, en;
-  final IconData icon;
+
+  Widget icon(BuildContext context) => this == faq
+      ? const Icon(Icons.help_outline, size: 17)
+      : FlowySvg(
+          FlowySvgData('assets/flowy_icons/16x/kb_$name.svg'),
+          size: const Size.square(17),
+          color: IconTheme.of(context).color,
+        );
 }
 
 class _ParserEnginePicker extends StatefulWidget {
@@ -2186,7 +2184,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                 editingDocument ? fills.contentVisibleHover : style.border,
             hoverColor: editingDocument ? fills.contentHover : null,
             focusColor: editingDocument ? fills.contentVisibleHover : null,
-            leading: Icon(panel.icon, size: 17),
+            leading: Builder(builder: panel.icon),
             title: Text(t(panel.zh, panel.en)),
             onTap: () => _select(panel),
           ),
