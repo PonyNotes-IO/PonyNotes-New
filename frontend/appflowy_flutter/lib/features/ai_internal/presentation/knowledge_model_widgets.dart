@@ -209,7 +209,12 @@ class KnowledgeModelFilters extends StatelessWidget {
     required this.selected,
     required this.models,
     required this.onSelected,
+    this.allowAll = true,
+    this.enabled = true,
   });
+
+  final bool allowAll;
+  final bool enabled;
 
   final KnowledgeModelType? selected;
   final List<KnowledgeModel> models;
@@ -246,11 +251,14 @@ class KnowledgeModelFilters extends StatelessWidget {
       spacing: compact ? 12 : 24,
       runSpacing: 8,
       children: [
-        for (final type in [null, ...KnowledgeModelType.values])
+        for (final type in <KnowledgeModelType?>[
+          if (allowAll) null,
+          ...KnowledgeModelType.values,
+        ])
           Semantics(
             selected: type == selected,
             child: TextButton(
-              onPressed: () => onSelected(type),
+              onPressed: enabled ? () => onSelected(type) : null,
               style: style.copyWith(
                 foregroundColor: WidgetStatePropertyAll(
                   type == selected ? selectedColor : unselectedColor,
@@ -279,93 +287,6 @@ class KnowledgeModelFilters extends StatelessWidget {
             ),
           ),
       ],
-    );
-  }
-}
-
-class KnowledgeModelTypes extends StatelessWidget {
-  const KnowledgeModelTypes({
-    super.key,
-    required this.selected,
-    required this.onSelected,
-    this.models,
-    this.allowAll = true,
-    this.enabled = true,
-    this.spread = false,
-  });
-  final KnowledgeModelType? selected;
-  final ValueChanged<KnowledgeModelType?> onSelected;
-  final List<KnowledgeModel>? models;
-  final bool allowAll;
-  final bool enabled;
-  final bool spread;
-  @override
-  Widget build(BuildContext context) {
-    final theme = AppFlowyTheme.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) => SizedBox(
-        width: spread && constraints.maxWidth >= 850
-            ? constraints.maxWidth - 80
-            : constraints.maxWidth,
-        child: Wrap(
-          alignment: spread && constraints.maxWidth >= 850
-              ? WrapAlignment.spaceBetween
-              : WrapAlignment.start,
-          spacing: 4,
-          runSpacing: 4,
-          children: [
-            for (final type in <KnowledgeModelType?>[
-              if (allowAll) null,
-              ...KnowledgeModelType.values,
-            ])
-              Semantics(
-                selected: type == selected,
-                child: TextButton.icon(
-                  onPressed: enabled ? () => onSelected(type) : null,
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 4,
-                    ),
-                    backgroundColor: type == selected
-                        ? theme.textColorScheme.primary.withValues(alpha: .035)
-                        : Colors.transparent,
-                    foregroundColor: spread
-                        ? theme.textColorScheme.primary.withValues(alpha: .68)
-                        : theme.textColorScheme.secondary,
-                    textStyle: DefaultTextStyle.of(context).style,
-                    minimumSize: const Size(0, 26),
-                    tapTargetSize: MediaQuery.sizeOf(context).width >= 480
-                        ? MaterialTapTargetSize.shrinkWrap
-                        : MaterialTapTargetSize.padded,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  icon: Icon(
-                    knowledgeModelIcon(type),
-                    size: 16,
-                    weight: 350,
-                    color: type == selected
-                        ? modelAccent
-                        : spread
-                            ? theme.textColorScheme.primary
-                                .withValues(alpha: .5)
-                            : theme.iconColorScheme.secondary,
-                  ),
-                  label: Text(
-                    '${type?.label ?? '全部'}${models == null ? '' : ' (${models!.where((m) => type == null || m.type == type).length})'}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: 0,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
     );
   }
 }

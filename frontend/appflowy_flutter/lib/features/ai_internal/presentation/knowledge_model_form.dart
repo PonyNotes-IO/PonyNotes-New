@@ -293,9 +293,8 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      KnowledgeModelTypes(
-                        spread: true,
+                      const SizedBox(height: 12),
+                      KnowledgeModelFilters(
                         models: widget.models,
                         selected: _type,
                         allowAll: false,
