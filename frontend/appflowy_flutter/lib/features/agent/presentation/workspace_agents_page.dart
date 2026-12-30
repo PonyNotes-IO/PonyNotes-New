@@ -1,5 +1,6 @@
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
+import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/presentation/home/home_stack.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -374,9 +375,18 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
       mergeSort(matchesInGroup, compare: _sort.compare);
       return MapEntry(label, matchesInGroup);
     });
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(10),
-      borderSide: BorderSide(color: _border(context), width: 0.5),
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final searchBorder = OutlineInputBorder(
+      borderRadius: const BorderRadius.all(Radius.circular(10)),
+      borderSide: BorderSide(
+        color: dark ? const Color(0xFF444444) : const Color(0xFFE9E9E9),
+      ),
+    );
+    const searchStyle = TextStyle(
+      fontSize: 16,
+      height: 22 / 16,
+      fontWeight: FontWeight.w400,
     );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -439,21 +449,28 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
             key: ValueKey(workspace?.id ?? group),
             initialValue: _query,
             onChanged: (query) => setState(() => _query = query),
-            style: const TextStyle(fontSize: 16, height: 22 / 16),
+            style: searchStyle,
             decoration: InputDecoration(
               hintText: '搜索智能体',
-              hintStyle: TextStyle(
-                color: Theme.of(context).brightness == Brightness.dark
-                    ? _muted(context)
-                    : const Color(0xFFAAAAAA),
+              hintStyle: searchStyle.copyWith(
+                color: dark ? const Color(0xFFAAAAAA) : _muted(context),
               ),
-              prefixIcon: const Icon(Icons.search, size: 17),
-              prefixIconConstraints: const BoxConstraints(minWidth: 34),
+              prefixIcon: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: FlowySvg(
+                  FlowySvgs.search_icon_m,
+                  size: const Size.square(16),
+                  color: dark ? const Color(0xFF999999) : _muted(context),
+                ),
+              ),
+              prefixIconConstraints: const BoxConstraints(),
               isDense: true,
+              filled: true,
+              fillColor: dark ? const Color(0xFF353535) : Colors.white,
               contentPadding:
                   const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-              border: border,
-              enabledBorder: border,
+              border: searchBorder,
+              enabledBorder: searchBorder,
             ),
           ),
           const SizedBox(height: 16),
