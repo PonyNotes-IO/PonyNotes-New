@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
 import 'package:appflowy_ui/platform_font.dart';
 import 'package:flowy_infra/size.dart';
@@ -56,14 +57,29 @@ class DesktopAppearance extends BaseAppearance {
       fontFamilyFallback: platformFontFamilyFallback,
       visualDensity: VisualDensity.standard,
       useMaterial3: false,
+      // Pressing must not paint over hover, focus or selection.
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
       brightness: brightness,
       dialogBackgroundColor: theme.surface,
       textTheme: getTextTheme(
         fontFamily: fontFamily,
         fontColor: theme.text,
       ),
+      menuButtonTheme: const MenuButtonThemeData(
+        style: ButtonStyle(overlayColor: dropdownOverlay),
+      ),
+      // Material 2 buttons default to InkRipple even with ThemeData.splashFactory.
+      elevatedButtonTheme: const ElevatedButtonThemeData(
+        style: ButtonStyle(splashFactory: NoSplash.splashFactory),
+      ),
+      outlinedButtonTheme: const OutlinedButtonThemeData(
+        style: ButtonStyle(splashFactory: NoSplash.splashFactory),
+      ),
       textButtonTheme: const TextButtonThemeData(
         style: ButtonStyle(
+          splashFactory: NoSplash.splashFactory,
           minimumSize: WidgetStatePropertyAll(Size.zero),
         ),
       ),
@@ -104,7 +120,6 @@ class DesktopAppearance extends BaseAppearance {
       //action item hover color
       hoverColor: theme.hoverBG2,
       disabledColor: theme.shader4,
-      highlightColor: theme.main1,
       indicatorColor: theme.main1,
       cardColor: theme.input,
       colorScheme: colorScheme,

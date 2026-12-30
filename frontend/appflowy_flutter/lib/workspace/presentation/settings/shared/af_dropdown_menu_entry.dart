@@ -50,7 +50,7 @@ DropdownMenuEntry<T> buildDropdownMenuEntry<T>(
   return DropdownMenuEntry<T>(
     style: ButtonStyle(
       foregroundColor:
-          WidgetStatePropertyAll(Theme.of(context).colorScheme.primary),
+          WidgetStatePropertyAll(Theme.of(context).colorScheme.onSurface),
       padding: WidgetStateProperty.all(
         const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       ),
