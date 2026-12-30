@@ -82,6 +82,9 @@ Future<bool> showWorkspaceAgentSettings(
   ]);
   final saved = await showDialog<bool>(
     context: context,
+    barrierColor: Theme.of(context).brightness == Brightness.dark
+        ? const Color(0x80000000)
+        : null,
     builder: (dialogContext) =>
         BlocListener<UserWorkspaceBloc, UserWorkspaceState>(
       bloc: bloc,

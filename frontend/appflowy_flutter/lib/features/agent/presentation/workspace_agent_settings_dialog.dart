@@ -136,6 +136,8 @@ class _WorkspaceAgentSettingsDialogState
       _light ? const Color(0xFFF7F7F7) : AppFlowyPrimitiveTokens.neutral900;
   Color get _line =>
       _light ? const Color(0xFFF0F0F0) : AppFlowyPrimitiveTokens.neutralBlack31;
+  Color get _divider => _light ? _line : const Color(0xFF252525);
+  Color get _footerDivider => _light ? _line : const Color(0xFF222222);
   Color get _selectedFill => AppFlowyPrimitiveTokens.neutralBlack31;
   Color get _ink => _light
       ? const Color(0xFF333333)
@@ -143,6 +145,9 @@ class _WorkspaceAgentSettingsDialogState
   Color get _muted => _light
       ? const Color(0xFF737373)
       : Theme.of(context).colorScheme.onSurfaceVariant;
+  Color get _headingInk => _light ? _ink : Colors.white;
+  Color get _secondaryInk => _light ? _muted : const Color(0xFFC5C5C5);
+  Color get _captionInk => _light ? _muted : const Color(0xFF999999);
 
   @override
   void dispose() {
@@ -376,8 +381,7 @@ class _WorkspaceAgentSettingsDialogState
           backgroundColor: selected
               ? (_light ? const Color(0xFFEEECEB) : _selectedFill)
               : null,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 fontSize: compact ? _controlTextStyle.fontSize : 14,
                 height: compact ? _controlTextStyle.height : 20 / 14,
@@ -481,7 +485,7 @@ class _WorkspaceAgentSettingsDialogState
               ],
             ),
           ),
-          Divider(height: 1, thickness: 1, color: _line),
+          Divider(height: 1, thickness: 1, color: _footerDivider),
           if (error != null)
             Padding(
               padding: EdgeInsets.fromLTRB(inset, 8, inset, 0),
@@ -510,9 +514,12 @@ class _WorkspaceAgentSettingsDialogState
                 OutlinedButton(
                   onPressed: saving ? null : () => Navigator.pop(context),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: _ink,
+                    foregroundColor: _secondaryInk,
                     side: BorderSide(
-                      color: _light ? const Color(0xFFD0D0D0) : _line,
+                      color: _light
+                          ? const Color(0xFFD0D0D0)
+                          : const Color(0xFF979797),
+                      width: _light ? 1 : 0.5,
                     ),
                     minimumSize: const Size(99, 38),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1007,6 +1014,7 @@ class _WorkspaceAgentSettingsDialogState
               }
             }),
             prominentSelection: true,
+            outlinedSelection: !_light,
           ),
           height: 122,
           controlWidth: 230,
@@ -1035,11 +1043,15 @@ class _WorkspaceAgentSettingsDialogState
             children: [
               ExcludeSemantics(
                 child: Container(
-                  width: 47,
-                  height: 47,
+                  width: 48,
+                  height: 48,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF12BFEA),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF4FACFE), Color(0xFF00F2FE)],
+                    ),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: name.text.trim().isEmpty
@@ -1048,23 +1060,21 @@ class _WorkspaceAgentSettingsDialogState
                           color: Colors.white,
                           size: 24,
                         )
-                      : Text(
-                          name.text.trim().characters.first,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w600,
+                      : FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            name.text.trim().characters.first,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                 ),
               ),
               const SizedBox(width: 10),
-              Expanded(
-                child: SizedBox(
-                  height: 48,
-                  child: _fieldInput('名称', name, 100),
-                ),
-              ),
+              Expanded(child: _fieldInput('名称', name, 100, minHeight: 48)),
             ],
           ),
           height: 115,
@@ -1074,21 +1084,35 @@ class _WorkspaceAgentSettingsDialogState
         _row(
           '描述',
           '简要描述智能体的用途和特点',
-          SizedBox(
-            height: 72,
-            child: _fieldInput('描述', description, 1000, lines: 2),
-          ),
+          _fieldInput('描述', description, 1000, minHeight: 72, lines: 2),
           height: 134,
           controlWidth: 423,
         ),
         _row(
           '长期记忆',
           '允许该智能体在 WeKnora 中读取并补充你的长期记忆。关闭后，与它在 WeKnora 中的对话将停止读写记忆。空间或个人设置关闭时，此开关不会生效。',
-          _toggle('长期记忆', memory, (value) => setState(() => memory = value)),
-          height: 154,
+          _memorySwitch(),
+          height: 153,
           divider: false,
         ),
       ];
+
+  Widget _memorySwitch() {
+    final control = _toggle(
+      '长期记忆',
+      memory,
+      (value) => setState(() => memory = value),
+    );
+    if (_light) return control;
+    return Theme(
+      data: ThemeData.from(colorScheme: Theme.of(context).colorScheme),
+      child: Transform.translate(
+        // The Material 3 track has 4 px of horizontal space on each side.
+        offset: const Offset(4, 0),
+        child: Transform.scale(scaleY: 30 / 32, child: control),
+      ),
+    );
+  }
 
   Widget _row(
     String title,
@@ -1102,7 +1126,8 @@ class _WorkspaceAgentSettingsDialogState
   }) =>
       LayoutBuilder(
         builder: (context, constraints) {
-          final stacked = constraints.maxWidth < 680;
+          final basic = section == _Section.basic;
+          final stacked = constraints.maxWidth < (basic ? 760 : 680);
           final label = Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1127,15 +1152,17 @@ class _WorkspaceAgentSettingsDialogState
                         ? _fieldTitleTextStyle
                         : _controlTextStyle)
                     .copyWith(
-                  color: _ink,
-                  fontWeight: FontWeight.w600,
+                  color: basic ? _headingInk : _ink,
+                  fontWeight:
+                      basic && !_light ? FontWeight.w500 : FontWeight.w600,
                 ),
               ),
               if (subtitle.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
                   subtitle.trimRight(),
-                  style: _descriptionTextStyle.copyWith(color: _muted),
+                  style: _descriptionTextStyle.copyWith(
+                      color: basic ? _captionInk : _muted),
                 ),
               ],
             ],
@@ -1171,7 +1198,12 @@ class _WorkspaceAgentSettingsDialogState
                         ],
                       ),
               ),
-              if (divider) Divider(height: 1, thickness: 1, color: _line),
+              if (divider)
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: basic ? _divider : _line,
+                ),
             ],
           );
         },
@@ -1182,16 +1214,17 @@ class _WorkspaceAgentSettingsDialogState
     List<(String, String)> choices,
     ValueChanged<String> onChanged, {
     bool prominentSelection = false,
+    bool outlinedSelection = false,
   }) =>
       Container(
         height: 46,
-        padding: const EdgeInsets.all(3),
+        padding: EdgeInsets.all(outlinedSelection ? 2 : 3),
         decoration: BoxDecoration(
           color: _light ? const Color(0xFFF4F3F3) : _field,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
-          crossAxisAlignment: prominentSelection
+          crossAxisAlignment: prominentSelection && !outlinedSelection
               ? CrossAxisAlignment.stretch
               : CrossAxisAlignment.center,
           children: [
@@ -1203,26 +1236,38 @@ class _WorkspaceAgentSettingsDialogState
                     onPressed: saving ? null : () => onChanged(value),
                     style: TextButton.styleFrom(
                       padding: EdgeInsets.zero,
+                      minimumSize: outlinedSelection ? const Size(0, 42) : null,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       backgroundColor: selected == value
                           ? (_light ? _surface : _selectedFill)
                           : null,
                       foregroundColor: selected == value
-                          ? (_light ? _accent : _ink)
-                          : _muted,
+                          ? (_light
+                              ? _accent
+                              : (outlinedSelection ? _headingInk : _ink))
+                          : outlinedSelection
+                              ? const Color(0xFF808080)
+                              : _muted,
+                      side: outlinedSelection && selected == value
+                          ? const BorderSide(
+                              color: Color(0x1AE9E9E9),
+                              width: 0.5,
+                            )
+                          : null,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                       ),
                       textStyle: Theme.of(context).textTheme.bodyLarge?.merge(
                             _controlTextStyle.copyWith(
-                              fontWeight:
-                                  prominentSelection && selected == value
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
+                              fontWeight: prominentSelection &&
+                                      !outlinedSelection &&
+                                      selected == value
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
                             ),
                           ),
                     ),
-                    child: Text(label),
+                    child: Text(label, textAlign: TextAlign.center),
                   ),
                 ),
               ),
@@ -1235,14 +1280,18 @@ class _WorkspaceAgentSettingsDialogState
         borderSide: BorderSide(color: color, width: 0.5),
       );
 
-  Color get _fieldOutline => _light ? const Color(0xFFE9E9E9) : _line;
+  Color get _fieldOutline => _light
+      ? const Color(0xFFE9E9E9)
+      : section == _Section.basic
+          ? const Color(0x4DFFFFFF)
+          : _line;
 
   Widget _fieldInput(
     String label,
     TextEditingController controller,
     int maxLength, {
+    required double minHeight,
     int lines = 1,
-    String? hint,
   }) =>
       Semantics(
         label: label,
@@ -1254,9 +1303,14 @@ class _WorkspaceAgentSettingsDialogState
           maxLines: lines,
           minLines: lines,
           onChanged: controller == name ? (_) => setState(() {}) : null,
-          style: _controlTextStyle.copyWith(color: _ink),
+          style: TextStyle(
+            color: _headingInk,
+            fontSize: 16,
+            height: lines == 1 ? 22 / 16 : 24 / 16,
+          ),
           decoration: InputDecoration(
-            hintText: hint ?? label,
+            constraints: BoxConstraints(minHeight: minHeight),
+            hintText: label,
             counterText: '',
             filled: true,
             fillColor: _field,
