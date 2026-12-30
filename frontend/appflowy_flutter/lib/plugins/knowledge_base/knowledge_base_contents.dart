@@ -263,30 +263,48 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   Timer? _folderPoll;
   AsyncSnapshot<List<KnowledgeBaseFolderTask>> _folders =
       const AsyncSnapshot.waiting();
-  String? _selectedFolderId;
-  Set<String> _folderDocumentIds = const {};
+  String? _selectedFolderName;
+  Map<String, String> _importedPaths = const {};
   DialogRoute<void>? _folderDialog;
   StateSetter? _setDialogState;
 
   void _setFolders(List<KnowledgeBaseFolderTask> tasks) {
     _folders = AsyncSnapshot.withData(ConnectionState.done, tasks);
-    _folderDocumentIds = {
+    _importedPaths = {
       for (final task in tasks)
         for (final entry in task.entries)
-          if (entry.documentId case final String id) id,
+          if (entry.documentId case final String id
+              when entry.status != 'removed')
+            id: path.posix.dirname('${task.name}/${entry.path}'),
     };
-    if (_selectedFolderId != null &&
-        !tasks.any((task) => task.id == _selectedFolderId)) {
-      _clearSelection();
-    }
   }
 
-  Iterable<Map<String, dynamic>> _topLevelDocuments(
+  Iterable<Map<String, dynamic>> _documentsWithoutFolderTasks(
+    AsyncSnapshot<Map<String, dynamic>> snapshot,
+  ) {
+    return _documents(snapshot).where((entry) {
+      final importedPath = _importedPaths[entry['id']];
+      return importedPath == null || !_matchesImportPath(entry, importedPath);
+    });
+  }
+
+  bool _matchesImportPath(Map<String, dynamic>? document, String importedPath) {
+    // Older responses omit the path. An explicit empty path means the root.
+    final folder = document?['folder_path'];
+    return folder is! String || folder == importedPath;
+  }
+
+  Iterable<Map<String, dynamic>> _documents(
     AsyncSnapshot<Map<String, dynamic>> snapshot,
   ) =>
       (snapshot.data?['documents'] as List? ?? const [])
-          .cast<Map<String, dynamic>>()
-          .where((entry) => !_folderDocumentIds.contains(entry['id']));
+          .cast<Map<String, dynamic>>();
+
+  String? _documentFolderName(Map<String, dynamic> entry) {
+    if (_Section.forDocument(entry) != _Section.files) return null;
+    final folder = entry['folder_path'] as String? ?? '';
+    return folder.isEmpty ? null : folder.split('/').first;
+  }
 
   final _folderRetries = <(String, String, String)>{};
   int _folderRequest = 0;
@@ -424,6 +442,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         setState(() {
           _folders =
               AsyncSnapshot.withError(ConnectionState.done, error, stack);
+          _importedPaths = const {};
         });
       }
     }
@@ -489,6 +508,13 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   void _documentsUpdated(List<Map<String, dynamic>> entries) {
+    final folder = _selectedFolderName;
+    if (folder != null &&
+        _folders.hasData &&
+        !_folders.requireData.any((task) => task.name == folder) &&
+        !entries.any((entry) => _documentFolderName(entry) == folder)) {
+      setState(_clearSelection);
+    }
     final uploaded =
         context.read<KnowledgeBaseCubit>().takeUploaded(widget.base.id);
     if (uploaded.isNotEmpty) {
@@ -599,9 +625,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     if (changedBase || !widget.base.ready) {
       _folderPoll?.cancel();
       ++_folderRequest;
-      _selectedFolderId = null;
+      _selectedFolderName = null;
       _folders = const AsyncSnapshot.waiting();
-      _folderDocumentIds = const {};
+      _importedPaths = const {};
     }
     if (changedBase || !widget.base.ready || !widget.base.canWrite) {
       _deletingIds = const {};
@@ -639,7 +665,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   void _clearSelection() {
     _editing = false;
     _dismissFolderDialog();
-    _selectedFolderId = null;
+    _selectedFolderName = null;
     _selected = null;
     _preview = null;
   }
@@ -1205,19 +1231,31 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         future: _files,
         builder: (context, snapshot) {
           final documents = <_Section, List<Map<String, dynamic>>>{};
-          for (final entry in _topLevelDocuments(snapshot)) {
+          final tasks = _folders.data ?? const <KnowledgeBaseFolderTask>[];
+          final folderNames = {for (final task in tasks) task.name};
+          final folders = <Map<String, dynamic>>[
+            for (final task in tasks)
+              {
+                'id': task.id,
+                'title': task.name,
+                'status': task.status,
+                'folder_name': task.name,
+              },
+          ];
+          for (final entry in _documentsWithoutFolderTasks(snapshot)) {
+            if (_documentFolderName(entry) case final String folder) {
+              if (folderNames.add(folder)) {
+                folders.add({
+                  'id': ('folder', folder),
+                  'title': folder,
+                  'folder_name': folder,
+                });
+              }
+              continue;
+            }
             (documents[_Section.forDocument(entry)] ??= []).add(entry);
           }
-          final folders = documents[_Section.folders] ?? [];
-          for (final task
-              in _folders.data ?? const <KnowledgeBaseFolderTask>[]) {
-            folders.add({
-              'id': task.id,
-              'title': task.name,
-              'status': task.status,
-              'folder_task': task,
-            });
-          }
+          folders.addAll(documents[_Section.folders] ?? const []);
           final connectedSources = (sources.data?['sources'] as List? ?? [])
               .cast<Map<String, dynamic>>();
           return CustomScrollView(
@@ -1226,7 +1264,9 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                 section: _Section.files,
                 entries: documents[_Section.files] ?? [],
                 snapshot: snapshot,
-                empty: kbText(context, '暂无可访问的文件', 'No accessible files'),
+                empty: folders.isEmpty
+                    ? kbText(context, '暂无可访问的文件', 'No accessible files')
+                    : kbText(context, '根目录暂无文件', 'No files at the root'),
                 retry: () => setState(_loadDocuments),
               ),
               if (documents[_Section.notes] case final notes?)
@@ -1819,10 +1859,10 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     final style = KnowledgeBaseStyle.of(context);
     final rowStyle = ViewItemStyle.defaultStyle(context);
     final source = section.isSource;
-    final task = entry['folder_task'] as KnowledgeBaseFolderTask?;
-    final selected = task == null
+    final folderName = entry['folder_name'] as String?;
+    final selected = folderName == null
         ? (_selected?['id'] == entry['id'] && _isSource == source)
-        : _selectedFolderId == task.id;
+        : _selectedFolderName == folderName;
     final titleStyle = sidebarEntryTextStyle(context).copyWith(
       color: selected ? rowStyle.selectedTextColor : null,
       height: 1.35,
@@ -1855,7 +1895,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           ? declaredType
           : RegExp(r'\.([a-zA-Z][a-zA-Z0-9]{0,7})$').firstMatch(name)?.group(1);
     }
-    final label = task == null &&
+    final label = folderName == null &&
             (status.isEmpty || status == kbText(context, '已完成', 'Ready'))
         ? fileType?.toUpperCase() ?? ''
         : status;
@@ -1950,7 +1990,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                   overflow: TextOverflow.ellipsis,
                   style: metadataStyle,
                 ),
-          trailing: source || task != null
+          trailing: source || folderName != null
               ? badge
               : Stack(
                   alignment: AlignmentDirectional.centerEnd,
@@ -1961,14 +2001,14 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                   ],
                 ),
           onTap: () {
-            if (task == null) {
+            if (folderName == null) {
               _open(entry, source: source);
             } else {
               _dataSourceBaseId.value = null;
               setState(() {
                 _clearSelection();
                 _libraryTab = null;
-                _selectedFolderId = task.id;
+                _selectedFolderName = folderName;
               });
             }
           },
@@ -2424,10 +2464,28 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
           if (snapshot.data?['status'] == 'awaiting_sync') {
             return _notice(kbText(context, '等待知识库同步', 'Awaiting sync'));
           }
-          final files = _topLevelDocuments(snapshot)
-              .where((entry) => _Section.forDocument(entry) == _Section.files)
+          final files = _documentsWithoutFolderTasks(snapshot)
+              .where(
+                (entry) =>
+                    _Section.forDocument(entry) == _Section.files &&
+                    _documentFolderName(entry) == null,
+              )
               .toList();
           if (files.isEmpty) {
+            final hasFolderFiles = _documents(snapshot).any(
+              (entry) =>
+                  _documentFolderName(entry) != null ||
+                  _importedPaths.containsKey(entry['id']),
+            );
+            if (hasFolderFiles) {
+              return _notice(
+                kbText(
+                  context,
+                  '选择文件夹查看文件',
+                  'Open a folder to view its files',
+                ),
+              );
+            }
             return _notice(
               kbText(context, '此知识库暂无文件', 'This library has no files'),
             );
@@ -2513,7 +2571,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     );
   }
 
-  Widget _fileCard(Map<String, dynamic> entry) {
+  Widget _fileCard(Map<String, dynamic> entry, {VoidCallback? onOpen}) {
     final style = KnowledgeBaseStyle.of(context);
     final title = entry['title'] as String;
     final tags = (entry['tags'] as List? ?? const []).whereType<String>();
@@ -2592,7 +2650,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => _open(entry),
+        onTap: onOpen ?? () => _open(entry),
         overlayColor: _cardOverlay(context),
         splashFactory: NoSplash.splashFactory,
         child: Padding(
@@ -2613,7 +2671,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                     ),
                   ),
                   DocumentQuickMenu(
-                    onOpen: () => _open(entry),
+                    onOpen: onOpen ?? () => _open(entry),
                     onAddTag: widget.base.canWrite && !deleting
                         ? () => _addDocumentTag(id)
                         : null,
@@ -2687,22 +2745,28 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       );
     }
     if (_libraryTab != null) return _wikiView();
-    final folder =
-        _folders.data?.firstWhereOrNull((task) => task.id == _selectedFolderId);
-    if (folder == null && _folderDialog != null) return _fileCards();
-    if (folder != null) {
+    if (_selectedFolderName case final String name) {
+      final task = _folders.data?.firstWhereOrNull((task) => task.name == name);
       return FutureBuilder<Map<String, dynamic>>(
         future: _files,
-        builder: (context, snapshot) => _folderDetail(
-          folder,
-          {
-            for (final document in (snapshot.data?['documents'] as List? ?? [])
-                .cast<Map<String, dynamic>>())
-              if (document['id'] case final String id) id: document,
-          },
-        ),
+        builder: (context, snapshot) {
+          final folderDocuments = _documentsWithoutFolderTasks(snapshot)
+              .where((entry) => _documentFolderName(entry) == name)
+              .toList();
+          if (task == null && folderDocuments.isEmpty) return _fileCards();
+          return _folderDetail(
+            name,
+            task,
+            {
+              for (final document in _documents(snapshot))
+                if (document['id'] case final String id) id: document,
+            },
+            folderDocuments,
+          );
+        },
       );
     }
+    if (_folderDialog != null) return _fileCards();
     final entry = _selected;
     final id = _documentId;
     if (entry == null) return _fileCards();
@@ -2747,22 +2811,32 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   }
 
   Widget _folderDetail(
-    KnowledgeBaseFolderTask task,
+    String name,
+    KnowledgeBaseFolderTask? task,
     Map<String, Map<String, dynamic>> documents,
+    List<Map<String, dynamic>> folderDocuments,
   ) {
     final base = widget.base;
     final style = KnowledgeBaseStyle.of(context);
     final retrying =
-        _folderRetries.contains((base.workspaceId, base.id, task.id));
-    final entries =
-        task.entries.where((entry) => entry.status != 'removed').toList();
+        _folderRetries.contains((base.workspaceId, base.id, task?.id));
+    final entries = [
+      for (final entry
+          in task?.entries ?? const <KnowledgeBaseFolderTaskEntry>[])
+        if (entry.status != 'removed' &&
+            _matchesImportPath(
+              documents[entry.documentId],
+              path.posix.dirname('$name/${entry.path}'),
+            ))
+          entry,
+    ];
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return ColoredBox(
         color: style.isDark ? const Color(0xFF191919) : Colors.white,
         child: CustomScrollView(
-          key: ValueKey('folder-${task.id}'),
+          key: ValueKey(('folder', name)),
           slivers: [
-            if (base.canWrite && (task.canRetry || retrying))
+            if (task != null && base.canWrite && (task.canRetry || retrying))
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                 sliver: SliverToBoxAdapter(
@@ -2790,7 +2864,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
               ),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-              sliver: entries.isEmpty
+              sliver: entries.isEmpty && folderDocuments.isEmpty
                   ? SliverToBoxAdapter(
                       child: Text(
                         kbText(context, '空文件夹', 'Empty folder'),
@@ -2808,8 +2882,20 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                           mainAxisSpacing: 10,
                           crossAxisSpacing: 10,
                         ),
-                        itemCount: entries.length,
+                        itemCount: entries.length + folderDocuments.length,
                         itemBuilder: (_, index) {
+                          if (index >= entries.length) {
+                            final document =
+                                folderDocuments[index - entries.length];
+                            return FlowyTooltip(
+                              message:
+                                  '${document['folder_path']}/${document['title']}',
+                              child: _fileCard(
+                                document,
+                                onOpen: () => _openFolderDocument(document),
+                              ),
+                            );
+                          }
                           final entry = entries[index];
                           final document = documents[entry.documentId];
                           return _folderEntryCard(
