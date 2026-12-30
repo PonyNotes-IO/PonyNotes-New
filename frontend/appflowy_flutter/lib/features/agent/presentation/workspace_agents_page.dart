@@ -55,7 +55,14 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
   String _query = '';
   String? _queryDirectory;
   _AgentUpdateSort _sort = _AgentUpdateSort.newest;
+  final _sortPopover = AFPopoverController();
   WorkspaceAgentCatalog get catalog => widget.catalog;
+
+  @override
+  void dispose() {
+    _sortPopover.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -276,48 +283,74 @@ class _WorkspaceAgentsPageState extends State<WorkspaceAgentsPage> {
     final dark = theme.brightness == Brightness.dark;
     final foreground = dark ? Colors.white : theme.colorScheme.onSurface;
     final border = BorderRadius.circular(8);
-    return AFPopupMenuButton<_AgentUpdateSort>(
-      tooltip: '排序',
-      borderRadius: border,
-      position: PopupMenuPosition.under,
-      offset: const Offset(0, 4),
-      color: dark ? const Color(0xFF262626) : null,
-      constraints: const BoxConstraints(minWidth: 180),
-      onSelected: (sort) => setState(() => _sort = sort),
-      itemBuilder: (_) => [
-        for (final sort in _AgentUpdateSort.values)
-          CheckedPopupMenuItem(
-            value: sort,
-            checked: sort == _sort,
-            child: Text(sort.label),
-          ),
-      ],
-      child: Ink(
-        height: 42,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: dark
-              ? const Color(0xFF262626)
-              : theme.colorScheme.onSurface.withValues(alpha: 0.055),
-          borderRadius: border,
-          border: Border.all(color: _border(context), width: 0.5),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+    return AFPopover(
+      controller: _sortPopover,
+      anchor: const AFAnchorAuto(
+        targetAnchor: Alignment.bottomLeft,
+        followerAnchor: Alignment.bottomRight,
+        offset: Offset(0, 4),
+      ),
+      padding: EdgeInsets.zero,
+      decoration: const BoxDecoration(),
+      popover: (_) => FocusScope(
+        autofocus: true,
+        child: AFMenu(
+          width: 180,
           children: [
-            Icon(Icons.filter_alt_outlined, size: 18, color: foreground),
-            const SizedBox(width: 8),
-            Text(
-              '排序·${_sort.label}',
-              style: theme.textTheme.bodyLarge?.copyWith(color: foreground),
-            ),
-            const SizedBox(width: 10),
-            const Icon(
-              Icons.keyboard_arrow_down,
-              size: 18,
-              color: Color(0xFF767676),
-            ),
+            for (final sort in _AgentUpdateSort.values)
+              Semantics(
+                selected: sort == _sort,
+                child: AFTextMenuItem(
+                  title: sort.label,
+                  selected: sort == _sort,
+                  leading: SizedBox(
+                    width: 16,
+                    child: sort == _sort
+                        ? const Icon(Icons.check, size: 16)
+                        : null,
+                  ),
+                  onTap: () {
+                    _sortPopover.hide();
+                    setState(() => _sort = sort);
+                  },
+                ),
+              ),
           ],
+        ),
+      ),
+      child: Tooltip(
+        message: '排序',
+        child: InkWell(
+          onTap: _sortPopover.toggle,
+          borderRadius: border,
+          child: Ink(
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: dark
+                  ? const Color(0xFF262626)
+                  : theme.colorScheme.onSurface.withValues(alpha: 0.055),
+              borderRadius: border,
+              border: Border.all(color: _border(context), width: 0.5),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.filter_alt_outlined, size: 18, color: foreground),
+                const SizedBox(width: 8),
+                Text(
+                  '排序·${_sort.label}',
+                  style: theme.textTheme.bodyLarge?.copyWith(color: foreground),
+                ),
+                const SizedBox(width: 10),
+                const Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 18,
+                  color: Color(0xFF767676),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
