@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -266,8 +268,13 @@ class _WorkspaceAgentSettingsDialogState
         canPop: !saving,
         child: Dialog(
           key: const ValueKey('workspace-agent-settings'),
-          insetPadding: const EdgeInsets.all(16),
-          constraints: const BoxConstraints.tightFor(width: 1440, height: 1398),
+          insetPadding: const EdgeInsets.all(24),
+          constraints: BoxConstraints.tightFor(
+            width:
+                1261 * math.min(1.0, MediaQuery.sizeOf(context).width / 1440),
+            height:
+                800 * math.min(1.0, MediaQuery.sizeOf(context).height / 980),
+          ),
           backgroundColor: _surface,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
