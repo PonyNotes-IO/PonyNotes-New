@@ -79,8 +79,6 @@ class ModelSelect extends StatefulWidget {
 }
 
 class _ModelSelectState extends State<ModelSelect> {
-  static const _darkActiveFill = Color(0xFF383838);
-
   final _focus = FocusNode();
   // Menus render in the root overlay, outside any enclosing FittedBox, so they
   // must be sized and styled with the visual transform applied explicitly.
@@ -285,17 +283,11 @@ class _ModelSelectState extends State<ModelSelect> {
                   tapTargetSize: MediaQuery.sizeOf(context).width >= 480
                       ? MaterialTapTargetSize.shrinkWrap
                       : MaterialTapTargetSize.padded,
-                  backgroundColor: controller.isOpen && darkFilled
-                      ? _darkActiveFill
-                      : widget.filled && !controller.isOpen
-                          ? theme.fillColorScheme.contentVisible
-                          : null,
+                  backgroundColor: widget.filled
+                      ? theme.fillColorScheme.contentVisible
+                      : null,
                   side: widget.filled
-                      ? BorderSide(
-                          color: controller.isOpen && !darkFilled
-                              ? foreground.withValues(alpha: .45)
-                              : Colors.transparent,
-                        )
+                      ? const BorderSide(color: Colors.transparent)
                       : BorderSide(
                           color: controller.isOpen
                               ? foreground.withValues(alpha: .45)
@@ -311,14 +303,9 @@ class _ModelSelectState extends State<ModelSelect> {
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
-                ).copyWith(
-                  overlayColor: darkFilled
-                      ? const WidgetStateProperty<Color?>.fromMap({
-                          WidgetState.pressed: Colors.transparent,
-                          WidgetState.hovered: _darkActiveFill,
-                          WidgetState.focused: _darkActiveFill,
-                        })
-                      : dropdownOverlay,
+                ).dropdownTrigger(
+                  controller.isOpen,
+                  hoverColor: darkFilled ? const Color(0xFF383838) : null,
                 ),
                 child: Row(
                   children: [
@@ -331,10 +318,13 @@ class _ModelSelectState extends State<ModelSelect> {
                           ),
                     ),
                     const SizedBox(width: 10),
-                    Icon(
-                      controller.isOpen ? Icons.expand_less : Icons.expand_more,
-                      size: 16,
-                      color: foreground.withValues(alpha: .45),
+                    DropdownArrow(
+                      open: controller.isOpen,
+                      child: Icon(
+                        Icons.expand_more,
+                        size: 16,
+                        color: foreground.withValues(alpha: .45),
+                      ),
                     ),
                   ],
                 ),

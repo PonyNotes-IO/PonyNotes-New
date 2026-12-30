@@ -75,6 +75,7 @@ void main() {
         final mouse =
             await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
+        final idle = await _centerPixel(tester, key);
         final center = tester.getCenter(find.byType(ModelSelect));
         await mouse.addPointer();
         await mouse.moveTo(center);
@@ -85,8 +86,21 @@ void main() {
         await tester.pump(const Duration(milliseconds: 150));
         expect(await _centerPixel(tester, key), hover);
         await mouse.up();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+        final fading = await _centerPixel(tester, key);
+        expect(fading, isNot(hover));
+        expect(fading, isNot(idle));
         await tester.pumpAndSettle();
-        expect(find.text('DeepSeek'), findsOneWidget);
+        expect(await _centerPixel(tester, key), idle);
+        final option = find.text('DeepSeek');
+        await mouse.moveTo(tester.getCenter(option));
+        await tester.pumpAndSettle();
+        expect(await _centerPixel(tester, key), idle);
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        expect(option, findsNothing);
+        expect(await _centerPixel(tester, key), idle);
       });
 
       testWidgets('${appearance.runtimeType} $brightness keeps hover on press',

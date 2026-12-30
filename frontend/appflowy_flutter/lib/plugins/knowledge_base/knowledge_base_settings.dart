@@ -180,18 +180,20 @@ class _ParserEnginePickerState extends State<_ParserEnginePicker> {
               padding: const EdgeInsets.symmetric(horizontal: 14),
               foregroundColor: style.primary,
               disabledForegroundColor: style.muted,
-              backgroundColor: open ? style.surface : style.fill,
+              backgroundColor: style.fill,
               disabledBackgroundColor: style.fill,
               textStyle: textStyle,
-              side: BorderSide(color: open ? style.secondary : Colors.transparent),
+              side: const BorderSide(color: Colors.transparent),
               shape: shape,
-            ).copyWith(overlayColor: dropdownOverlay),
+            ).dropdownTrigger(open),
             child: Row(children: [
               Expanded(
                   child: Text(widget.labels[widget.selected]!,
                       maxLines: 1, overflow: TextOverflow.ellipsis)),
-              Icon(open ? Icons.expand_less : Icons.expand_more,
-                  size: 18, color: open ? style.primary : style.muted),
+              DropdownArrow(
+                open: open,
+                child: Icon(Icons.expand_more, size: 18, color: style.muted),
+              ),
             ]),
           );
         },

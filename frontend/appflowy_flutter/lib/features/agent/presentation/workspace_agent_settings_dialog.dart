@@ -770,11 +770,14 @@ class _WorkspaceAgentSettingsDialogState
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
-                  ).copyWith(overlayColor: dropdownOverlay),
+                  ).dropdownTrigger(controller.isOpen),
                   child: Row(
                     children: [
                       Expanded(child: value),
-                      const Icon(Icons.keyboard_arrow_down, size: 18),
+                      DropdownArrow(
+                        open: controller.isOpen,
+                        child: const Icon(Icons.keyboard_arrow_down, size: 18),
+                      ),
                     ],
                   ),
                 ),

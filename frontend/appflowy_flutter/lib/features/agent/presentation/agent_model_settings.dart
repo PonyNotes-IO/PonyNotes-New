@@ -479,7 +479,7 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
                   minimumSize: const Size(0, 30),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ).copyWith(overlayColor: dropdownOverlay),
+                ).dropdownTrigger(controller.isOpen),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -498,9 +498,9 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
                       ),
                     ),
                     const SizedBox(width: 4),
-                    Icon(
-                      controller.isOpen ? Icons.expand_less : Icons.expand_more,
-                      size: 14,
+                    DropdownArrow(
+                      open: controller.isOpen,
+                      child: const Icon(Icons.expand_more, size: 14),
                     ),
                   ],
                 ),
@@ -527,7 +527,7 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
                     minimumSize: const Size(0, 30),
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ).copyWith(overlayColor: dropdownOverlay),
+                  ).dropdownTrigger(controller.isOpen),
                   onPressed: widget.enabled && !updating
                       ? () => controller.isOpen
                           ? controller.close()
@@ -538,11 +538,9 @@ class _AgentModelSettingsButtonState extends State<AgentModelSettingsButton> {
                     children: [
                       Text(AgentModelPreferences.labels[_thinkingIndex]),
                       const SizedBox(width: 4),
-                      Icon(
-                        controller.isOpen
-                            ? Icons.expand_less
-                            : Icons.expand_more,
-                        size: 14,
+                      DropdownArrow(
+                        open: controller.isOpen,
+                        child: const Icon(Icons.expand_more, size: 14),
                       ),
                     ],
                   ),

@@ -267,7 +267,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
         ],
         builder: (context, controller, _) {
           final open = controller.isOpen;
-          final active = enabled && (open || _filter != _NoteScope.all);
+          final active = enabled && _filter != _NoteScope.all;
           return Tooltip(
             message: text('筛选笔记', 'Filter notes'),
             child: Semantics(
@@ -291,7 +291,7 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                     textStyle: label.copyWith(fontWeight: FontWeight.w600),
                     side: BorderSide(color: active ? style.muted : style.border),
                     shape: itemShape,
-                  ).copyWith(overlayColor: dropdownOverlay),
+                  ).dropdownTrigger(open),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -303,12 +303,13 @@ class _KnowledgeBaseImportDialogState extends State<KnowledgeBaseImportDialog> {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      Icon(
-                        open
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        size: 16,
-                        color: active ? style.primary : style.muted,
+                      DropdownArrow(
+                        open: open,
+                        child: Icon(
+                          Icons.expand_more_rounded,
+                          size: 16,
+                          color: active ? style.primary : style.muted,
+                        ),
                       ),
                     ],
                   ),

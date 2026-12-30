@@ -586,16 +586,19 @@ class _ChunkChoicesState extends State<KnowledgeBaseChunkChoices> {
               foregroundColor: style.secondary,
               minimumSize: const Size(0, 30),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ).copyWith(overlayColor: dropdownOverlay),
+            ).dropdownTrigger(expanded),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (widget.selected.isEmpty)
                   Expanded(child: Text(widget.placeholder)),
-                Icon(
-                  expanded ? Icons.expand_less : Icons.expand_more,
-                  semanticLabel: widget.title,
-                  size: 16,
+                DropdownArrow(
+                  open: expanded,
+                  child: Icon(
+                    Icons.expand_more,
+                    semanticLabel: widget.title,
+                    size: 16,
+                  ),
                 ),
               ],
             ),
