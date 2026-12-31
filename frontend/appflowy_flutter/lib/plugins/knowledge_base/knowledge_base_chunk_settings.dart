@@ -320,10 +320,9 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
         ),
         Align(
           alignment: AlignmentDirectional.centerEnd,
-          child: Switch(
+          child: afSwitch(
+            context,
             value: parentChild,
-            activeTrackColor: style.accent,
-            activeThumbColor: Colors.white,
             onChanged: (v) => change('enable_parent_child', v),
           ),
         ),

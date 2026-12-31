@@ -4,6 +4,7 @@ import 'package:appflowy/mobile/presentation/base/app_bar/mobile_app_bar.dart';
 import 'package:appflowy/mobile/presentation/bottom_sheet/show_mobile_bottom_sheet.dart';
 import 'package:appflowy/mobile/presentation/setting/widgets/mobile_setting_row.dart';
 import 'package:appflowy/mobile/presentation/widgets/widgets.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy/workspace/application/settings/appearance/appearance_cubit.dart';
 import 'package:appflowy/workspace/application/settings/date_time/date_format_ext.dart';
 import 'package:appflowy/workspace/application/settings/date_time/time_format_ext.dart';
@@ -85,8 +86,8 @@ class _DateTimePageContent extends StatelessWidget {
                     settingItemList: [
                       MobileSettingRow(
                         name: '24小时制',
-                        trailing: Switch.adaptive(
-                          activeColor: Theme.of(context).colorScheme.primary,
+                        trailing: afSwitch(
+                          context,
                           value: state.timeFormat ==
                               UserTimeFormatPB.TwentyFourHour,
                           onChanged: (value) {

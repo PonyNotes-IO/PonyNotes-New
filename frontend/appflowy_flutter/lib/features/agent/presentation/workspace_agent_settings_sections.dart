@@ -865,15 +865,7 @@ extension on _WorkspaceAgentSettingsDialogState {
       _row(
         title,
         followUp ? 'WeKnora 完整回答后异步生成，不阻塞主回答，可能增加模型调用。' : '在用户首次提问前展示建议问题。',
-        followUp
-            ? Theme(
-                data: ThemeData.from(
-                  colorScheme: Theme.of(context).colorScheme,
-                  useMaterial3: true,
-                ),
-                child: enabledToggle,
-              )
-            : enabledToggle,
+        enabledToggle,
         height: 115,
       ),
       if (followUp || enabled) ...[

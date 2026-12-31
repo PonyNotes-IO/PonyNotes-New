@@ -1,6 +1,7 @@
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/mobile/presentation/setting/widgets/mobile_setting_group_widget.dart';
 import 'package:appflowy/mobile/presentation/setting/widgets/mobile_setting_item_widget.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy/workspace/application/settings/notifications/notification_settings_cubit.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -98,8 +99,8 @@ class _NotificationToggleItem extends StatelessWidget {
               color: theme.textColorScheme.primary,
             ),
           ),
-          trailing: Switch.adaptive(
-            activeColor: Theme.of(context).colorScheme.primary,
+          trailing: afSwitch(
+            context,
             value: value,
             onChanged: onChanged,
           ),

@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:intl/intl.dart';
@@ -240,7 +241,7 @@ class _CalendarContextMenuOverlayState
                         children: [
                           _buildTitleField(af, theme),
                           const SizedBox(height: 12),
-                          _buildTimeSection(af, theme),
+                          _buildTimeSection(af),
                           const SizedBox(height: 6),
                           _buildRepeatSelector(af),
                           const SizedBox(height: 12),
@@ -329,7 +330,7 @@ class _CalendarContextMenuOverlayState
 
   // ---------- 时间区域 ----------
 
-  Widget _buildTimeSection(AFThemeExtension af, ThemeData theme) {
+  Widget _buildTimeSection(AFThemeExtension af) {
     return Column(
       children: [
         // 全天开关
@@ -342,25 +343,22 @@ class _CalendarContextMenuOverlayState
               style: TextStyle(fontSize: 13, color: af.secondaryTextColor),
             ),
             const Spacer(),
-            SizedBox(
-              height: 24,
-              child: Switch(
-                value: _isAllDay,
-                onChanged: (v) => setState(() {
-                  _isAllDay = v;
-                  if (_reminderOption != ReminderOption.none) {
-                    _reminderOption = v
-                        ? ReminderOption.onDayOfEvent
-                        : ReminderOption.atTimeOfEvent;
-                  }
-                  if (v) {
-                    _showStartTimePicker = false;
-                    _showEndTimePicker = false;
-                  }
-                }),
-                activeColor: theme.colorScheme.primary,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
+            afSwitch(
+              context,
+              size: AFSwitchSize.compact,
+              value: _isAllDay,
+              onChanged: (v) => setState(() {
+                _isAllDay = v;
+                if (_reminderOption != ReminderOption.none) {
+                  _reminderOption = v
+                      ? ReminderOption.onDayOfEvent
+                      : ReminderOption.atTimeOfEvent;
+                }
+                if (v) {
+                  _showStartTimePicker = false;
+                  _showEndTimePicker = false;
+                }
+              }),
             ),
           ],
         ),

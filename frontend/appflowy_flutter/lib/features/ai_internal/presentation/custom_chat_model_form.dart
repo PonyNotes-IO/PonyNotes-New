@@ -4,6 +4,7 @@ import 'package:appflowy/features/ai_internal/application/ai_provider_config.dar
 import 'package:appflowy/features/ai_internal/application/internal_ai_service.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_widgets.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy/workspace/presentation/settings/shared/settings_body.dart';
 import 'package:appflowy/workspace/application/user/user_workspace_bloc.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -207,8 +208,8 @@ class _CustomChatModelFormState extends State<CustomChatModelForm> {
         ),
         const VSpace(12),
         _buildApiKeyField(context),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
+        afSwitchTile(
+          context,
           title: const Text('支持推理 / 思考程度'),
           subtitle: const Text('仅为支持思考参数的模型开启'),
           value: _supportsReasoning,

@@ -1,5 +1,6 @@
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/plugins/document/presentation/editor_plugins/copy_and_paste/clipboard_service.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/shared_widget.dart';
 import 'package:appflowy/workspace/presentation/settings/widgets/members/workspace_member_bloc.dart';
@@ -114,14 +115,14 @@ class _MInviteMemberByLinkState extends State<MInviteMemberByLink> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Switch(
+              afSwitch(
+                context,
                 value: _linkEnabled,
                 onChanged: (value) {
                   setState(() {
                     _linkEnabled = value;
                   });
                 },
-                activeColor: theme.textColorScheme.primary,
               ),
               if (_linkEnabled) ...[
                 VSpace(theme.spacing.s),

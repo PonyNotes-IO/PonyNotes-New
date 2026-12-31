@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:flutter/material.dart';
 
 import 'package:appflowy/shared/feature_flags.dart';
@@ -48,7 +49,8 @@ class _FeatureFlagItemState extends State<_FeatureFlagItem> {
     return ListTile(
       title: FlowyText(widget.featureFlag.name, fontSize: 16.0),
       subtitle: FlowyText.small(widget.featureFlag.description, maxLines: 3),
-      trailing: Switch.adaptive(
+      trailing: afSwitch(
+        context,
         value: widget.featureFlag.isOn,
         onChanged: (value) async {
           await widget.featureFlag.update(value);

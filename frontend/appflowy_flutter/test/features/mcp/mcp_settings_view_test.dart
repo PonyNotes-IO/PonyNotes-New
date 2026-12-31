@@ -209,7 +209,7 @@ void main() {
     await tester.pumpAndSettle();
     final toggle = find.descendant(
       of: find.ancestor(of: tool, matching: find.byType(Row)).first,
-      matching: find.byType(Switch),
+      matching: find.byType(CupertinoSwitch),
     );
     await tester.tap(toggle);
     await tester.pumpAndSettle();

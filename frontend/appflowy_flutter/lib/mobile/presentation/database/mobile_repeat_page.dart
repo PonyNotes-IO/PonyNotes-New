@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:appflowy/mobile/presentation/base/app_bar/mobile_app_bar.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -595,11 +596,10 @@ class _CustomRepeatEditorState extends State<_CustomRepeatEditor> {
               color: theme.textTheme.bodyLarge?.color,
             ),
           ),
-          Switch(
+          afSwitch(
+            context,
             value: value,
             onChanged: onChanged,
-            activeColor: Colors.white,
-            activeTrackColor: theme.colorScheme.primary,
           ),
         ],
       ),

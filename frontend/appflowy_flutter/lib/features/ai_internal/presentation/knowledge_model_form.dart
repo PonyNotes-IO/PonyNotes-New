@@ -2,6 +2,7 @@ import 'package:appflowy/features/ai_internal/application/knowledge_model_servic
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_widgets.dart';
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_form_controls.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:flutter/material.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 
@@ -316,8 +317,8 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
                     if (_loading) const LinearProgressIndicator(),
                     if (!_loading) ...[
                       if (_canShare)
-                        SwitchListTile.adaptive(
-                          contentPadding: EdgeInsets.zero,
+                        afSwitchTile(
+                          context,
                           title: const Text('共享给此工作区的协作对话'),
                           subtitle: const Text(
                               '成员的提问会发往此模型服务，使用你的 API Key。只有你能管理配置。'),
@@ -569,8 +570,8 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
                           _number('向量维度', _dimension, max: 65536),
                           _number('最大输入 tokens', _truncate),
                         ]),
-                        SwitchListTile.adaptive(
-                          contentPadding: EdgeInsets.zero,
+                        afSwitchTile(
+                          context,
                           title: const Text('支持指定输出维度'),
                           value: _dimensionOverride,
                           onChanged: _fixedEmbedding
@@ -768,8 +769,8 @@ class _KnowledgeModelFormState extends State<KnowledgeModelForm> {
     final controller = _extras[field['key']]!;
     final label = _localized(field, 'label');
     if (field['type'] == 'boolean') {
-      return SwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
+      return afSwitchTile(
+        context,
         title: Text(label),
         value: controller.text == 'true',
         onChanged: (v) => setState(() => controller.text = '$v'),

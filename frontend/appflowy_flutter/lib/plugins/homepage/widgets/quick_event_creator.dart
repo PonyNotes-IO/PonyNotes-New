@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flowy_infra_ui/style_widget/text.dart';
 import 'package:flutter/material.dart';
@@ -340,15 +341,15 @@ class _QuickEventCreatorState extends State<QuickEventCreator> {
   Widget _buildAllDayToggle() {
     return Row(
       children: [
-        Switch.adaptive(
+        afSwitch(
+          context,
+          size: AFSwitchSize.compact,
           value: _isAllDay,
           onChanged: (value) {
             setState(() {
               _isAllDay = value;
             });
           },
-          activeColor: const Color(0xFFFF8D69),
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
         const SizedBox(width: 8),
         Text(

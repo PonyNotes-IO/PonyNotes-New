@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:flutter/material.dart';
@@ -1002,8 +1003,8 @@ class _KnowledgeBaseDataSourceEditorState
                                   _dirty = true;
                                 }),
                       ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
+                      afSwitchTile(
+                        context,
                         title: Text(text('同步源端删除', 'Sync source deletions')),
                         subtitle: Text(
                           text(

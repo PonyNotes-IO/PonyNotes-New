@@ -9,6 +9,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_settings.dart'
         knowledgeBaseChunkSeparatorLabels;
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -614,8 +615,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     bool value,
     ValueChanged<bool>? changed,
   ) =>
-      SwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
+      afSwitchTile(
+        context,
         title: Text(text(zh, en)),
         value: value,
         onChanged: _busy ? null : changed,
@@ -1360,17 +1361,13 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
           '检索时匹配较小的子块，再返回所属父块作为上下文，适合长文档。',
           'Match smaller child chunks and return their parent as context. Useful for long documents.',
         ),
-        controlWidth: 56,
+        controlWidth: 59,
         control: Semantics(
           label: parentTitle,
-          child: Switch(
+          child: afSwitch(
+            context,
             key: const ValueKey('enable_parent_child'),
             value: parentChild,
-            activeTrackColor: style.accent,
-            activeThumbColor: Colors.white,
-            inactiveTrackColor: style.border,
-            inactiveThumbColor: style.surface,
-            trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
             onChanged: _busy
                 ? null
                 : (value) =>
@@ -1456,13 +1453,13 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
           '上传音频后，系统自动将语音转写为文本，用于解析和检索。',
           'Transcribe audio automatically for parsing and search.',
         ),
-        controlWidth: 58,
+        controlWidth: 59,
         control: Semantics(
           label: enabledLabel,
-          child: Switch(
+          child: afSwitch(
+            context,
             key: const ValueKey('asr-enabled'),
             value: _asrEnabled,
-            activeTrackColor: style.accent,
             onChanged: _busy || (models.isEmpty && !_asrEnabled)
                 ? null
                 : (value) => setState(() {
@@ -1591,15 +1588,10 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             const SizedBox(width: 16),
             Semantics(
               label: title,
-              child: Switch(
+              child: afSwitch(
+                context,
                 key: const ValueKey('generate_questions'),
                 value: enabled,
-                activeTrackColor: style.accent,
-                activeThumbColor: Colors.white,
-                inactiveTrackColor: style.border,
-                inactiveThumbColor: style.surface,
-                trackOutlineColor:
-                    const WidgetStatePropertyAll(Colors.transparent),
                 onChanged: !_busy && available
                     ? (value) => setState(() => config['enabled'] = value)
                     : null,
@@ -1757,9 +1749,9 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: switch (field['type']) {
-        'bool' => SwitchListTile.adaptive(
+        'bool' => afSwitchTile(
+            context,
             key: ValueKey(slot),
-            contentPadding: EdgeInsets.zero,
             title: Text(label),
             subtitle: Text(help),
             value: value == true,
@@ -1866,8 +1858,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
               ? text('未配置', 'Not configured')
               : embedding),
         ),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
+        afSwitchTile(
+          context,
           title: Text(text('本次图片向量索引', 'Index image vectors for this import')),
           subtitle: Text(vectorAvailable
               ? text('使用知识库绑定的模型生成向量。是否参与检索由知识库设置决定。',
@@ -2062,14 +2054,10 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
               ),
             ),
             const SizedBox(width: 12),
-            Switch(
+            afSwitch(
+              context,
               key: const ValueKey('import-summary-switch'),
               value: _summaryEnabled,
-              activeTrackColor: style.accent,
-              activeThumbColor: Colors.white,
-              inactiveTrackColor: style.border,
-              inactiveThumbColor: style.surface,
-              trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
               onChanged: _summaryAvailable && !_busy
                   ? (value) => setState(() => _process['summary_enabled'] = value)
                   : null,

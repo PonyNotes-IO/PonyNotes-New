@@ -1,4 +1,5 @@
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:flutter/material.dart';
 
 import 'graph_settings.dart';
@@ -335,12 +336,11 @@ class _Toggle extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
-              Transform.scale(
-                scale: .7,
-                child: Switch(
-                  value: value,
-                  onChanged: onChanged,
-                ),
+              afSwitch(
+                context,
+                size: AFSwitchSize.compact,
+                value: value,
+                onChanged: onChanged,
               ),
             ],
           ),
