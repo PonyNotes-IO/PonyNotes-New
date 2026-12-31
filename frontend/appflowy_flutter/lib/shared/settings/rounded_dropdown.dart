@@ -3,6 +3,8 @@ import 'package:flowy_infra/size.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+const roundedDropdownOptionMinHeight = 40.0;
+
 Widget roundedDropdownButton<T>({
   required BuildContext context,
   required T? value,
@@ -153,6 +155,8 @@ class _RoundedDropdownOption extends StatefulWidget {
 }
 
 class _RoundedDropdownOptionState extends State<_RoundedDropdownOption> {
+  static const _verticalInset = 3.0;
+
   bool _hovered = false;
   bool _pressed = false;
 
@@ -187,8 +191,8 @@ class _RoundedDropdownOptionState extends State<_RoundedDropdownOption> {
           clipBehavior: Clip.none,
           children: [
             Positioned.fill(
-              top: 3,
-              bottom: 3,
+              top: _verticalInset,
+              bottom: _verticalInset,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: color,
@@ -196,9 +200,15 @@ class _RoundedDropdownOptionState extends State<_RoundedDropdownOption> {
                 ),
               ),
             ),
-            Padding(
+            Container(
+              alignment: widget.alignment,
+              // Form fields allow variable row heights. Reserve space inside
+              // the painted option even when its label is only one line.
+              constraints: const BoxConstraints(
+                minHeight: roundedDropdownOptionMinHeight + 2 * _verticalInset,
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Align(alignment: widget.alignment, child: widget.child),
+              child: widget.child,
             ),
           ],
         ),

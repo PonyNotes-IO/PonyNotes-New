@@ -494,6 +494,9 @@ class _ChunkStrategyMenuItemState extends State<_ChunkStrategyMenuItem> {
           padding: EdgeInsets.symmetric(vertical: theme.spacing.xs),
           child: Container(
             alignment: AlignmentDirectional.centerStart,
+            constraints: const BoxConstraints(
+              minHeight: roundedDropdownOptionMinHeight,
+            ),
             padding: EdgeInsets.symmetric(horizontal: theme.spacing.m),
             decoration: BoxDecoration(
               color: _pressed ? widget.pressedColor ?? hover : hover,
