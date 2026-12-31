@@ -84,6 +84,12 @@ pub(crate) fn sanitize_ai_error_message(raw: &str) -> String {
     ("AI_SAFETY_UNSUPPORTED:", "当前内容过长或格式不支持安全检查，请缩短内容或改用文字。"),
     ("AI_SAFETY_UNAVAILABLE:", "安全检查暂时不可用，请稍后重试。"),
     ("AI_RESPONSE_INCOMPLETE:", "模型回复不完整，请稍后重试。"),
+    ("AI_CREDITS_INSUFFICIENT:", "测试积分不足，请在设置中查看可用积分和预留明细。"),
+    ("AI_INPUT_LIMIT:", "本次输入超过模型限制，请减少文字或附件后重试。"),
+    ("AI_PRICE_PAUSED:", "该模型已暂停积分试用，请选择其他模型。"),
+    ("AI_REQUEST_RELEASED:", "本次调用的预留积分已释放，请重新发起。"),
+    ("AI_REQUEST_EXISTS:", "本次调用已处理，请在积分明细中查看结果。"),
+    ("AI_REQUEST_CONFLICT:", "本次调用发生冲突，请重新发起。"),
   ] {
     if trimmed.contains(code) {
       return message.to_string();

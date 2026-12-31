@@ -273,9 +273,12 @@ pub async fn stream_ai_session_with_attachments(
       .and_then(|v| v.get("message"))
       .and_then(|v| v.as_str());
 
-    if matches!(code_str, Some("AI_CREDITS_INSUFFICIENT" | "AI_INPUT_LIMIT" | "AI_PRICE_PAUSED"
-      | "AI_REQUEST_RELEASED" | "AI_REQUEST_EXISTS" | "AI_REQUEST_CONFLICT")) {
-      return Err(FlowyError::new(ErrorCode::Internal, message_str.unwrap_or("请查看 AI 积分明细").to_owned()));
+    if let Some(
+      code @ ("AI_CREDITS_INSUFFICIENT" | "AI_INPUT_LIMIT" | "AI_PRICE_PAUSED"
+      | "AI_REQUEST_RELEASED" | "AI_REQUEST_EXISTS" | "AI_REQUEST_CONFLICT"),
+    ) = code_str
+    {
+      return Err(FlowyError::new(ErrorCode::Internal, format!("{code}:")));
     }
     // 处理 402 Payment Required 错误（AI 使用次数用尽）
     if status == 402 && code_str == Some("AI_LIMIT_EXCEEDED") {
@@ -331,9 +334,9 @@ pub async fn stream_ai_session_with_attachments(
     request_id: String,
     pilot: PilotStop,
     resp: reqwest::Response,
-    incomplete_utf8: Vec<u8>,
     buffer: String,
     utf8_tail: Vec<u8>,
+    finished: bool,
     pending_jsons: Vec<Value>,
     enable_thinking: bool,
     response_model_logged: bool,
@@ -348,9 +351,9 @@ pub async fn stream_ai_session_with_attachments(
     request_id,
     pilot: PilotStop(stop.filter(|_| confirmed)),
     resp,
-    incomplete_utf8: Vec::new(),
     buffer: String::new(),
     utf8_tail: Vec::new(),
+    finished: false,
     pending_jsons: Vec::new(),
     enable_thinking,
     response_model_logged: false,
@@ -371,6 +374,10 @@ pub async fn stream_ai_session_with_attachments(
       return Some((Err(FlowyError::new(ErrorCode::Internal, msg)), state));
     }
 
+    if state.finished {
+      return None;
+    }
+
     loop {
       match state.resp.chunk().await {
         Ok(Some(bytes)) => {
@@ -378,8 +385,13 @@ pub async fn stream_ai_session_with_attachments(
           state.utf8_tail.extend_from_slice(&bytes);
           let end = match std::str::from_utf8(&state.utf8_tail) {
             Ok(_) => state.utf8_tail.len(),
-            Err(e) if e.error_len().is_none() => e.valid_up_to(),
-            Err(_) => return Some((Err(FlowyError::new(ErrorCode::Internal, "AI_RESPONSE_INCOMPLETE:".to_string())), state)),
+            Err(e) => {
+              if e.error_len().is_some() {
+                state.finished = true;
+                state.pending_error = Some("AI_RESPONSE_INCOMPLETE:".to_string());
+              }
+              e.valid_up_to()
+            },
           };
           let text = String::from_utf8_lossy(&state.utf8_tail[..end]);
 
@@ -672,6 +684,10 @@ pub async fn stream_ai_session_with_attachments(
 
           // 更新缓冲区为未完成的行
           state.buffer = last_incomplete_line;
+          if state.finished {
+            state.utf8_tail.clear();
+            state.buffer.clear();
+          }
 
           // 如果有成功解析的JSON，保存到pending并返回第一个
           if !results.is_empty() {
@@ -694,6 +710,14 @@ pub async fn stream_ai_session_with_attachments(
         },
         Ok(None) => {
           state.pilot.0 = None;
+          if !state.utf8_tail.is_empty() {
+            state.finished = true;
+            state.utf8_tail.clear();
+            state.buffer.clear();
+            let error = FlowyError::new(ErrorCode::Internal, "AI_RESPONSE_INCOMPLETE:".to_string());
+            return Some((Err(error), state));
+          }
+
           // 流结束前若仍有未抛出的 SSE 错误，必须在此抛出，
           // 否则下面会直接 return None，错误被吞掉、界面又会卡在「停止」态。
           if let Some(msg) = state.pending_error.take() {
