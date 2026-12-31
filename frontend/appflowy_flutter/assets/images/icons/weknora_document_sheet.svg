@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 38" fill="none">
+  <g stroke="currentColor" stroke-width="1.2" stroke-opacity=".35">
+    <path id="file-sheet" fill="#fff" d="M6 1.5h13L28.5 11v22A3.5 3.5 0 0 1 25 36.5H6A3.5 3.5 0 0 1 2.5 33V5A3.5 3.5 0 0 1 6 1.5Z"/>
+    <path stroke-linecap="round" stroke-linejoin="round" d="M19 1.5V8a3 3 0 0 0 3 3h6.5M8 14h9M8 18h14"/>
+  </g>
+</svg>

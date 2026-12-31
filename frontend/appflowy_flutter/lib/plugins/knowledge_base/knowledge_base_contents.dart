@@ -20,6 +20,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_wiki_history.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_manual_editor.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_card_file_icon.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_note_editor.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/workspace/presentation/home/home_sizes.dart';
@@ -2509,37 +2510,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
         },
       );
 
-  Widget _cardFileIcon(String type) => SizedBox(
-        width: 24,
-        height: 28,
-        child: Stack(
-          children: [
-            SvgPicture.asset(
-              'assets/images/icons/knowledge_card_file.svg',
-              width: 24,
-              height: 28,
-            ),
-            Positioned(
-              left: 4,
-              top: 18,
-              width: 17,
-              height: 6,
-              child: FittedBox(
-                child: Text(
-                  type.toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 6,
-                    height: 1,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-
   Widget _cardTags(
       KnowledgeBaseStyle style, Iterable<String> tags, bool compact) {
     Widget tag(String label) => Container(
@@ -2577,6 +2547,7 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
   Widget _fileCard(Map<String, dynamic> entry, {VoidCallback? onOpen}) {
     final style = KnowledgeBaseStyle.of(context);
     final title = entry['title'] as String;
+    final fileName = (entry['file_name'] as String?)?.trim();
     final tags = (entry['tags'] as List? ?? const []).whereType<String>();
     final created = DateTime.tryParse(entry['created_at'] as String? ?? '');
     final id = entry['id'] as String;
@@ -2590,13 +2561,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
       'failed' || 'error' => kbText(context, '解析失败', 'Parsing failed'),
       _ => null,
     };
-    final declared = (entry['file_type'] as String?)?.trim() ?? '';
-    final extension = path.extension(title);
-    final type = declared.isNotEmpty && declared != 'manual'
-        ? declared
-        : extension.isNotEmpty
-            ? extension.substring(1)
-            : 'DOC';
 
     Widget tagArea(bool compact) {
       if (tags.isEmpty) {
@@ -2664,7 +2628,13 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
             children: [
               Row(
                 children: [
-                  _cardFileIcon(type),
+                  KnowledgeCardFileIcon(
+                    fileName: fileName == null || fileName.isEmpty
+                        ? title
+                        : fileName,
+                    fileType: entry['file_type'] as String?,
+                    sourceType: entry['type'] as String?,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -3011,9 +2981,6 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
     required VoidCallback? onOpen,
   }) {
     final name = path.posix.basename(entry.path);
-    final extension = entry.isDirectory ? '' : path.posix.extension(name);
-    final fileType =
-        extension.isEmpty ? '' : extension.substring(1).toUpperCase();
     final summary = (document?['summary'] as String? ?? '').trim();
     final tags = (document?['tags'] as List? ?? const [])
         .whereType<String>()
@@ -3117,7 +3084,11 @@ class _KnowledgeBaseContentsState extends State<KnowledgeBaseContents> {
                     if (entry.isDirectory)
                       Icon(Icons.folder_outlined, size: 28, color: style.accent)
                     else
-                      _cardFileIcon(fileType.isEmpty ? 'DOC' : fileType),
+                      KnowledgeCardFileIcon(
+                        fileName: name,
+                        fileType: document?['file_type'] as String?,
+                        sourceType: document?['type'] as String?,
+                      ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(

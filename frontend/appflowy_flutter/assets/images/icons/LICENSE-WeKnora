@@ -1,0 +1,36 @@
+The WeKnora document sheet icon and its styling are adapted from
+frontend/src/views/knowledge/components/DocumentFileIcon.vue,
+frontend/src/utils/artifactFileIcon.ts and frontend/src/components/css/artifact-file-icon.less
+in Tencent WeKnora at https://github.com/Tencent/WeKnora/tree/45a42b63ccd41f8f9cd35de5474c0a40bc45a034.
+The edit and link badge glyphs are from tdesign-icons-vue-next 0.4.4.
+See LICENSE-TDesign for the badge glyphs.
+
+Tencent is pleased to support the open source community by making  WeKnora available.
+
+Copyright (C) 2026 Tencent.  All rights reserved.
+
+The open-source software included in this distribution may have been modified by Tencent (“Tencent Modifications”). All Tencent Modifications are Copyright (C) Tencent.
+
+ WeKnora is licensed under the MIT except for the third-party components listed below.
+
+
+Terms of the MIT:
+--------------------------------------------------------------------
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
