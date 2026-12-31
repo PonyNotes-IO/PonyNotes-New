@@ -798,33 +798,40 @@ extension on _WorkspaceAgentSettingsDialogState {
       final selected = followUp == isFollowUp;
       return Semantics(
         selected: selected,
-        child: TextButton(
-          onPressed: saving
-              ? null
-              : () {
-                  if (selected) return;
-                  _edit(() {
-                    invalidNumbers.removeAll([countLabel, '上下文轮数']);
-                    followUp = isFollowUp;
-                  });
-                },
-          style: TextButton.styleFrom(
-            minimumSize: const Size(0, 46),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            shape: LinearBorder.bottom(),
-            side: selected
-                ? const BorderSide(color: accent, width: 2)
-                : BorderSide.none,
-            foregroundColor: selected ? accent : _muted,
-            textStyle: Theme.of(context).textTheme.bodyLarge?.merge(
-                  _WorkspaceAgentSettingsDialogState._fieldTitleTextStyle
-                      .copyWith(
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  ),
-                ),
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            border: selected
+                ? const Border(bottom: BorderSide(color: accent, width: 2))
+                : null,
           ),
-          child: Text(label),
+          child: TextButton(
+            onPressed: saving
+                ? null
+                : () {
+                    if (selected) return;
+                    _edit(() {
+                      invalidNumbers.removeAll([countLabel, '上下文轮数']);
+                      followUp = isFollowUp;
+                    });
+                  },
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 46),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(8)),
+              ),
+              foregroundColor: selected ? accent : _muted,
+              textStyle: Theme.of(context).textTheme.bodyLarge?.merge(
+                    _WorkspaceAgentSettingsDialogState._fieldTitleTextStyle
+                        .copyWith(
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+            ),
+            child: Text(label),
+          ),
         ),
       );
     }
