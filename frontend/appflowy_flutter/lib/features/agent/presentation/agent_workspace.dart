@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/core/helpers/url_launcher.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
@@ -1228,7 +1229,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                     agent: agent,
                     leading: [
                       if (agent.running)
-                        DropdownButton<String>(
+                        roundedDropdownButton<String>(
+                          context: context,
                           value: behavior,
                           underline: const SizedBox.shrink(),
                           items: const [

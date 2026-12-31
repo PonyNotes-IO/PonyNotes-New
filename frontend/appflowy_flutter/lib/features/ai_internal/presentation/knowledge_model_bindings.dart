@@ -2,6 +2,7 @@ import 'package:appflowy/features/ai_internal/application/knowledge_model_servic
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_widgets.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:flutter/material.dart';
 
 class KnowledgeModelBindings extends StatefulWidget {
@@ -150,7 +151,8 @@ class _KnowledgeModelBindingsState extends State<KnowledgeModelBindings> {
                 modelField(
                   context,
                   '知识库',
-                  DropdownButtonFormField<String>(
+                  roundedDropdownFormField<String>(
+                    context: context,
                     initialValue: _baseId,
                     isExpanded: true,
                     elevation: 2,
@@ -238,7 +240,8 @@ class _KnowledgeModelBindingsState extends State<KnowledgeModelBindings> {
     return modelField(
       context,
       type.label,
-      DropdownButtonFormField<String>(
+      roundedDropdownFormField<String>(
+        context: context,
         key: ValueKey('binding-$field'),
         initialValue: selected,
         isExpanded: true,

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
+import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -593,7 +594,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       if (!options.containsKey(selected) && (selected.isNotEmpty || placeholder == null))
         selected: selected.isEmpty ? t('默认', 'Default') : selected,
     };
-    final dropdown = DropdownButtonFormField<String>(
+    final dropdown = roundedDropdownFormField<String>(
+      context: context,
       key: ValueKey('$path/$selected'),
       isExpanded: true,
       initialValue: placeholder != null && selected.isEmpty ? null : selected,
@@ -1210,7 +1212,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           control = _settingsRow(
               label,
               help,
-              DropdownButtonFormField<String>(
+              roundedDropdownFormField<String>(
+                context: context,
                 key: ValueKey('$key/$current'),
                 initialValue: current?.toString(),
                 decoration: _decoration,
@@ -1265,7 +1268,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               'smartocr' => t('先描述图片并观察属性，再判断是否需要文字识别。', 'Observe and describe the image before deciding whether to run OCR.'),
               _ => spec?['description'] as String? ?? '',
             },
-            DropdownButtonFormField<String>(
+            roundedDropdownFormField<String>(
+              context: context,
               key: ValueKey('pipeline/$selected'),
               decoration: _decoration,
               isExpanded: true,
@@ -1523,7 +1527,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        DropdownButtonFormField<String>(
+        roundedDropdownFormField<String>(
+          context: context,
           key: ValueKey('$path/$selected'),
           isExpanded: true,
           initialValue: selected,
@@ -1798,7 +1803,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                   ),
                 ],
               );
-              final field = DropdownButtonFormField<String>(
+              final field = roundedDropdownFormField<String>(
+                context: context,
                 isExpanded: true,
                 initialValue: selected.isEmpty ? null : selected,
                 decoration: _decoration,
@@ -2294,7 +2300,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                             padding: const EdgeInsets.symmetric(
                               horizontal: 16,
                             ),
-                            child: DropdownButton<_Panel>(
+                            child: roundedDropdownButton<_Panel>(
+                              context: context,
                               isExpanded: true,
                               value: _panel,
                               items: [

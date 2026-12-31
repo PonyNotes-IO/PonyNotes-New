@@ -4,6 +4,7 @@ import 'package:appflowy/features/version_history/version_history_page.dart';
 import 'package:appflowy/features/version_history/version_history_service.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:appflowy_backend/protobuf/flowy-document/protobuf.dart';
 import 'package:appflowy_backend/protobuf/flowy-error/code.pbenum.dart';
 import 'package:appflowy_backend/protobuf/flowy-error/errors.pb.dart';
@@ -290,7 +291,8 @@ class _VersionHistoryIndexPageState extends State<VersionHistoryIndexPage> {
         borderRadius: border.borderRadius,
       ),
       child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
+        child: roundedDropdownButton<String>(
+          context: context,
           isExpanded: true,
           value: workspace,
           style: style,

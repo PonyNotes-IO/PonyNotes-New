@@ -509,7 +509,8 @@ class _FaqBatchTagDialogState extends State<_FaqBatchTagDialog> {
                           ),
                         );
                       }
-                      return DropdownButtonFormField<int>(
+                      return roundedDropdownFormField<int>(
+                        context: context,
                         initialValue: _tag,
                         decoration: _faqInput(style, ''),
                         isExpanded: true,
