@@ -17,7 +17,7 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
         // Each option paints its own rounded highlight.
         hoverColor: Colors.transparent,
         focusColor: Colors.transparent,
-        highlightColor: _dropdownPressedColor ?? Colors.transparent,
+        highlightColor: Colors.transparent,
         splashFactory:
             _dropdownPressedColor == null ? null : NoSplash.splashFactory,
       ),
@@ -44,6 +44,7 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
               child: _ChunkStrategyMenuItem(
                 label: option.value,
                 selected: option.key == strategy,
+                pressedColor: _dropdownPressedColor,
               ),
             ),
         ],
@@ -444,10 +445,15 @@ Map<String, String> knowledgeBaseChunkLanguageLabels(BuildContext context) => {
     };
 
 class _ChunkStrategyMenuItem extends StatefulWidget {
-  const _ChunkStrategyMenuItem({required this.label, required this.selected});
+  const _ChunkStrategyMenuItem({
+    required this.label,
+    required this.selected,
+    required this.pressedColor,
+  });
 
   final String label;
   final bool selected;
+  final Color? pressedColor;
 
   @override
   State<_ChunkStrategyMenuItem> createState() => _ChunkStrategyMenuItemState();
@@ -455,29 +461,50 @@ class _ChunkStrategyMenuItem extends StatefulWidget {
 
 class _ChunkStrategyMenuItemState extends State<_ChunkStrategyMenuItem> {
   bool _hovered = false;
+  bool _pressed = false;
+
+  void _endPress(PointerEvent event) {
+    if (_pressed) setState(() => _pressed = false);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = AppFlowyTheme.of(context);
     final focused = Focus.maybeOf(context)?.hasFocus ?? false;
     final fill = theme.fillColorScheme;
+    final hover = widget.selected
+        ? fill.contentVisibleHover
+        : _hovered || focused
+            ? fill.contentHover
+            : null;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: theme.spacing.xs),
-        child: Container(
-          alignment: AlignmentDirectional.centerStart,
-          padding: EdgeInsets.symmetric(horizontal: theme.spacing.m),
-          decoration: BoxDecoration(
-            color: widget.selected
-                ? fill.contentVisibleHover
-                : _hovered || focused
-                    ? fill.contentHover
-                    : null,
-            borderRadius: BorderRadius.circular(theme.borderRadius.m),
+      onExit: (_) => setState(() {
+        _hovered = false;
+        _pressed = false;
+      }),
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: widget.pressedColor == null
+            ? null
+            : (event) {
+                if (event.buttons == kPrimaryButton) {
+                  setState(() => _pressed = true);
+                }
+              },
+        onPointerUp: _endPress,
+        onPointerCancel: _endPress,
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: theme.spacing.xs),
+          child: Container(
+            alignment: AlignmentDirectional.centerStart,
+            padding: EdgeInsets.symmetric(horizontal: theme.spacing.m),
+            decoration: BoxDecoration(
+              color: _pressed ? widget.pressedColor ?? hover : hover,
+              borderRadius: BorderRadius.circular(theme.borderRadius.m),
+            ),
+            child: Text(widget.label),
           ),
-          child: Text(widget.label),
         ),
       ),
     );

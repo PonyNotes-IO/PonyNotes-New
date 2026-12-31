@@ -6,6 +6,7 @@ import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';

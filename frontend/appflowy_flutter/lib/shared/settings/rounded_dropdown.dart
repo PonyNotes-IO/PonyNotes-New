@@ -1,5 +1,6 @@
 import 'package:appflowy/core/helpers/target_platform.dart';
 import 'package:flowy_infra/size.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 Widget roundedDropdownButton<T>({
@@ -21,7 +22,7 @@ Widget roundedDropdownButton<T>({
   final roundOptions = theme.platform.isDesktop;
   final button = DropdownButton<T>(
     value: value,
-    items: roundOptions ? _roundedItems(items, theme) : items,
+    items: roundOptions ? _roundedItems(items, theme, pressedColor) : items,
     selectedItemBuilder: roundOptions ? (_) => items : null,
     onChanged: onChanged,
     isExpanded: isExpanded,
@@ -62,7 +63,7 @@ Widget roundedDropdownFormField<T>({
   final field = DropdownButtonFormField<T>(
     key: key,
     initialValue: initialValue,
-    items: roundOptions ? _roundedItems(items, theme) : items,
+    items: roundOptions ? _roundedItems(items, theme, pressedColor) : items,
     selectedItemBuilder: roundOptions ? (_) => items : null,
     onChanged: onChanged,
     decoration: decoration,
@@ -95,7 +96,7 @@ class _DropdownPopupTheme extends InheritedTheme {
           data: Theme.of(context).copyWith(
             hoverColor: Colors.transparent,
             focusColor: Colors.transparent,
-            highlightColor: pressedColor,
+            highlightColor: pressedColor == null ? null : Colors.transparent,
             splashFactory: pressedColor == null ? null : NoSplash.splashFactory,
           ),
           child: child,
@@ -110,6 +111,7 @@ class _DropdownPopupTheme extends InheritedTheme {
 List<DropdownMenuItem<T>> _roundedItems<T>(
   List<DropdownMenuItem<T>> items,
   ThemeData theme,
+  Color? pressedColor,
 ) =>
     [
       for (final item in items)
@@ -123,6 +125,7 @@ List<DropdownMenuItem<T>> _roundedItems<T>(
               alignment: item.alignment,
               hoverColor: theme.hoverColor,
               focusColor: theme.focusColor,
+              pressedColor: pressedColor,
               child: item.child,
             ),
           )
@@ -135,12 +138,14 @@ class _RoundedDropdownOption extends StatefulWidget {
     required this.alignment,
     required this.hoverColor,
     required this.focusColor,
+    required this.pressedColor,
     required this.child,
   });
 
   final AlignmentGeometry alignment;
   final Color hoverColor;
   final Color focusColor;
+  final Color? pressedColor;
   final Widget child;
 
   @override
@@ -149,33 +154,54 @@ class _RoundedDropdownOption extends StatefulWidget {
 
 class _RoundedDropdownOptionState extends State<_RoundedDropdownOption> {
   bool _hovered = false;
+  bool _pressed = false;
+
+  void _endPress(PointerEvent event) {
+    if (_pressed) setState(() => _pressed = false);
+  }
 
   @override
   Widget build(BuildContext context) {
     final focused = Focus.maybeOf(context)?.hasFocus ?? false;
     final focus = focused ? widget.focusColor : Colors.transparent;
-    final color = _hovered ? Color.alphaBlend(widget.hoverColor, focus) : focus;
+    final hover = _hovered ? Color.alphaBlend(widget.hoverColor, focus) : focus;
+    final color = _pressed ? widget.pressedColor ?? hover : hover;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            top: 3,
-            bottom: 3,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: Corners.s8Border,
+      onExit: (_) => setState(() {
+        _hovered = false;
+        _pressed = false;
+      }),
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: widget.pressedColor == null
+            ? null
+            : (event) {
+                if (event.buttons == kPrimaryButton) {
+                  setState(() => _pressed = true);
+                }
+              },
+        onPointerUp: _endPress,
+        onPointerCancel: _endPress,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              top: 3,
+              bottom: 3,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: Corners.s8Border,
+                ),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Align(alignment: widget.alignment, child: widget.child),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Align(alignment: widget.alignment, child: widget.child),
+            ),
+          ],
+        ),
       ),
     );
   }
