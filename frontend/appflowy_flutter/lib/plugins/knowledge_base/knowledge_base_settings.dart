@@ -1555,6 +1555,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             fontSize: 14,
             color: enabled ? style.primary : style.muted,
           ),
+          borderRadius: style.menuBorderRadius,
           dropdownColor: style.surface,
           icon: Icon(Icons.keyboard_arrow_down, size: 18, color: style.muted),
           decoration: InputDecoration(
