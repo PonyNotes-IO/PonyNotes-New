@@ -101,6 +101,15 @@ Uri? _gatewayBase(AiProviderConfig config) {
 
 /// Gateway error codes become plain-language messages; anything else is passed through.
 String friendlyModelError(String raw) {
+  if (raw.contains('AI_CREDITS_INSUFFICIENT') || raw.contains('测试积分不足')) {
+    return '测试积分不足，请在设置中查看可用积分和预留明细。';
+  }
+  if (raw.contains('AI_PRICE_PAUSED')) {
+    return '该模型已暂停积分试用，请选择其他模型。';
+  }
+  if (raw.contains('AI_REQUEST_EXISTS')) {
+    return '本次调用已处理，请在积分明细中查看结果。';
+  }
   if (raw.contains('INSUFFICIENT_BALANCE') ||
       raw.contains('insufficient_quota') ||
       raw.contains('API_KEY_QUOTA_EXHAUSTED')) {

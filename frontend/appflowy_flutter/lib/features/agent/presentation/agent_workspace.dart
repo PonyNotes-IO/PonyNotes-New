@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:appflowy/ai/widgets/credit_reply_usage.dart';
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/core/helpers/url_launcher.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
@@ -774,7 +776,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
     Map<String, dynamic> message,
     String text,
     bool showFollowUps,
-  ) => Column(
+  ) =>
+      Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (message['agent_steps'] is List)
@@ -796,6 +799,8 @@ class _AgentWorkspaceState extends State<AgentWorkspace> {
                 ),
               ),
           ..._artifactLinks(message),
+          if (message['is_completed'] != false)
+            CreditReplyUsage(message: message),
           if (text.trim().isNotEmpty && message['is_completed'] != false)
             AgentReplyActions(
               agent: agent,

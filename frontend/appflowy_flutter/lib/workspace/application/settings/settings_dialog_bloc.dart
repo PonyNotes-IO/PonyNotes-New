@@ -44,6 +44,7 @@ enum SettingsPage {
   featureFlags,
   mcp,
   aiProvider,
+  aiCredits,
 }
 
 class SettingsDialogBloc

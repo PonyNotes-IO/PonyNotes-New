@@ -40,6 +40,7 @@ class SettingsMenuElement extends StatelessWidget {
         SettingsPage.storage => Symbols.hard_drive,
         SettingsPage.plan => Symbols.workspace_premium,
         SettingsPage.billing => Symbols.credit_card,
+        SettingsPage.aiCredits => Symbols.receipt_long,
         SettingsPage.sites || SettingsPage.sharing => Symbols.language,
         SettingsPage.aboutXiaoma => Symbols.info,
         SettingsPage.notifications => Symbols.notifications,

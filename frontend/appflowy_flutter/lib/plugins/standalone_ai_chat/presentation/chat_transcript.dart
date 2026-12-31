@@ -1,5 +1,6 @@
 import 'package:appflowy/features/agent/application/agent_error.dart';
 import 'package:appflowy/ai/service/pilot_receipt.dart';
+import 'package:appflowy/ai/widgets/credit_reply_usage.dart';
 import 'package:appflowy/ai/widgets/pilot_balance.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer.dart';
 import 'package:appflowy/features/agent/presentation/agent_composer_input.dart';
@@ -334,9 +335,12 @@ class _ChatTranscriptState extends State<ChatTranscript> {
                                               height: 1.6,
                                             ),
                                           ),
-                                          if (!question && message['billing'] is Map)
-                                            Text(pilotReceiptLabel(message['billing'] as Map) ?? '',
-                                              style: Theme.of(context).textTheme.bodySmall),
+                                          if (!question)
+                                            CreditReplyUsage(
+                                              message: Map<String, dynamic>.from(
+                                                message,
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     ),

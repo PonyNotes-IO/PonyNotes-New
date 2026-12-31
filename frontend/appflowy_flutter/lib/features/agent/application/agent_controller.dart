@@ -1483,7 +1483,9 @@ class AgentController extends ChangeNotifier {
       case 'context_compacted':
         notice = '较早的对话已自动压缩';
       case 'error':
-        error = agentDisplayText('${event['content'] ?? '小马 Agent 执行失败'}');
+        error = friendlyModelError(
+          agentDisplayText('${event['content'] ?? '小马 Agent 执行失败'}'),
+        );
       case 'complete':
         if (data['final_content'] is String) {
           streamingText = data['final_content'] as String;
@@ -1501,6 +1503,9 @@ class AgentController extends ChangeNotifier {
               'request_id': event['request_id'],
             'created_at': DateTime.now().toUtc().toIso8601String(),
             'content': streamingText,
+            if (sessionTokens != null) 'usage': sessionTokens,
+            if (event['billing'] ?? data['billing'] case final Map billing)
+              'billing': billing,
             'knowledge_references': references.toList(),
             'local_activities': activities.values.toList(),
           });

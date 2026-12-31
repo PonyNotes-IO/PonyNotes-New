@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:appflowy/ai/service/credit_usage.dart';
 import 'package:appflowy/features/ai_internal/application/ai_provider_config.dart';
 import 'package:appflowy/env/cloud_env.dart';
 import 'package:appflowy/startup/startup.dart';
@@ -366,16 +367,50 @@ class AgentInternalService {
     );
   }
 
-  Future<Map<String, dynamic>> pilotBalance({String? workspace}) {
-    final uri = Uri(path: '/api/ai/credits/balance', queryParameters: {
-      if (workspace != null && workspace.isNotEmpty) 'workspace_id': workspace,
+  Future<AgentCloudAccount> billingAccount() => _account();
+
+  Future<Map<String, dynamic>> pilotBalance({
+    String? workspace,
+    AgentCloudAccount? account,
+  }) =>
+      _creditRead('balance', account, {
+        if (workspace != null && workspace.isNotEmpty)
+          'workspace_id': workspace,
+      });
+
+  Future<Map<String, dynamic>> pilotLedger({
+    int? cursor,
+    AgentCloudAccount? account,
+  }) =>
+      _creditRead('ledger', account, {
+        if (cursor != null) 'cursor': cursor.toString(),
+      });
+
+  Future<CreditPage<AgentCreditCall, String>> pilotAgentUsage({
+    required String workspace,
+    String? cursor,
+    AgentCloudAccount? account,
+  }) async {
+    final data = await _creditRead('agent-usage', account, {
+      'workspace_id': workspace,
+      if (cursor != null) 'cursor': cursor,
     });
-    return _request(uri.toString()).timeout(const Duration(seconds: 5));
+    return CreditPage.agent(data, cursor);
   }
 
-  Future<Map<String, dynamic>> pilotLedger({int? cursor}) => _request(
-    '/api/ai/credits/ledger${cursor == null ? '' : '?cursor=$cursor'}',
-  );
+  Future<Map<String, dynamic>> _creditRead(
+    String endpoint,
+    AgentCloudAccount? account,
+    Map<String, String> query,
+  ) async {
+    final uri = Uri(
+      path: '/api/ai/credits/$endpoint',
+      queryParameters: query.isEmpty ? null : query,
+    );
+    final response = await _request(uri.toString(), account: account)
+        .timeout(const Duration(seconds: 5));
+    return creditData(response);
+  }
 
   Future<AgentCredits> credits({
     AiProviderConfig? model,
@@ -389,6 +424,11 @@ class AgentInternalService {
     ).query;
     final body = await _request('usage${query.isEmpty ? '' : '?$query'}');
     final remaining = body['remaining'];
+    if (body['unit'] == 'CREDITS') {
+      final value = creditAmount(remaining);
+      if (value == null) throw const FormatException('测试积分余额响应无效');
+      return AgentCredits(usd: 0, serverCredits: num.parse(value));
+    }
     if (body['unit'] == 'AI_CALLS' && remaining is int && remaining >= 0) {
       return AgentCredits(
         usd: 0,

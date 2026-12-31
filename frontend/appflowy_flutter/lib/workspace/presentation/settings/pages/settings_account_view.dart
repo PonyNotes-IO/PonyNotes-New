@@ -1,5 +1,4 @@
 import 'package:appflowy/ai/service/ai_usage_summary.dart';
-import 'package:appflowy/ai/widgets/pilot_balance.dart';
 import 'package:appflowy/env/cloud_env.dart';
 import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/startup/startup.dart';
@@ -224,7 +223,18 @@ class _AccountQuickActionsSection extends StatelessWidget {
           trailing: isLoadingSubscription ? '' : _buildUnifiedAiUsageSubtitle(),
           showArrow: false,
         ),
-        if (isCloudSignedIn) const PilotBalance(account: true),
+        GestureDetector(
+          onTap: () => context.read<SettingsDialogBloc>().add(
+                const SettingsDialogEvent.setSelectedPage(
+                    SettingsPage.aiCredits),
+              ),
+          child: _buildRow(
+            context,
+            title: 'aiCredits.title'.tr(),
+            trailing: '',
+            showArrow: true,
+          ),
+        ),
         GestureDetector(
           onTap: () => context.read<SettingsDialogBloc>().add(
               const SettingsDialogEvent.setSelectedPage(

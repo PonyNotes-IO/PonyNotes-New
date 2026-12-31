@@ -16,6 +16,7 @@ import 'package:appflowy/workspace/application/settings/appflowy_cloud_urls_bloc
 import 'package:appflowy/workspace/application/settings/settings_dialog_bloc.dart';
 import 'package:appflowy/workspace/presentation/settings/pages/setting_ai_view/settings_ai_view.dart';
 import 'package:appflowy/workspace/presentation/settings/pages/settings_account_view.dart';
+import 'package:appflowy/workspace/presentation/settings/pages/settings_ai_credits_view.dart';
 import 'package:appflowy/workspace/presentation/settings/pages/account_management_view.dart';
 import 'package:appflowy/workspace/presentation/settings/pages/settings_billing_view.dart';
 import 'package:appflowy/workspace/presentation/settings/pages/settings_manage_data_view.dart';
@@ -189,21 +190,23 @@ class _SettingsDialogState extends State<SettingsDialog> {
                               child: Padding(
                                 padding:
                                     const EdgeInsets.symmetric(horizontal: 12),
-                                child: currentWorkspace == null
-                                    ? const Center(
-                                        child: CircularProgressIndicator
-                                            .adaptive(),
-                                      )
-                                    : getSettingsView(
+                                child: state.page == SettingsPage.aiCredits
+                                    ? _aiCredits(
+                                        workspaceState.userProfile,
                                         currentWorkspace,
-                                        context
-                                            .read<SettingsDialogBloc>()
-                                            .state
-                                            .page,
-                                        state.userProfile,
-                                        currentWorkspace.role,
-                                        context,
-                                      ),
+                                      )
+                                    : currentWorkspace == null
+                                        ? const Center(
+                                            child: CircularProgressIndicator
+                                                .adaptive(),
+                                          )
+                                        : getSettingsView(
+                                            currentWorkspace,
+                                            state.page,
+                                            state.userProfile,
+                                            currentWorkspace.role,
+                                            context,
+                                          ),
                               ),
                             ),
                           ),
@@ -266,6 +269,20 @@ class _SettingsDialogState extends State<SettingsDialog> {
           );
         },
       ),
+    );
+  }
+
+  Widget _aiCredits(UserProfilePB user, UserWorkspacePB? workspace) {
+    final cloud = getIt.isRegistered<AppFlowyCloudSharedEnv>()
+        ? getIt<AppFlowyCloudSharedEnv>()
+        : null;
+    return SettingsAiCreditsView(
+      userId: user.id.toString(),
+      workspaceId: workspace?.workspaceId ?? '',
+      workspaceName: workspace?.name ?? '',
+      serverUrl: cloud?.appflowyCloudConfig.base_url ?? '',
+      signedIn: user.userAuthType == AuthTypePB.Server &&
+          (cloud?.authenticatorType.isAppFlowyCloudEnabled ?? false),
     );
   }
 
@@ -364,6 +381,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
           workspaceId: workspace.workspaceId,
           user: user,
         );
+      case SettingsPage.aiCredits:
+        return _aiCredits(user, workspace);
       case SettingsPage.billing:
         return SettingsBillingView(
           workspaceId: workspace.workspaceId,

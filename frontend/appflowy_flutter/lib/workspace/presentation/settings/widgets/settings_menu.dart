@@ -245,6 +245,13 @@ class _SettingsMenuState extends State<SettingsMenu> {
               changeSelectedPage: widget.changeSelectedPage,
             ),
 
+            SettingsMenuElement(
+              page: SettingsPage.aiCredits,
+              selectedPage: widget.currentPage,
+              label: 'aiCredits.title'.tr(),
+              changeSelectedPage: widget.changeSelectedPage,
+            ),
+
             // PonyNotes（2026-06-09）：彻底移除"付费计划(Plan)/账单"两个设置菜单入口
             // （产品决定不要）。仅删除这两个菜单项，不动 planBilling 开关、侧栏提示条、
             // 移动端入口与后端/站点能力，确保不影响其它任何功能。

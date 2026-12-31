@@ -1,4 +1,6 @@
+import 'package:appflowy/ai/service/credit_usage.dart';
 import 'package:appflowy/ai/service/pilot_receipt.dart';
+import 'package:appflowy/ai/widgets/credit_ledger_details.dart';
 import 'package:appflowy/features/agent/application/agent_internal_service.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:flutter/material.dart';
@@ -107,7 +109,8 @@ class _Ledger extends StatefulWidget {
 }
 
 class _LedgerState extends State<_Ledger> {
-  final _items = <Map>[];
+  final _items = <CreditLedgerEntry>[];
+  int? _cursor;
   bool _loading = false;
   bool _more = true;
   bool _failed = false;
@@ -125,12 +128,13 @@ class _LedgerState extends State<_Ledger> {
       _failed = false;
     });
     try {
-      final page = await widget.api.pilotLedger(
-        cursor: _items.isEmpty ? null : _items.last['id'] as int,
+      final page = CreditPage.ledger(
+        await widget.api.pilotLedger(cursor: _cursor),
+        _cursor,
       );
-      final items = (page['items'] as List).whereType<Map>();
-      _items.addAll(items);
-      _more = items.length == 40;
+      _items.addAll(page.items);
+      _cursor = page.nextCursor;
+      _more = _cursor != null;
     } catch (_) {
       _failed = true;
     } finally {
@@ -143,11 +147,16 @@ class _LedgerState extends State<_Ledger> {
     return date?.toString().substring(0, 16) ?? '';
   }
 
-  String _title(Map item) {
-    if (item['kind'] == 'GRANT') return '内测赠送   +${item['amount']}';
-    if (item['kind'] == 'EXPIRE') return '积分到期   −${item['amount']}';
+  String _title(CreditLedgerEntry item) {
+    final amount = item.amount;
+    if (item.kind == 'GRANT') {
+      return amount == null ? '内测赠送' : '内测赠送   +$amount';
+    }
+    if (item.kind == 'EXPIRE') {
+      return amount == null ? '积分到期' : '积分到期   −$amount';
+    }
     return pilotReceiptLabel(
-          {'status': item['status'], 'credits': item['total']},
+          {'status': item.status, 'credits': item.charged},
         ) ??
         '待核对';
   }
@@ -192,23 +201,17 @@ class _LedgerState extends State<_Ledger> {
                         : const SizedBox.shrink();
                   }
                   final item = _items[i];
-                  final u = item['usage'];
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(_title(item)),
-                    subtitle: Text(
-                      [
-                        "${_time(item['time'])}  ${item['model'] ?? ''}",
-                        if (u is Map)
-                          "普通输入 ${(u['input'] as int) - (u['cached'] as int)} · 缓存 ${u['cached']} · 输出 ${u['output']}",
-                        if (item['unit_input'] != null)
-                          "单价（元/百万） ${item['unit_input']} / ${item['unit_cached']} / ${item['unit_output']}   K = ${item['markup']}",
-                        for (final d
-                            in (item['debits'] as List? ?? []).whereType<Map>())
-                          "${d['source'] == 'PILOT' ? '内测赠送' : '测试余额'} −${d['amount']}（${_time(d['expires_at'])} 到期）",
-                        if (item['kind'] == 'GRANT')
-                          "有效期至 ${_time(item['expires_at'])}",
-                      ].join('\n'),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text("${_time(item.time)}  ${item.model ?? ''}"),
+                        CreditLedgerDetails(entry: item, showUsage: true),
+                        if (item.kind == 'GRANT' && item.expires != null)
+                          Text("有效期至 ${_time(item.expires)}"),
+                      ],
                     ),
                   );
                 },
