@@ -232,6 +232,7 @@ class _KnowledgeBaseModelPanelState extends State<KnowledgeBaseModelPanel> {
           value: id,
           groupLabels: headings,
           filled: true,
+          minimumHeight: KnowledgeBaseStyle.settingsDropdownHeight,
           selectedChild: Text(
             selected?.label ?? (id.isEmpty ? hint : id),
             maxLines: 1,

@@ -9,6 +9,7 @@ class KnowledgeBaseStyle {
   final AppFlowyThemeData _theme;
   final bool isDark;
 
+  static const settingsDropdownHeight = 40.0;
   static const orange = Color(0xFFFF3800);
   Color get accent => orange;
   Color get primary =>

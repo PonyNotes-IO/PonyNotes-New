@@ -26,12 +26,8 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
         isExpanded: true,
         borderRadius: style.menuBorderRadius,
         dropdownColor: style.menuBackground,
-        decoration: _decoration.copyWith(
+        decoration: _compactDropdownDecoration.copyWith(
           hoverColor: theme.hoverColor,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 8,
-          ),
         ),
         selectedItemBuilder: (_) => [
           for (final option in options.entries)
