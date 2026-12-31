@@ -118,10 +118,10 @@ class DocumentColorSettingDialogState
   Widget build(BuildContext context) {
     return Column(
       children: [
-        SizedBox(
-          width: 100,
-          height: 40,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
           child: Center(
+            heightFactor: 1,
             child: widget.previewWidgetBuilder(
               selectedColorOnDialog,
             ),

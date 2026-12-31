@@ -74,103 +74,108 @@ class _SettingsAlertDialogState extends State<SettingsAlertDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return StyledDialog(
-      maxHeight: 600,
-      maxWidth: 600,
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              if (widget.implyLeading) ...[
-                GestureDetector(
-                  onTap: Navigator.of(context).pop,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: Row(
-                      children: [
-                        const FlowySvg(
-                          FlowySvgs.arrow_back_m,
-                          size: Size.square(24),
-                        ),
-                        const HSpace(8),
-                        FlowyText.semibold(
-                          LocaleKeys.button_back.tr(),
-                          fontSize: 16,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-              const Spacer(),
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            if (widget.implyLeading) ...[
               GestureDetector(
                 onTap: Navigator.of(context).pop,
                 child: MouseRegion(
                   cursor: SystemMouseCursors.click,
-                  child: FlowySvg(
-                    FlowySvgs.m_close_m,
-                    size: const Size.square(20),
-                    color: Theme.of(context).colorScheme.outline,
+                  child: Row(
+                    children: [
+                      const FlowySvg(
+                        FlowySvgs.arrow_back_m,
+                        size: Size.square(24),
+                      ),
+                      const HSpace(8),
+                      FlowyText.semibold(
+                        LocaleKeys.button_back.tr(),
+                        fontSize: 16,
+                      ),
+                    ],
                   ),
                 ),
               ),
             ],
-          ),
-          if (widget.icon != null) ...[
-            widget.icon!,
-            const VSpace(16),
+            const Spacer(),
+            GestureDetector(
+              onTap: Navigator.of(context).pop,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: FlowySvg(
+                  FlowySvgs.m_close_m,
+                  size: const Size.square(20),
+                  color: Theme.of(context).colorScheme.outline,
+                ),
+              ),
+            ),
           ],
+        ),
+        if (widget.icon != null) ...[
+          widget.icon!,
+          const VSpace(16),
+        ],
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: FlowyText.medium(
+                widget.title,
+                fontSize: 22,
+                color: Theme.of(context).colorScheme.tertiary,
+                maxLines: null,
+              ),
+            ),
+          ],
+        ),
+        if (widget.subtitle?.isNotEmpty ?? false) ...[
+          const VSpace(16),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Flexible(
-                child: FlowyText.medium(
-                  widget.title,
-                  fontSize: 22,
+                child: FlowyText.regular(
+                  widget.subtitle!,
+                  fontSize: 16,
                   color: Theme.of(context).colorScheme.tertiary,
+                  textAlign: TextAlign.center,
                   maxLines: null,
                 ),
               ),
             ],
           ),
-          if (widget.subtitle?.isNotEmpty ?? false) ...[
-            const VSpace(16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: FlowyText.regular(
-                    widget.subtitle!,
-                    fontSize: 16,
-                    color: Theme.of(context).colorScheme.tertiary,
-                    textAlign: TextAlign.center,
-                    maxLines: null,
-                  ),
-                ),
-              ],
-            ),
-          ],
-          if (widget.children?.isNotEmpty ?? false) ...[
-            const VSpace(16),
-            ...widget.children!,
-          ],
-          if (widget.confirm != null || !widget.hideCancelButton) ...[
-            const VSpace(20),
-          ],
-          _Actions(
-            hideCancelButton: widget.hideCancelButton,
-            confirmLabel: widget.confirmLabel,
-            cancel: widget.cancel,
-            confirm: widget.confirm,
-            isDangerous: widget.isDangerous,
-            enableConfirm: enableConfirm,
-          ),
         ],
-      ),
+        if (widget.children?.isNotEmpty ?? false) ...[
+          const VSpace(16),
+          ...widget.children!,
+        ],
+        if (widget.confirm != null || !widget.hideCancelButton) ...[
+          const VSpace(20),
+        ],
+        _Actions(
+          hideCancelButton: widget.hideCancelButton,
+          confirmLabel: widget.confirmLabel,
+          cancel: widget.cancel,
+          confirm: widget.confirm,
+          isDangerous: widget.isDangerous,
+          enableConfirm: enableConfirm,
+        ),
+      ],
+    );
+
+    return StyledDialog(
+      maxHeight: 600,
+      maxWidth: 600,
+      padding: const EdgeInsets.all(24),
+      shrinkWrap: false,
+      // Let the scroll view use the actual height of fields and error messages.
+      child: IntrinsicWidth(child: content),
     );
   }
 }
