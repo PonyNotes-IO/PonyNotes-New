@@ -9,6 +9,7 @@ import 'package:appflowy/features/ai_internal/presentation/knowledge_model_widge
 import 'package:appflowy/features/ai_internal/presentation/knowledge_model_form_controls.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -540,7 +541,7 @@ void main() {
     testWidgets(
         'model controls use neutral focus and hover in ${dark ? 'dark' : 'light'} mode',
         (tester) async {
-      final fixture = ModelApiFixture();
+      final fixture = ModelApiFixture()..canShareChat = true;
       addTearDown(fixture.service.close);
       final material =
           ThemeData(brightness: dark ? Brightness.dark : Brightness.light);
@@ -569,7 +570,9 @@ void main() {
       expect(theme.textTheme.bodyLarge!.fontSize, 14);
       expect(theme.colorScheme.primary, isNot(modelAccent));
       expect(
-        theme.switchTheme.trackColor!.resolve({WidgetState.selected}),
+        tester
+            .widget<CupertinoSwitch>(find.byType(CupertinoSwitch))
+            .activeTrackColor,
         modelAccent,
       );
       expect(theme.hoverColor.a, lessThan(.1));
@@ -1189,8 +1192,12 @@ void main() {
     await pumpModelManager(tester, fixture);
     await tester.tap(find.text('添加模型'));
     await tester.pumpAndSettle();
-    final share = find.widgetWithText(SwitchListTile, '共享给此工作区的协作对话');
-    expect(tester.widget<SwitchListTile>(share).value, isFalse);
+    final share = find.widgetWithText(ListTile, '共享给此工作区的协作对话');
+    final toggle = find.descendant(
+      of: share,
+      matching: find.byType(CupertinoSwitch),
+    );
+    expect(tester.widget<CupertinoSwitch>(toggle).value, isFalse);
     await tester.tap(share);
     await tester.pumpAndSettle();
     for (final field in {

@@ -1,3 +1,4 @@
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:flutter/material.dart';
@@ -697,10 +698,11 @@ class _CreateTodoSheetState extends State<_CreateTodoSheet> {
           const SizedBox(height: 8),
           Row(
             children: [
-              Switch.adaptive(
+              afSwitch(
+                context,
+                size: AFSwitchSize.compact,
                 value: _isAllDay,
                 onChanged: (v) => setState(() => _isAllDay = v),
-                activeColor: const Color(0xFFFF8D69),
               ),
               const SizedBox(width: 8),
               Text(

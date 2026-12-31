@@ -6,10 +6,10 @@ import 'package:appflowy/features/mcp/application/mcp_permissions.dart';
 import 'package:appflowy/features/mcp/application/mcp_server_service.dart';
 import 'package:appflowy/features/mcp/application/mcp_tools.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flowy_svg/flowy_svg.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -259,11 +259,10 @@ class _McpSettingsViewState extends State<McpSettingsView> {
               else
                 Semantics(
                   label: '启用MCP服务器',
-                  child: CupertinoSwitch(
+                  child: afSwitch(
+                    context,
+                    size: AFSwitchSize.original,
                     value: _service.isRunning,
-                    activeTrackColor: _accent,
-                    inactiveTrackColor:
-                        theme.textColorScheme.primary.withValues(alpha: 0.18),
                     onChanged: _resettingToken ? null : _toggle,
                   ),
                 ),
@@ -1319,7 +1318,9 @@ class _McpSettingsViewState extends State<McpSettingsView> {
                     color: theme.textColorScheme.secondary,
                   ),
                 ),
-                Switch.adaptive(
+                afSwitch(
+                  context,
+                  size: AFSwitchSize.compact,
                   value: McpPermissions.instance.isAllowed(spec.name),
                   onChanged: (allowed) =>
                       McpPermissions.instance.setAllowed(spec.name, allowed),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ui';
 
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialogs.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -599,7 +600,6 @@ class _CupertinoPickerScrollBehavior extends ScrollBehavior {
   }
 }
 
-/// 自定义开关，保持 SwitchListTile 的布局但使用改进的开关样式
 class _SwitchWithCustomStyle extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
@@ -633,10 +633,7 @@ class _SwitchWithCustomStyle extends StatelessWidget {
                   ),
                 ),
               ),
-              _CustomSwitch(
-                value: value,
-                onChanged: onChanged,
-              ),
+              afSwitch(context, value: value, onChanged: onChanged),
             ],
           ),
         ),
@@ -644,52 +641,3 @@ class _SwitchWithCustomStyle extends StatelessWidget {
     );
   }
 }
-
-/// 自定义开关部件，去掉悬停背景色
-class _CustomSwitch extends StatelessWidget {
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  const _CustomSwitch({
-    required this.value,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return GestureDetector(
-      onTap: () => onChanged(!value),
-      child: Focus(
-        onFocusChange: (_) {},
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: Semantics(
-            label: 'Switch',
-            toggled: value,
-            child: Switch(
-              value: value,
-              onChanged: onChanged,
-              activeColor: Colors.white,
-              activeTrackColor: theme.colorScheme.primary,
-              inactiveTrackColor: isDark
-                  ? const Color(0xFF3A3A3A)
-                  : const Color(0xFFE0E0E0),
-              inactiveThumbColor: isDark
-                  ? const Color(0xFF8E8E8E)
-                  : const Color(0xFFBDBDBD),
-              overlayColor: WidgetStateProperty.all(Colors.transparent),
-              splashRadius: 0,
-              hoverColor: Colors.transparent,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-
-

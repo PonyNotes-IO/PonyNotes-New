@@ -1,13 +1,19 @@
+import 'dart:convert';
+
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_settings.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/icon_emoji_picker/flowy_icon_emoji_picker.dart';
+import 'package:appflowy/shared/icon_emoji_picker/icon_picker.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_icon_popup.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
+import 'package:flowy_infra_ui/flowy_infra_ui.dart'
+    show AppFlowyPopover, FlowyText, PopoverController, PopoverTriggerFlags;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uuid/uuid.dart';
@@ -68,21 +74,48 @@ class KnowledgeBaseIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final icon = base.icon;
-    final iconColor = int.tryParse(base.iconColor ?? '');
-    if (builtInSpaceIcons.contains(icon) && iconColor != null) {
-      return FlowySvg(
-        FlowySvgData('assets/flowy_icons/16x/$icon.svg'),
-        size: Size.square(size),
-        color: Color(iconColor),
+    if (icon != null && base.iconColor == null && icon.characters.length == 1) {
+      return SizedBox.square(
+        dimension: size,
+        child: FlowyText.emoji(icon, fontSize: size, lineHeight: 1),
       );
     }
+    final iconColor = int.tryParse(base.iconColor ?? '');
+    if (icon != null && iconColor != null) {
+      if (builtInSpaceIcons.contains(icon)) {
+        return FlowySvg(
+          FlowySvgData('assets/flowy_icons/16x/$icon.svg'),
+          size: Size.square(size),
+          color: Color(iconColor),
+        );
+      }
+      if (kIconGroups == null) {
+        return FutureBuilder(
+          future: loadIconGroups(),
+          builder: (_, snapshot) =>
+              snapshot.hasData ? _icon(icon, iconColor) : _fallback(),
+        );
+      }
+      return _icon(icon, iconColor);
+    }
+    return _fallback();
+  }
+
+  Widget _icon(String name, int tint) {
+    final svg = kIconGroups?.findSvgContent(name);
+    return svg == null
+        ? _fallback()
+        : FlowySvg.string(svg, size: Size.square(size), color: Color(tint));
+  }
+
+  Widget _fallback() {
     return fallback == null
         ? FlowySvg(defaultIcon, size: Size.square(size), color: color)
         : Icon(fallback, size: size, color: color);
   }
 }
 
-class KnowledgeBaseActions extends StatelessWidget {
+class KnowledgeBaseActions extends StatefulWidget {
   const KnowledgeBaseActions({
     super.key,
     required this.base,
@@ -96,26 +129,54 @@ class KnowledgeBaseActions extends StatelessWidget {
   final ValueChanged<bool> onOpenChanged;
   final ValueChanged<KnowledgeBase> onDuplicated;
 
-  Future<void> _select(BuildContext context, _Action action) async {
+  @override
+  State<KnowledgeBaseActions> createState() => _KnowledgeBaseActionsState();
+}
+
+class _KnowledgeBaseActionsState extends State<KnowledgeBaseActions> {
+  final _picker = PopoverController();
+
+  Future<void> _update(_Action action, Map<String, dynamic> changes) async {
+    final cubit = context.read<KnowledgeBaseCubit>();
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      await cubit.service
+          .post(action.name, {...widget.base.target, ...changes});
+    } catch (error) {
+      if (messenger != null && messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(kbError(messenger.context, error))),
+        );
+      }
+      return;
+    }
+    if (!cubit.isClosed) await cubit.load();
+  }
+
+  void _changeIcon(SelectedEmojiIconResult result) {
+    _picker.close();
+    if (result.data.isEmpty) {
+      _update(_Action.icon, {'icon': null});
+    } else if (result.type == FlowyIconType.emoji) {
+      _update(_Action.icon, {'icon': result.emoji});
+    } else {
+      final data = IconsData.fromJson(jsonDecode(result.emoji));
+      _update(_Action.icon, {
+        'icon': '${data.groupName}/${data.iconName}',
+        'icon_color': data.color,
+      });
+    }
+  }
+
+  Future<void> _select(_Action action) async {
+    final base = widget.base;
     final cubit = context.read<KnowledgeBaseCubit>();
     if (action == _Action.favorite) {
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      try {
-        await cubit.service.post('favorite', {
-          ...base.target,
-          'is_favorite': !base.isFavorite,
-        });
-      } catch (error) {
-        if (messenger != null && messenger.mounted) {
-          messenger.showSnackBar(
-            SnackBar(content: Text(kbError(messenger.context, error))),
-          );
-        }
-        return;
-      }
+      return _update(action, {'is_favorite': !base.isFavorite});
     } else if (action == _Action.settings) {
       return showKnowledgeBaseSettings(context, base);
     } else {
+      final onDuplicated = widget.onDuplicated;
       final result = await showDialog<Map<String, dynamic>>(
         context: context,
         barrierColor: action == _Action.rename
@@ -140,10 +201,11 @@ class KnowledgeBaseActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final base = widget.base;
     final theme = Theme.of(context);
     final colors = AppFlowyTheme.of(context);
     final fills = colors.fillColorScheme;
-    return AFPopupMenuButton<_Action>(
+    final menu = AFPopupMenuButton<_Action>(
       tooltip: kbText(context, '管理知识库', 'Manage knowledge base'),
       padding: EdgeInsets.zero,
       style: ButtonStyle(
@@ -165,12 +227,16 @@ class KnowledgeBaseActions extends StatelessWidget {
           color: theme.colorScheme.onSurface.withValues(alpha: 0.06),
         ),
       ),
-      icon: Icon(Icons.more_horiz, size: 17, color: iconColor),
-      onOpened: () => onOpenChanged(true),
-      onCanceled: () => onOpenChanged(false),
+      icon: Icon(Icons.more_horiz, size: 17, color: widget.iconColor),
+      onOpened: () => widget.onOpenChanged(true),
+      onCanceled: () => widget.onOpenChanged(false),
       onSelected: (action) {
-        _select(context, action);
-        onOpenChanged(false);
+        if (action == _Action.icon) {
+          _picker.show();
+          return;
+        }
+        _select(action);
+        widget.onOpenChanged(false);
       },
       itemBuilder: (context) => [
         for (final (action, icon, label, enabled) in [
@@ -254,6 +320,16 @@ class KnowledgeBaseActions extends StatelessWidget {
         ],
       ],
     );
+    return AppFlowyPopover(
+      controller: _picker,
+      triggerActions: PopoverTriggerFlags.none,
+      constraints: BoxConstraints.loose(const Size(360, 432)),
+      margin: EdgeInsets.zero,
+      offset: const Offset(0, -40),
+      onClose: () => widget.onOpenChanged(false),
+      popupBuilder: (_) => FlowyIconEmojiPicker(onSelectedEmoji: _changeIcon),
+      child: menu,
+    );
   }
 }
 
@@ -274,8 +350,6 @@ class _BaseActionDialog extends StatefulWidget {
 
 class _BaseActionDialogState extends State<_BaseActionDialog> {
   late String _visibility = widget.base.visibility;
-  late String _icon = widget.base.icon ?? builtInSpaceIcons.first;
-  late String _iconColor = widget.base.iconColor ?? builtInSpaceColors.first;
   final _requestId = const Uuid().v4();
   bool _saving = false;
   String? _error;
@@ -295,10 +369,6 @@ class _BaseActionDialogState extends State<_BaseActionDialog> {
           ...widget.base.target,
           if (action == _Action.rename) 'name': name,
           if (action == _Action.settings) 'visibility': _visibility,
-          if (action == _Action.icon) ...{
-            'icon': _icon,
-            'icon_color': _iconColor,
-          },
           if (action == _Action.duplicate) ...{
             'name': String.fromCharCodes(
                   widget.base.name.runes.take(100 - suffix.length),
@@ -324,11 +394,12 @@ class _BaseActionDialogState extends State<_BaseActionDialog> {
     final action = widget.action;
     final title = switch (action) {
       _Action.rename => kbText(context, '重命名知识库', 'Rename knowledge base'),
-      _Action.icon => kbText(context, '更改图标', 'Change icon'),
       _Action.settings => kbText(context, '知识库设置', 'Knowledge base settings'),
       _Action.duplicate => kbText(context, '创建副本', 'Duplicate'),
       _Action.delete => kbText(context, '删除知识库', 'Delete knowledge base'),
-      _Action.favorite => throw StateError('Favorite has no dialog'),
+      _Action.favorite ||
+      _Action.icon =>
+        throw StateError('$action has no dialog'),
     };
     if (action == _Action.rename) {
       return PopScope(
@@ -348,20 +419,6 @@ class _BaseActionDialogState extends State<_BaseActionDialog> {
       );
     }
     final content = switch (action) {
-      _Action.icon => SizedBox(
-          height: 372,
-          child: SingleChildScrollView(
-            child: SpaceIconPicker(
-              icon: _icon,
-              iconColor: _iconColor,
-              skipFirstNotification: true,
-              onIconChanged: (icon, color) {
-                _icon = icon;
-                _iconColor = color;
-              },
-            ),
-          ),
-        ),
       _Action.settings => roundedDropdownFormField<String>(
           context: context,
           initialValue: _visibility,
@@ -398,7 +455,10 @@ class _BaseActionDialogState extends State<_BaseActionDialog> {
             'Permanently delete “${widget.base.name}” and its contents? This cannot be undone.',
           ),
         ),
-      _Action.favorite || _Action.rename => const SizedBox.shrink(),
+      _Action.favorite ||
+      _Action.icon ||
+      _Action.rename =>
+        const SizedBox.shrink(),
     };
     return PopScope(
       canPop: !_saving,

@@ -8,6 +8,9 @@ import 'package:archive/archive.dart';
 import 'package:appflowy/features/workspace/logic/workspace_bloc.dart';
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/generated/locale_keys.g.dart';
+import 'package:appflowy/plugins/base/emoji/emoji_picker.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_add_menu.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_cubit.dart';
@@ -19,8 +22,14 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_web_import_dialog.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_workspace_listener.dart';
 import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_canvas.dart';
+import 'package:appflowy/shared/icon_emoji_picker/flowy_icon_emoji_picker.dart';
+import 'package:appflowy/shared/icon_emoji_picker/icon_color_picker.dart';
+import 'package:appflowy/shared/icon_emoji_picker/icon_picker.dart';
+import 'package:appflowy/shared/icon_emoji_picker/recent_icons.dart';
 import 'package:appflowy/startup/plugin/plugin.dart';
 import 'package:appflowy/startup/startup.dart';
+import 'package:appflowy/workspace/application/settings/appearance/base_appearance.dart';
+import 'package:appflowy/workspace/application/settings/appearance/desktop_appearance.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/shared/sidebar_knowledge_base_button.dart';
 import 'package:appflowy/workspace/presentation/widgets/edit_panel/panel_animation.dart';
@@ -28,7 +37,11 @@ import 'package:appflowy_backend/protobuf/flowy-user/protobuf.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:easy_localization/src/localization.dart';
+import 'package:easy_localization/src/translations.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart';
+import 'package:flowy_infra/theme.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -499,12 +512,12 @@ void main() {
     expect(inBatch(find.text('Support')), findsNWidgets(2));
     expect(inBatch(find.text('0 selected')), findsOneWidget);
 
-    await tester.tap(inBatch(find.byType(Switch)).first);
+    final firstSwitch = inBatch(find.byType(CupertinoSwitch)).first;
+    await tester.tap(firstSwitch);
     await tester.pumpAndSettle();
     expect(writes.last, containsPair('operation', 'disable'));
     expect(writes.last, containsPair('ids', [42]));
-    expect(tester.widget<Switch>(inBatch(find.byType(Switch)).first).value,
-        isFalse);
+    expect(tester.widget<CupertinoSwitch>(firstSwitch).value, isFalse);
 
     await tester.enterText(inBatch(find.byType(TextField)), 'Second');
     await tester.pump(const Duration(milliseconds: 350));
@@ -1091,10 +1104,13 @@ void main() {
               case 'rename':
                 record['name'] = payload['name'];
               case 'icon':
-                record['icon'] = {
-                  'name': payload['icon'],
-                  'color': payload['icon_color'],
-                };
+                record['icon'] = payload['icon'] == null
+                    ? null
+                    : {
+                        'name': payload['icon'],
+                        if (payload.containsKey('icon_color'))
+                          'color': payload['icon_color'],
+                      };
               case 'visibility':
                 record['visibility'] = payload['visibility'];
               case 'duplicate':
@@ -1251,6 +1267,15 @@ void main() {
             theme: ThemeData(
               fontFamily: screenshotRequested ? 'Microsoft YaHei' : null,
               scaffoldBackgroundColor: Colors.white,
+              extensions: DesktopAppearance()
+                  .getThemeData(
+                    AppTheme.fallback,
+                    Brightness.light,
+                    defaultFontFamily,
+                    builtInCodeFontFamily,
+                  )
+                  .extensions
+                  .values,
             ),
             home: RepaintBoundary(
               key: boundary,
@@ -1757,20 +1782,65 @@ void main() {
     expect(entry('新知识库名称'), findsOneWidget);
     expect(named('新知识库名称'), findsNWidgets(2));
 
-    await showActions('private', 'created-private', '新知识库名称');
-    await tester.tap(find.text('更改图标'));
+    Localization.load(
+      const Locale('zh', 'CN'),
+      translations: Translations(
+        jsonDecode(File('assets/translations/zh-CN.json').readAsStringSync()),
+      ),
+    );
+    final recentEnabled = RecentIcons.enable;
+    RecentIcons.enable = false;
+    addTearDown(() => RecentIcons.enable = recentEnabled);
+    await tester.runAsync(() async {
+      kCachedEmojiData ??= await loadEmojiData();
+      await loadIconGroups();
+    });
+    final picker = find.byType(FlowyIconEmojiPicker);
+    Future<void> changeIcon(String category) async {
+      await showActions(category, 'created-private', '新知识库名称');
+      await tester.tap(find.text('更改图标'));
+      await tester.pumpAndSettle();
+      expect(picker, findsOneWidget);
+      expect(dialog, findsNothing);
+    }
+
+    await changeIcon('private');
+    await tester.tap(find.text('😀').first);
+    await tester.pumpAndSettle();
+    expect(picker, findsNothing);
+    expect(changes.last.$2['icon'], '😀');
+    expect(
+      find.descendant(of: sidebar, matching: find.text('😀')),
+      findsOneWidget,
+    );
+
+    await changeIcon('private');
+    await tester.tap(find.text('Icons'));
     await tester.pumpAndSettle();
     final chosenIcon = find.byWidgetPredicate(
-      (widget) =>
-          widget is FlowySvg && widget.svg.path.endsWith('/space_icon_2.svg'),
+      (widget) => widget is FlowySvg && widget.svgString != null,
     );
-    await tester.tapAt(
-      tester.getCenter(find.descendant(of: dialog, matching: chosenIcon)),
-    );
-    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    final firstIcon = find.descendant(of: picker, matching: chosenIcon).first;
+    final svg = tester.widget<FlowySvg>(firstIcon).svgString;
+    await tester.tapAt(tester.getCenter(firstIcon));
     await tester.pumpAndSettle();
-    expect(changes.last.$2['icon'], 'space_icon_2');
-    expect(find.descendant(of: sidebar, matching: chosenIcon), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(IconColorPicker),
+        matching: find.byType(GestureDetector),
+      ).first,
+    );
+    await tester.pumpAndSettle();
+    expect(picker, findsNothing);
+    expect(kIconGroups!.findSvgContent(changes.last.$2['icon'] as String), svg);
+    final saved = tester.widget<FlowySvg>(
+      find.descendant(of: sidebar, matching: chosenIcon),
+    );
+    expect(saved.svgString, svg);
+    expect(
+      saved.color,
+      Color(int.parse(changes.last.$2['icon_color'] as String)),
+    );
 
     await showActions('private', 'created-private', '新知识库名称');
     await tester.tap(find.text('设置'));
@@ -1786,6 +1856,21 @@ void main() {
     expect(changes.last.$2['visibility'], 'shared');
     await tester.tap(find.widgetWithText(OutlinedButton, '取消'));
     await tester.pumpAndSettle();
+
+    await changeIcon('shared');
+    await tester.tap(find.text(LocaleKeys.button_remove.tr()));
+    await tester.pumpAndSettle();
+    expect(changes.last.$2, containsPair('icon', null));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('knowledge-base-shared-created-private')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is FlowySvg && widget.svg == KnowledgeBaseIcon.defaultIcon,
+        ),
+      ),
+      findsOneWidget,
+    );
 
     await showActions('shared', 'created-private', '新知识库名称');
     await tester.tap(find.text('创建副本'));
@@ -2543,7 +2628,7 @@ void main() {
     await tester.tap(find.text('内置').last);
     await tester.pumpAndSettle();
     await section('图像处理');
-    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.byType(CupertinoSwitch));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('vlm_config-model')));
     await tester.pumpAndSettle();
@@ -2555,7 +2640,9 @@ void main() {
     );
     await section('音频处理');
     expect(
-      tester.widget<Switch>(find.byKey(const ValueKey('asr-enabled'))).onChanged,
+      tester
+          .widget<CupertinoSwitch>(find.byKey(const ValueKey('asr-enabled')))
+          .onChanged,
       isNull,
     );
     await section('文档摘要');

@@ -132,16 +132,6 @@ ThemeData modelControlsTheme(BuildContext context) {
         splashFactory: NoSplash.splashFactory,
       ),
     ),
-    switchTheme: SwitchThemeData(
-      overlayColor: WidgetStatePropertyAll(feedback),
-      trackColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected)
-            ? modelAccent
-            : text.withValues(alpha: .1),
-      ),
-      thumbColor: WidgetStatePropertyAll(surface),
-      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
-    ),
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: text,
       selectionColor: text.withValues(alpha: .14),

@@ -3,6 +3,7 @@ import 'package:appflowy/generated/locale_keys.g.dart';
 import 'package:appflowy/mobile/presentation/bottom_sheet/show_mobile_bottom_sheet.dart';
 import 'package:appflowy/mobile/presentation/setting/widgets/mobile_setting_row.dart';
 import 'package:appflowy/mobile/presentation/widgets/widgets.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy/workspace/application/settings/appearance/appearance_cubit.dart';
 import 'package:appflowy/workspace/application/settings/date_time/date_format_ext.dart';
 import 'package:appflowy/workspace/application/settings/date_time/time_format_ext.dart';
@@ -49,8 +50,8 @@ class DateTimeSettingGroup extends StatelessWidget {
             ),
             MobileSettingRow(
               name: LocaleKeys.settings_workspacePage_dateTime_24HourTime.tr(),
-              trailing: Switch.adaptive(
-                activeColor: Theme.of(context).colorScheme.primary,
+              trailing: afSwitch(
+                context,
                 value: state.timeFormat == UserTimeFormatPB.TwentyFourHour,
                 onChanged: (value) {
                   context.read<AppearanceSettingsCubit>().setTimeFormat(

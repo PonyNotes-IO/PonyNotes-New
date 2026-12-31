@@ -328,9 +328,10 @@ class _FaqBatchDialogState extends State<_FaqBatchDialog> {
           children: [
             Semantics(
               label: _t('启用 $question', 'Enable $question'),
-              child: Switch(
+              child: afSwitch(
+                context,
+                size: AFSwitchSize.compact,
                 value: enabled,
-                activeTrackColor: style.accent,
                 onChanged: _busy
                     ? null
                     : (value) => _apply(value ? 'enable' : 'disable', row: id),

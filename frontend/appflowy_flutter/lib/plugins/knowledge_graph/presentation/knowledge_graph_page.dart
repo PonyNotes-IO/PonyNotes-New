@@ -13,6 +13,7 @@ import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_strings.dart';
 import 'package:appflowy/plugins/knowledge_graph/presentation/knowledge_graph_canvas.dart';
 import 'package:appflowy/plugins/knowledge_graph/knowledge_graph_plugin.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
 import 'package:appflowy/workspace/presentation/home/full_window_controller.dart';
 import 'package:appflowy/workspace/presentation/home/page_stack_visibility.dart';
@@ -623,12 +624,12 @@ class _KnowledgeGraphViewState extends State<KnowledgeGraphView> {
       );
 
   Widget _toggle(String label, bool value, ValueChanged<bool> onChanged) =>
-      SwitchListTile.adaptive(
+      afSwitchTile(
+        context,
         title: Text(
           graphText(context, label),
           style: Theme.of(context).textTheme.bodySmall,
         ),
-        contentPadding: EdgeInsets.zero,
         dense: true,
         value: value,
         onChanged: onChanged,

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -1216,13 +1217,11 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       final Widget control;
       switch (field['type']) {
         case 'bool':
-          control = SwitchListTile(
+          control = afSwitchTile(
+            context,
             key: ValueKey(key),
-            contentPadding: EdgeInsets.zero,
             title: _fieldLabel(label, help),
             value: current == true,
-            activeTrackColor: KnowledgeBaseStyle.of(context).accent,
-            activeThumbColor: Colors.white,
             onChanged: lastAction ? null : update,
           );
         case 'note':
@@ -1353,13 +1352,11 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     String help, {
     bool fallback = false,
   }) =>
-      SwitchListTile(
+      afSwitchTile(
+        context,
         key: ValueKey(path),
-        contentPadding: EdgeInsets.zero,
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: _hint(help),
-        activeTrackColor: KnowledgeBaseStyle.of(context).accent,
-        activeThumbColor: Colors.white,
         value: value(path, fallback) == true,
         onChanged: (on) {
           if (!on && path.endsWith('.enabled')) {
@@ -1558,6 +1555,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             fontSize: 14,
             color: enabled ? style.primary : style.muted,
           ),
+          borderRadius: style.menuBorderRadius,
           dropdownColor: style.surface,
           icon: Icon(Icons.keyboard_arrow_down, size: 18, color: style.muted),
           decoration: InputDecoration(
@@ -1713,13 +1711,11 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           _hint(t('配置图像内容理解能力，启用后可解析和检索文档中的图片。',
               'Parse and search images in your documents.')),
           const SizedBox(height: 18),
-          SwitchListTile(
+          afSwitchTile(
+              context,
               key: const ValueKey('vlm_config.enabled'),
-              contentPadding: EdgeInsets.zero,
               title: _fieldLabel(t('多模态功能', 'Multimodal processing'),
                   t('启用图片等多模态内容的理解能力。', 'Enable visual understanding of images.')),
-              activeTrackColor: KnowledgeBaseStyle.of(context).accent,
-              activeThumbColor: Colors.white,
               value: enabled,
               onChanged: (on) {
                 _set('vlm_config.enabled', on);
@@ -1781,10 +1777,8 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             ),
           ),
           const SizedBox(height: 24),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            activeThumbColor: Colors.white,
-            activeTrackColor: style.accent,
+          afSwitchTile(
+            context,
             title: Text(t('启用音频语音识别', 'Enable audio transcription')),
             subtitle: _hint(
               t(

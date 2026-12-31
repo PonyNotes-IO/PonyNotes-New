@@ -4,6 +4,7 @@ import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart'
     show KnowledgeBaseIcon;
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
@@ -1186,28 +1187,15 @@ class _WorkspaceAgentSettingsDialogState
         _row(
           '长期记忆',
           '允许该智能体在 WeKnora 中读取并补充你的长期记忆。关闭后，与它在 WeKnora 中的对话将停止读写记忆。空间或个人设置关闭时，此开关不会生效。',
-          _memorySwitch(),
+          _toggle(
+            '长期记忆',
+            memory,
+            (value) => setState(() => memory = value),
+          ),
           height: 153,
           divider: false,
         ),
       ];
-
-  Widget _memorySwitch() {
-    final control = _toggle(
-      '长期记忆',
-      memory,
-      (value) => setState(() => memory = value),
-    );
-    if (_light) return control;
-    return Theme(
-      data: ThemeData.from(colorScheme: Theme.of(context).colorScheme),
-      child: Transform.translate(
-        // The Material 3 track has 4 px of horizontal space on each side.
-        offset: const Offset(4, 0),
-        child: Transform.scale(scaleY: 30 / 32, child: control),
-      ),
-    );
-  }
 
   Widget _row(
     String title,
@@ -1473,13 +1461,11 @@ class _WorkspaceAgentSettingsDialogState
   Widget _toggle(String label, bool value, ValueChanged<bool>? onChanged) =>
       Semantics(
         label: label,
-        child: Switch(
+        child: afSwitch(
+          context,
           key: ValueKey('workspace-agent-$label'),
           value: value,
           onChanged: saving ? null : onChanged,
-          activeThumbColor: Colors.white,
-          activeTrackColor: _accent,
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
       );
 }

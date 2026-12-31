@@ -11,6 +11,7 @@ import 'package:appflowy/mobile/presentation/home/space/mobile_create_space_shee
 import 'package:appflowy/mobile/presentation/home/space/space_change_notifier.dart';
 import 'package:appflowy/mobile/presentation/home/space/space_menu_bottom_sheet.dart';
 import 'package:appflowy/mobile/presentation/widgets/show_flowy_mobile_confirm_dialog.dart';
+import 'package:appflowy/shared/af_switch.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_action_type.dart';
 import 'package:appflowy/user/application/user_service.dart';
 import 'package:appflowy/workspace/application/sidebar/space/space_bloc.dart';
@@ -287,7 +288,8 @@ class _MobileSpaceManagementPageState extends State<MobileSpaceManagementPage> {
             ),
           ),
           const SizedBox(width: 12),
-          Switch.adaptive(
+          afSwitch(
+            context,
             value: _onlyOwnerCanCreate,
             onChanged: _updateOnlyOwnerCanCreate,
           ),

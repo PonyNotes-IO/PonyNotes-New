@@ -283,17 +283,14 @@ void main() {
         'starter-settings-${variant.name}',
       );
 
-      await tester.dragUntilVisible(
-        find.byType(Switch),
-        form,
-        const Offset(0, 160),
-      );
+      final starterToggle = find.byKey(const ValueKey('workspace-agent-展示开场问题'));
+      await tester.dragUntilVisible(starterToggle, form, const Offset(0, 160));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch));
+      await tester.tap(starterToggle);
       await tester.pumpAndSettle();
       expect(find.text('项目何时启动？'), findsNothing);
       expect(find.text('展示数量'), findsNothing);
-      await tester.tap(find.byType(Switch));
+      await tester.tap(starterToggle);
       await tester.pumpAndSettle();
       await showStarter();
 
