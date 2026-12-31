@@ -17,7 +17,9 @@ extension _ChunkSettings on _KnowledgeBaseSettingsState {
         // Each option paints its own rounded highlight.
         hoverColor: Colors.transparent,
         focusColor: Colors.transparent,
-        highlightColor: Colors.transparent,
+        highlightColor: _dropdownPressedColor ?? Colors.transparent,
+        splashFactory:
+            _dropdownPressedColor == null ? null : NoSplash.splashFactory,
       ),
       child: DropdownButtonFormField<String>(
         initialValue: strategy,

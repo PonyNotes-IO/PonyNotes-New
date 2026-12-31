@@ -226,6 +226,11 @@ class KnowledgeBaseSettings extends StatefulWidget {
 }
 
 class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
+  Color? get _dropdownPressedColor =>
+      Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF383838)
+          : null;
+
   _Panel _panel = _Panel.basic;
   Map<String, dynamic>? _original;
   final _changes = <String, dynamic>{};
@@ -596,6 +601,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     };
     final dropdown = roundedDropdownFormField<String>(
       context: context,
+      pressedColor: _dropdownPressedColor,
       key: ValueKey('$path/$selected'),
       isExpanded: true,
       initialValue: placeholder != null && selected.isEmpty ? null : selected,
@@ -1214,6 +1220,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               help,
               roundedDropdownFormField<String>(
                 context: context,
+                pressedColor: _dropdownPressedColor,
                 key: ValueKey('$key/$current'),
                 initialValue: current?.toString(),
                 decoration: _decoration,
@@ -1270,6 +1277,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             },
             roundedDropdownFormField<String>(
               context: context,
+              pressedColor: _dropdownPressedColor,
               key: ValueKey('pipeline/$selected'),
               decoration: _decoration,
               isExpanded: true,
@@ -1529,6 +1537,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       children: [
         roundedDropdownFormField<String>(
           context: context,
+          pressedColor: _dropdownPressedColor,
           key: ValueKey('$path/$selected'),
           isExpanded: true,
           initialValue: selected,
@@ -1805,6 +1814,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               );
               final field = roundedDropdownFormField<String>(
                 context: context,
+                pressedColor: _dropdownPressedColor,
                 isExpanded: true,
                 initialValue: selected.isEmpty ? null : selected,
                 decoration: _decoration,
@@ -2302,6 +2312,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                             ),
                             child: roundedDropdownButton<_Panel>(
                               context: context,
+                              pressedColor: _dropdownPressedColor,
                               isExpanded: true,
                               value: _panel,
                               items: [

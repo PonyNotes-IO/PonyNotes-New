@@ -15,6 +15,7 @@ Widget roundedDropdownButton<T>({
   BorderRadius? borderRadius,
   Color? dropdownColor,
   EdgeInsetsGeometry? padding,
+  Color? pressedColor,
 }) {
   final theme = Theme.of(context);
   final roundOptions = theme.platform.isDesktop;
@@ -32,7 +33,9 @@ Widget roundedDropdownButton<T>({
     dropdownColor: dropdownColor,
     padding: padding,
   );
-  return roundOptions ? _DropdownPopupTheme(child: button) : button;
+  return roundOptions
+      ? _DropdownPopupTheme(pressedColor: pressedColor, child: button)
+      : button;
 }
 
 Widget roundedDropdownFormField<T>({
@@ -52,6 +55,7 @@ Widget roundedDropdownFormField<T>({
   double? menuMaxHeight,
   int elevation = 8,
   FormFieldValidator<T>? validator,
+  Color? pressedColor,
 }) {
   final theme = Theme.of(context);
   final roundOptions = theme.platform.isDesktop;
@@ -73,11 +77,15 @@ Widget roundedDropdownFormField<T>({
     elevation: elevation,
     validator: validator,
   );
-  return roundOptions ? _DropdownPopupTheme(child: field) : field;
+  return roundOptions
+      ? _DropdownPopupTheme(pressedColor: pressedColor, child: field)
+      : field;
 }
 
 class _DropdownPopupTheme extends InheritedTheme {
-  const _DropdownPopupTheme({required super.child});
+  const _DropdownPopupTheme({this.pressedColor, required super.child});
+
+  final Color? pressedColor;
 
   // DropdownButton captures inherited themes for its popup. Only that route
   // needs transparent ink colors because each option paints its own feedback.
@@ -87,13 +95,16 @@ class _DropdownPopupTheme extends InheritedTheme {
           data: Theme.of(context).copyWith(
             hoverColor: Colors.transparent,
             focusColor: Colors.transparent,
+            highlightColor: pressedColor,
+            splashFactory: pressedColor == null ? null : NoSplash.splashFactory,
           ),
           child: child,
         ),
       );
 
   @override
-  bool updateShouldNotify(_DropdownPopupTheme oldWidget) => false;
+  bool updateShouldNotify(_DropdownPopupTheme oldWidget) =>
+      oldWidget.pressedColor != pressedColor;
 }
 
 List<DropdownMenuItem<T>> _roundedItems<T>(

@@ -159,8 +159,16 @@ class _ModelSelectState extends State<ModelSelect> {
     final hint = widget.hint;
     final theme = AppFlowyTheme.of(context);
     final foreground = theme.textColorScheme.primary;
-    final darkFilled =
-        widget.filled && Theme.of(context).brightness == Brightness.dark;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final darkFilled = widget.filled && dark;
+    final optionOverlay = dark
+        ? WidgetStateProperty.resolveWith<Color?>((states) {
+            if (states.contains(WidgetState.pressed)) {
+              return const Color(0xFF383838);
+            }
+            return dropdownOverlay.resolve(states);
+          })
+        : dropdownOverlay;
     final selected = entries.where((entry) => entry.value == value).firstOrNull;
     final scale = _scale;
     final menuTextScaler = TextScaler.linear(
@@ -238,7 +246,7 @@ class _ModelSelectState extends State<ModelSelect> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(7 * scale),
                   ),
-                ).copyWith(overlayColor: dropdownOverlay),
+                ).copyWith(overlayColor: optionOverlay),
                 child: scaledText(
                   Row(
                     children: [
