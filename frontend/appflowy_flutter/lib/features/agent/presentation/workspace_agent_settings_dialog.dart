@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -11,22 +12,22 @@ import '../application/agent_definition.dart';
 part 'workspace_agent_settings_sections.dart';
 
 enum _Section {
-  basic('基本信息', Icons.info_outline),
-  prompt('提示词', Icons.description_outlined),
-  model('模型配置', Icons.view_in_ar_outlined),
-  multiTurn('多轮对话', Icons.chat_bubble_outline),
-  questions('问题推荐', Icons.help_outline),
-  knowledge('知识库', Icons.folder_outlined),
-  web('网络搜索', Icons.language),
-  attachments('附件上传', Icons.attach_file),
-  tools('工具配置', Icons.build_outlined),
-  mcp('MCP 服务', Icons.dns_outlined),
-  skills('技能', Icons.terminal_outlined);
+  basic('基本信息', 'kb_basic'),
+  prompt('提示词', 'agent_settings_prompt'),
+  model('模型配置', 'kb_models'),
+  multiTurn('多轮对话', 'agent_settings_chat'),
+  questions('问题推荐', 'agent_settings_help'),
+  knowledge('知识库', 'agent_settings_folder'),
+  web('网络搜索', 'agent_settings_globe'),
+  attachments('附件上传', 'agent_settings_attachment'),
+  tools('工具配置', 'agent_settings_tools'),
+  mcp('MCP 服务', 'agent_settings_server'),
+  skills('技能', 'agent_settings_skills');
 
   const _Section(this.label, this.icon);
 
   final String label;
-  final IconData icon;
+  final String icon;
 }
 
 class WorkspaceAgentSettingsDialog extends StatefulWidget {
@@ -292,16 +293,17 @@ class _WorkspaceAgentSettingsDialogState
             builder: (context, constraints) {
               final compact = constraints.maxWidth < 780;
               final content = _content(compact ? 20 : 40);
+              final navigation = _navigation(compact, constraints.maxHeight);
               return compact
                   ? Column(
                       children: [
-                        _navigation(compact),
+                        navigation,
                         Expanded(child: content),
                       ],
                     )
                   : Row(
                       children: [
-                        _navigation(compact),
+                        navigation,
                         Expanded(child: content),
                       ],
                     );
@@ -310,7 +312,7 @@ class _WorkspaceAgentSettingsDialogState
         ),
       );
 
-  Widget _navigation(bool compact) {
+  Widget _navigation(bool compact, double height) {
     final groups = {
       '基础': const [
         _Section.basic,
@@ -326,14 +328,26 @@ class _WorkspaceAgentSettingsDialogState
       ],
     };
 
+    // Reserve the header, group labels and bottom inset before sizing rows.
+    final rowHeight = compact
+        ? 32.0
+        : ((height - 49 - groups.length * 29 - 8) / _Section.values.length)
+            .floorToDouble()
+            .clamp(26.0, 36.0);
     Widget heading(String text) => Padding(
-          padding: const EdgeInsets.fromLTRB(10, 16, 10, 4),
-          child:
-              Text(text, style: _descriptionTextStyle.copyWith(color: _muted)),
+          padding: const EdgeInsets.fromLTRB(24, 10, 24, 2),
+          child: Text(
+            text,
+            style: _descriptionTextStyle.copyWith(
+              color: _light ? _muted : const Color(0xFF999999),
+            ),
+          ),
         );
     Widget item(_Section target) {
       final selected = target == section;
-      final color = selected ? (_light ? _accent : _ink) : _muted;
+      final color = _light
+          ? (selected ? _accent : const Color(0xFF666666))
+          : (selected ? Colors.white : const Color(0xFFC5C5C5));
       final button = TextButton.icon(
         key: ValueKey('workspace-agent-section-${target.name}'),
         onPressed: saving
@@ -346,12 +360,16 @@ class _WorkspaceAgentSettingsDialogState
                   _loadBases();
                 }
               },
-        icon: Icon(target.icon, size: compact ? 15 : 18),
+        icon: FlowySvg(
+          FlowySvgData('assets/flowy_icons/16x/${target.icon}.svg'),
+          size: Size.square(compact ? 15 : 17),
+          color: saving ? _muted : color,
+        ),
         label: Text(target.label),
         style: TextButton.styleFrom(
           alignment: Alignment.centerLeft,
           padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 10),
-          minimumSize: Size(0, compact ? 32 : 40),
+          minimumSize: Size(0, rowHeight),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           foregroundColor: color,
           disabledForegroundColor: _muted,
@@ -359,11 +377,11 @@ class _WorkspaceAgentSettingsDialogState
               ? (_light ? const Color(0xFFEEECEB) : _selectedFill)
               : null,
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          textStyle: Theme.of(context).textTheme.bodyLarge?.merge(
-                _controlTextStyle.copyWith(
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                ),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                fontSize: compact ? _controlTextStyle.fontSize : 14,
+                height: compact ? _controlTextStyle.height : 20 / 14,
+                fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
               ),
         ),
       );
@@ -396,26 +414,30 @@ class _WorkspaceAgentSettingsDialogState
       key: const ValueKey('workspace-agent-settings-sidebar'),
       color: _sidebar,
       child: SizedBox(
-        width: 230,
+        width: 206,
         child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.only(bottom: 8),
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 18, 0, 14),
+              padding: const EdgeInsets.fromLTRB(24, 14, 14, 12),
               child: Text(
                 '智能体设置',
                 style: TextStyle(
                   fontSize: 16,
                   height: 22 / 16,
-                  fontWeight: FontWeight.w600,
-                  color: _ink,
+                  fontWeight: FontWeight.w500,
+                  color: _light ? _ink : Colors.white,
                 ),
               ),
             ),
             Divider(height: 1, color: _line),
             for (final group in groups.entries) ...[
               heading(group.key),
-              for (final target in group.value) item(target),
+              for (final target in group.value)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: item(target),
+                ),
             ],
           ],
         ),
