@@ -183,7 +183,9 @@ class _ParserEnginePickerState extends State<_ParserEnginePicker> {
                 ? null
                 : () => open ? controller.close() : controller.open(),
             style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
+              minimumSize: const Size.fromHeight(
+                KnowledgeBaseStyle.settingsDropdownHeight,
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 14),
               foregroundColor: style.primary,
               disabledForegroundColor: style.muted,
@@ -462,6 +464,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
         ),
       );
 
+  InputDecoration get _compactDropdownDecoration =>
+      _decoration.copyWith(contentPadding: _compactDropdownPadding);
+
   Widget _input(
     String path,
     String label, {
@@ -613,9 +618,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       isExpanded: true,
       initialValue: placeholder != null && selected.isEmpty ? null : selected,
       hint: placeholder == null ? null : Text(placeholder),
-      decoration: compact
-          ? _decoration.copyWith(contentPadding: _compactDropdownPadding)
-          : _decoration,
+      decoration: compact ? _compactDropdownDecoration : _decoration,
       borderRadius: menuStyle?.menuBorderRadius,
       dropdownColor: menuStyle?.isDark == true
           ? menuStyle?.surface
@@ -687,7 +690,6 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     String? emptyLabel,
     bool inline = false,
     bool requiredModel = false,
-    bool compact = false,
   }) =>
       _catalog(
         'models',
@@ -709,7 +711,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           help: help,
           inline: inline,
           roundedMenu: true,
-          compact: compact,
+          compact: true,
         ),
       );
   Widget _segments(
@@ -1234,7 +1236,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                 pressedColor: _dropdownPressedColor,
                 key: ValueKey('$key/$current'),
                 initialValue: current?.toString(),
-                decoration: _decoration,
+                decoration: _compactDropdownDecoration,
                 isExpanded: true,
                 items: [
                   for (final v in field['options'] as List)
@@ -1290,7 +1292,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
               context: context,
               pressedColor: _dropdownPressedColor,
               key: ValueKey('pipeline/$selected'),
-              decoration: _decoration,
+              decoration: _compactDropdownDecoration,
               isExpanded: true,
               initialValue: selected,
               items: [
@@ -1562,7 +1564,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
             isDense: true,
             filled: true,
             fillColor: enabled ? style.surface : style.fill,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            contentPadding: _compactDropdownPadding,
             enabledBorder: outline,
             disabledBorder: outline,
             focusedBorder: outline.copyWith(
@@ -1732,7 +1734,6 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                 'vlm_config.model_id', t('VLLM 视觉模型 *', 'Vision model *'), 'VLLM',
                 inline: true,
                 requiredModel: true,
-                compact: true,
                 help: t('启用多模态时，必须选择用于理解图片的视觉语言模型。',
                     'Select a vision-language model to enable multimodal processing.')),
             const Divider(height: 36),
@@ -1830,7 +1831,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                 pressedColor: _dropdownPressedColor,
                 isExpanded: true,
                 initialValue: selected.isEmpty ? null : selected,
-                decoration: _decoration,
+                decoration: _compactDropdownDecoration,
                 borderRadius: style.menuBorderRadius,
                 dropdownColor: style.menuBackground,
                 hint: Text(

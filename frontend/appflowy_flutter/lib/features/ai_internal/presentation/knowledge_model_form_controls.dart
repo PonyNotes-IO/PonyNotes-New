@@ -60,6 +60,7 @@ class ModelSelect extends StatefulWidget {
     this.groupLabels = const {},
     this.menuFooter,
     this.filled = false,
+    this.minimumHeight,
     this.hint,
   });
 
@@ -72,6 +73,7 @@ class ModelSelect extends StatefulWidget {
   final Map<String, String> groupLabels;
   final Widget? menuFooter;
   final bool filled;
+  final double? minimumHeight;
   final String? hint;
 
   @override
@@ -286,7 +288,10 @@ class _ModelSelectState extends State<ModelSelect> {
                 style: OutlinedButton.styleFrom(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  minimumSize: Size(double.infinity, widget.filled ? 42 : 36),
+                  minimumSize: Size(
+                    double.infinity,
+                    widget.minimumHeight ?? (widget.filled ? 42 : 36),
+                  ),
                   foregroundColor: foreground,
                   tapTargetSize: MediaQuery.sizeOf(context).width >= 480
                       ? MaterialTapTargetSize.shrinkWrap
