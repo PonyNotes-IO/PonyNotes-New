@@ -268,31 +268,47 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('问题推荐'));
       await tester.pumpAndSettle();
-      expect(find.text('项目何时启动？'), findsOneWidget);
+      final form = find.byType(CustomScrollView).last;
+      Future<void> showStarter() async {
+        final starter = find.text('项目何时启动？');
+        await tester.dragUntilVisible(starter, form, const Offset(0, -160));
+        await tester.pumpAndSettle();
+        expect(starter, findsOneWidget);
+      }
+
+      await showStarter();
       await captureLibrary(
         tester,
         boundary,
         'starter-settings-${variant.name}',
       );
 
+      await tester.dragUntilVisible(
+          find.byType(Switch), form, const Offset(0, 160));
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       expect(find.text('项目何时启动？'), findsNothing);
       expect(find.text('展示数量'), findsNothing);
       await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
-      expect(find.text('项目何时启动？'), findsOneWidget);
+      await showStarter();
 
       final count = find.byKey(const ValueKey('workspace-agent-展示开场问题展示数量'));
       await tester.ensureVisible(count);
       await tester.enterText(count, '8');
-      final source = find.byType(DropdownButton<String>);
+      final source = find.byKey(const ValueKey('workspace-agent-picker-内容来源'));
       await tester.ensureVisible(source);
       await tester.tap(source);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('知识库').hitTestable().last);
+      await tester.tap(find.widgetWithText(MenuItemButton, '知识库'));
       await tester.pumpAndSettle();
+      expect(find.descendant(of: source, matching: find.text('知识库')),
+          findsOneWidget);
       expect(find.text('项目何时启动？'), findsNothing);
+      await tester.dragUntilVisible(
+          find.text('回答后推荐'), form, const Offset(0, 160));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('回答后推荐'));
       await tester.pumpAndSettle();
       final followUpCount = find.byKey(

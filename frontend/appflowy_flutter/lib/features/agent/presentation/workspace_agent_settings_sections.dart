@@ -6,16 +6,12 @@ extension on _WorkspaceAgentSettingsDialogState {
     String description,
     Widget control, {
     double width = 423,
-    double height = 115,
-    String? titleSuffix,
   }) =>
       _row(
         title,
         description,
         control,
-        height: height,
         controlWidth: width,
-        titleSuffix: titleSuffix,
       );
 
   Widget _switchSetting(
@@ -28,7 +24,6 @@ extension on _WorkspaceAgentSettingsDialogState {
         title,
         description,
         _toggle(title, _value(key, fallback), (value) => _change(key, value)),
-        height: 115,
       );
 
   Widget _number(
@@ -60,6 +55,8 @@ extension on _WorkspaceAgentSettingsDialogState {
             filled: true,
             fillColor: _field,
             isDense: true,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             border: _fieldBorder(_fieldOutline),
             enabledBorder: _fieldBorder(_fieldOutline),
             errorText:
@@ -222,10 +219,26 @@ extension on _WorkspaceAgentSettingsDialogState {
         ),
       );
 
-  List<Widget> _prompt() => [
+  List<Widget> _prompt() {
+    final quick = mode == _WorkspaceAgentSettingsDialogState._quick;
+    final groups = {
+      'system': '系统提示词',
+      'context': '上下文模板',
+      if (multiTurn && _value('enable_rewrite', true)) 'rewrite': '问题改写',
+      if (scope != 'none') 'fallback': '兜底策略',
+    };
+    final group =
+        quick && groups.containsKey(promptGroup) ? promptGroup : 'system';
+    return [
+      if (quick)
+        SliverToBoxAdapter(
+          child: _dropdown('提示词类型', group, groups,
+              (value) => _edit(() => promptGroup = value)),
+        ),
+      if (group == 'system') ...[
         SliverList.list(
           children: [
-            const SizedBox(height: 34),
+            const SizedBox(height: 12),
             Row(
               children: [
                 _heading('系统提示词'),
@@ -248,28 +261,29 @@ extension on _WorkspaceAgentSettingsDialogState {
               style: _WorkspaceAgentSettingsDialogState._descriptionTextStyle
                   .copyWith(color: _muted),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
           ],
         ),
         SliverLayoutBuilder(
           builder: (context, constraints) {
-            const bottomGap = 32.0;
+            const bottomGap = 16.0;
             final availableHeight = constraints.viewportMainAxisExtent -
                 constraints.precedingScrollExtent;
             return SliverPadding(
               padding: const EdgeInsets.only(bottom: bottomGap),
               sliver: SliverToBoxAdapter(
                 child: SizedBox(
-                  height: (availableHeight - bottomGap).clamp(160.0, 504.0),
+                  height: math.max(160, availableHeight - bottomGap),
                   child: _systemPromptEditor(),
                 ),
               ),
             );
           },
         ),
-        if (mode == _WorkspaceAgentSettingsDialogState._quick)
-          SliverList.list(children: _quickAnswerPrompts()),
-      ];
+      ] else
+        SliverList.list(children: _quickAnswerPrompts(group)),
+    ];
+  }
 
   Widget _systemPromptEditor() => DecoratedBox(
         decoration: BoxDecoration(
@@ -321,9 +335,12 @@ extension on _WorkspaceAgentSettingsDialogState {
                   TextButton.icon(
                     style: TextButton.styleFrom(
                       foregroundColor: _muted,
-                      minimumSize: const Size(0, 42),
-                      textStyle:
-                          _WorkspaceAgentSettingsDialogState._controlTextStyle,
+                      minimumSize: const Size(0, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: Theme.of(context).textTheme.bodyLarge?.merge(
+                            _WorkspaceAgentSettingsDialogState
+                                ._controlTextStyle,
+                          ),
                     ),
                     onPressed: saving
                         ? null
@@ -340,9 +357,10 @@ extension on _WorkspaceAgentSettingsDialogState {
                   ),
                   TextButton.icon(
                     style: TextButton.styleFrom(
-                      backgroundColor: _surface,
+                      backgroundColor: _light ? _surface : _selectedFill,
                       foregroundColor: _ink,
-                      minimumSize: const Size(0, 42),
+                      minimumSize: const Size(0, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       textStyle: Theme.of(context).textTheme.bodyLarge?.merge(
                             _WorkspaceAgentSettingsDialogState._controlTextStyle
@@ -363,13 +381,14 @@ extension on _WorkspaceAgentSettingsDialogState {
         ),
       );
 
-  List<Widget> _quickAnswerPrompts() => [
-        _nativePromptField(
-          '上下文模板',
-          'context_template',
-          templateGroup: 'context_template',
-        ),
-        if (multiTurn && _value('enable_rewrite', true)) ...[
+  List<Widget> _quickAnswerPrompts(String group) => [
+        if (group == 'context')
+          _nativePromptField(
+            '上下文模板',
+            'context_template',
+            templateGroup: 'context_template',
+          ),
+        if (group == 'rewrite') ...[
           _nativePromptField(
             '改写系统提示词',
             'rewrite_prompt_system',
@@ -377,13 +396,13 @@ extension on _WorkspaceAgentSettingsDialogState {
           ),
           _nativePromptField('改写用户提示词', 'rewrite_prompt_user'),
         ],
-        if (scope != 'none') ...[
+        if (group == 'fallback') ...[
           _setting(
             '兜底策略',
             '知识库检索未找到可用结果时采用的回答方式。',
             _dropdown(
               '兜底策略',
-              _value('fallback_strategy', 'model'),
+              _value<String>('fallback_strategy', 'model'),
               const {'model': '模型回答', 'fixed': '固定回复'},
               (value) => _change('fallback_strategy', value),
             ),
@@ -409,7 +428,7 @@ extension on _WorkspaceAgentSettingsDialogState {
     String? templateGroup,
   }) =>
       Padding(
-        padding: const EdgeInsets.only(top: 24),
+        padding: const EdgeInsets.only(top: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -590,6 +609,7 @@ extension on _WorkspaceAgentSettingsDialogState {
             else
               Text(
                 '$defaultTokens',
+                textAlign: TextAlign.end,
                 style: _WorkspaceAgentSettingsDialogState._controlTextStyle
                     .copyWith(
                   color: _muted,
@@ -598,15 +618,14 @@ extension on _WorkspaceAgentSettingsDialogState {
               ),
           ],
         ),
-        width: 198,
-        height: 136,
+        width: 168,
       ),
       _setting(
         '思考模式',
         '需要模型支持扩展思考。',
         _dropdown(
           '思考模式',
-          _value('reasoning_effort', ''),
+          _value<String>('reasoning_effort', ''),
           const {
             '': '模型默认',
             'off': '关闭',
@@ -670,8 +689,7 @@ extension on _WorkspaceAgentSettingsDialogState {
               ],
             ],
           ),
-          width: 198,
-          height: 152,
+          width: 168,
         ),
         _numberSetting(
           'LLM 调用超时',
@@ -695,7 +713,6 @@ extension on _WorkspaceAgentSettingsDialogState {
               multiTurn,
               (value) => _edit(() => multiTurn = value),
             ),
-            height: 115,
           ),
           _numberSetting(
             '历史保留轮数',
@@ -857,7 +874,7 @@ extension on _WorkspaceAgentSettingsDialogState {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              spacing: 52,
+              spacing: 28,
               children: [tab(false, '开场推荐'), tab(true, '回答后推荐')],
             ),
           ),
@@ -875,7 +892,6 @@ extension on _WorkspaceAgentSettingsDialogState {
                 child: enabledToggle,
               )
             : enabledToggle,
-        height: 115,
       ),
       if (followUp || enabled) ...[
         _setting(
@@ -891,7 +907,6 @@ extension on _WorkspaceAgentSettingsDialogState {
             },
             (value) => _setRecommendation(kind, 'mode', value),
           ),
-          height: followUp ? 110 : 115,
         ),
         _setting(
           '展示数量',
@@ -904,7 +919,6 @@ extension on _WorkspaceAgentSettingsDialogState {
             (value) => _setRecommendation(kind, 'count', value),
           ),
           width: 198,
-          height: followUp ? 110 : 115,
         ),
       ],
       if (followUp) ...[
@@ -939,7 +953,6 @@ extension on _WorkspaceAgentSettingsDialogState {
             (value) => _setRecommendation(kind, 'max_context_turns', value),
           ),
           width: 198,
-          height: 78,
         ),
         _setting(
           '问题类型',
@@ -973,11 +986,10 @@ extension on _WorkspaceAgentSettingsDialogState {
             ],
           ),
           width: 268,
-          height: 86,
         ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 18),
         _heading('附加生成要求'),
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
         Stack(
           children: [
             Semantics(
@@ -1020,7 +1032,7 @@ extension on _WorkspaceAgentSettingsDialogState {
           ],
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 30),
+          padding: const EdgeInsets.symmetric(vertical: 18),
           child: Divider(height: 1, thickness: 1, color: _line),
         ),
         _heading('展示与兜底规则'),
@@ -1058,19 +1070,32 @@ extension on _WorkspaceAgentSettingsDialogState {
                     controller: controller,
                     enabled: !saving,
                     maxLength: 200,
+                    style: _WorkspaceAgentSettingsDialogState._controlTextStyle,
                     decoration: InputDecoration(
                       hintText: '输入开场问题',
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
                       counterText: '',
                       filled: true,
                       fillColor: _field,
                       border: _fieldBorder(_fieldOutline),
+                      enabledBorder: _fieldBorder(_fieldOutline),
+                      focusedBorder: _fieldBorder(accent),
                     ),
                     onChanged: (_) => _saveStarterQuestions(),
                   ),
                 ),
-                AFIconButton(
+                const SizedBox(width: 8),
+                IconButton(
                   tooltip: '删除问题',
-                  icon: const Icon(Icons.delete_outline),
+                  style: IconButton.styleFrom(
+                    backgroundColor: _field,
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  icon: const Icon(Icons.delete_outline, size: 18),
                   onPressed: saving
                       ? null
                       : () {
@@ -1084,14 +1109,24 @@ extension on _WorkspaceAgentSettingsDialogState {
               ],
             ),
           ),
-        OutlinedButton.icon(
-          onPressed: saving || starterQuestions.length >= 8
-              ? null
-              : () =>
-                  _edit(() => starterQuestions.add(TextEditingController())),
-          icon: const Icon(Icons.add),
-          label: const Text('添加问题'),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _ink,
+              side: BorderSide(color: _fieldOutline),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: saving || starterQuestions.length >= 8
+                ? null
+                : () =>
+                    _edit(() => starterQuestions.add(TextEditingController())),
+            icon: const Icon(Icons.add),
+            label: const Text('添加问题'),
+          ),
         ),
+        const SizedBox(height: 12),
       ],
     ];
   }
@@ -1105,7 +1140,6 @@ extension on _WorkspaceAgentSettingsDialogState {
             webSearch,
             (value) => _edit(() => webSearch = value),
           ),
-          height: 115,
         ),
         if (webSearch) ...[
           _setting(
@@ -1141,51 +1175,60 @@ extension on _WorkspaceAgentSettingsDialogState {
       ];
 
   List<Widget> _attachments() => [
-        _switchSetting('图片上传', '允许在对话中上传图片并由视觉模型理解。', 'image_upload_enabled'),
-        _modelSetting('VLM 模型', '用于图片分析和扫描件识别。', 'vlm_model_id', type: 'VLLM'),
-        _switchSetting(
-          '附件图片理解 / 扫描件 OCR',
-          '在文件缺少可提取的文字时，尝试通过视觉模型识别。',
-          'attachment_image_understanding',
-        ),
-        _numberSetting(
-          '扫描件 OCR 最大页数',
-          '0 使用系统默认。',
-          'attachment_ocr_max_pages',
-          0,
-          0,
-          64,
-        ),
-        _setting(
-          '图片存储',
-          '选择存储图片文件的引擎。',
-          _catalogDropdown(
-            'storage',
-            '图片存储',
-            _value('image_storage_provider', ''),
-            '系统默认',
-            (value) => _change('image_storage_provider', value),
+        _segmented(
+            attachmentGroup,
+            const [('image', '图片'), ('audio', '语音与超时'), ('parser', '解析策略')],
+            (value) => _edit(() => attachmentGroup = value)),
+        if (attachmentGroup == 'image') ...[
+          _switchSetting('图片上传', '允许在对话中上传图片并由视觉模型理解。', 'image_upload_enabled'),
+          _modelSetting('VLM 模型', '用于图片分析和扫描件识别。', 'vlm_model_id',
+              type: 'VLLM'),
+          _switchSetting(
+            '附件图片理解 / 扫描件 OCR',
+            '在文件缺少可提取的文字时，尝试通过视觉模型识别。',
+            'attachment_image_understanding',
           ),
-        ),
-        _switchSetting('语音上传', '允许上传音频并使用 ASR 模型转写。', 'audio_upload_enabled'),
-        _modelSetting('ASR 模型', '用于音频转文字。', 'asr_model_id', type: 'ASR'),
-        _numberSetting(
-          '附件解析等待超时（秒）',
-          '超时后跳过未完成的附件，0 使用系统默认。',
-          'attachment_parse_wait_timeout_sec',
-          0,
-          0,
-          600,
-        ),
-        const SizedBox(height: 18),
-        _heading('聊天附件解析策略'),
-        const SizedBox(height: 8),
-        Text(
-          '按文件类型选择解析引擎，仅用于当前智能体的聊天附件。',
-          style: _WorkspaceAgentSettingsDialogState._descriptionTextStyle
-              .copyWith(color: _muted),
-        ),
-        _catalog('parsers', _parserRules),
+          _numberSetting(
+            '扫描件 OCR 最大页数',
+            '0 使用系统默认。',
+            'attachment_ocr_max_pages',
+            0,
+            0,
+            64,
+          ),
+          _setting(
+            '图片存储',
+            '选择存储图片文件的引擎。',
+            _catalogDropdown(
+              'storage',
+              '图片存储',
+              _value('image_storage_provider', ''),
+              '系统默认',
+              (value) => _change('image_storage_provider', value),
+            ),
+          ),
+        ] else if (attachmentGroup == 'audio') ...[
+          _switchSetting('语音上传', '允许上传音频并使用 ASR 模型转写。', 'audio_upload_enabled'),
+          _modelSetting('ASR 模型', '用于音频转文字。', 'asr_model_id', type: 'ASR'),
+          _numberSetting(
+            '附件解析等待超时（秒）',
+            '超时后跳过未完成的附件，0 使用系统默认。',
+            'attachment_parse_wait_timeout_sec',
+            0,
+            0,
+            600,
+          ),
+        ] else ...[
+          const SizedBox(height: 18),
+          _heading('聊天附件解析策略'),
+          const SizedBox(height: 8),
+          Text(
+            '按文件类型选择解析引擎，仅用于当前智能体的聊天附件。',
+            style: _WorkspaceAgentSettingsDialogState._descriptionTextStyle
+                .copyWith(color: _muted),
+          ),
+          _catalog('parsers', _parserRules),
+        ],
       ];
 
   Widget _parserRules(List<Map<String, dynamic>> engines) {
@@ -1195,61 +1238,68 @@ extension on _WorkspaceAgentSettingsDialogState {
         for (final ext in _strings(row['file_types']))
           ext: row['engine'] as String,
     };
+    final ext = parserExtension;
+    final formats = {
+      for (final (suffix, title) in const [
+        ('pdf', 'PDF 文档'),
+        ('docx', 'Word 文档'),
+        ('doc', 'Word 旧版文档'),
+        ('pptx', '演示文档'),
+        ('ppt', '旧版演示文档'),
+        ('xlsx', 'Excel 表格'),
+        ('xls', '旧版 Excel 表格'),
+        ('epub', '电子书'),
+        ('html', '网页归档'),
+        ('csv', 'CSV 文件'),
+        ('md', 'Markdown'),
+        ('txt', '纯文本'),
+        ('json', 'JSON 文件'),
+        ('png', 'PNG 图片'),
+        ('jpg', 'JPEG 图片'),
+        ('mp3', 'MP3 音频'),
+        ('wav', 'WAV 音频'),
+        ('docm', 'DOCM'),
+        ('htm', 'HTM'),
+        ('odp', 'ODP'),
+        ('odt', 'ODT'),
+      ])
+        suffix: '$title  .$suffix',
+    };
     return Column(
       children: [
-        for (final (ext, title) in const [
-          ('pdf', 'PDF 文档'),
-          ('docx', 'Word 文档'),
-          ('doc', 'Word 旧版文档'),
-          ('pptx', '演示文档'),
-          ('ppt', '旧版演示文档'),
-          ('xlsx', 'Excel 表格'),
-          ('xls', '旧版 Excel 表格'),
-          ('epub', '电子书'),
-          ('html', '网页归档'),
-          ('csv', 'CSV 文件'),
-          ('md', 'Markdown'),
-          ('txt', '纯文本'),
-          ('json', 'JSON 文件'),
-          ('png', 'PNG 图片'),
-          ('jpg', 'JPEG 图片'),
-          ('mp3', 'MP3 音频'),
-          ('wav', 'WAV 音频'),
-          ('docm', 'DOCM'),
-          ('htm', 'HTM'),
-          ('odp', 'ODP'),
-          ('odt', 'ODT'),
-        ])
-          _setting(
-            title,
+        _setting(
+            '文件类型',
             '',
-            _dropdown('解析 .$ext', byExtension[ext] ?? '', {
-              '': '系统默认',
-              if (byExtension[ext] case final selected?) selected: selected,
-              for (final engine in engines)
-                if (_strings(engine['file_types']).contains(ext))
-                  engine['id'] as String:
-                      engine['name'] as String? ?? engine['id'] as String,
-            }, (value) {
-              final kept = [
-                for (final row in rules.whereType<Map<String, dynamic>>())
-                  if (_strings(row['file_types']).any((item) => item != ext))
-                    {
-                      ...row,
-                      'file_types': _strings(row['file_types'])
-                          .difference({ext}).toList(),
-                    },
-                if (value.isNotEmpty)
+            _dropdown('文件类型', ext, formats,
+                (value) => _edit(() => parserExtension = value))),
+        _setting(
+          '解析引擎',
+          '',
+          _dropdown('解析 .$ext', byExtension[ext] ?? '', {
+            '': '系统默认',
+            if (byExtension[ext] case final selected?) selected: selected,
+            for (final engine in engines)
+              if (_strings(engine['file_types']).contains(ext))
+                engine['id'] as String:
+                    engine['name'] as String? ?? engine['id'] as String,
+          }, (value) {
+            final kept = [
+              for (final row in rules.whereType<Map<String, dynamic>>())
+                if (_strings(row['file_types']).any((item) => item != ext))
                   {
-                    'file_types': [ext],
-                    'engine': value,
+                    ...row,
+                    'file_types':
+                        _strings(row['file_types']).difference({ext}).toList(),
                   },
-              ];
-              _change('chat_parser_engine_rules', kept);
-            }),
-            height: 88,
-            titleSuffix: '.$ext',
-          ),
+              if (value.isNotEmpty)
+                {
+                  'file_types': [ext],
+                  'engine': value,
+                },
+            ];
+            _change('chat_parser_engine_rules', kept);
+          }),
+        ),
       ],
     );
   }
@@ -1270,48 +1320,58 @@ extension on _WorkspaceAgentSettingsDialogState {
           final width = bounds.maxWidth < 680
               ? bounds.maxWidth
               : (bounds.maxWidth - 12) / 2;
-          return Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            children: [
-              for (final item in items)
-                SizedBox(
-                  width: width,
-                  child: CheckboxListTile(
-                    value: selected.contains(item['id']),
-                    onChanged: saving
-                        ? null
-                        : (checked) {
-                            final id = item['id'] as String;
-                            checked == true
-                                ? selected.add(id)
-                                : selected.remove(id);
-                            apply({...selected});
-                          },
-                    title: Text(
-                      item['name'] as String? ?? item['id'] as String,
-                      style: item['danger'] == true
-                          ? TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            )
-                          : null,
+          return ConstrainedBox(
+            constraints: BoxConstraints(
+                maxHeight: math.max(
+                    160,
+                    math.min(680, MediaQuery.sizeOf(context).height * .85) -
+                        386)),
+            child: SingleChildScrollView(
+              primary: false,
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                children: [
+                  for (final item in items)
+                    SizedBox(
+                      width: width,
+                      child: CheckboxListTile(
+                        value: selected.contains(item['id']),
+                        onChanged: saving
+                            ? null
+                            : (checked) {
+                                final id = item['id'] as String;
+                                checked == true
+                                    ? selected.add(id)
+                                    : selected.remove(id);
+                                apply({...selected});
+                              },
+                        title: Text(
+                          item['name'] as String? ?? item['id'] as String,
+                          style: item['danger'] == true
+                              ? TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                )
+                              : null,
+                        ),
+                        subtitle: item['description'] is String
+                            ? Text(item['description'] as String)
+                            : null,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        activeColor: _WorkspaceAgentSettingsDialogState._accent,
+                        selectedTileColor: _WorkspaceAgentSettingsDialogState
+                            ._accent
+                            .withValues(alpha: 0.06),
+                        selected: selected.contains(item['id']),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(color: _line),
+                        ),
+                      ),
                     ),
-                    subtitle: item['description'] is String
-                        ? Text(item['description'] as String)
-                        : null,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    activeColor: _WorkspaceAgentSettingsDialogState._accent,
-                    selectedTileColor: _WorkspaceAgentSettingsDialogState
-                        ._accent
-                        .withValues(alpha: 0.06),
-                    selected: selected.contains(item['id']),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(color: _line),
-                    ),
-                  ),
-                ),
-            ],
+                ],
+              ),
+            ),
           );
         },
       );
@@ -1326,9 +1386,9 @@ extension on _WorkspaceAgentSettingsDialogState {
                 (base) => scope == 'all' || knowledgeBases.contains(base['id']),
               );
               return Padding(
-                padding: const EdgeInsets.only(top: 22),
+                padding: const EdgeInsets.only(top: 8),
                 child: Container(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     border: Border.all(color: _line),
                     borderRadius: BorderRadius.circular(12),
@@ -1349,9 +1409,9 @@ extension on _WorkspaceAgentSettingsDialogState {
               );
             },
           ),
-        const SizedBox(height: 22),
-        _heading('允许的工具'),
         const SizedBox(height: 14),
+        _heading('允许的工具'),
+        const SizedBox(height: 8),
         _catalog('tools', (items) {
           final selected = _strings(
             _value<Object>(
@@ -1373,25 +1433,27 @@ extension on _WorkspaceAgentSettingsDialogState {
             'wiki_issue': 'Wiki 巡检',
             'data': '数据分析',
           };
+          if (items.isEmpty) return const Text('没有可用的工具');
+          final group = groups.contains(toolGroup) ? toolGroup! : groups.first;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (items.isEmpty) const Text('没有可用的工具'),
-              for (final group in groups) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  child: _heading(
-                    labels[group] ?? (group.isEmpty ? '其他' : group),
-                  ),
-                ),
-                _cards(
-                  items
-                      .where((item) => (item['group'] ?? '') == group)
-                      .toList(),
-                  selected,
-                  (value) => _change('allowed_tools', value.toList()),
-                ),
+              if (groups.length > 1) ...[
+                _dropdown(
+                    '工具分组',
+                    group,
+                    {
+                      for (final id in groups)
+                        id: labels[id] ?? (id.isEmpty ? '其他' : id),
+                    },
+                    (value) => _edit(() => toolGroup = value)),
+                const SizedBox(height: 12),
               ],
+              _cards(
+                items.where((item) => (item['group'] ?? '') == group).toList(),
+                selected,
+                (value) => _change('allowed_tools', value.toList()),
+              ),
             ],
           );
         }),
@@ -1461,7 +1523,7 @@ extension on _WorkspaceAgentSettingsDialogState {
           '限制 WeKnora 原生智能体的执行权限。小马笔记内的修改仍由应用审批。',
           _dropdown(
             '执行权限上限',
-            _value('access_level', 'auto_write'),
+            _value<String>('access_level', 'auto_write'),
             const {
               'read_only': '只读',
               'confirm': '修改前确认',

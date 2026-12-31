@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:appflowy/generated/flowy_svgs.g.dart';
-import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
@@ -62,11 +61,11 @@ class _WorkspaceAgentSettingsDialogState
     extends State<WorkspaceAgentSettingsDialog> {
   static const _accent = Color(0xFFFF3800);
   static const _fieldTitleTextStyle = TextStyle(
-    fontSize: 14,
-    height: 20 / 14,
+    fontSize: 16,
+    height: 22 / 16,
     fontWeight: FontWeight.w600,
   );
-  static const _controlTextStyle = TextStyle(fontSize: 13, height: 18 / 13);
+  static const _controlTextStyle = TextStyle(fontSize: 14, height: 20 / 14);
   static const _descriptionTextStyle = TextStyle(fontSize: 12, height: 17 / 12);
   static const _quick = 'quick-answer';
   static const _smart = 'smart-reasoning';
@@ -118,6 +117,10 @@ class _WorkspaceAgentSettingsDialogState
   final options = <String, Future<List<Map<String, dynamic>>>>{};
   final invalidNumbers = <String>{};
   var promptTemplateRevision = 0;
+  var promptGroup = 'system';
+  var attachmentGroup = 'image';
+  var parserExtension = 'pdf';
+  String? toolGroup;
   bool followUp = false;
   late final starterQuestions = [
     for (final question in _questionList) TextEditingController(text: question),
@@ -140,9 +143,8 @@ class _WorkspaceAgentSettingsDialogState
   Color get _ink => _light
       ? const Color(0xFF333333)
       : Theme.of(context).colorScheme.onSurface;
-  Color get _muted => _light
-      ? const Color(0xFF737373)
-      : Theme.of(context).colorScheme.onSurfaceVariant;
+  Color get _muted =>
+      _light ? const Color(0xFF737373) : const Color(0xFFAAAAAA);
 
   @override
   void dispose() {
@@ -278,10 +280,8 @@ class _WorkspaceAgentSettingsDialogState
           key: const ValueKey('workspace-agent-settings'),
           insetPadding: const EdgeInsets.all(24),
           constraints: BoxConstraints.tightFor(
-            width:
-                1261 * math.min(1.0, MediaQuery.sizeOf(context).width / 1440),
-            height:
-                800 * math.min(1.0, MediaQuery.sizeOf(context).height / 980),
+            width: math.min(1100, MediaQuery.sizeOf(context).width * .875),
+            height: math.min(680, MediaQuery.sizeOf(context).height * .85),
           ),
           backgroundColor: _surface,
           surfaceTintColor: Colors.transparent,
@@ -292,7 +292,7 @@ class _WorkspaceAgentSettingsDialogState
           child: LayoutBuilder(
             builder: (context, constraints) {
               final compact = constraints.maxWidth < 780;
-              final content = _content(compact ? 20 : 40);
+              final content = _content(compact ? 20 : 30);
               final navigation = _navigation(compact, constraints.maxHeight);
               return compact
                   ? Column(
@@ -376,11 +376,10 @@ class _WorkspaceAgentSettingsDialogState
           backgroundColor: selected
               ? (_light ? const Color(0xFFEEECEB) : _selectedFill)
               : null,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                fontSize: compact ? _controlTextStyle.fontSize : 14,
-                height: compact ? _controlTextStyle.height : 20 / 14,
+                fontSize: compact ? 13 : 14,
+                height: compact ? 18 / 13 : 20 / 14,
                 fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
               ),
         ),
@@ -496,10 +495,10 @@ class _WorkspaceAgentSettingsDialogState
               ),
             ),
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: inset, vertical: 20),
+            padding: EdgeInsets.symmetric(horizontal: inset, vertical: 10),
             child: Wrap(
               alignment: WrapAlignment.end,
-              spacing: 20,
+              spacing: 14,
               runSpacing: 8,
               children: [
                 if (widget.scopeLabel case final scopeLabel?)
@@ -514,7 +513,7 @@ class _WorkspaceAgentSettingsDialogState
                     side: BorderSide(
                       color: _light ? const Color(0xFFD0D0D0) : _line,
                     ),
-                    minimumSize: const Size(99, 38),
+                    minimumSize: const Size(86, 36),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
@@ -534,7 +533,7 @@ class _WorkspaceAgentSettingsDialogState
                   style: FilledButton.styleFrom(
                     backgroundColor: _accent,
                     foregroundColor: Colors.white,
-                    minimumSize: const Size(157, 38),
+                    minimumSize: const Size(132, 36),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
@@ -556,15 +555,15 @@ class _WorkspaceAgentSettingsDialogState
       );
 
   Widget _sectionHeader() => Padding(
-        padding: const EdgeInsets.only(top: 30, bottom: 9),
+        padding: const EdgeInsets.only(top: 20, bottom: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               section == _Section.questions ? '对话问题推荐' : section.label,
               style: TextStyle(
-                fontSize: 18,
-                height: 25 / 18,
+                fontSize: 20,
+                height: 28 / 20,
                 fontWeight: FontWeight.w600,
                 color: _ink,
               ),
@@ -616,7 +615,6 @@ class _WorkspaceAgentSettingsDialogState
             _selectKnowledgeScope,
             prominentSelection: true,
           ),
-          height: 122,
           controlWidth: 408,
         ),
         if (scope == 'selected')
@@ -638,7 +636,6 @@ class _WorkspaceAgentSettingsDialogState
               options: [_baseOptions()],
               menuWidth: 500,
             ),
-            height: 115,
             controlWidth: 423,
           ),
         if (scope != 'none') ...[
@@ -657,7 +654,6 @@ class _WorkspaceAgentSettingsDialogState
                   ),
               ],
             ),
-            height: 115,
             controlWidth: 423,
           ),
           _row(
@@ -668,7 +664,6 @@ class _WorkspaceAgentSettingsDialogState
               mentionOnly,
               (value) => setState(() => mentionOnly = value),
             ),
-            height: 115,
           ),
           FutureBuilder(
             future: baseChoices,
@@ -756,11 +751,10 @@ class _WorkspaceAgentSettingsDialogState
           return MenuAnchor(
             childFocusNode: focusNode,
             onOpen: onOpen,
-            alignmentOffset: Offset(constraints.maxWidth - width, 10),
+            alignmentOffset: Offset(constraints.maxWidth - width, 4),
             style: MenuStyle(
               alignment: AlignmentDirectional.bottomStart,
-              backgroundColor:
-                  WidgetStatePropertyAll(_light ? _surface : _field),
+              backgroundColor: WidgetStatePropertyAll(_field),
               elevation: const WidgetStatePropertyAll(2),
               shadowColor: WidgetStatePropertyAll(
                 Colors.black.withValues(alpha: .12),
@@ -803,11 +797,15 @@ class _WorkspaceAgentSettingsDialogState
                           ? controller.close()
                           : controller.open(),
                   style: TextButton.styleFrom(
-                    textStyle: _controlTextStyle,
+                    textStyle: Theme.of(context)
+                        .textTheme
+                        .bodyLarge
+                        ?.merge(_controlTextStyle),
                     foregroundColor: _muted,
                     backgroundColor: _field,
                     side: BorderSide(color: _fieldOutline, width: .5),
-                    fixedSize: const Size.fromHeight(48),
+                    minimumSize: const Size(0, 40),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -941,19 +939,27 @@ class _WorkspaceAgentSettingsDialogState
     bool selected,
     VoidCallback onPressed, {
     Map<String, dynamic>? base,
+    bool closeOnActivate = false,
   }) =>
       Semantics(
         checked: selected,
         child: MenuItemButton(
-          closeOnActivate: false,
+          closeOnActivate: closeOnActivate,
           onPressed: onPressed,
           style: MenuItemButton.styleFrom(
-            minimumSize: const Size(0, 42),
-            textStyle: _controlTextStyle,
-            backgroundColor:
-                selected ? (_light ? _field : _selectedFill) : null,
+            minimumSize: const Size(0, 36),
+            textStyle:
+                Theme.of(context).textTheme.bodyLarge?.merge(_controlTextStyle),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            foregroundColor: _ink,
+            backgroundColor: selected
+                ? (_light ? const Color(0xFFEEECEB) : _selectedFill)
+                : null,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
             padding: const EdgeInsets.symmetric(horizontal: 10),
-          ),
+          ).copyWith(overlayColor: dropdownOverlay),
           leadingIcon: SizedBox(
             width: 16,
             child: selected
@@ -1008,8 +1014,7 @@ class _WorkspaceAgentSettingsDialogState
             }),
             prominentSelection: true,
           ),
-          height: 122,
-          controlWidth: 230,
+          controlWidth: 204,
           requiredField: true,
         ),
         if (mode == _smart)
@@ -1025,7 +1030,6 @@ class _WorkspaceAgentSettingsDialogState
               },
               _selectPreset,
             ),
-            height: 135,
             controlWidth: 423,
           ),
         _row(
@@ -1035,8 +1039,8 @@ class _WorkspaceAgentSettingsDialogState
             children: [
               ExcludeSemantics(
                 child: Container(
-                  width: 47,
-                  height: 47,
+                  width: 40,
+                  height: 40,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: const Color(0xFF12BFEA),
@@ -1052,51 +1056,49 @@ class _WorkspaceAgentSettingsDialogState
                           name.text.trim().characters.first,
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 22,
+                            fontSize: 18,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                 ),
               ),
               const SizedBox(width: 10),
-              Expanded(
-                child: SizedBox(
-                  height: 48,
-                  child: _fieldInput('名称', name, 100),
-                ),
-              ),
+              Expanded(child: _fieldInput('名称', name, 100)),
             ],
           ),
-          height: 115,
-          controlWidth: 480,
+          controlWidth: 423,
+          leadingWidth: 50,
           requiredField: true,
         ),
         _row(
           '描述',
           '简要描述智能体的用途和特点',
-          SizedBox(
-            height: 72,
-            child: _fieldInput('描述', description, 1000, lines: 2),
-          ),
-          height: 134,
+          _fieldInput('描述', description, 1000, lines: 2),
           controlWidth: 423,
         ),
         _row(
           '长期记忆',
           '允许该智能体在 WeKnora 中读取并补充你的长期记忆。关闭后，与它在 WeKnora 中的对话将停止读写记忆。空间或个人设置关闭时，此开关不会生效。',
           _toggle('长期记忆', memory, (value) => setState(() => memory = value)),
-          height: 154,
           divider: false,
         ),
       ];
+
+  double get _rowPadding {
+    final height = MediaQuery.sizeOf(context).height * .85;
+    return switch (section) {
+      _Section.model => 22,
+      _Section.knowledge => ((height - 490) / 14).clamp(4.0, 14.0),
+      _ => 14,
+    };
+  }
 
   Widget _row(
     String title,
     String subtitle,
     Widget control, {
-    required double height,
     double? controlWidth,
-    String? titleSuffix,
+    double leadingWidth = 0,
     bool requiredField = false,
     bool divider = true,
   }) =>
@@ -1116,38 +1118,38 @@ class _WorkspaceAgentSettingsDialogState
                         text: ' *',
                         style: TextStyle(color: _accent),
                       ),
-                    if (titleSuffix != null)
-                      TextSpan(
-                        text: '  $titleSuffix',
-                        style: const TextStyle(fontSize: 11, height: 15 / 11),
-                      ),
                   ],
                 ),
-                style: (titleSuffix == null
-                        ? _fieldTitleTextStyle
-                        : _controlTextStyle)
-                    .copyWith(
-                  color: _ink,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: _fieldTitleTextStyle.copyWith(color: _ink),
               ),
               if (subtitle.isNotEmpty) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 4),
                 Text(
                   subtitle.trimRight(),
-                  style: _descriptionTextStyle.copyWith(color: _muted),
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 18 / 13,
+                    color: _muted,
+                  ),
                 ),
               ],
             ],
           );
-          final input = SizedBox(width: controlWidth, child: control);
+          final input = SizedBox(
+            width: controlWidth == null
+                ? null
+                : leadingWidth +
+                    (stacked
+                        ? controlWidth
+                        : math.min(controlWidth, constraints.maxWidth * .45)),
+            child: control,
+          );
           return Column(
             children: [
               Container(
-                constraints: BoxConstraints(
-                  minHeight: stacked ? 0 : height - (divider ? 1 : 0),
+                padding: EdgeInsets.symmetric(
+                  vertical: stacked ? 10 : _rowPadding,
                 ),
-                padding: EdgeInsets.symmetric(vertical: stacked ? 14 : 10),
                 alignment: Alignment.centerLeft,
                 child: stacked
                     ? Column(
@@ -1184,7 +1186,7 @@ class _WorkspaceAgentSettingsDialogState
     bool prominentSelection = false,
   }) =>
       Container(
-        height: 46,
+        height: 40,
         padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
           color: _light ? const Color(0xFFF4F3F3) : _field,
@@ -1202,6 +1204,8 @@ class _WorkspaceAgentSettingsDialogState
                   child: TextButton(
                     onPressed: saving ? null : () => onChanged(value),
                     style: TextButton.styleFrom(
+                      overlayColor:
+                          selected == value ? Colors.transparent : null,
                       padding: EdgeInsets.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       backgroundColor: selected == value
@@ -1262,7 +1266,7 @@ class _WorkspaceAgentSettingsDialogState
             fillColor: _field,
             isDense: true,
             contentPadding:
-                const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             border: _fieldBorder(_fieldOutline),
             enabledBorder: _fieldBorder(_fieldOutline),
             focusedBorder: _fieldBorder(_accent),
@@ -1277,37 +1281,24 @@ class _WorkspaceAgentSettingsDialogState
     ValueChanged<String> onChanged, {
     String? hint,
   }) =>
-      Semantics(
+      _picker(
         label: label,
-        child: Container(
-          key: ValueKey('workspace-agent-$label'),
-          height: 48,
-          padding: const EdgeInsets.only(left: 20, right: 12),
-          decoration: BoxDecoration(
-            color: _field,
-            border: Border.all(color: _fieldOutline, width: 0.5),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              isExpanded: true,
-              value: value,
-              hint: hint == null ? null : Text(hint),
-              icon: Icon(Icons.keyboard_arrow_down, size: 20, color: _muted),
-              borderRadius: BorderRadius.circular(12),
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyLarge
-                  ?.merge(_controlTextStyle)
-                  .copyWith(color: _ink),
-              items: [
-                for (final entry in choices.entries)
-                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-              ],
-              onChanged: saving ? null : (value) => onChanged(value!),
-            ),
-          ),
+        anchorKey: ValueKey('workspace-agent-$label'),
+        value: Text(
+          choices[value] ?? hint ?? '',
+          style: TextStyle(color: value == null ? _muted : _ink),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
+        options: [
+          for (final entry in choices.entries)
+            _option(
+              entry.value,
+              entry.key == value,
+              () => onChanged(entry.key),
+              closeOnActivate: true,
+            ),
+        ],
       );
 
   Widget _toggle(String label, bool value, ValueChanged<bool>? onChanged) =>
