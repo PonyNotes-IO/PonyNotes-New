@@ -10,6 +10,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_settings.dart'
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
+import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:appflowy/startup/startup.dart';
 import 'package:flowy_infra/file_picker/file_picker_service.dart';
@@ -629,7 +630,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
         ),
       );
     }
-    return DropdownButtonFormField<String>(
+    return roundedDropdownFormField<String>(
+      context: context,
       key: ValueKey('$name-model'),
       isExpanded: true,
       initialValue: group(name)['model_id'] == ''
@@ -996,7 +998,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     );
     final picker = Semantics(
       label: '$title .$extension',
-      child: DropdownButtonFormField<String>(
+      child: roundedDropdownFormField<String>(
+        context: context,
         key: ValueKey('parser-$extension'),
         initialValue: selected,
         isExpanded: true,
@@ -1241,7 +1244,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
         ),
         control: Semantics(
           label: strategyTitle,
-          child: DropdownButtonFormField<String>(
+          child: roundedDropdownFormField<String>(
+            context: context,
             initialValue: _chunk['strategy'] as String,
             isExpanded: true,
             icon: const Icon(Icons.expand_more, size: 18),
@@ -1483,7 +1487,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
           controlWidth: 380,
           control: Semantics(
             label: modelLabel,
-            child: DropdownButtonFormField<String>(
+            child: roundedDropdownFormField<String>(
+              context: context,
               key: const ValueKey('asr_config-model'),
               initialValue: _asrModel?['id'] as String?,
               isExpanded: true,
@@ -1694,7 +1699,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
     ValueChanged<String> change, {
     String? help,
   }) =>
-      DropdownButtonFormField<String>(
+      roundedDropdownFormField<String>(
+        context: context,
         key: ValueKey('$label/$current'),
         initialValue: current,
         isExpanded: true,
@@ -2372,7 +2378,8 @@ class _ImportConfirmationState extends State<_ImportConfirmation> {
             SizedBox(height: 149, child: _uploadList(style)),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
-              child: DropdownButtonFormField<_Section>(
+              child: roundedDropdownFormField<_Section>(
+                context: context,
                 isExpanded: true,
                 initialValue: _section,
                 decoration: dropdownDecoration(

@@ -6,6 +6,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_contents.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_document_detail.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_style.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:appflowy/workspace/application/view/ai_chat_view_service.dart';
 import 'package:appflowy/workspace/application/view/view_service.dart';
 import 'package:appflowy/workspace/application/tabs/tabs_bloc.dart';
@@ -488,7 +489,8 @@ class _AgentArtifactLibraryState extends State<AgentArtifactLibrary> {
                                 .copyWith(fontWeight: FontWeight.w600),
                           )
                         : DropdownButtonHideUnderline(
-                            child: DropdownButton<bool>(
+                            child: roundedDropdownButton<bool>(
+                              context: context,
                               value: members,
                               dropdownColor:
                                   style.isDark ? style.surface : null,

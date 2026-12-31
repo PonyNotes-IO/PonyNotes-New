@@ -4,6 +4,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
+import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
@@ -902,7 +903,8 @@ class _KnowledgeBaseDataSourceEditorState
                         ),
                       ),
                     if (!_forWorkspace) ...[
-                      DropdownButtonFormField<String>(
+                      roundedDropdownFormField<String>(
+                        context: context,
                         key: ValueKey('source-schedule-$_schedule'),
                         initialValue: _schedule,
                         isExpanded: true,
@@ -947,7 +949,8 @@ class _KnowledgeBaseDataSourceEditorState
                                 }),
                       ),
                       const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
+                      roundedDropdownFormField<String>(
+                        context: context,
                         key: ValueKey('source-mode-$_mode'),
                         initialValue: _mode,
                         decoration: dropdownDecoration(
@@ -973,7 +976,8 @@ class _KnowledgeBaseDataSourceEditorState
                                 }),
                       ),
                       const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
+                      roundedDropdownFormField<String>(
+                        context: context,
                         key: ValueKey('source-conflict-$_conflict'),
                         initialValue: _conflict,
                         decoration: dropdownDecoration(

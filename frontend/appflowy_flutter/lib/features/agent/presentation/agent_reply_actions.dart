@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:appflowy/features/workspace/logic/workspace_feature_roles.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
+import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -291,7 +292,8 @@ class _SaveAgentReplyState extends State<_SaveAgentReply> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    DropdownButton<KnowledgeBase>(
+                    roundedDropdownButton<KnowledgeBase>(
+                      context: context,
                       isExpanded: true,
                       value: _base,
                       hint: const Text('选择知识库'),

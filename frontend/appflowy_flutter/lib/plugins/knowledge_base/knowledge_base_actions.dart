@@ -4,6 +4,7 @@ import 'package:appflowy/plugins/knowledge_base/knowledge_base_service.dart';
 import 'package:appflowy/plugins/knowledge_base/knowledge_base_settings.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
+import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/space/space_icon_popup.dart';
 import 'package:appflowy/workspace/presentation/widgets/dialog_v2.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -361,7 +362,8 @@ class _BaseActionDialogState extends State<_BaseActionDialog> {
             ),
           ),
         ),
-      _Action.settings => DropdownButtonFormField<String>(
+      _Action.settings => roundedDropdownFormField<String>(
+          context: context,
           initialValue: _visibility,
           decoration: dropdownDecoration(
             context,

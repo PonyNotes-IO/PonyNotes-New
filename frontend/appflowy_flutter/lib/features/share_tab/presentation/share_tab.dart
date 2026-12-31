@@ -22,6 +22,7 @@ import 'package:collection/collection.dart';
 
 import 'package:appflowy/plugins/shared/share/share_bloc.dart';
 import 'package:appflowy/features/page_access_level/logic/page_access_level_bloc.dart';
+import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 
 import '../../../util/log_utils.dart';
 import '../../../workspace/presentation/home/menu/sidebar/space/shared_widget.dart';
@@ -1536,7 +1537,8 @@ class _AccessLevelSelectorState extends State<_AccessLevelSelector> {
             ),
           ),
           child: DropdownButtonHideUnderline(
-            child: DropdownButton<ShareAccessLevel>(
+            child: roundedDropdownButton<ShareAccessLevel>(
+              context: context,
               value: _selectedLevel,
               icon: FlowySvg(
                 FlowySvgs.arrow_down_s,

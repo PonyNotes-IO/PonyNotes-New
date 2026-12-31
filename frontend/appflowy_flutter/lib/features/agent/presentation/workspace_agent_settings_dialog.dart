@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:appflowy/generated/flowy_svgs.g.dart';
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
+import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1289,7 +1290,8 @@ class _WorkspaceAgentSettingsDialogState
             borderRadius: BorderRadius.circular(12),
           ),
           child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
+            child: roundedDropdownButton<String>(
+              context: context,
               isExpanded: true,
               value: value,
               hint: hint == null ? null : Text(hint),

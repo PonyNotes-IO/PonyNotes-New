@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
+import 'package:appflowy/shared/settings/rounded_dropdown.dart';
 import 'package:flutter/material.dart';
 import '../application/agent_prompt.dart';
 
@@ -297,7 +298,8 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
       );
     }
     if (field['type'] == 'select') {
-      return DropdownButtonFormField<String>(
+      return roundedDropdownFormField<String>(
+        context: context,
         isExpanded: true,
         decoration: dropdownDecoration(context, label),
         items: choices
