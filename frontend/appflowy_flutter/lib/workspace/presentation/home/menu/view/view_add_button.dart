@@ -5,6 +5,7 @@ import 'package:appflowy/startup/startup.dart';
 import 'package:appflowy/workspace/presentation/home/menu/sidebar/import/import_panel.dart';
 import 'package:appflowy/workspace/presentation/widgets/pop_up_action.dart';
 import 'package:appflowy_backend/protobuf/flowy-folder/view.pb.dart';
+import 'package:appflowy_ui/appflowy_ui.dart' show AppFlowyPrimitiveTokens;
 import 'package:flowy_infra_ui/flowy_infra_ui.dart';
 import 'package:flutter/material.dart';
 
@@ -89,6 +90,9 @@ class ViewAddButton extends StatelessWidget {
       constraints: const BoxConstraints(
         minWidth: 200,
       ),
+      decorationColor: Theme.of(context).brightness == Brightness.dark
+          ? AppFlowyPrimitiveTokens.neutralBlack20
+          : null,
       buildChild: (popover) {
         final button = FlowyIconButton(
           width: 24,
