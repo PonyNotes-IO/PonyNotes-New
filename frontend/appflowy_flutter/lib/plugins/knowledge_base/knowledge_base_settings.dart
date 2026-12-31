@@ -19,6 +19,11 @@ import 'knowledge_base_style.dart';
 
 part 'knowledge_base_chunk_settings.dart';
 
+const _compactDropdownPadding = EdgeInsets.symmetric(
+  horizontal: 12,
+  vertical: 8,
+);
+
 enum _Panel {
   basic('基础', 'General', '基本信息', 'Basic information'),
   models(
@@ -592,6 +597,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     bool inline = false,
     String? placeholder,
     bool roundedMenu = false,
+    bool compact = false,
   }) {
     final menuStyle = roundedMenu ? KnowledgeBaseStyle.of(context) : null;
     final selected = value(path, fallback) as String;
@@ -607,7 +613,9 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
       isExpanded: true,
       initialValue: placeholder != null && selected.isEmpty ? null : selected,
       hint: placeholder == null ? null : Text(placeholder),
-      decoration: _decoration,
+      decoration: compact
+          ? _decoration.copyWith(contentPadding: _compactDropdownPadding)
+          : _decoration,
       borderRadius: menuStyle?.menuBorderRadius,
       dropdownColor: menuStyle?.isDark == true
           ? menuStyle?.surface
@@ -679,6 +687,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
     String? emptyLabel,
     bool inline = false,
     bool requiredModel = false,
+    bool compact = false,
   }) =>
       _catalog(
         'models',
@@ -700,6 +709,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
           help: help,
           inline: inline,
           roundedMenu: true,
+          compact: compact,
         ),
       );
   Widget _segments(
@@ -1722,6 +1732,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                 'vlm_config.model_id', t('VLLM 视觉模型 *', 'Vision model *'), 'VLLM',
                 inline: true,
                 requiredModel: true,
+                compact: true,
                 help: t('启用多模态时，必须选择用于理解图片的视觉语言模型。',
                     'Select a vision-language model to enable multimodal processing.')),
             const Divider(height: 36),
@@ -1736,6 +1747,7 @@ class _KnowledgeBaseSettingsState extends State<KnowledgeBaseSettings> {
                   'Russian': t('俄语', 'Russian'),
                 },
                 inline: true,
+                compact: true,
                 help: t('留空时，图片描述跟随文档语言。',
                     'Leave empty to follow the document language.')),
             const Divider(height: 36),
