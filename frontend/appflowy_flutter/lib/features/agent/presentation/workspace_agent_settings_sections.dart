@@ -129,6 +129,7 @@ extension on _WorkspaceAgentSettingsDialogState {
             width: 42,
             child: Text(
               current.toStringAsFixed(decimals),
+              style: _WorkspaceAgentSettingsDialogState._controlTextStyle,
               textAlign: TextAlign.end,
             ),
           ),
@@ -228,13 +229,13 @@ extension on _WorkspaceAgentSettingsDialogState {
             Row(
               children: [
                 _heading('系统提示词'),
-                const ExcludeSemantics(
+                ExcludeSemantics(
                   child: Text(
                     ' *',
-                    style: TextStyle(
+                    style: _WorkspaceAgentSettingsDialogState
+                        ._fieldTitleTextStyle
+                        .copyWith(
                       color: _WorkspaceAgentSettingsDialogState._accent,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -244,7 +245,8 @@ extension on _WorkspaceAgentSettingsDialogState {
             Text(
               '自定义系统提示词，定义智能体的角色、回答规则和工作要求。\n'
               '留空时使用默认提示词，也可以从模板开始编辑。智能推理模式下，工具权限与本轮来源由系统单独控制。',
-              style: TextStyle(color: _muted, fontSize: 14, height: 20 / 14),
+              style: _WorkspaceAgentSettingsDialogState._descriptionTextStyle
+                  .copyWith(color: _muted),
             ),
             const SizedBox(height: 20),
           ],
@@ -289,12 +291,14 @@ extension on _WorkspaceAgentSettingsDialogState {
                   maxLines: null,
                   expands: true,
                   textAlignVertical: TextAlignVertical.top,
-                  style: TextStyle(color: _ink, fontSize: 16, height: 22 / 16),
+                  style: _WorkspaceAgentSettingsDialogState._controlTextStyle
+                      .copyWith(color: _ink),
                   decoration: InputDecoration(
                     hintText: '输入系统提示词，或从模板开始',
-                    hintStyle: TextStyle(
+                    hintStyle: _WorkspaceAgentSettingsDialogState
+                        ._descriptionTextStyle
+                        .copyWith(
                       color: _muted,
-                      fontSize: 14,
                       fontWeight: FontWeight.w400,
                     ),
                     counterText: '',
@@ -318,6 +322,8 @@ extension on _WorkspaceAgentSettingsDialogState {
                     style: TextButton.styleFrom(
                       foregroundColor: _muted,
                       minimumSize: const Size(0, 42),
+                      textStyle:
+                          _WorkspaceAgentSettingsDialogState._controlTextStyle,
                     ),
                     onPressed: saving
                         ? null
@@ -338,11 +344,10 @@ extension on _WorkspaceAgentSettingsDialogState {
                       foregroundColor: _ink,
                       minimumSize: const Size(0, 42),
                       padding: const EdgeInsets.symmetric(horizontal: 16),
-                      textStyle:
-                          Theme.of(context).textTheme.bodyLarge?.copyWith(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
+                      textStyle: Theme.of(context).textTheme.bodyLarge?.merge(
+                            _WorkspaceAgentSettingsDialogState._controlTextStyle
+                                .copyWith(fontWeight: FontWeight.w600),
+                          ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                       ),
@@ -438,7 +443,11 @@ extension on _WorkspaceAgentSettingsDialogState {
                               promptTemplateRevision++;
                             });
                           },
-                    child: const Text('使用模板'),
+                    child: const Text(
+                      '使用模板',
+                      style:
+                          _WorkspaceAgentSettingsDialogState._controlTextStyle,
+                    ),
                   ),
               ],
             ),
@@ -450,6 +459,7 @@ extension on _WorkspaceAgentSettingsDialogState {
               minLines: 3,
               maxLines: 6,
               maxLength: 64000,
+              style: _WorkspaceAgentSettingsDialogState._controlTextStyle,
               decoration: InputDecoration(
                 hintText: '留空时使用 WeKnora 默认配置',
                 counterText: '',
@@ -580,11 +590,10 @@ extension on _WorkspaceAgentSettingsDialogState {
             else
               Text(
                 '$defaultTokens',
-                style: TextStyle(
+                style: _WorkspaceAgentSettingsDialogState._controlTextStyle
+                    .copyWith(
                   color: _muted,
-                  fontSize: 16,
                   fontWeight: FontWeight.w500,
-                  height: 20 / 16,
                 ),
               ),
           ],
@@ -760,8 +769,8 @@ extension on _WorkspaceAgentSettingsDialogState {
           child: CheckboxListTile(
             title: Text(
               label,
-              style: TextStyle(
-                fontSize: 18,
+              style:
+                  _WorkspaceAgentSettingsDialogState._controlTextStyle.copyWith(
                 color: value && !saving ? _ink : null,
               ),
             ),
@@ -808,9 +817,11 @@ extension on _WorkspaceAgentSettingsDialogState {
                 ? const BorderSide(color: accent, width: 2)
                 : BorderSide.none,
             foregroundColor: selected ? accent : _muted,
-            textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  fontSize: 18,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            textStyle: Theme.of(context).textTheme.bodyLarge?.merge(
+                  _WorkspaceAgentSettingsDialogState._fieldTitleTextStyle
+                      .copyWith(
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
                 ),
           ),
           child: Text(label),
@@ -906,11 +917,8 @@ extension on _WorkspaceAgentSettingsDialogState {
           padding: const EdgeInsets.only(top: 28),
           child: Text(
             '高级生成设置',
-            style: TextStyle(
-              color: _muted,
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-            ),
+            style: _WorkspaceAgentSettingsDialogState._fieldTitleTextStyle
+                .copyWith(color: _muted),
           ),
         ),
         _setting(
@@ -973,7 +981,8 @@ extension on _WorkspaceAgentSettingsDialogState {
                 enabled: !saving,
                 maxLength: instructionLimit,
                 maxLines: 5,
-                style: TextStyle(color: _ink, fontSize: 16, height: 22 / 16),
+                style: _WorkspaceAgentSettingsDialogState._controlTextStyle
+                    .copyWith(color: _ink),
                 decoration: InputDecoration(
                   hintText: '例如：优先推荐能帮助用户落地执行的问题，避免宽泛问题或重复当前回答…',
                   hintStyle: TextStyle(color: _muted),
@@ -995,7 +1004,9 @@ extension on _WorkspaceAgentSettingsDialogState {
               child: IgnorePointer(
                 child: Text(
                   '${instruction.characters.length}/$instructionLimit',
-                  style: TextStyle(fontSize: 16, color: _muted),
+                  style: _WorkspaceAgentSettingsDialogState
+                      ._descriptionTextStyle
+                      .copyWith(color: _muted),
                 ),
               ),
             ),
@@ -1025,7 +1036,8 @@ extension on _WorkspaceAgentSettingsDialogState {
         const SizedBox(height: 8),
         Text(
           sourceMode == 'hybrid' ? '与知识库推荐一起展示。' : '只展示在这里配置的问题。',
-          style: TextStyle(color: _muted),
+          style: _WorkspaceAgentSettingsDialogState._descriptionTextStyle
+              .copyWith(color: _muted),
         ),
         const SizedBox(height: 12),
         for (final controller in starterQuestions)
@@ -1237,8 +1249,8 @@ extension on _WorkspaceAgentSettingsDialogState {
 
   Widget _heading(String title) => Text(
         title,
-        style:
-            TextStyle(color: _ink, fontSize: 18, fontWeight: FontWeight.w600),
+        style: _WorkspaceAgentSettingsDialogState._fieldTitleTextStyle
+            .copyWith(color: _ink),
       );
 
   Widget _cards(

@@ -60,8 +60,13 @@ class WorkspaceAgentSettingsDialog extends StatefulWidget {
 class _WorkspaceAgentSettingsDialogState
     extends State<WorkspaceAgentSettingsDialog> {
   static const _accent = Color(0xFFFF3800);
-  static const _controlTextStyle = TextStyle(fontSize: 16, height: 22 / 16);
-  static const _descriptionTextStyle = TextStyle(fontSize: 14, height: 20 / 14);
+  static const _fieldTitleTextStyle = TextStyle(
+    fontSize: 14,
+    height: 20 / 14,
+    fontWeight: FontWeight.w600,
+  );
+  static const _controlTextStyle = TextStyle(fontSize: 13, height: 18 / 13);
+  static const _descriptionTextStyle = TextStyle(fontSize: 12, height: 17 / 12);
   static const _quick = 'quick-answer';
   static const _smart = 'smart-reasoning';
 
@@ -323,7 +328,8 @@ class _WorkspaceAgentSettingsDialogState
 
     Widget heading(String text) => Padding(
           padding: const EdgeInsets.fromLTRB(10, 16, 10, 4),
-          child: Text(text, style: TextStyle(fontSize: 14, color: _muted)),
+          child:
+              Text(text, style: _descriptionTextStyle.copyWith(color: _muted)),
         );
     Widget item(_Section target) {
       final selected = target == section;
@@ -354,9 +360,10 @@ class _WorkspaceAgentSettingsDialogState
               : null,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                fontSize: compact ? 14 : 16,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+          textStyle: Theme.of(context).textTheme.bodyLarge?.merge(
+                _controlTextStyle.copyWith(
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                ),
               ),
         ),
       );
@@ -398,7 +405,8 @@ class _WorkspaceAgentSettingsDialogState
               child: Text(
                 '智能体设置',
                 style: TextStyle(
-                  fontSize: 20,
+                  fontSize: 16,
+                  height: 22 / 16,
                   fontWeight: FontWeight.w600,
                   color: _ink,
                 ),
@@ -459,7 +467,7 @@ class _WorkspaceAgentSettingsDialogState
                 liveRegion: true,
                 child: Text(
                   error!,
-                  style: TextStyle(
+                  style: _controlTextStyle.copyWith(
                     color: Theme.of(context).colorScheme.error,
                   ),
                 ),
@@ -475,7 +483,7 @@ class _WorkspaceAgentSettingsDialogState
                 if (widget.scopeLabel case final scopeLabel?)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 9),
-                    child: Text('生效范围 · $scopeLabel'),
+                    child: Text('生效范围 · $scopeLabel', style: _controlTextStyle),
                   ),
                 OutlinedButton(
                   onPressed: saving ? null : () => Navigator.pop(context),
@@ -533,8 +541,8 @@ class _WorkspaceAgentSettingsDialogState
             Text(
               section == _Section.questions ? '对话问题推荐' : section.label,
               style: TextStyle(
-                fontSize: 24,
-                height: 33 / 24,
+                fontSize: 18,
+                height: 25 / 18,
                 fontWeight: FontWeight.w600,
                 color: _ink,
               ),
@@ -556,7 +564,7 @@ class _WorkspaceAgentSettingsDialogState
                 _Section.mcp => '选择智能体可以调用的 MCP 服务',
                 _Section.skills => '选择智能体可以使用的技能',
               },
-              style: TextStyle(fontSize: 16, height: 22 / 16, color: _muted),
+              style: _controlTextStyle.copyWith(color: _muted),
             ),
           ],
         ),
@@ -773,6 +781,7 @@ class _WorkspaceAgentSettingsDialogState
                           ? controller.close()
                           : controller.open(),
                   style: TextButton.styleFrom(
+                    textStyle: _controlTextStyle,
                     foregroundColor: _muted,
                     backgroundColor: _field,
                     side: BorderSide(color: _fieldOutline, width: .5),
@@ -883,7 +892,7 @@ class _WorkspaceAgentSettingsDialogState
                         padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
                         child: Text(
                           title,
-                          style: TextStyle(color: _muted, fontSize: 13),
+                          style: _descriptionTextStyle.copyWith(color: _muted),
                         ),
                       ),
                       for (final base
@@ -918,6 +927,7 @@ class _WorkspaceAgentSettingsDialogState
           onPressed: onPressed,
           style: MenuItemButton.styleFrom(
             minimumSize: const Size(0, 42),
+            textStyle: _controlTextStyle,
             backgroundColor:
                 selected ? (_light ? _field : _selectedFill) : null,
             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1087,14 +1097,15 @@ class _WorkspaceAgentSettingsDialogState
                     if (titleSuffix != null)
                       TextSpan(
                         text: '  $titleSuffix',
-                        style: const TextStyle(fontSize: 12, height: 17 / 12),
+                        style: const TextStyle(fontSize: 11, height: 15 / 11),
                       ),
                   ],
                 ),
-                style: TextStyle(
+                style: (titleSuffix == null
+                        ? _fieldTitleTextStyle
+                        : _controlTextStyle)
+                    .copyWith(
                   color: _ink,
-                  fontSize: titleSuffix == null ? 18 : 16,
-                  height: titleSuffix == null ? 25 / 18 : 22 / 16,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1174,19 +1185,19 @@ class _WorkspaceAgentSettingsDialogState
                       backgroundColor: selected == value
                           ? (_light ? _surface : _selectedFill)
                           : null,
-                      foregroundColor:
-                          selected == value ? (_light ? _accent : _ink) : _muted,
+                      foregroundColor: selected == value
+                          ? (_light ? _accent : _ink)
+                          : _muted,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      textStyle: Theme.of(context)
-                          .textTheme
-                          .bodyLarge
-                          ?.copyWith(
-                            fontSize: 16,
-                            fontWeight: prominentSelection && selected == value
-                                ? FontWeight.w600
-                                : FontWeight.w500,
+                      textStyle: Theme.of(context).textTheme.bodyLarge?.merge(
+                            _controlTextStyle.copyWith(
+                              fontWeight:
+                                  prominentSelection && selected == value
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                            ),
                           ),
                     ),
                     child: Text(label),
