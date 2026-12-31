@@ -245,8 +245,7 @@ extension on _WorkspaceAgentSettingsDialogState {
             Text(
               '自定义系统提示词，定义智能体的角色、回答规则和工作要求。\n'
               '留空时使用默认提示词，也可以从模板开始编辑。智能推理模式下，工具权限与本轮来源由系统单独控制。',
-              style: _WorkspaceAgentSettingsDialogState._descriptionTextStyle
-                  .copyWith(color: _muted),
+              style: _WorkspaceAgentSettingsDialogState._descriptionTextStyle,
             ),
             const SizedBox(height: 20),
           ],
@@ -383,7 +382,7 @@ extension on _WorkspaceAgentSettingsDialogState {
             '知识库检索未找到可用结果时采用的回答方式。',
             _dropdown(
               '兜底策略',
-              _value('fallback_strategy', 'model'),
+              _value<String>('fallback_strategy', 'model'),
               const {'model': '模型回答', 'fixed': '固定回复'},
               (value) => _change('fallback_strategy', value),
             ),
@@ -606,7 +605,7 @@ extension on _WorkspaceAgentSettingsDialogState {
         '需要模型支持扩展思考。',
         _dropdown(
           '思考模式',
-          _value('reasoning_effort', ''),
+          _value<String>('reasoning_effort', ''),
           const {
             '': '模型默认',
             'off': '关闭',
@@ -1043,8 +1042,7 @@ extension on _WorkspaceAgentSettingsDialogState {
         const SizedBox(height: 8),
         Text(
           sourceMode == 'hybrid' ? '与知识库推荐一起展示。' : '只展示在这里配置的问题。',
-          style: _WorkspaceAgentSettingsDialogState._descriptionTextStyle
-              .copyWith(color: _muted),
+          style: _WorkspaceAgentSettingsDialogState._descriptionTextStyle,
         ),
         const SizedBox(height: 12),
         for (final controller in starterQuestions)
@@ -1182,8 +1180,7 @@ extension on _WorkspaceAgentSettingsDialogState {
         const SizedBox(height: 8),
         Text(
           '按文件类型选择解析引擎，仅用于当前智能体的聊天附件。',
-          style: _WorkspaceAgentSettingsDialogState._descriptionTextStyle
-              .copyWith(color: _muted),
+          style: _WorkspaceAgentSettingsDialogState._descriptionTextStyle,
         ),
         _catalog('parsers', _parserRules),
       ];
@@ -1270,6 +1267,37 @@ extension on _WorkspaceAgentSettingsDialogState {
           final width = bounds.maxWidth < 680
               ? bounds.maxWidth
               : (bounds.maxWidth - 12) / 2;
+          const accent = _WorkspaceAgentSettingsDialogState._accent;
+          final tools = section == _Section.tools;
+          final (fill, selectedFill, border) = switch ((tools, _light)) {
+            (true, true) => (
+                _surface,
+                const Color(0xFFFFF5F3),
+                const BorderSide(color: Color(0xFFDDDDDD)),
+              ),
+            (true, false) => (
+                _field,
+                accent.withValues(alpha: .10),
+                // Reserve the inset so toggling a tool never moves the row.
+                const BorderSide(color: Colors.transparent),
+              ),
+            (false, _) => (
+                null,
+                accent.withValues(alpha: .06),
+                BorderSide(color: _line),
+              ),
+          };
+          final shape = RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: border,
+          );
+          final selectedShape = tools
+              ? shape.copyWith(
+                  side: BorderSide(
+                    color: _light ? accent : accent.withValues(alpha: .5),
+                  ),
+                )
+              : shape;
           return Wrap(
             spacing: 12,
             runSpacing: 10,
@@ -1297,18 +1325,21 @@ extension on _WorkspaceAgentSettingsDialogState {
                           : null,
                     ),
                     subtitle: item['description'] is String
-                        ? Text(item['description'] as String)
+                        ? Text(
+                            item['description'] as String,
+                            style: const TextStyle(
+                              color: _WorkspaceAgentSettingsDialogState
+                                  ._descriptionColor,
+                            ),
+                          )
                         : null,
                     controlAffinity: ListTileControlAffinity.leading,
-                    activeColor: _WorkspaceAgentSettingsDialogState._accent,
-                    selectedTileColor: _WorkspaceAgentSettingsDialogState
-                        ._accent
-                        .withValues(alpha: 0.06),
+                    activeColor: accent,
+                    checkColor: tools ? Colors.white : null,
+                    tileColor: fill,
+                    selectedTileColor: selectedFill,
                     selected: selected.contains(item['id']),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(color: _line),
-                    ),
+                    shape: selected.contains(item['id']) ? selectedShape : shape,
                   ),
                 ),
             ],
@@ -1316,42 +1347,98 @@ extension on _WorkspaceAgentSettingsDialogState {
         },
       );
 
-  List<Widget> _tools() => [
-        if (scope != 'none')
-          FutureBuilder(
-            future: baseChoices ??= widget.loadKnowledgeBases(),
-            builder: (context, snapshot) {
-              if (!snapshot.hasData) return const SizedBox.shrink();
-              final bases = snapshot.requireData.where(
-                (base) => scope == 'all' || knowledgeBases.contains(base['id']),
-              );
-              return Padding(
-                padding: const EdgeInsets.only(top: 22),
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: _line),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Wrap(
-                    spacing: 24,
-                    runSpacing: 8,
-                    children: [
-                      Text(
-                        '${bases.where((base) => base['rag_enabled'] == true).length} RAG 知识库',
-                      ),
-                      Text(
-                        '${bases.where((base) => base['wiki_enabled'] == true).length} Wiki 知识库',
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
+  Widget _knowledgeCount(int count, String kind) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$count',
+            style: const TextStyle(
+              color: _WorkspaceAgentSettingsDialogState._accent,
+              fontSize: 20,
+              fontWeight: FontWeight.w500,
+              height: 1.4,
+            ),
           ),
-        const SizedBox(height: 22),
-        _heading('允许的工具'),
-        const SizedBox(height: 14),
+          const SizedBox(width: 8),
+          Text('$kind 知识库', style: TextStyle(color: _ink, fontSize: 16)),
+        ],
+      );
+
+  Widget _toolGroupHeading(String label, int count) => Padding(
+        padding: const EdgeInsets.only(top: 24, bottom: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 3,
+              height: 16,
+              decoration: BoxDecoration(
+                color: _WorkspaceAgentSettingsDialogState._accent,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: _ink,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+              decoration: ShapeDecoration(
+                color: _field,
+                shape: const StadiumBorder(),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(color: _ink, fontSize: 14, height: 18 / 14),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _toolSummary() => FutureBuilder(
+        future: baseChoices ??= widget.loadKnowledgeBases(),
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) return const SizedBox.shrink();
+          var rag = 0;
+          var wiki = 0;
+          for (final base in snapshot.requireData) {
+            if (scope != 'all' && !knowledgeBases.contains(base['id'])) continue;
+            if (base['rag_enabled'] == true) rag++;
+            if (base['wiki_enabled'] == true) wiki++;
+          }
+          return Container(
+            margin: const EdgeInsets.only(top: 36),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 19),
+            decoration: BoxDecoration(
+              color: _field,
+              border: Border.all(
+                color: _light
+                    ? const Color(0xFFDDDDDD)
+                    : const Color(0xFF484848),
+              ),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Wrap(
+              spacing: 40,
+              runSpacing: 8,
+              children: [
+                _knowledgeCount(rag, 'RAG'),
+                _knowledgeCount(wiki, 'Wiki'),
+              ],
+            ),
+          );
+        },
+      );
+
+  List<Widget> _tools() => [
         _catalog('tools', (items) {
           final selected = _strings(
             _value<Object>(
@@ -1362,9 +1449,11 @@ extension on _WorkspaceAgentSettingsDialogState {
                   .toList(),
             ),
           );
-          final groups = {
-            for (final item in items) item['group'] as String? ?? '',
-          };
+          final groups = <String, List<Map<String, dynamic>>>{};
+          for (final item in items) {
+            final group = item['group'] as String? ?? '';
+            (groups[group] ??= []).add(item);
+          }
           const labels = {
             'base': '基础',
             'rag': '知识库检索（RAG）',
@@ -1373,26 +1462,29 @@ extension on _WorkspaceAgentSettingsDialogState {
             'wiki_issue': 'Wiki 巡检',
             'data': '数据分析',
           };
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (items.isEmpty) const Text('没有可用的工具'),
-              for (final group in groups) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  child: _heading(
-                    labels[group] ?? (group.isEmpty ? '其他' : group),
+          return Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 24),
+                    child: Text('没有可用的工具'),
                   ),
-                ),
-                _cards(
-                  items
-                      .where((item) => (item['group'] ?? '') == group)
-                      .toList(),
-                  selected,
-                  (value) => _change('allowed_tools', value.toList()),
-                ),
+                for (final group in groups.entries) ...[
+                  _toolGroupHeading(
+                    labels[group.key] ?? (group.key.isEmpty ? '其他' : group.key),
+                    group.value.length,
+                  ),
+                  _cards(
+                    group.value,
+                    selected,
+                    (value) => _change('allowed_tools', value.toList()),
+                  ),
+                ],
               ],
-            ],
+            ),
           );
         }),
       ];
@@ -1461,7 +1553,7 @@ extension on _WorkspaceAgentSettingsDialogState {
           '限制 WeKnora 原生智能体的执行权限。小马笔记内的修改仍由应用审批。',
           _dropdown(
             '执行权限上限',
-            _value('access_level', 'auto_write'),
+            _value<String>('access_level', 'auto_write'),
             const {
               'read_only': '只读',
               'confirm': '修改前确认',

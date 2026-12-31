@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:appflowy/generated/flowy_svgs.g.dart';
+import 'package:appflowy/plugins/knowledge_base/knowledge_base_actions.dart'
+    show KnowledgeBaseIcon;
 import 'package:appflowy/shared/af_icon_button.dart';
 import 'package:appflowy/shared/settings/dropdown_overlay.dart';
 import 'package:appflowy_ui/appflowy_ui.dart';
@@ -67,7 +69,12 @@ class _WorkspaceAgentSettingsDialogState
     fontWeight: FontWeight.w600,
   );
   static const _controlTextStyle = TextStyle(fontSize: 13, height: 18 / 13);
-  static const _descriptionTextStyle = TextStyle(fontSize: 12, height: 17 / 12);
+  static const _descriptionColor = Color(0xFF999999);
+  static const _descriptionTextStyle = TextStyle(
+    fontSize: 12,
+    height: 17 / 12,
+    color: _descriptionColor,
+  );
   static const _quick = 'quick-answer';
   static const _smart = 'smart-reasoning';
 
@@ -139,6 +146,7 @@ class _WorkspaceAgentSettingsDialogState
   Color get _divider => _light ? _line : const Color(0xFF252525);
   Color get _footerDivider => _light ? _line : const Color(0xFF222222);
   Color get _selectedFill => AppFlowyPrimitiveTokens.neutralBlack31;
+  Color get _menuSelection => _light ? const Color(0xFFEEECEB) : _selectedFill;
   Color get _ink => _light
       ? const Color(0xFF333333)
       : Theme.of(context).colorScheme.onSurface;
@@ -378,10 +386,9 @@ class _WorkspaceAgentSettingsDialogState
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           foregroundColor: color,
           disabledForegroundColor: _muted,
-          backgroundColor: selected
-              ? (_light ? const Color(0xFFEEECEB) : _selectedFill)
-              : null,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          backgroundColor: selected ? _menuSelection : null,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           textStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 fontSize: compact ? _controlTextStyle.fontSize : 14,
                 height: compact ? _controlTextStyle.height : 20 / 14,
@@ -460,6 +467,8 @@ class _WorkspaceAgentSettingsDialogState
                   padding: EdgeInsets.symmetric(horizontal: inset),
                   sliver: SliverMainAxisGroup(
                     slivers: [
+                      if (section == _Section.tools && scope != 'none')
+                        SliverToBoxAdapter(child: _toolSummary()),
                       SliverToBoxAdapter(child: _sectionHeader()),
                       if (section == _Section.prompt)
                         ..._prompt()
@@ -568,7 +577,11 @@ class _WorkspaceAgentSettingsDialogState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              section == _Section.questions ? '对话问题推荐' : section.label,
+              switch (section) {
+                _Section.questions => '对话问题推荐',
+                _Section.tools => '允许的工具',
+                _ => section.label,
+              },
               style: TextStyle(
                 fontSize: 18,
                 height: 25 / 18,
@@ -589,11 +602,11 @@ class _WorkspaceAgentSettingsDialogState
                 _Section.knowledge => '配置智能体可访问的知识库范围与 FAQ 策略',
                 _Section.web => '配置智能体的联网搜索能力',
                 _Section.attachments => '配置对话中图片、语音及其他附件的上传和解析',
-                _Section.tools => '配置智能体可以使用的工具',
+                _Section.tools => '选择 Agent 可以使用的工具',
                 _Section.mcp => '选择智能体可以调用的 MCP 服务',
                 _Section.skills => '选择智能体可以使用的技能',
               },
-              style: _controlTextStyle.copyWith(color: _muted),
+              style: _controlTextStyle.copyWith(color: _descriptionColor),
             ),
           ],
         ),
@@ -632,6 +645,7 @@ class _WorkspaceAgentSettingsDialogState
             '可多选当前工作空间中有权访问的知识库。',
             _picker(
               label: '选择知识库',
+              knowledge: true,
               anchorKey: _basePicker,
               focusNode: _basePickerFocus,
               value: Text(
@@ -643,7 +657,6 @@ class _WorkspaceAgentSettingsDialogState
                 if (baseChoices == null) _loadBases();
               },
               options: [_baseOptions()],
-              menuWidth: 500,
             ),
             height: 115,
             controlWidth: 423,
@@ -655,6 +668,7 @@ class _WorkspaceAgentSettingsDialogState
             _picker(
               label: '支持的文件类型',
               value: fileTypes.isEmpty ? const Text('所有文件类型') : _fileChips(),
+              startPadding: fileTypes.isEmpty ? 12 : 6,
               options: [
                 for (final type in {..._fileLabels.keys, ...fileTypes})
                   _option(
@@ -746,50 +760,76 @@ class _WorkspaceAgentSettingsDialogState
         if (!choices.remove(value)) choices.add(value);
       });
 
+  static const _menuOffset = Offset(0, 6);
+
+  TextStyle? get _menuTextStyle => Theme.of(context)
+      .textTheme
+      .bodyLarge
+      ?.merge(_controlTextStyle)
+      .copyWith(color: _ink);
+
+  MenuStyle _menuStyle(double width, {bool knowledge = false}) => MenuStyle(
+        alignment: AlignmentDirectional.bottomStart,
+        visualDensity: VisualDensity.standard,
+        minimumSize: WidgetStatePropertyAll(Size(width, 0)),
+        maximumSize: WidgetStatePropertyAll(
+          Size(
+            width,
+            math.min(
+              knowledge ? 360 : 320,
+              MediaQuery.sizeOf(context).height * .4,
+            ),
+          ),
+        ),
+        backgroundColor: WidgetStatePropertyAll(_field),
+        elevation: const WidgetStatePropertyAll(2),
+        shadowColor: WidgetStatePropertyAll(Colors.black.withValues(alpha: .12)),
+        side: WidgetStatePropertyAll(BorderSide(
+          color: knowledge && !_light ? const Color(0xFF484848) : _line,
+          width: knowledge ? 1 : .5,
+        )),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        padding: WidgetStatePropertyAll(EdgeInsets.all(knowledge ? 10 : 8)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      );
+
+  ButtonStyle _optionStyle(bool selected) => MenuItemButton.styleFrom(
+        textStyle: _menuTextStyle,
+        foregroundColor: _ink,
+        backgroundColor: selected ? _menuSelection : null,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ).copyWith(overlayColor: WidgetStatePropertyAll(_menuSelection));
+
   Widget _picker({
     required String label,
     required Widget value,
     required List<Widget> options,
+    double startPadding = 12,
+    bool knowledge = false,
     Key? anchorKey,
     FocusNode? focusNode,
     VoidCallback? onOpen,
-    double? menuWidth,
   }) =>
       LayoutBuilder(
         builder: (context, constraints) {
-          final width = (menuWidth ?? constraints.maxWidth)
-              .clamp(0.0, MediaQuery.sizeOf(context).width - 44)
-              .toDouble();
+          final width = knowledge
+              ? math.min(500.0, MediaQuery.sizeOf(context).width - 48)
+              : constraints.maxWidth;
           return MenuAnchor(
             childFocusNode: focusNode,
             onOpen: onOpen,
-            alignmentOffset: Offset(constraints.maxWidth - width, 10),
-            style: MenuStyle(
-              alignment: AlignmentDirectional.bottomStart,
-              backgroundColor:
-                  WidgetStatePropertyAll(_light ? _surface : _field),
-              elevation: const WidgetStatePropertyAll(2),
-              shadowColor: WidgetStatePropertyAll(
-                Colors.black.withValues(alpha: .12),
-              ),
-              side: WidgetStatePropertyAll(BorderSide(color: _line, width: .5)),
-              surfaceTintColor:
-                  const WidgetStatePropertyAll(Colors.transparent),
-              padding: const WidgetStatePropertyAll(EdgeInsets.all(8)),
-              shape: WidgetStatePropertyAll(
-                RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
+            alignmentOffset: knowledge
+                ? Offset(constraints.maxWidth - width, 10)
+                : _menuOffset,
+            style: _menuStyle(width, knowledge: knowledge),
+            crossAxisUnconstrained: false,
             menuChildren: [
-              SizedBox(
-                width: width - 16,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: options,
-                ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: options,
               ),
             ],
             builder: (context, controller, _) => Actions(
@@ -810,12 +850,15 @@ class _WorkspaceAgentSettingsDialogState
                           ? controller.close()
                           : controller.open(),
                   style: TextButton.styleFrom(
-                    textStyle: _controlTextStyle,
-                    foregroundColor: _muted,
+                    textStyle: _menuTextStyle,
+                    foregroundColor: _ink,
                     backgroundColor: _field,
                     side: BorderSide(color: _fieldOutline, width: .5),
                     fixedSize: const Size.fromHeight(48),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: EdgeInsetsDirectional.only(
+                      start: startPadding,
+                      end: 12,
+                    ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -825,7 +868,11 @@ class _WorkspaceAgentSettingsDialogState
                       Expanded(child: value),
                       DropdownArrow(
                         open: controller.isOpen,
-                        child: const Icon(Icons.keyboard_arrow_down, size: 18),
+                        child: Icon(
+                          Icons.keyboard_arrow_down,
+                          size: 20,
+                          color: _muted,
+                        ),
                       ),
                     ],
                   ),
@@ -839,6 +886,15 @@ class _WorkspaceAgentSettingsDialogState
   Widget _fileChips() => LayoutBuilder(
         builder: (context, constraints) {
           final limit = constraints.maxWidth >= 300 ? 3 : 1;
+          final fill =
+              _light ? _surface : AppFlowyPrimitiveTokens.neutralBlack31;
+          final shape = RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(
+              color: _light ? _fieldOutline : const Color(0xFF404040),
+            ),
+          );
+          final style = TextStyle(color: _ink, fontSize: 15, height: 20 / 15);
           return Row(
             children: [
               for (final type in fileTypes.take(limit))
@@ -853,25 +909,37 @@ class _WorkspaceAgentSettingsDialogState
                       ),
                       onDeleted:
                           saving ? null : () => _toggleChoice(fileTypes, type),
-                      backgroundColor: _surface,
-                      side: BorderSide.none,
-                      deleteIcon: const Icon(Icons.close, size: 14),
+                      backgroundColor: fill,
+                      shape: shape,
+                      side: shape.side,
+                      padding:
+                          const EdgeInsetsDirectional.only(start: 6, end: 2),
+                      labelPadding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 1,
+                      ),
+                      labelStyle: style,
+                      deleteIcon: const Icon(Icons.close, size: 16),
+                      deleteIconColor: _descriptionColor,
+                      deleteIconBoxConstraints:
+                          const BoxConstraints.tightFor(width: 28, height: 34),
                       deleteButtonTooltipMessage:
                           '移除 ${_fileLabels[type] ?? type}',
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
+                      visualDensity: VisualDensity.standard,
                     ),
                   ),
                 ),
               if (fileTypes.length > limit)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: _surface,
-                    borderRadius: BorderRadius.circular(6),
+                DecoratedBox(
+                  decoration: ShapeDecoration(color: fill, shape: shape),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    child: Text('+${fileTypes.length - limit}', style: style),
                   ),
-                  child: Text('+${fileTypes.length - limit}'),
                 ),
             ],
           );
@@ -900,45 +968,44 @@ class _WorkspaceAgentSettingsDialogState
               child: Text('当前工作空间暂无可用知识库'),
             );
           }
-          return ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: (MediaQuery.sizeOf(context).height * .45)
-                  .clamp(120.0, 344.0)
-                  .toDouble(),
-            ),
-            child: SingleChildScrollView(
-              primary: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (group, title) in const [
-                    ('private', '私有知识库'),
-                    ('shared', '协作知识库'),
-                  ])
-                    if (items.any((base) => base['visibility'] == group)) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-                        child: Text(
-                          title,
-                          style: _descriptionTextStyle.copyWith(color: _muted),
-                        ),
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (group, title) in const [
+                ('private', '私有知识库'),
+                ('shared', '协作知识库'),
+              ])
+                if (items.any((base) => base['visibility'] == group)) ...[
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      8,
+                      group == 'shared' &&
+                              items.any((base) => base['visibility'] == 'private')
+                          ? 20
+                          : 6,
+                      8,
+                      10,
+                    ),
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 18 / 14,
+                        color: _light ? _muted : const Color(0xFFC5C5C5),
                       ),
-                      for (final base
-                          in items.where((base) => base['visibility'] == group))
-                        _option(
-                          base['name'] as String,
-                          knowledgeBases.contains(base['id']),
-                          () => _toggleChoice(
-                            knowledgeBases,
-                            base['id'] as String,
-                          ),
-                          base: base,
-                        ),
-                    ],
+                    ),
+                  ),
+                  for (final base
+                      in items.where((base) => base['visibility'] == group))
+                    _option(
+                      base['name'] as String,
+                      knowledgeBases.contains(base['id']),
+                      () => _toggleChoice(knowledgeBases, base['id'] as String),
+                      base: base,
+                    ),
                 ],
-              ),
-            ),
+            ],
           );
         },
       );
@@ -954,34 +1021,59 @@ class _WorkspaceAgentSettingsDialogState
         child: MenuItemButton(
           closeOnActivate: false,
           onPressed: onPressed,
-          style: MenuItemButton.styleFrom(
-            minimumSize: const Size(0, 42),
-            textStyle: _controlTextStyle,
-            backgroundColor:
-                selected ? (_light ? _field : _selectedFill) : null,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-          ),
-          leadingIcon: SizedBox(
-            width: 16,
-            child: selected
-                ? Icon(Icons.check_circle, color: _ink, size: 16)
-                : null,
+          style: base == null
+              ? _optionStyle(selected)
+              : _optionStyle(selected).copyWith(
+                  minimumSize: const WidgetStatePropertyAll(Size(0, 42)),
+                  padding: const WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: 9),
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+          leadingIcon: SizedBox.square(
+            dimension: 16,
+            child: !selected
+                ? null
+                : base == null
+                    ? Icon(Icons.check_circle, color: _ink, size: 16)
+                    : const DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: _accent,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.check, color: Colors.white, size: 13),
+                      ),
           ),
           child: Row(
             children: [
               if (base != null) ...[
-                Icon(Icons.menu_book_outlined, color: _ink, size: 16),
-                const SizedBox(width: 8),
+                FlowySvg(
+                  KnowledgeBaseIcon.defaultIcon,
+                  size: const Size.square(18),
+                  color: _ink,
+                ),
+                const SizedBox(width: 6),
               ],
               Expanded(
-                child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                child: Text(
+                  name,
+                  style: base == null ? null : const TextStyle(fontSize: 16),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
               if (base?['rag_enabled'] == true)
-                _baseBadge('RAG', const Color(0xFF3C68DC)),
+                _baseBadge(
+                  'RAG',
+                  _light ? const Color(0xFF007D8B) : const Color(0xFF00E5FF),
+                ),
               if (base?['wiki_enabled'] == true)
-                _baseBadge('Wiki', const Color(0xFF258448)),
+                _baseBadge(
+                  'Wiki',
+                  _light ? const Color(0xFF168332) : const Color(0xFF00C031),
+                ),
               if (base?['knowledge_count'] case final int count)
-                _baseBadge('$count', _muted),
+                _baseBadge('$count', _ink),
             ],
           ),
         ),
@@ -989,12 +1081,15 @@ class _WorkspaceAgentSettingsDialogState
 
   Widget _baseBadge(String value, Color color) => Container(
         margin: const EdgeInsets.only(left: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: .10),
-          borderRadius: BorderRadius.circular(4),
+          color: _light ? const Color(0x10000000) : const Color(0x22FFFFFF),
+          borderRadius: BorderRadius.circular(6),
         ),
-        child: Text(value, style: TextStyle(fontSize: 12, color: color)),
+        child: Text(
+          value,
+          style: TextStyle(fontSize: 12, height: 17 / 12, color: color),
+        ),
       );
 
   List<Widget> _basic() => [
@@ -1330,39 +1425,50 @@ class _WorkspaceAgentSettingsDialogState
     Map<String, String> choices,
     ValueChanged<String> onChanged, {
     String? hint,
-  }) =>
-      Semantics(
-        label: label,
-        child: Container(
-          key: ValueKey('workspace-agent-$label'),
-          height: 48,
-          padding: const EdgeInsets.only(left: 20, right: 12),
-          decoration: BoxDecoration(
-            color: _field,
-            border: Border.all(color: _fieldOutline, width: 0.5),
-            borderRadius: BorderRadius.circular(12),
+  }) {
+    final normal = _optionStyle(false);
+    final selected = _optionStyle(true);
+    return Semantics(
+      key: ValueKey('workspace-agent-$label'),
+      label: label,
+      child: LayoutBuilder(
+        builder: (context, constraints) => DropdownMenu<String>(
+          key: ValueKey(value),
+          enabled: !saving,
+          requestFocusOnTap: false,
+          enableSearch: false,
+          initialSelection: value,
+          hintText: hint,
+          expandedInsets: EdgeInsets.zero,
+          textStyle: _menuTextStyle,
+          trailingIcon: Icon(Icons.keyboard_arrow_down, size: 20, color: _muted),
+          selectedTrailingIcon:
+              Icon(Icons.keyboard_arrow_up, size: 20, color: _muted),
+          inputDecorationTheme: InputDecorationThemeData(
+            constraints: const BoxConstraints.tightFor(height: 48),
+            filled: true,
+            fillColor: _field,
+            contentPadding: const EdgeInsets.only(left: 20),
+            enabledBorder: _fieldBorder(_fieldOutline),
+            focusedBorder: _fieldBorder(_accent),
           ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              isExpanded: true,
-              value: value,
-              hint: hint == null ? null : Text(hint),
-              icon: Icon(Icons.keyboard_arrow_down, size: 20, color: _muted),
-              borderRadius: BorderRadius.circular(12),
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyLarge
-                  ?.merge(_controlTextStyle)
-                  .copyWith(color: _ink),
-              items: [
-                for (final entry in choices.entries)
-                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-              ],
-              onChanged: saving ? null : (value) => onChanged(value!),
-            ),
-          ),
+          alignmentOffset: _menuOffset,
+          menuStyle: _menuStyle(constraints.maxWidth),
+          dropdownMenuEntries: [
+            for (final entry in choices.entries)
+              DropdownMenuEntry(
+                value: entry.key,
+                label: entry.value,
+                style: entry.key == value ? selected : normal,
+              ),
+          ],
+          onSelected: (value) {
+            if (value != null) onChanged(value);
+          },
         ),
-      );
+      ),
+    );
+  }
 
   Widget _toggle(String label, bool value, ValueChanged<bool>? onChanged) =>
       Semantics(
